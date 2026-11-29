@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
+import { copyText } from '../clipboard';
 import type { MapGenSettings } from '../types';
 import { toastError, toastSuccess } from '../ui';
 import { getPath, isModdedMode, previewPlanetsForMode, setPath } from './MapGenEditor';
@@ -76,10 +77,10 @@ export function MapPreview({
 
   const copySeed = async () => {
     try {
-      await navigator.clipboard.writeText(seed);
+      await copyText(seed);
       toastSuccess('Copied seed to clipboard');
-    } catch (err) {
-      toastError((err as Error).message);
+    } catch {
+      toastError('Couldn’t copy the seed. You can select and copy it manually.');
     }
   };
 

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MapPreview, randomSeed } from './MapPreview';
 import type { MapGenSettings } from '../types';
+import { toastError, toastSuccess } from '../ui';
 
 const apiMocks = vi.hoisted(() => ({
   previewMap: vi.fn(),
@@ -73,5 +74,62 @@ describe('MapPreview seed box', () => {
     expect(randomSpy).not.toHaveBeenCalled();
     // The box keeps the user's value.
     expect(seedBox().value).toBe('12345');
+  });
+});
+
+describe('MapPreview copy seed', () => {
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  const execCommand = Object.getOwnPropertyDescriptor(document, 'execCommand');
+  const copy = vi.fn();
+  const writeText = vi.fn();
+
+  beforeEach(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: copy });
+    render(<Harness initial={{ seed: 12345 }} />);
+  });
+
+  afterEach(() => {
+    if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
+    else Reflect.deleteProperty(navigator, 'clipboard');
+    if (execCommand) Object.defineProperty(document, 'execCommand', execCommand);
+    else Reflect.deleteProperty(document, 'execCommand');
+  });
+
+  test('copies via the Clipboard API when available', async () => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    writeText.mockResolvedValue(undefined);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy seed' }));
+
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('Copied seed to clipboard'));
+    expect(writeText).toHaveBeenCalledWith('12345');
+    expect(copy).not.toHaveBeenCalled();
+  });
+
+  test('copies the selected seed when the Clipboard API is unavailable', async () => {
+    copy.mockImplementation(() => {
+      const field = document.querySelector('textarea')!;
+      expect(field.value.slice(field.selectionStart, field.selectionEnd)).toBe('12345');
+      return true;
+    });
+    const button = screen.getByRole('button', { name: 'Copy seed' });
+    button.focus();
+    fireEvent.click(button);
+
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('Copied seed to clipboard'));
+    expect(copy).toHaveBeenCalledWith('copy');
+    expect(document.querySelector('textarea')).toBeNull();
+    expect(document.activeElement).toBe(button);
+  });
+
+  test('shows a manual-copy message when the fallback fails', async () => {
+    copy.mockReturnValue(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy seed' }));
+
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith('Couldn’t copy the seed. You can select and copy it manually.'),
+    );
+    expect(toastSuccess).not.toHaveBeenCalled();
+    expect(document.querySelector('textarea')).toBeNull();
   });
 });
