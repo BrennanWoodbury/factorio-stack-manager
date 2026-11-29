@@ -35,3 +35,40 @@ export function factorioAccountDto(a: FactorioAccount) {
     configured: factorioAccountConfigured(a),
   };
 }
+
+export async function testFactorioAccount(
+  db: DB,
+  candidate: { username: string; token?: string },
+  fetchImpl = fetch,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const username = candidate.username.trim();
+  if (!username) return { ok: false, error: 'Enter a Factorio.com username.' };
+  const token = candidate.token?.trim() || getFactorioAccount(db).token;
+  if (!token) return { ok: false, error: 'Enter a Factorio.com token.' };
+
+  const url = new URL('https://mods.factorio.com/api/bookmarks');
+  url.searchParams.set('username', username);
+  url.searchParams.set('token', token);
+
+  // The request URL contains the token. Only return locally defined messages.
+  const unexpected = { ok: false, error: 'Unexpected response from the Factorio mod portal.' } as const;
+  try {
+    const response = await fetchImpl(url, { signal: AbortSignal.timeout(10_000), redirect: 'manual' });
+    if (response.status !== 200) {
+      await response.body?.cancel();
+      if (response.status === 401 || response.status === 403) {
+        return { ok: false, error: 'Factorio.com rejected the username or token.' };
+      }
+      if (response.status === 429) return { ok: false, error: 'Too many portal requests. Try again later.' };
+      if (response.status >= 500) return { ok: false, error: 'The Factorio mod portal is unavailable. Try again later.' };
+      return unexpected;
+    }
+    const bookmarks: unknown = await response.json();
+    return Array.isArray(bookmarks) && bookmarks.every(name => typeof name === 'string')
+      ? { ok: true }
+      : unexpected;
+  } catch (err) {
+    if (err instanceof SyntaxError) return unexpected;
+    return { ok: false, error: 'Couldn’t reach the Factorio mod portal. Try again later.' };
+  }
+}
