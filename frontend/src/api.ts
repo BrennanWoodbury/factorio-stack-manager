@@ -319,6 +319,9 @@ export const api = {
   setFactorioAccount: (patch: { username?: string; token?: string }) =>
     req<{ factorio: FactorioAccount }>('PUT', '/global/factorio', patch),
 
+  testFactorioAccount: (candidate: { username: string; token?: string }) =>
+    req<{ ok: true } | { ok: false; error: string }>('POST', '/global/factorio/test', candidate),
+
   // dns / cloudflare
   getDns: () =>
     req<{ dns: DnsSettings; reconciliation?: DnsReconcileResult }>('GET', '/global/dns'),

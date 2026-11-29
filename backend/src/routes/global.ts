@@ -4,7 +4,7 @@ import type { AppContext } from '../context.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
 import { ValidationError } from '../lib/errors.js';
 import { dnsSettingsDto, getDnsSettings } from '../services/dnsSettings.js';
-import { factorioAccountDto, getFactorioAccount, setFactorioAccount } from '../services/factorioAccount.js';
+import { factorioAccountDto, getFactorioAccount, setFactorioAccount, testFactorioAccount } from '../services/factorioAccount.js';
 import {
   getGlobalDefaults,
   globalDefaultsDto,
@@ -175,6 +175,17 @@ export function globalRouter(ctx: AppContext): Router {
       );
       setFactorioAccount(ctx.db, body);
       res.json({ factorio: factorioAccountDto(getFactorioAccount(ctx.db)) });
+    }),
+  );
+
+  r.post(
+    '/factorio/test',
+    asyncHandler(async (req, res) => {
+      const candidate = parse(
+        z.object({ username: z.string().max(100), token: z.string().max(200).optional() }),
+        req.body,
+      );
+      res.json(await testFactorioAccount(ctx.db, candidate));
     }),
   );
 

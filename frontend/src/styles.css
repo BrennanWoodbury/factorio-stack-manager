@@ -94,6 +94,7 @@ label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px
   display: inline-flex; align-items: center; gap: 6px;
   padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600;
 }
+.result-message { display: flex; align-items: baseline; gap: 6px; margin-top: 8px; }
 .badge.running { background: rgba(70,194,106,0.15); color: var(--green); }
 .badge.stopped { background: rgba(154,164,178,0.15); color: var(--muted); }
 .badge.crashed { background: rgba(229,83,60,0.15); color: var(--red); }
