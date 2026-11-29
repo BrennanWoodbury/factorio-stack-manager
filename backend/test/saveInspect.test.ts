@@ -198,6 +198,33 @@ test('falls back to level-init.dat when level.dat0 is missing or unreadable', ()
   }
 });
 
+function saveWithCorruptOuterEntry(fallback?: Buffer): string {
+  const entries: Record<string, Buffer> = { 'level.dat0': zlib.deflateSync(buildHeader()) };
+  if (fallback) entries['level-init.dat'] = fallback;
+  const file = writeSave(entries);
+  const archive = fs.readFileSync(file);
+  const entry = new AdmZip(archive).getEntry('my-world/level.dat0')!;
+  assert.equal(entry.header.method, 8);
+  const offset = entry.header.offset;
+  const dataStart = offset + 30 + archive.readUInt16LE(offset + 26) + archive.readUInt16LE(offset + 28);
+  archive[dataStart] |= 0x06; // Reserved DEFLATE block type in the outer ZIP stream.
+  fs.writeFileSync(file, archive);
+  return file;
+}
+
+test('reads the fallback when the outer level.dat0 ZIP entry cannot inflate', () => {
+  const init = buildHeader({ scenario: 'fallback' });
+  assert.deepEqual(readSaveHeader(saveWithCorruptOuterEntry(init)), parseSaveHeader(init));
+});
+
+test('reports the outer level.dat0 extraction error when the fallback is missing or invalid', () => {
+  for (const fallback of [undefined, Buffer.from('truncated')]) {
+    assert.throws(() => readSaveHeader(saveWithCorruptOuterEntry(fallback)), {
+      message: /level\.dat0.*invalid block type/,
+    });
+  }
+});
+
 test('rejects a zip that is not a Factorio save', () => {
   assert.throws(
     () => readSaveHeader(writeSave({ 'readme.txt': Buffer.from('hello') })),

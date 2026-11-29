@@ -187,18 +187,21 @@ export function readSaveHeader(savePath: string): SaveHeader {
   const zip = fs.readFileSync(savePath);
   const entry = (file: string) => (n: string) => n === file || n.endsWith(`/${file}`);
 
-  const current = readZipEntry(zip, entry('level.dat0'));
-  if (current) {
-    try {
-      return parseSaveHeader(zlib.inflateSync(current));
-    } catch {
-      // Not a chunk we can decode — the map-creation header is the best left.
-    }
+  let currentError: Error | undefined;
+  try {
+    const current = readZipEntry(zip, entry('level.dat0'));
+    if (current) return parseSaveHeader(zlib.inflateSync(current));
+  } catch (cause) {
+    currentError = new Error(`could not read level.dat0: ${cause instanceof Error ? cause.message : cause}`, { cause });
   }
 
-  const dat = readZipEntry(zip, entry('level-init.dat'));
-  if (!dat) throw new Error('not a Factorio save (no level-init.dat)');
-  return parseSaveHeader(dat);
+  try {
+    const dat = readZipEntry(zip, entry('level-init.dat'));
+    if (!dat) throw new Error('not a Factorio save (no level-init.dat)');
+    return parseSaveHeader(dat);
+  } catch (fallbackError) {
+    throw currentError ?? fallbackError;
+  }
 }
 
 /**
