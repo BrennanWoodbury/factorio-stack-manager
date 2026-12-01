@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { BrowserRouter } from 'react-router-dom';
 import { SettingsView } from './SettingsView';
 
 const apiMocks = vi.hoisted(() => ({
@@ -27,7 +28,11 @@ afterEach(() => {
 
 describe('SettingsView user lists', () => {
   test('keeps the global whitelist and admin list isolated when switching sections', async () => {
-    render(<SettingsView />);
+    render(
+      <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <SettingsView />
+      </BrowserRouter>,
+    );
 
     expect(await screen.findByDisplayValue('WhitelistUser')).toBeTruthy();
     expect(screen.getByText('Add user to whitelist')).toBeTruthy();
