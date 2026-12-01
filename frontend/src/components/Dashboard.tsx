@@ -208,11 +208,19 @@ function SystemPanel({ system }: { system: SystemStatus }) {
           <div className="l">DNS automation</div>
         </div>
         {system.version && (
-          <div className="stat" title="Include this in any bug report">
+          <div className="stat">
             <div className="n mono" style={{ fontSize: 15 }}>
               {system.version}
             </div>
-            <div className="l">Manager version</div>
+            <div className="l">
+              Version{' '}
+              <span className="version-help">
+                <button type="button" aria-label="About this version" aria-describedby="manager-version-tip">ⓘ</button>
+                <span id="manager-version-tip" role="tooltip">
+                  This is the version of Factorio Stack Manager currently running on your instance.
+                </span>
+              </span>
+            </div>
             {system.update?.updateAvailable && (
               <a
                 href={system.update.url}

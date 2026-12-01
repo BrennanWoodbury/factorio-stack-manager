@@ -254,6 +254,16 @@ th { color: var(--muted); font-weight: 500; font-size: 12px; }
 .stat { background: var(--panel-2); border-radius: 6px; padding: 10px 14px; min-width: 120px; }
 .stat .n { font-size: 20px; font-weight: 700; }
 .stat .l { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.version-help { position: relative; display: inline-block; }
+.version-help button { background: transparent; border: 0; padding: 2px; color: inherit; cursor: help; }
+.version-help [role="tooltip"] {
+  display: none; position: absolute; z-index: 1; top: 100%; left: -5rem;
+  width: 12rem; padding: 8px 10px; background: var(--panel); color: var(--text);
+  border: 1px solid var(--border); border-radius: 4px; font-size: 13px;
+  text-transform: none; letter-spacing: normal;
+}
+.version-help:hover [role="tooltip"], .version-help:focus-within [role="tooltip"] { display: block; }
+
 
 .login-wrap { display: flex; align-items: center; justify-content: center; min-height: 100vh; }
 .login-box { width: 340px; }
