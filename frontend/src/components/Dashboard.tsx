@@ -212,7 +212,7 @@ function SystemPanel({ system }: { system: SystemStatus }) {
             <div className="n mono" style={{ fontSize: 15 }}>
               {system.version}
             </div>
-            <div className="l">Version</div>
+            <div className="l">Manager version</div>
             {system.update?.updateAvailable && (
               <a
                 href={system.update.url}
