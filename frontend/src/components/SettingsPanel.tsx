@@ -87,7 +87,7 @@ export function SettingsPanel({
         <div style={{ marginTop: 14 }}>
           {defaults && (
             <OverridableField
-              label="Auto-restart this server when settings change"
+              label="Auto-restart on settings change"
               kind="bool"
               value={server.autoRestart}
               globalValue={defaults.autoRestart}

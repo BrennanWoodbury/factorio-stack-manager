@@ -59,7 +59,7 @@ const SECTIONS: Subsection[] = [
     render: () => (
       <WhitelistPanel
         title="Global whitelist"
-        description="These Factorio usernames may join every server, on top of each server's own whitelist. Leave empty to disable. Applies to each server on its next start/restart."
+        description="These players can join every server. Each server can also allow its own players. The whitelist allows everyone when both lists are empty. Applies to each server on its next start/restart."
         load={async () => (await api.getGlobalWhitelist()).whitelist}
         save={async (names) => (await api.setGlobalWhitelist(names)).whitelist}
       />

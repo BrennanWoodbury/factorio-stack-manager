@@ -336,3 +336,17 @@ th { color: var(--muted); font-weight: 500; font-size: 12px; }
   .mapgen-layout { grid-template-columns: 1fr; }
   .mapgen-preview { position: static; }
 }
+
+.help-label { display: flex; align-items: baseline; gap: 4px; }
+.field-help { display: inline-flex; position: relative; vertical-align: middle; }
+button.field-help-trigger {
+  border: 0; background: transparent; color: var(--muted); cursor: help;
+  padding: 0; width: 24px; height: 24px; font-size: 13px; font-weight: 700;
+}
+button.field-help-trigger:hover, button.field-help-trigger:focus-visible { color: var(--accent); }
+.field-help-tip {
+  position: fixed; z-index: 100; width: min(284px, calc(100vw - 16px));
+  box-sizing: border-box; padding: 8px 10px; background: var(--panel); color: var(--text);
+  border: 1px solid var(--border); border-radius: 4px;
+  font-size: 13px; font-weight: normal; line-height: 1.45; text-transform: none; letter-spacing: normal;
+}

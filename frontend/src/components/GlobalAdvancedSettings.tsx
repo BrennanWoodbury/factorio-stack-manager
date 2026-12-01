@@ -1,3 +1,4 @@
+import { FieldHelp, HelpLabel } from './FieldHelp';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -7,7 +8,8 @@ type Settings = Record<string, unknown>;
 
 /**
  * The global default advanced server-settings. Every server inherits these unless it
- * overrides a field on its own Advanced settings. Typed controls for the common
+ * overrides a field on its own Advanced settings.
+          Running servers pick up these defaults on restart. After saving, you can choose whether to restart them now. Typed controls for the common
  * fields plus a raw-JSON escape hatch.
  */
 export function GlobalAdvancedSettings() {
@@ -80,51 +82,67 @@ export function GlobalAdvancedSettings() {
         </div>
         <div className="small muted" style={{ marginTop: 4, marginBottom: 12 }}>
           Every server inherits these unless it overrides the field on its own Advanced settings.
+          Running servers pick up these defaults on restart. After saving, you can choose whether to restart them now.
         </div>
 
         <div className="row" style={{ gap: 20, flexWrap: 'wrap' }}>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: 0 }}>
-            <input type="checkbox" style={{ width: 'auto' }} checked={visibility.public === true} onChange={(e) => set('visibility', { ...visibility, public: e.target.checked })} />
-            Public
-          </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: 0 }}>
-            <input type="checkbox" style={{ width: 'auto' }} checked={visibility.lan !== false} onChange={(e) => set('visibility', { ...visibility, lan: e.target.checked })} />
-            LAN
-          </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: 0 }}>
-            <input type="checkbox" style={{ width: 'auto' }} checked={s.require_user_verification === true} onChange={(e) => set('require_user_verification', e.target.checked)} />
-            Require factorio.com verification
-          </label>
+          <div className="help-label">
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: 0 }}>
+              <input type="checkbox" style={{ width: 'auto' }} checked={visibility.public === true} onChange={(e) => set('visibility', { ...visibility, public: e.target.checked })} />
+              List in public server browser
+            </label>
+            <FieldHelp topic="List in public server browser" />
+          </div>
+          <div className="help-label">
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: 0 }}>
+              <input type="checkbox" style={{ width: 'auto' }} checked={visibility.lan !== false} onChange={(e) => set('visibility', { ...visibility, lan: e.target.checked })} />
+              Advertise on LAN
+            </label>
+            <FieldHelp topic="Advertise on LAN" />
+          </div>
+          <div className="help-label">
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: 0 }}>
+              <input type="checkbox" style={{ width: 'auto' }} checked={s.require_user_verification === true} onChange={(e) => set('require_user_verification', e.target.checked)} />
+              Require factorio.com verification
+            </label>
+            <FieldHelp topic="Require factorio.com verification" />
+          </div>
         </div>
 
         <div className="row" style={{ marginTop: 8, gap: 20, flexWrap: 'wrap' }}>
           <div>
-            <label>Allow commands</label>
-            <select value={str('allow_commands') || 'admins-only'} onChange={(e) => set('allow_commands', e.target.value)}>
+            <HelpLabel topic="Allow Lua commands" htmlFor="allow-commands" />
+            <select id="allow-commands" value={str('allow_commands') || 'admins-only'} onChange={(e) => set('allow_commands', e.target.value)}>
               <option value="true">true (anyone)</option>
               <option value="false">false (nobody)</option>
               <option value="admins-only">admins-only</option>
             </select>
           </div>
           <div>
-            <label>Autosave interval (min)</label>
-            <input type="number" min={1} style={{ width: 110 }} value={num('autosave_interval', 10)} onChange={(e) => set('autosave_interval', Number(e.target.value))} />
+            <HelpLabel topic="Autosave interval (min)" htmlFor="autosave-interval" />
+            <input id="autosave-interval" type="number" min={1} style={{ width: 110 }} value={num('autosave_interval', 10)} onChange={(e) => set('autosave_interval', Number(e.target.value))} />
           </div>
           <div>
-            <label>Autosave slots</label>
-            <input type="number" min={1} style={{ width: 110 }} value={num('autosave_slots', 5)} onChange={(e) => set('autosave_slots', Number(e.target.value))} />
+            <HelpLabel topic="Autosave slots" htmlFor="autosave-slots" />
+            <input id="autosave-slots" type="number" min={1} style={{ width: 110 }} value={num('autosave_slots', 5)} onChange={(e) => set('autosave_slots', Number(e.target.value))} />
           </div>
         </div>
 
         <div className="row" style={{ marginTop: 10, gap: 20, flexWrap: 'wrap' }}>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: 0 }}>
-            <input type="checkbox" style={{ width: 'auto' }} checked={s.auto_pause !== false} onChange={(e) => set('auto_pause', e.target.checked)} />
-            Auto-pause when empty
-          </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: 0 }}>
-            <input type="checkbox" style={{ width: 'auto' }} checked={s.non_blocking_saving !== false} onChange={(e) => set('non_blocking_saving', e.target.checked)} />
-            Non-blocking saving
-          </label>
+          <div className="help-label">
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: 0 }}>
+              <input type="checkbox" style={{ width: 'auto' }} checked={s.auto_pause !== false} onChange={(e) => set('auto_pause', e.target.checked)} />
+              Auto-pause when empty
+            </label>
+            <FieldHelp topic="Auto-pause when empty" />
+          </div>
+          <div className="help-label">
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: 0 }}>
+              <input type="checkbox" style={{ width: 'auto' }} checked={s.non_blocking_saving !== false} onChange={(e) => set('non_blocking_saving', e.target.checked)} />
+              Non-blocking saving
+            </label>
+            <FieldHelp topic="Non-blocking saving" />
+          </div>
         </div>
 
         <div style={{ marginTop: 14 }}>

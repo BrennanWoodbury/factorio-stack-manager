@@ -83,7 +83,7 @@ export function BackupsPanel({ server, onChanged }: { server: Server; onChanged?
             onReset={() => void reset('backupIntervalMinutes')}
           />
           <OverridableField
-            label="Keep auto (newest N)"
+            label="Automatic backups to keep"
             kind="number"
             min={1}
             value={server.backupKeep}
@@ -93,7 +93,7 @@ export function BackupsPanel({ server, onChanged }: { server: Server; onChanged?
             onReset={() => void reset('backupKeep')}
           />
           <OverridableField
-            label="Keep manual (newest N)"
+            label="Manual backups to keep"
             kind="number"
             min={1}
             value={server.backupKeepManual}
