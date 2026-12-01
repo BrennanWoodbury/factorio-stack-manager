@@ -2,8 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
 import type { MapGenSettings, Server } from '../types';
 import { run, toastError, toastSuccess } from '../ui';
-import { MapGenEditor } from './MapGenEditor';
-import { MapPreview } from './MapPreview';
+import { ServerMapGenEditor } from './ServerMapGenEditor';
 import { GameModeSelect } from './GameModeSelect';
 import { Collapsible } from './Collapsible';
 import { useFactorioImage } from '../useFactorioImage';
@@ -182,8 +181,7 @@ export function MapGenPanel({ server }: { server: Server }) {
           </div>
         )}
       </div>
-      <MapPreview serverId={server.id} mapGen={mapGen} onChange={setMapGen} mode={mode} />
-      <MapGenEditor value={mapGen} onChange={setMapGen} mode={mode} />
+      <ServerMapGenEditor serverId={server.id} value={mapGen} onChange={setMapGen} mode={mode} />
 
       {/* Advanced raw-JSON escape hatch */}
       <Collapsible

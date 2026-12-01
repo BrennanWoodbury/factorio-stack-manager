@@ -4,8 +4,7 @@ import type { DraftSource, DraftState, MapGenSettings } from '../types';
 import { toastError, toastSuccess } from '../ui';
 import { FactorioTagSelect } from './FactorioTagSelect';
 import { useFactorioImage } from '../useFactorioImage';
-import { MapGenEditor } from './MapGenEditor';
-import { MapPreview } from './MapPreview';
+import { ServerMapGenEditor } from './ServerMapGenEditor';
 import { WizardMods, type WizardModsHandle } from './WizardMods';
 import { DnsNamePreview } from './DnsNamePreview';
 import { GameModeSelect } from './GameModeSelect';
@@ -480,38 +479,25 @@ export function CreateServerForm({
                 </div>
                 <Collapsible
                   title="Map generation"
-                  hint="Optional — tune ore, water & terrain. Closed uses the game's defaults."
+                  hint="Optional — tune ore, water & terrain. Expand to review settings."
                   onOpenChange={(open) => {
                     if (open) void initMapGen();
                   }}
                   style={{ marginTop: 12 }}
                 >
                   <div className="small muted" style={{ marginBottom: 10 }}>
-                    Applied when this server generates its first map. A live preview lands in a
-                    follow-up.
+                    Applied when this server generates its first map.
                   </div>
                   {mapGen ? (
-                    <>
-                      {draftId && (
-                        <MapPreview
-                          serverId={draftId}
-                          mapGen={mapGen}
-                          onChange={(v) => {
-                            setMapGen(v);
-                            setMapGenEdited(true);
-                          }}
-                          mode={gameMode}
-                        />
-                      )}
-                      <MapGenEditor
-                        value={mapGen}
-                        onChange={(v) => {
-                          setMapGen(v);
-                          setMapGenEdited(true);
-                        }}
-                        mode={gameMode}
-                      />
-                    </>
+                    <ServerMapGenEditor
+                      serverId={draftId}
+                      value={mapGen}
+                      onChange={(v) => {
+                        setMapGen(v);
+                        setMapGenEdited(true);
+                      }}
+                      mode={gameMode}
+                    />
                   ) : (
                     <div className="muted small">Loading defaults…</div>
                   )}
@@ -579,18 +565,8 @@ export function CreateServerForm({
                     </div>
                     <GameModeSelect value={gameMode} onChange={setGameMode} modeIssues={imageInfo?.modeIssues} />
                     <div style={{ marginTop: 12 }}>
-                      {draftId && (
-                        <MapPreview
-                          serverId={draftId}
-                          mapGen={mapGen}
-                          onChange={(v) => {
-                            setMapGen(v);
-                            setMapGenEdited(true);
-                          }}
-                          mode={gameMode}
-                        />
-                      )}
-                      <MapGenEditor
+                      <ServerMapGenEditor
+                        serverId={draftId}
                         value={mapGen}
                         onChange={(v) => {
                           setMapGen(v);

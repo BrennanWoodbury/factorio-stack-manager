@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 import type { MapGenSettings, MapGenTemplate } from '../types';
 import { run, toastError } from '../ui';
+import { Collapsible } from './Collapsible';
 import { ExperimentalNote } from './ExperimentalNote';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -36,7 +37,7 @@ function Slider({
   min = 0,
   max = 6,
   step = 0.05,
-  showLevel = true,
+  percent = false,
   disabled = false,
 }: {
   label: string;
@@ -45,20 +46,22 @@ function Slider({
   min?: number;
   max?: number;
   step?: number;
-  showLevel?: boolean;
+  percent?: boolean;
   disabled?: boolean;
 }) {
+  const display = percent ? Math.round(value * 100) + '%' : `×${value.toFixed(2)} · ${levelLabel(value)}`;
   return (
     <div style={{ marginBottom: 10, opacity: disabled ? 0.45 : 1 }}>
-      <div className="spread" style={{ marginBottom: 2 }}>
+      <div className="mapgen-slider-caption">
         <span className="small">{label}</span>
-        <span className="small muted mono">
-          ×{value.toFixed(2)}
-          {showLevel ? ` · ${levelLabel(value)}` : ''}
-        </span>
+        <span className="small muted mono">{display}</span>
+        <button type="button" className="small ghost" aria-label={`Reset ${label}`}
+          disabled={disabled || value === 1} onClick={() => onChange(1)}>Reset</button>
       </div>
       <input
         type="range"
+        aria-label={label}
+        aria-valuetext={display}
         min={min}
         max={max}
         step={step}
@@ -74,22 +77,39 @@ function Slider({
 /** A titled, bordered, tinted box grouping one thing's sliders (e.g. one ore). */
 function Group({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div
-      style={{
-        border: '1px solid var(--border)',
-        background: 'var(--panel-2)',
-        borderRadius: 'var(--radius)',
-        padding: '12px 14px',
-        marginBottom: 12,
-      }}
-    >
-      <div className="mono" style={{ fontWeight: 600, marginBottom: 10 }}>
-        {title}
-      </div>
+    <fieldset className="mapgen-card">
+      <legend>{title}</legend>
       {children}
-    </div>
+    </fieldset>
   );
 }
+
+function Section({ title, customized, onReset, children }: {
+  title: string;
+  customized: boolean;
+  onReset: () => void;
+  children: React.ReactNode;
+}) {
+  const [initiallyOpen] = useState(customized);
+  return (
+    <Collapsible defaultOpen={initiallyOpen} title={<>
+      {title}{customized && <span className="badge mapgen-customized">Customized</span>}
+    </>}>
+      <div className="mapgen-actions">
+        <button type="button" className="small" disabled={!customized} onClick={onReset}>Reset {title}</button>
+      </div>
+      <div className="mapgen-cards">{children}</div>
+    </Collapsible>
+  );
+}
+
+type Setting = { path: string[]; baseline: number | boolean };
+const globalSettings: Setting[] = [
+  { path: ['cliff_settings', 'cliff_elevation_interval'], baseline: 40 },
+  { path: ['cliff_settings', 'richness'], baseline: 1 },
+  { path: ['starting_area'], baseline: 1 },
+  { path: ['peaceful_mode'], baseline: false },
+];
 
 type Ctrl = { key: string; label: string; richness?: boolean };
 type Planet = { key: string; label: string; controls: Ctrl[] };
@@ -260,12 +280,29 @@ export function MapGenEditor({
   }, [loadTemplates]);
 
   const modded = mode === 'modded';
-  const planets = modded ? [] : planetsForMode(mode);
-  const modCtrls = modded ? dynamicControls(value) : [];
-  // Every resource control (richness-bearing) shown, for the "set all" master.
-  const resourceKeys = modded
-    ? modCtrls.filter((c) => c.richness).map((c) => c.key)
-    : planets.flatMap((p) => p.controls.filter((c) => c.richness).map((c) => c.key));
+  const planets = modded
+    ? [{ key: 'mods', label: 'Resources & terrain', controls: dynamicControls(value) }]
+    : planetsForMode(mode);
+  const groups = planets.map((planet) => {
+    const settings = planet.controls.flatMap((c) =>
+      (c.richness ? ['frequency', 'size', 'richness'] : ['frequency', 'size']).map((field) => ({
+        path: ['autoplace_controls', c.key, field], baseline: 1,
+      })),
+    );
+    return { ...planet, settings };
+  });
+  const allSettings = [...globalSettings, ...groups.flatMap((p) => p.settings)];
+  const resourceKeys = planets.flatMap((p) => p.controls.filter((c) => c.richness).map((c) => c.key));
+  const changed = ({ path, baseline }: Setting) => {
+    const stored = getPath(value, path);
+    return stored != null && stored !== baseline;
+  };
+  const reset = (settings: Setting[]) => {
+    let next = value;
+    for (const setting of settings.filter(changed)) next = setPath(next, setting.path, setting.baseline);
+    setBulk(false);
+    onChange(next);
+  };
 
   const g = (path: (string | number)[], dflt = 1): number => {
     const v = getPath(value, path);
@@ -296,8 +333,13 @@ export function MapGenEditor({
   const cliffInterval = g(['cliff_settings', 'cliff_elevation_interval'], 40);
   const cliffFreq = cliffInterval > 0 ? 40 / cliffInterval : 0;
   const cliffRichness = g(['cliff_settings', 'richness']);
+  const [previousContinuity, setPreviousContinuity] = useState(1);
+  const toggleCliffs = (enabled: boolean) => {
+    if (!enabled) setPreviousContinuity(cliffRichness);
+    sg(['cliff_settings', 'richness'], enabled ? previousContinuity : 0);
+  };
   const setCliffFreq = (freq: number) =>
-    onChange(setPath(value, ['cliff_settings', 'cliff_elevation_interval'], freq > 0 ? 40 / freq : 40));
+    onChange(setPath(value, ['cliff_settings', 'cliff_elevation_interval'], 40 / freq));
 
   const peaceful = getPath(value, ['peaceful_mode']) === true;
 
@@ -387,59 +429,54 @@ export function MapGenEditor({
         </div>
       )}
 
-      {/* Master control: when checked, every resource inherits these values. */}
-      <Group title="All resources">
-        <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: bulk ? 12 : 0 }}>
-          <input type="checkbox" style={{ width: 'auto' }} checked={bulk} onChange={(e) => toggleBulk(e.target.checked)} />
-          Set values for every resource at once
-        </label>
-        {resourceKeys.length > 0 && (
-          <>
-            <Slider label="Frequency" disabled={!bulk} value={control(resourceKeys[0], 'frequency')} onChange={(v) => setAllResources('frequency', v)} />
-            <Slider label="Size" disabled={!bulk} value={control(resourceKeys[0], 'size')} onChange={(v) => setAllResources('size', v)} />
-            <Slider label="Richness" disabled={!bulk} value={control(resourceKeys[0], 'richness')} onChange={(v) => setAllResources('richness', v)} />
-          </>
-        )}
-      </Group>
-
-      {!modded &&
-        planets.map((p) => (
-          <div key={p.key} style={{ marginBottom: 6 }}>
-            {planets.length > 1 && <h3 style={{ margin: '4px 0 10px' }}>{p.label}</h3>}
+      <div className="mapgen-sections">
+        <div className="mapgen-actions">
+          <button type="button" disabled={!allSettings.some(changed)} onClick={() => reset(allSettings)}>
+            Reset all settings
+          </button>
+        </div>
+        <Section title="Global" customized={globalSettings.some(changed)} onReset={() => reset(globalSettings)}>
+          <Group title="Cliffs">
+            <label className="mapgen-check">
+              <input type="checkbox" checked={cliffRichness > 0} onChange={(e) => toggleCliffs(e.target.checked)} />
+              Enable cliffs
+            </label>
+            <Slider label="Frequency" percent min={0.05} value={cliffFreq} disabled={!cliffRichness} onChange={setCliffFreq} />
+            <Slider label="Continuity" percent min={0.05} max={10} value={cliffRichness || previousContinuity}
+              disabled={!cliffRichness} onChange={(v) => sg(['cliff_settings', 'richness'], v)} />
+          </Group>
+          <Group title="Starting area">
+            <Slider label="Size" value={g(['starting_area'])} onChange={(v) => sg(['starting_area'], v)} />
+          </Group>
+          <Group title="World options">
+            <label className="mapgen-check">
+              <input type="checkbox" checked={peaceful} onChange={(e) => sg(['peaceful_mode'], e.target.checked)} />
+              Peaceful mode (enemies don't attack unless provoked)
+            </label>
+          </Group>
+          {/* Master control: when checked, every resource inherits these values. */}
+          <Group title="All resources">
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: bulk ? 12 : 0 }}>
+              <input type="checkbox" style={{ width: 'auto' }} checked={bulk} onChange={(e) => toggleBulk(e.target.checked)} />
+              Set values for every resource at once
+            </label>
+            {resourceKeys.length > 0 && (
+              <>
+                <Slider label="Frequency" disabled={!bulk} value={control(resourceKeys[0], 'frequency')} onChange={(v) => setAllResources('frequency', v)} />
+                <Slider label="Size" disabled={!bulk} value={control(resourceKeys[0], 'size')} onChange={(v) => setAllResources('size', v)} />
+                <Slider label="Richness" disabled={!bulk} value={control(resourceKeys[0], 'richness')} onChange={(v) => setAllResources('richness', v)} />
+              </>
+            )}
+          </Group>
+        </Section>
+        {groups.map((p) => (
+          <Section key={p.key} title={p.label} customized={p.settings.some(changed)} onReset={() => reset(p.settings)}>
+            {modded && <ExperimentalNote>Detected from your mods — controls a mod adds at runtime may be missing.</ExperimentalNote>}
+            {modded && !p.controls.length && <p className="small muted">Use Detect resources from mods or import an exchange string to load controls.</p>}
             {p.controls.map(controlSliders)}
-          </div>
+          </Section>
         ))}
-
-      {modded &&
-        (modCtrls.length > 0 ? (
-          <>
-            <h3 style={{ margin: '4px 0 10px' }}>Resources &amp; terrain (from this server's mods)</h3>
-            <ExperimentalNote style={{ marginBottom: 10 }}>
-              Detected from your mods — controls a mod adds at runtime may be missing.
-            </ExperimentalNote>
-            {modCtrls.map(controlSliders)}
-          </>
-        ) : (
-          <div className="small muted" style={{ marginBottom: 12 }}>
-            No resources detected yet — use <strong>Detect resources from mods</strong> above (or
-            import an exchange string) to load this modpack's controls.
-          </div>
-        ))}
-
-      <h3 style={{ marginBottom: 12 }}>Global</h3>
-      <Group title="Cliffs">
-        <Slider label="Frequency" value={cliffFreq} onChange={setCliffFreq} />
-        <Slider label="Continuity" value={cliffRichness} max={10} onChange={(v) => sg(['cliff_settings', 'richness'], v)} />
-      </Group>
-      <Group title="Starting area">
-        <Slider label="Size" value={g(['starting_area'])} onChange={(v) => sg(['starting_area'], v)} />
-      </Group>
-      <Group title="World options">
-        <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <input type="checkbox" style={{ width: 'auto' }} checked={peaceful} onChange={(e) => sg(['peaceful_mode'], e.target.checked)} />
-          Peaceful mode (enemies don't attack unless provoked)
-        </label>
-      </Group>
+      </div>
     </div>
   );
 }
