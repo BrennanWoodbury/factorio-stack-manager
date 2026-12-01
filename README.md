@@ -316,11 +316,12 @@ It applies the `unraid` label automatically so reports remain searchable in this
 - **World Generation Templates:** save a map-gen configuration as a named, reusable **template**
   (e.g. "all ores at 300%") and pick it when creating a server. A template is just a JSON manifest +
   DB record — no server link — that's **exportable/importable** for sharing. Managed under
-  **Settings → World generation templates**; a couple ("Rich resources", "Peaceful") are seeded by default. "Save as
+  **Settings → Server presets → World generation templates**; a couple ("Rich resources", "Peaceful") are seeded by default. "Save as
   template" is available from any map-gen editor.
 - **Server settings:** edit the full `server-settings.json` (visibility, game password, autosave,
   `allow_commands`, AFK kick, pause rules, non-blocking saving, …) via a structured form plus a
-  raw-JSON escape hatch. Each field **inherits the global default** (set on the **Defaults** tab)
+  raw-JSON escape hatch. Each field **inherits the global default** (set in the
+  **Settings → Server defaults → Advanced defaults** drawer)
   until you change it; a changed field shows a **reset-to-global** button, and only the overridden
   fields are stored — so untouched fields keep tracking the global default.
 - **Auto-restart on change:** an optional per-server toggle — when on, saving a change that only
@@ -338,7 +339,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
   `.zip` manually; enable/disable; update all to latest; delete all; export a shareable manifest.
   With the global Factorio.com account set, enabled mods are downloaded on save. Changes apply on
   next start.
-- **Modpacks (shared registry):** build named, reusable mod collections once and **apply them to
+- **Modpacks (Settings → Server presets):** build named, reusable mod collections once and **apply them to
   any server** (packs are manifests only — no binaries or credentials; mods are downloaded with the
   global Factorio.com account). Create a pack from scratch, snapshot one from a server, or
   **import/export** a pack as a JSON manifest to share it. Editing a pack doesn't auto-change

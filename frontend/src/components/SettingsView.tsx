@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { DefaultsView } from './DefaultsView';
 import { GlobalAdvancedSettings } from './GlobalAdvancedSettings';
@@ -6,8 +7,30 @@ import { FactorioAccountPanel } from './FactorioAccountPanel';
 import { DnsSettingsPanel } from './DnsSettingsPanel';
 import { WhitelistPanel } from './WhitelistPanel';
 import { MapGenTemplatesView } from './MapGenTemplatesView';
+import { ModpacksView } from './ModpacksView';
+import { ModpackDetail } from './ModpackDetail';
+import { Collapsible } from './Collapsible';
 
-type Group = 'shared' | 'manager';
+function ModpacksSection() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  if (id) return <ModpackDetail id={id} onBack={() => navigate('/settings#settings/modpacks')} />;
+  return <ModpacksView onOpen={(id) => navigate(`/modpacks/${id}`)} />;
+}
+
+function ServerDefaults() {
+  const { hash } = useLocation();
+  return (
+    <>
+      <DefaultsView />
+      <Collapsible title="Advanced defaults" defaultOpen={hash === '#settings/advanced'}>
+        <GlobalAdvancedSettings />
+      </Collapsible>
+    </>
+  );
+}
+
+type Group = 'shared' | 'presets' | 'manager';
 
 interface Subsection {
   key: string;
@@ -18,6 +41,7 @@ interface Subsection {
 
 const GROUPS: { id: Group; label: string; hint: string }[] = [
   { id: 'shared', label: 'Shared across instances', hint: 'Applied to every Factorio server.' },
+  { id: 'presets', label: 'Server presets', hint: 'Reusable choices for setting up servers.' },
   { id: 'manager', label: 'Manager config', hint: 'The manager itself.' },
 ];
 
@@ -27,15 +51,7 @@ const GROUPS: { id: Group; label: string; hint: string }[] = [
  * (auth, network/ports, storage) as new `manager` entries.
  */
 const SECTIONS: Subsection[] = [
-  { key: 'account', label: 'Factorio.com account', group: 'shared', render: () => <FactorioAccountPanel /> },
-  { key: 'defaults', label: 'Server defaults', group: 'shared', render: () => <DefaultsView /> },
-  {
-    key: 'world-generation-templates',
-    label: 'World generation templates',
-    group: 'shared',
-    render: () => <MapGenTemplatesView />,
-  },
-  { key: 'advanced', label: 'Advanced defaults', group: 'shared', render: () => <GlobalAdvancedSettings /> },
+  { key: 'defaults', label: 'Server defaults', group: 'shared', render: () => <ServerDefaults /> },
   {
     key: 'whitelist',
     label: 'Global whitelist',
@@ -65,49 +81,39 @@ const SECTIONS: Subsection[] = [
       />
     ),
   },
+  { key: 'modpacks', label: 'Modpacks', group: 'presets', render: () => <ModpacksSection /> },
+  {
+    key: 'world-generation-templates',
+    label: 'World generation templates',
+    group: 'presets',
+    render: () => <MapGenTemplatesView />,
+  },
+  { key: 'account', label: 'Factorio.com account', group: 'manager', render: () => <FactorioAccountPanel /> },
   { key: 'dns', label: 'DNS / Cloudflare', group: 'manager', render: () => <DnsSettingsPanel /> },
 ];
 
-/** Read the `#settings/<key>` deep-link, falling back to the first section. */
-function keyFromHash(): string {
-  const m = window.location.hash.match(/^#settings\/([\w-]+)$/);
-  const key = m?.[1];
-  return SECTIONS.some((s) => s.key === key) ? (key as string) : SECTIONS[0].key;
-}
-
-/**
- * Global settings page: a left rail grouped into "Shared across instances" and
- * "Manager config", with the selected subsection rendered on the right. The active
- * subsection is mirrored to the URL hash so it can be linked directly.
- */
 export function SettingsView() {
-  const [active, setActive] = useState<string>(keyFromHash);
-
-  // Keep the hash in sync (and respond to back/forward + external hash changes).
-  useEffect(() => {
-    if (window.location.hash !== `#settings/${active}`) {
-      window.history.replaceState(null, '', `#settings/${active}`);
-    }
-    const onHash = () => setActive(keyFromHash());
-    window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
-  }, [active]);
-
-  const current = SECTIONS.find((s) => s.key === active) ?? SECTIONS[0];
+  const { id } = useParams();
+  const { hash } = useLocation();
+  const navigate = useNavigate();
+  const key = id ? 'modpacks' : hash.replace(/^#settings\//, '');
+  const current = SECTIONS.find((s) => s.key === (key === 'advanced' ? 'defaults' : key));
+  if (!current) return <Navigate to="/settings#settings/defaults" replace />;
 
   return (
     <div className="settings-layout">
       <nav className="settings-rail">
         {GROUPS.map((g) => (
-          <div key={g.id} className="grp">
+          <div key={g.id} className="grp" role="group" aria-label={g.label}>
             <div className="grp-label" title={g.hint}>
               {g.label}
             </div>
             {SECTIONS.filter((s) => s.group === g.id).map((s) => (
               <button
                 key={s.key}
-                className={`settings-nav-item${s.key === active ? ' active' : ''}`}
-                onClick={() => setActive(s.key)}
+                className={`settings-nav-item${s.key === current.key ? ' active' : ''}`}
+                aria-current={s.key === current.key ? 'page' : undefined}
+                onClick={() => navigate(`/settings#settings/${s.key}`, { replace: !id })}
               >
                 {s.label}
               </button>

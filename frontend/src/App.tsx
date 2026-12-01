@@ -15,8 +15,6 @@ import { Login } from './components/Login';
 import { Dashboard } from './components/Dashboard';
 import { CreateServerForm } from './components/CreateServerForm';
 import { ServerDetail } from './components/ServerDetail';
-import { ModpacksView } from './components/ModpacksView';
-import { ModpackDetail } from './components/ModpackDetail';
 import { SettingsView } from './components/SettingsView';
 import { NotificationsCenter } from './components/NotificationsCenter';
 import { BrandMark } from './components/BrandMark';
@@ -87,21 +85,10 @@ function CreateServerRoute() {
   );
 }
 
-function ModpackDetailRoute() {
-  const { id } = useParams();
-  const navigate = useNavigate();
-  if (!id) return <Navigate to="/modpacks" replace />;
-  return <ModpackDetail id={id} onBack={() => navigate('/modpacks')} />;
-}
-
 function Shell({ onLoggedOut }: { onLoggedOut: () => void }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const activeTab = location.pathname.startsWith('/modpacks')
-    ? 'modpacks'
-    : location.pathname.startsWith('/settings')
-      ? 'settings'
-      : 'servers';
+  const activeTab = location.pathname.startsWith('/servers') ? 'servers' : 'settings';
 
   return (
     <>
@@ -114,9 +101,6 @@ function Shell({ onLoggedOut }: { onLoggedOut: () => void }) {
           <div className="row" style={{ alignItems: 'center' }}>
             <button className={activeTab === 'servers' ? 'primary' : 'ghost'} onClick={() => navigate('/servers')}>
               Servers
-            </button>
-            <button className={activeTab === 'modpacks' ? 'primary' : 'ghost'} onClick={() => navigate('/modpacks')}>
-              Modpacks
             </button>
             <button className={activeTab === 'settings' ? 'primary' : 'ghost'} onClick={() => navigate('/settings')}>
               Settings
@@ -139,8 +123,8 @@ function Shell({ onLoggedOut }: { onLoggedOut: () => void }) {
             <Route path="/servers" element={<Dashboard onOpen={(id) => navigate(`/servers/${id}`)} />} />
             <Route path="/servers/new" element={<CreateServerRoute />} />
             <Route path="/servers/:id" element={<ServerDetailRoute />} />
-            <Route path="/modpacks" element={<ModpacksView onOpen={(id) => navigate(`/modpacks/${id}`)} />} />
-            <Route path="/modpacks/:id" element={<ModpackDetailRoute />} />
+            <Route path="/modpacks" element={<Navigate to="/settings#settings/modpacks" replace />} />
+            <Route path="/modpacks/:id" element={<SettingsView />} />
             <Route path="/templates" element={<Navigate to="/settings#settings/world-generation-templates" replace />} />
             <Route path="/settings" element={<SettingsView />} />
             <Route path="*" element={<Navigate to="/servers" replace />} />
