@@ -148,7 +148,8 @@ export function MapPreview({
             onClick={() => setExpanded(true)}
             style={{
               width: 260,
-              height: 260,
+              maxWidth: '100%',
+              height: 'auto',
               objectFit: 'cover',
               borderRadius: 'var(--radius)',
               border: '1px solid var(--border)',
