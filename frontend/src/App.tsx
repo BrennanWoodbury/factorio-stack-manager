@@ -17,7 +17,6 @@ import { CreateServerForm } from './components/CreateServerForm';
 import { ServerDetail } from './components/ServerDetail';
 import { ModpacksView } from './components/ModpacksView';
 import { ModpackDetail } from './components/ModpackDetail';
-import { MapGenTemplatesView } from './components/MapGenTemplatesView';
 import { SettingsView } from './components/SettingsView';
 import { NotificationsCenter } from './components/NotificationsCenter';
 import { BrandMark } from './components/BrandMark';
@@ -100,11 +99,9 @@ function Shell({ onLoggedOut }: { onLoggedOut: () => void }) {
   const location = useLocation();
   const activeTab = location.pathname.startsWith('/modpacks')
     ? 'modpacks'
-    : location.pathname.startsWith('/templates')
-      ? 'templates'
-      : location.pathname.startsWith('/settings')
-        ? 'settings'
-        : 'servers';
+    : location.pathname.startsWith('/settings')
+      ? 'settings'
+      : 'servers';
 
   return (
     <>
@@ -120,9 +117,6 @@ function Shell({ onLoggedOut }: { onLoggedOut: () => void }) {
             </button>
             <button className={activeTab === 'modpacks' ? 'primary' : 'ghost'} onClick={() => navigate('/modpacks')}>
               Modpacks
-            </button>
-            <button className={activeTab === 'templates' ? 'primary' : 'ghost'} onClick={() => navigate('/templates')}>
-              World Generation
             </button>
             <button className={activeTab === 'settings' ? 'primary' : 'ghost'} onClick={() => navigate('/settings')}>
               Settings
@@ -147,7 +141,7 @@ function Shell({ onLoggedOut }: { onLoggedOut: () => void }) {
             <Route path="/servers/:id" element={<ServerDetailRoute />} />
             <Route path="/modpacks" element={<ModpacksView onOpen={(id) => navigate(`/modpacks/${id}`)} />} />
             <Route path="/modpacks/:id" element={<ModpackDetailRoute />} />
-            <Route path="/templates" element={<MapGenTemplatesView />} />
+            <Route path="/templates" element={<Navigate to="/settings#settings/world-generation-templates" replace />} />
             <Route path="/settings" element={<SettingsView />} />
             <Route path="*" element={<Navigate to="/servers" replace />} />
           </Routes>

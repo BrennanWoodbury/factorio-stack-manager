@@ -315,8 +315,8 @@ It applies the `unraid` label automatically so reports remain searchable in this
   map-gen-settings JSON directly.
 - **World Generation Templates:** save a map-gen configuration as a named, reusable **template**
   (e.g. "all ores at 300%") and pick it when creating a server. A template is just a JSON manifest +
-  DB record — no server link — that's **exportable/importable** for sharing. Managed under the
-  **World Generation** tab; a couple ("Rich resources", "Peaceful") are seeded by default. "Save as
+  DB record — no server link — that's **exportable/importable** for sharing. Managed under
+  **Settings → World generation templates**; a couple ("Rich resources", "Peaceful") are seeded by default. "Save as
   template" is available from any map-gen editor.
 - **Server settings:** edit the full `server-settings.json` (visibility, game password, autosave,
   `allow_commands`, AFK kick, pause rules, non-blocking saving, …) via a structured form plus a

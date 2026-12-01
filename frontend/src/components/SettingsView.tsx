@@ -5,6 +5,7 @@ import { GlobalAdvancedSettings } from './GlobalAdvancedSettings';
 import { FactorioAccountPanel } from './FactorioAccountPanel';
 import { DnsSettingsPanel } from './DnsSettingsPanel';
 import { WhitelistPanel } from './WhitelistPanel';
+import { MapGenTemplatesView } from './MapGenTemplatesView';
 
 type Group = 'shared' | 'manager';
 
@@ -28,6 +29,12 @@ const GROUPS: { id: Group; label: string; hint: string }[] = [
 const SECTIONS: Subsection[] = [
   { key: 'account', label: 'Factorio.com account', group: 'shared', render: () => <FactorioAccountPanel /> },
   { key: 'defaults', label: 'Server defaults', group: 'shared', render: () => <DefaultsView /> },
+  {
+    key: 'world-generation-templates',
+    label: 'World generation templates',
+    group: 'shared',
+    render: () => <MapGenTemplatesView />,
+  },
   { key: 'advanced', label: 'Advanced defaults', group: 'shared', render: () => <GlobalAdvancedSettings /> },
   {
     key: 'whitelist',
