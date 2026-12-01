@@ -106,6 +106,15 @@ docker compose up -d
 
 Open `http://<host>:8080` and log in with `ADMIN_PASSWORD`.
 
+To update a Portainer stack that tracks `latest`, redeploy the stack with **Re-pull image**
+enabled. Pulling an image alone leaves the existing container running. To check the release
+label on the exact manager image in use, run this on the Docker host:
+
+```bash
+docker image inspect "$(docker inspect --format '{{.Image}}' factorio-stack-manager)" \
+  --format '{{index .Config.Labels "org.opencontainers.image.version"}}'
+```
+
 ### 4. Or on Unraid
 
 The published image is a **single container** — API and web UI in one — so it installs
@@ -174,7 +183,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
 | `STOP_SERVERS_ON_SHUTDOWN` |       | `false`                        | Stop all Factorio containers when the manager shuts down |
 | `RESUME_SERVERS_ON_STARTUP` |      | `true`                         | On startup, resume servers that were running |
 | `SKIP_DB_BACKUP`        |          | `false`                        | Migrate without snapshotting the DB first (makes the upgrade one-way) |
-| `APP_VERSION`           |          | `dev`                          | Build identity; stamped by CI, shown on the dashboard |
+| `APP_VERSION`           |          | `dev`                          | Version override for source runs. Docker images report their embedded build version. |
 | `UPDATE_CHECK_ENABLED`  |          | `true`                         | Check GitHub for a newer release on startup and nightly; set `false` for an offline install |
 | `UPDATE_CHECK_REPO`     |          | `BrennanWoodbury/factorio-stack-manager` | Repo the update check queries |
 | `TELEMETRY_ENABLED`     |          | `true`                         | Send an anonymous daily usage ping; set `false` to disable |
@@ -433,7 +442,7 @@ node scripts/version-policy.mjs --base origin/main
 repository-wide lock it re-fetches tags, recalculates the version, verifies the merged pull
 request still has a current non-author maintainer approval, and reruns backend tests, frontend
 tests/build, and Unraid template validation. Only then does it create an annotated tag on the
-exact merge SHA and publish `1.2.3` / `1.2` / `1` / `latest`, stamping `APP_VERSION=1.2.3` into
+exact merge SHA and publish `1.2.3` / `1.2` / `1` / `latest`, stamping version `1.2.3` into
 the image. GitHub generates the Release notes from pull requests merged since the prior tag.
 
 The coordinator is idempotent. A manual workflow dispatch can reconcile a run interrupted after

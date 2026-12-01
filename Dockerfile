@@ -20,16 +20,15 @@ RUN npm run build
 
 # --- Runtime ---
 FROM node:26-bookworm-slim AS runtime
-# Stamped by CI from the release tag; shown in the UI and /api/system/status so a
-# bug report can name a build. Defaults to "dev" for a plain local build.
-ARG APP_VERSION=dev
-ENV APP_VERSION=$APP_VERSION
 ENV NODE_ENV=production
 WORKDIR /app/backend
 COPY backend/package*.json ./
 RUN npm ci --omit=dev
 COPY --from=backend-build /app/backend/dist ./dist
 COPY --from=frontend /app/frontend/dist /app/frontend/dist
+# Keep build identity independent of environment overrides during container recreation.
+ARG APP_VERSION=dev
+RUN printf '%s\n' "$APP_VERSION" > /app/backend/build-version
 EXPOSE 8080
 # Liveness: any HTTP response from the API (even 401) means the server is up.
 # Uses Node's built-in fetch so no curl/wget is needed in the image.

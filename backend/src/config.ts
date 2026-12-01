@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 /**
@@ -38,9 +39,11 @@ function parseRange(name: string, fallback: string): [number, number] {
   return [start, end];
 }
 
+const imageVersionFile = new URL('../build-version', import.meta.url);
+
 export const config = {
   /** Build identity, stamped into the image by CI from the release tag. */
-  appVersion: opt('APP_VERSION', 'dev'),
+  appVersion: existsSync(imageVersionFile) ? readFileSync(imageVersionFile, 'utf8').trim() : opt('APP_VERSION', 'dev'),
   port: intOpt('PORT', 8080),
   dataDir: path.resolve(opt('DATA_DIR', path.resolve(process.cwd(), '../data'))),
   dbPath: opt('DB_PATH', path.resolve(opt('DATA_DIR', path.resolve(process.cwd(), '../data')), 'manager.db')),
