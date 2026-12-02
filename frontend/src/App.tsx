@@ -9,7 +9,7 @@ import {
   useParams,
   useSearchParams,
 } from 'react-router-dom';
-import { api, ApiError } from './api';
+import { api } from './api';
 import type { SystemStatus } from './types';
 import { Login } from './components/Login';
 import { Dashboard } from './components/Dashboard';
@@ -22,15 +22,13 @@ import { Footer } from './components/Footer';
 import { Toaster } from './ui';
 
 export function App() {
-  const [authed, setAuthed] = useState<boolean | null>(null);
+  const [session, setSession] = useState<{ authenticated: boolean; version?: string } | null>(null);
 
   const checkAuth = useCallback(async () => {
     try {
-      const r = await api.me();
-      setAuthed(r.authenticated);
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 401) setAuthed(false);
-      else setAuthed(false);
+      setSession(await api.me());
+    } catch {
+      setSession({ authenticated: false });
     }
   }, []);
 
@@ -38,13 +36,13 @@ export function App() {
     void checkAuth();
   }, [checkAuth]);
 
-  if (authed === null) {
+  if (session === null) {
     return <div className="login-wrap muted">Loading…</div>;
   }
-  if (!authed) {
+  if (!session.authenticated) {
     return (
       <>
-        <Login onLoggedIn={() => setAuthed(true)} />
+        <Login onLoggedIn={(version) => setSession({ authenticated: true, version })} />
         <Toaster />
       </>
     );
@@ -52,7 +50,7 @@ export function App() {
 
   return (
     <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-      <Shell onLoggedOut={() => setAuthed(false)} />
+      <Shell version={session.version} onLoggedOut={() => setSession({ authenticated: false })} />
     </BrowserRouter>
   );
 }
@@ -85,7 +83,7 @@ function CreateServerRoute() {
   );
 }
 
-function Shell({ onLoggedOut }: { onLoggedOut: () => void }) {
+function Shell({ version, onLoggedOut }: { version?: string; onLoggedOut: () => void }) {
   const navigate = useNavigate();
   const location = useLocation();
   const activeTab = location.pathname.startsWith('/servers') ? 'servers' : 'settings';
@@ -130,7 +128,7 @@ function Shell({ onLoggedOut }: { onLoggedOut: () => void }) {
             <Route path="*" element={<Navigate to="/servers" replace />} />
           </Routes>
         </div>
-        <Footer />
+        <Footer version={version} />
       </div>
       <Toaster />
     </>
