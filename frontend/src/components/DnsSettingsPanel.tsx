@@ -1,3 +1,4 @@
+import { HelpLabel } from './FieldHelp';
 import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError } from '../api';
 import type { DnsReconcileResult, DnsSettings } from '../types';
@@ -257,6 +258,27 @@ export function DnsSettingsPanel() {
               setZoneName('');
             }}
           />
+          <div
+            className="small muted"
+            style={{
+              margin: '4px 0 12px',
+              padding: 10,
+              border: '1px solid var(--border)',
+              borderRadius: 6,
+            }}
+          >
+            <strong>Finding your Zone ID:</strong> In Cloudflare, open your account and select the
+            domain. On its Overview page, find the API section and click <strong>Click to copy</strong>{' '}
+            beside <strong>Zone ID</strong>. Do not use the Account ID.{' '}
+            <a
+              href="https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Cloudflare instructions
+            </a>
+            .
+          </div>
         </div>
         <div className="grow">
           <label>Cloudflare zone name (verified)</label>
@@ -285,32 +307,10 @@ export function DnsSettingsPanel() {
         <div className="grow" />
       </div>
 
-      <div
-        className="small muted"
-        style={{
-          margin: '4px 0 12px',
-          padding: 10,
-          border: '1px solid var(--border)',
-          borderRadius: 6,
-        }}
-      >
-        <strong>Finding your Zone ID:</strong> In Cloudflare, open your account and select the
-        domain. On its Overview page, find the API section and click <strong>Click to copy</strong>{' '}
-        beside <strong>Zone ID</strong>. Do not use the Account ID.{' '}
-        <a
-          href="https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/"
-          target="_blank"
-          rel="noreferrer"
-        >
-          Cloudflare instructions
-        </a>
-        .
-      </div>
-
       <div className="row">
         <div className="grow">
-          <label>DDNS check interval (seconds)</label>
-          <input
+          <HelpLabel topic="DDNS check interval (seconds)" htmlFor="ddns-interval" />
+          <input id="ddns-interval"
             type="number"
             aria-label="DDNS check interval"
             min={30}
@@ -319,8 +319,8 @@ export function DnsSettingsPanel() {
           />
         </div>
         <div className="grow">
-          <label>Public-IP check URL</label>
-          <input
+          <HelpLabel topic="Public-IP check URL" htmlFor="public-ip-url" />
+          <input id="public-ip-url"
             className="mono"
             aria-label="Public-IP check URL"
             value={ipCheckUrl}

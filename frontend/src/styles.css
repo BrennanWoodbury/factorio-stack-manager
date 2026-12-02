@@ -88,6 +88,10 @@ input, textarea, select {
   font-size: 13px;
   width: 100%;
 }
+input[type="number"] { appearance: textfield; }
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+
 label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
 
 .badge {
@@ -255,7 +259,7 @@ th { color: var(--muted); font-weight: 500; font-size: 12px; }
 .stat .n { font-size: 20px; font-weight: 700; }
 .stat .l { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
 .version-help { position: relative; display: inline-block; }
-.version-help button { background: transparent; border: 0; padding: 2px; color: inherit; cursor: help; }
+.version-help button { background: transparent; border: 0; padding: 2px; color: inherit; cursor: default; }
 .version-help [role="tooltip"] {
   display: none; position: absolute; z-index: 1; top: 100%; left: -5rem;
   width: 12rem; padding: 8px 10px; background: var(--panel); color: var(--text);
@@ -366,3 +370,17 @@ html:has(.server-tabs) { scrollbar-gutter: stable; }
 .checkpoint-dialog fieldset { border: 1px solid var(--border); border-radius: 6px; margin: 12px 0; min-width: 0; }
 .checkpoint-dialog label { display: flex; align-items: baseline; gap: 8px; color: var(--text); font-size: 13px; }
 .checkpoint-dialog input { width: auto; }
+
+.help-label { display: flex; align-items: baseline; gap: 4px; }
+.field-help { display: inline-flex; position: relative; vertical-align: middle; }
+button.field-help-trigger {
+  border: 0; background: transparent; color: var(--muted); cursor: default;
+  padding: 0; width: 24px; height: 24px; font-size: 13px; font-weight: 700;
+}
+button.field-help-trigger:hover, button.field-help-trigger:focus-visible { color: var(--accent); }
+.field-help-tip {
+  position: fixed; z-index: 100; width: min(284px, calc(100vw - 16px));
+  box-sizing: border-box; padding: 8px 10px; background: var(--panel); color: var(--text);
+  border: 1px solid var(--border); border-radius: 4px;
+  font-size: 13px; font-weight: normal; line-height: 1.45; text-transform: none; letter-spacing: normal;
+}

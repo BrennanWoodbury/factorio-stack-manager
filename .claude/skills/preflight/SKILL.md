@@ -1,6 +1,6 @@
 ---
 name: preflight
-description: Run this repo's full CI-equivalent check suite locally against the current branch, before opening or updating a PR. Reports pass/fail per check and previews the version-policy release impact, so a round-trip through CI isn't the first time a problem surfaces.
+description: Run this repo's full CI-equivalent check suite locally against the current branch, before opening or updating a PR. Reports pass/fail per check and flags release-policy violations, so a round-trip through CI isn't the first time a problem surfaces.
 ---
 
 Use this skill when the user asks to check whether the current branch is ready for a
@@ -14,7 +14,7 @@ at once rather than one failure per round-trip.
 1. **Governance and release-policy unit tests**
    - `node --test scripts/*.test.mjs` from the repo root.
    - These cover `version-policy.mjs`'s and `governance-check.mjs`'s own logic — if
-     these fail, the policy/version prediction in step 3 can't be trusted either.
+     these fail, the version-policy result in step 5 can't be trusted either.
 
 2. **Unraid template and Docker Hub overview validation**
    - `node scripts/validate-template.mjs`
@@ -31,15 +31,14 @@ at once rather than one failure per round-trip.
    - The build is part of CI too (`frontend` job) — a typecheck pass alone isn't
      sufficient signal.
 
-5. **Version-policy preview** — this is the check most likely to need human judgment,
-   so report it prominently rather than folding it into a pass/fail line:
-   - `git fetch origin main` (or the actual base branch, if not `main`) so the
-     comparison ref is current.
+5. **Version-policy check**
+   - Fetch the base ref and all release tags before running the check, as CI does:
+     `git fetch --force --tags origin main:refs/remotes/origin/main`.
+     For another base branch, substitute its name on both sides of the refspec and
+     in the command below. If the fetch fails, report the failure.
    - `node scripts/version-policy.mjs --base origin/main`
-   - Report the predicted release class, predicted version, and — most importantly —
-     any **violations** verbatim. A violation here (e.g. "breaking change requires
-     MAJOR=N") means `.version` needs a manual edit before this branch can merge; it
-     is not something CI will silently fix.
+   - Report pass/fail and quote any violations verbatim. Leave the release class and
+     predicted version out of the PR body. Another merge can change the eventual tag.
    - **"MAJOR decreased" can be a false alarm from staleness, not a real problem.** If
      the branch was created before a MAJOR bump landed on the base branch, this check
      compares the branch's old `.version` against the base's new one and reports a
@@ -49,7 +48,5 @@ at once rather than one failure per round-trip.
      rebasing (or just merging normally) resolves it with no edit needed. Only treat
      it as real if the branch itself intentionally changed `.version`.
 
-6. **Report back** — a short table or list: each of the six checks above, pass/fail,
-   and for any failure the actual error output (not a paraphrase). End with the
-   version-policy summary from step 5 even if everything else passed, since that's the
-   one result that isn't simply "pass."
+6. **Report back** — list the result of each check and include the actual error
+   output for failures, including any version-policy violations.

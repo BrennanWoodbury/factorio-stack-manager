@@ -1,3 +1,4 @@
+import { FieldHelp, hasFieldHelp } from './FieldHelp';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
 import { run, toastError } from '../ui';
@@ -88,7 +89,10 @@ export function AdvancedSettings({ serverId }: { serverId: string }) {
   const row = (label: string, k: string, control: React.ReactNode) => (
     <div className="grow" style={{ minWidth: 200 }}>
       <div className="spread" style={{ alignItems: 'baseline' }}>
-        <label>{label}</label>
+        <div className="help-label">
+          <label>{label}</label>
+          {hasFieldHelp(label) && <FieldHelp topic={label} />}
+        </div>
         <State k={k} />
       </div>
       {control}
@@ -104,7 +108,7 @@ export function AdvancedSettings({ serverId }: { serverId: string }) {
         </button>
       </div>
       <div className="small muted" style={{ marginTop: 4 }}>
-        Each field inherits the global default (set on the <strong>Defaults</strong> tab) until you
+        Each field inherits the global default (set under <strong>Settings → Server defaults → Advanced defaults</strong>) until you
         change it. Written to <span className="mono">server-settings.json</span>; applies on next start.
       </div>
 
@@ -113,14 +117,20 @@ export function AdvancedSettings({ serverId }: { serverId: string }) {
           'Visibility',
           'visibility',
           <div className="row" style={{ gap: 16 }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 6, margin: 0 }}>
-              <input type="checkbox" style={{ width: 'auto' }} checked={visibility.public === true} onChange={(e) => set('visibility', { ...visibility, public: e.target.checked })} />
-              Public
-            </label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 6, margin: 0 }}>
-              <input type="checkbox" style={{ width: 'auto' }} checked={visibility.lan !== false} onChange={(e) => set('visibility', { ...visibility, lan: e.target.checked })} />
-              LAN
-            </label>
+            <div className="help-label">
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, margin: 0 }}>
+                <input type="checkbox" style={{ width: 'auto' }} checked={visibility.public === true} onChange={(e) => set('visibility', { ...visibility, public: e.target.checked })} />
+                List in public server browser
+              </label>
+              <FieldHelp topic="List in public server browser" />
+            </div>
+            <div className="help-label">
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, margin: 0 }}>
+                <input type="checkbox" style={{ width: 'auto' }} checked={visibility.lan !== false} onChange={(e) => set('visibility', { ...visibility, lan: e.target.checked })} />
+                Advertise on LAN
+              </label>
+              <FieldHelp topic="Advertise on LAN" />
+            </div>
           </div>,
         )}
         {row(
@@ -133,7 +143,7 @@ export function AdvancedSettings({ serverId }: { serverId: string }) {
       <div className="row" style={{ marginTop: 6, gap: 20, flexWrap: 'wrap' }}>
         {row('Game password', 'game_password', <input value={str('game_password')} onChange={(e) => set('game_password', e.target.value)} />)}
         {row(
-          'Allow commands',
+          'Allow Lua commands',
           'allow_commands',
           <select value={str('allow_commands') || 'admins-only'} onChange={(e) => set('allow_commands', e.target.value)}>
             <option value="true">true (anyone)</option>
