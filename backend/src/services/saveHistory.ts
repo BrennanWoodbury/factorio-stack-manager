@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { DB } from '../db/index.js';
 import { NotFoundError, ValidationError } from '../lib/errors.js';
 import { getLogger } from '../lib/logger.js';
+import { saveRevision, type SaveReference } from './saveOrigins.js';
 import { serverFiles } from './serverFiles.js';
 
 const log = getLogger('save-history');
@@ -14,6 +15,7 @@ interface Run {
   source: string;
   sourceSerial: number | null;
   previousSerial: number | null;
+  preRestoreSave?: { name: string; available: boolean };
 }
 
 interface Checkpoint {
@@ -137,8 +139,9 @@ export class SaveHistory {
 
   view(id: string, keep: number): SaveHistoryView {
     this.sync(id, keep);
-    const runs = this.db.prepare<Run>(`
-      SELECT id, started_at AS startedAt, source, source_serial AS sourceSerial, previous_serial AS previousSerial
+    const runs = this.db.prepare<Run & { captureName: string | null; captureRevision: string | null }>(`
+      SELECT id, started_at AS startedAt, source, source_serial AS sourceSerial, previous_serial AS previousSerial,
+             pre_restore_save_name AS captureName, pre_restore_save_revision AS captureRevision
       FROM save_runs WHERE server_id = ? ORDER BY id DESC
     `).all(id);
     const records = this.db.prepare<Omit<Checkpoint, 'available' | 'holds'> & { available: number }>(`
@@ -154,7 +157,13 @@ export class SaveHistory {
       holds.set(hold.serial, owners);
     }
     return {
-      keep, runs,
+      keep,
+      runs: runs.map(({ captureName, captureRevision, ...run }) => {
+        if (captureName !== null) {
+          run.preRestoreSave = { name: captureName, available: saveRevision(id, captureName) === captureRevision };
+        }
+        return run;
+      }),
       checkpoints: records.map(row => ({
         ...row, available: !!row.available && fs.existsSync(archivePath(id, row.serial)), holds: holds.get(row.serial) ?? [],
       })),
@@ -184,7 +193,10 @@ export class SaveHistory {
     return file;
   }
 
-  recordRestore(id: string, source: string, sourceSerial: number | null, retained: number[], keep: number): void {
+  recordRestore(
+    id: string, source: string, sourceSerial: number | null, retained: number[], keep: number,
+    preRestoreSave?: SaveReference,
+  ): void {
     checkKeep(keep);
     this.db.transaction(() => {
       const current = this.currentRun(id);
@@ -195,9 +207,13 @@ export class SaveHistory {
         'SELECT MAX(serial) AS serial FROM save_checkpoints WHERE server_id = ? AND run_id = ?',
       ).get(id, current.id)!.serial ?? current.sourceSerial;
       const result = this.db.prepare(`
-        INSERT INTO save_runs(server_id, started_at, source, source_serial, previous_serial)
-        VALUES (?, ?, ?, ?, ?)
-      `).run(id, new Date().toISOString(), source, sourceSerial, previous);
+        INSERT INTO save_runs(server_id, started_at, source, source_serial, previous_serial,
+                              pre_restore_save_name, pre_restore_save_revision)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        id, new Date().toISOString(), source, sourceSerial, previous,
+        preRestoreSave?.name ?? null, preRestoreSave?.revision ?? null,
+      );
       const insert = this.db.prepare('INSERT INTO save_holds(server_id, serial, run_id) VALUES (?, ?, ?)');
       for (const serial of holds) insert.run(id, serial, result.lastInsertRowid);
     })();

@@ -245,6 +245,14 @@ const MIGRATIONS: Migration[] = [
       );
     `),
   },
+  {
+    version: 17,
+    backwardCompatible: true,
+    up: (db) => db.exec(`
+      ALTER TABLE save_runs ADD COLUMN pre_restore_save_name TEXT;
+      ALTER TABLE save_runs ADD COLUMN pre_restore_save_revision TEXT;
+    `),
+  },
 ];
 
 /** Highest migration this build knows how to apply. */

@@ -591,6 +591,7 @@ export function serversRouter(ctx: AppContext): Router {
     }),
   );
 
+  const restoreOptions = z.object({ preRestoreSaveName: z.string().optional() });
   const historyId = z.number().int().positive().safe();
   const historyRouteId = (value: string) => parse(historyId, Number(value));
 
@@ -612,14 +613,14 @@ export function serversRouter(ctx: AppContext): Router {
   r.post(
     '/:id/history/:serial/restore',
     asyncHandler(async (req, res) => {
-      const selection = parse(z.object({
+      const { preRestoreSaveName, ...selection } = parse(restoreOptions.extend({
         retain: z.array(historyId),
         expectedRunId: historyId,
         expectedLatest: historyId.nullable(),
         expectedKeep: z.number().int().nonnegative().safe().optional(),
         expectedEndpointHolds: z.array(z.object({ serial: historyId, holds: z.array(historyId) })).optional(),
       }), req.body);
-      res.json(await manager.restoreCheckpoint(req.params.id, historyRouteId(req.params.serial), selection));
+      res.json(await manager.restoreCheckpoint(req.params.id, historyRouteId(req.params.serial), selection, preRestoreSaveName));
     }),
   );
 
@@ -698,7 +699,8 @@ export function serversRouter(ctx: AppContext): Router {
     '/:id/saves/:name/restore',
     asyncHandler(async (req, res) => {
       const name = sanitizeName(req.params.name);
-      const row = await manager.restoreFromSave(req.params.id, name);
+      const body = parse(restoreOptions, req.body ?? {});
+      const row = await manager.restoreFromSave(req.params.id, name, body.preRestoreSaveName);
       res.json({ server: dtoOf(row) });
     }),
   );
@@ -746,8 +748,8 @@ export function serversRouter(ctx: AppContext): Router {
   r.post(
     '/:id/backups/:name/restore',
     asyncHandler(async (req, res) => {
-      const body = parse(z.object({ startNow: z.boolean().optional() }), req.body ?? {});
-      const source = await manager.restoreBackup(req.params.id, sanitizeName(req.params.name), body.startNow);
+      const body = parse(restoreOptions.extend({ startNow: z.boolean().optional() }), req.body ?? {});
+      const source = await manager.restoreBackup(req.params.id, sanitizeName(req.params.name), body.startNow, body.preRestoreSaveName);
       res.json({ restoredTo: source });
     }),
   );

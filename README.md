@@ -261,7 +261,10 @@ It applies the `unraid` label automatically so reports remain searchable in this
   manage copies in the **Save library**. **Back up now** captures the current world under a name
   you choose. **Upload .zip** adds an existing world. Both stay in the library until you delete
   them. Choose **Restore** to load a library entry immediately. A stopped server starts with that
-  world, and a running server restarts with it.
+  world, and a running server restarts with it. To keep the running world first, check
+  **Save before restore** and accept or edit the suggested name. The server verifies the
+  manual save before it restarts. Each copy stays in the Save library until you delete it,
+  and the restore event in History links back to it.
 - **History:** each server has a timeline of runs. The manager archives the numbered Factorio
   autosave slots it observes and assigns each checkpoint a new serial. Restoring an older
   checkpoint starts a run at that point. The next autosave continues the server-wide sequence.

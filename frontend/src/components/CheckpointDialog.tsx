@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ApiError } from '../api';
+import { toastError } from '../ui';
+import { manualSaveNameError, normalizeSaveName, suggestedPreRestoreName } from '../manualSaveName';
 import type { Checkpoint, CheckpointRestore, ServerHistory } from '../types';
 
 export const localDate = (date: string) => new Date(date).toLocaleString();
@@ -26,12 +29,13 @@ function expiry(history: ServerHistory, checkpoint: Checkpoint, releasing?: numb
   };
 }
 
-function Dialog({ title, busy, onCancel, onConfirm, confirm, children }: {
+function Dialog({ title, busy, onCancel, onConfirm, confirm, confirmDisabled, children }: {
   title: string;
   busy: boolean;
   onCancel: () => void;
   onConfirm: () => void;
   confirm: string;
+  confirmDisabled?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -47,10 +51,74 @@ function Dialog({ title, busy, onCancel, onConfirm, confirm, children }: {
       {children}
       <div className="row history-actions">
         <button autoFocus disabled={busy} onClick={onCancel}>Cancel</button>
-        <button className="danger" disabled={busy} onClick={onConfirm}>{busy ? 'Working…' : confirm}</button>
+        <button className="danger" disabled={busy || confirmDisabled} onClick={onConfirm}>{busy ? 'Working…' : confirm}</button>
       </div>
     </dialog>
   );
+}
+
+interface SaveBeforeRestoreProps {
+  running: boolean;
+  saveNames: Set<string>;
+}
+
+export function SaveRestoreDialog({ running, saveNames, title, confirm, description, busy, onCancel, onConfirm, children }: SaveBeforeRestoreProps & {
+  title: string;
+  confirm: string;
+  description: ReactNode;
+  busy: boolean;
+  onCancel: () => void;
+  onConfirm: (preRestoreSaveName?: string) => Promise<void>;
+  children?: ReactNode;
+}) {
+  const [capture, setCapture] = useState(false);
+  const [input, setInput] = useState('');
+  const [fieldError, setFieldError] = useState('');
+  const [error, setError] = useState('');
+  const captureUnavailable = capture && !running;
+  const name = capture ? normalizeSaveName(input) : undefined;
+  const invalid = name === undefined ? '' : fieldError || manualSaveNameError(name, saveNames);
+
+  const submit = async () => {
+    setError('');
+    try {
+      await onConfirm(name);
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'PRE_RESTORE_SAVE_NAME') {
+        setFieldError(err.message);
+      } else if (err instanceof ApiError && (err.code === 'HISTORY_CHANGED' || err.code === 'RESTORE_PENDING' || err.status === 404)) {
+        toastError(err.message);
+        onCancel();
+      } else {
+        setError((err as Error).message);
+      }
+    }
+  };
+
+  return <Dialog {...{ title, confirm, onCancel, busy }} onConfirm={submit} confirmDisabled={captureUnavailable || !!invalid}>
+    {description}
+    {running && !capture && <p>Unsaved progress in the current world will be lost.</p>}
+    {captureUnavailable && <p role="alert">The server is no longer running. Cancel and review the restore again.</p>}
+    {running && <div className="pre-restore-save">
+      <label><input type="checkbox" checked={capture} disabled={busy} aria-describedby="capture-help"
+        onChange={e => {
+          const checked = e.target.checked;
+          setCapture(checked);
+          setError('');
+          if (checked && !input) setInput(suggestedPreRestoreName(saveNames));
+        }} />Save before restore</label>
+      <p id="capture-help" className="small muted">Save the current world to the Save library before restoring. This copy stays until you delete it.</p>
+      {capture && <>
+        <label htmlFor="capture-name">Save name</label>
+        <input id="capture-name" autoComplete="off" data-bwignore="true" value={input} disabled={busy} aria-invalid={!!invalid}
+          aria-describedby={invalid ? 'capture-name-error' : undefined}
+          onChange={e => { setInput(e.target.value); setFieldError(''); setError(''); }} />
+        {invalid && <p id="capture-name-error" className="small" role="alert">{invalid}</p>}
+      </>}
+    </div>}
+    {children}
+    {error && <p role="alert">{error}</p>}
+  </Dialog>;
 }
 
 interface DialogProps {
@@ -73,8 +141,8 @@ export function ReleaseDialog({ history, checkpoint, runId, busy, onCancel, onCo
   );
 }
 
-export function RestoreDialog({ history, checkpoint, busy, onCancel, onConfirm }: DialogProps & {
-  onConfirm: (selection: CheckpointRestore) => void;
+export function RestoreDialog({ history, checkpoint, busy, onCancel, onConfirm, running, saveNames }: DialogProps & SaveBeforeRestoreProps & {
+  onConfirm: (selection: CheckpointRestore) => Promise<void>;
 }) {
   const current = history.runs[0];
   const from = history.checkpoints.find(c => c.runId === current.id)?.serial ?? current.sourceSerial;
@@ -93,13 +161,16 @@ export function RestoreDialog({ history, checkpoint, busy, onCancel, onConfirm }
     ['normal', 'Use normal retention'],
   ] as const;
   return (
-    <Dialog title={`Restore autosave #${checkpoint.serial}?`} confirm={`Restore #${checkpoint.serial}`}
-      {...{ busy, onCancel }} onConfirm={() => onConfirm({
+    <SaveRestoreDialog title={`Restore autosave #${checkpoint.serial}?`} confirm={`Restore #${checkpoint.serial}`}
+      {...{ busy, onCancel, running, saveNames }} onConfirm={preRestoreSaveName => onConfirm({
+        preRestoreSaveName,
         retain, expectedRunId: current.id, expectedLatest: history.checkpoints[0]?.serial ?? null,
         expectedKeep: history.keep, expectedEndpointHolds: endpoints.map(({ serial, holds }) => ({ serial, holds })),
-      })}>
-      <p>This restarts the server from #{checkpoint.serial} and begins a new run. Unsaved progress will be lost.</p>
-      <p>Leaving {from == null ? current.source : `autosave #${from}`} · Restoring #{checkpoint.serial}</p>
+      })} description={<>
+        <p>{running ? `This restarts the server from #${checkpoint.serial} and begins a new run.`
+          : `This starts a new run from #${checkpoint.serial}.`}</p>
+        <p>Leaving {from == null ? current.source : `autosave #${from}`} · Restoring #{checkpoint.serial}</p>
+      </>}>
       <fieldset disabled={busy}>
         <legend>Which autosaves should this restore retain?</legend>
         {options.map(([value, label]) => (
@@ -126,6 +197,6 @@ export function RestoreDialog({ history, checkpoint, busy, onCancel, onConfirm }
         </div>
       )}
       {from != null && !availableEndpoints.includes(from) && <p className="small muted">The ZIP for #{from} has expired.</p>}
-    </Dialog>
+    </SaveRestoreDialog>
   );
 }

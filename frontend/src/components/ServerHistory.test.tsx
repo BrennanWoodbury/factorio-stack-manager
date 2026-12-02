@@ -28,6 +28,7 @@ let selected: string;
 let archives: BackupInfo[];
 let origins: Record<string, 'uploaded' | 'manual'>;
 let running: boolean;
+let restoreError: { code: string; message: string; status?: number } | null;
 let selectedCheckpointSerial: number | null;
 let writes: { method: string; url: string; body?: unknown }[];
 
@@ -44,6 +45,7 @@ beforeEach(() => {
   origins = {};
   archives = [];
   running = false;
+  restoreError = null;
   selected = '_autosave1';
   selectedCheckpointSerial = 6;
   saveNames = ['world', '_autosave1', '_AutoSave1'];
@@ -54,6 +56,11 @@ beforeEach(() => {
       saveNames.push(file.name.replace(/\.zip$/, ''));
       writes.push({ method, url });
     } else if (method !== 'GET') writes.push({ method, url, ...(request.body && { body: JSON.parse(String(request.body)) }) });
+    if (method === 'POST' && url.endsWith('/restore') && restoreError) {
+      const error = restoreError;
+      restoreError = null;
+      return Response.json({ error }, { status: error.status ?? 400 });
+    }
     if (method === 'DELETE' && url.includes('/history/')) {
       const checkpoint = history.checkpoints.find(c => c.serial === 2)!;
       checkpoint.holds = checkpoint.holds.filter(id => id !== 3);
@@ -91,6 +98,26 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('server history', () => {
+  test('follows a restore event to its manual save in the library', async () => {
+    const name = 'before-rail-rebuild';
+    Object.assign(history.runs[0], { preRestoreSave: { name, available: true } });
+    origins[name] = 'manual';
+    saveNames.push(name);
+    openTab('history');
+    fireEvent.click(await screen.findByRole('link', { name }));
+    const row = (await screen.findByText(name)).closest('tr');
+    await waitFor(() => expect(document.activeElement).toBe(row));
+  });
+
+  test('a deleted capture stays in History without linking to a reused name', async () => {
+    const name = 'before-rail-rebuild';
+    Object.assign(history.runs[0], { preRestoreSave: { name, available: false } });
+    saveNames.push(name);
+    openTab('history');
+    expect(await screen.findByText(/before-rail-rebuild.*deleted/i)).toBeTruthy();
+    expect(screen.queryByRole('link', { name })).toBeNull();
+  });
+
   test('opens the current run, lists older runs and keeps expired checkpoints in the timeline', async () => {
     openTab('history');
     await screen.findByRole('heading', { name: 'Retained saves' });
@@ -116,6 +143,7 @@ describe('server history', () => {
     openTab('saves');
     fireEvent.click(await screen.findByRole('button', { name: 'Restore #2' }));
     const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.queryByRole('checkbox', { name: 'Save before restore' })).toBeNull();
     expect((dialog.getByRole('radio', { name: /endpoints/i }) as HTMLInputElement).checked).toBe(true);
     if (mode !== 'endpoints') fireEvent.click(dialog.getByRole('radio', { name: new RegExp(mode, 'i') }));
     if (mode === 'custom') {
@@ -187,12 +215,16 @@ describe('server history', () => {
     expect(backup.getByRole('link', { name: 'Download' }).getAttribute('href')).toBe('/api/servers/nauvis/backups/rail-world/download');
     expect(uploaded.getByRole('link', { name: 'Download' }).getAttribute('href')).toBe('/api/servers/nauvis/saves/rail-world/download');
     fireEvent.click(backup.getByRole('button', { name: 'Restore' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.queryByRole('checkbox', { name: 'Save before restore' })).toBeNull();
+    fireEvent.click(dialog.getByRole('button', { name: 'Restore' }));
     await waitFor(() => expect(writes[0]).toEqual({ method: 'POST', url: '/api/servers/nauvis/backups/rail-world/restore', body: { startNow: true } }));
     fireEvent.click(backup.getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(library.queryByText('Scheduled backup')).toBeNull());
     expect(uploaded.getByText('rail-world')).toBeTruthy();
     expect(writes[1]).toEqual({ method: 'DELETE', url: '/api/servers/nauvis/backups/rail-world' });
     fireEvent.click(uploaded.getByRole('button', { name: 'Restore' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Restore' }));
     await waitFor(() => expect(writes[2]?.url).toBe('/api/servers/nauvis/saves/rail-world/restore'));
     fireEvent.click(uploaded.getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(library.queryByText('rail-world')).toBeNull());
@@ -204,11 +236,115 @@ describe('server history', () => {
     archives = [{ name: 'auto', source: '_autosave1', kind: 'auto', sizeBytes: 12, createdAt: date(2) }];
     openTab('saves');
     const row = (await screen.findByText('Scheduled backup')).closest('tr')!;
-    const confirm = vi.fn().mockReturnValue(false);
-    vi.stubGlobal('confirm', confirm);
     fireEvent.click(within(row).getByRole('button', { name: 'Restore' }));
-    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/restart.*unsaved/i));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText(/restarts the server/i)).toBeTruthy();
+    expect(dialog.getByText(/unsaved progress/i)).toBeTruthy();
+    fireEvent.click(dialog.getByRole('checkbox', { name: 'Save before restore' }));
+    expect(dialog.queryByText(/unsaved progress/i)).toBeNull();
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(within(row).getByRole('button', { name: 'Restore' }));
+    expect((within(screen.getByRole('dialog')).getByRole('checkbox', { name: 'Save before restore' }) as HTMLInputElement).checked).toBe(false);
     expect(writes).toEqual([]);
+  });
+
+  test.each(['saves', 'history'])('captures under an edited name while restoring an autosave in %s', async tab => {
+    running = true;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-01T08:09:10Z'));
+    try {
+      saveNames.push('pre-restore-2026-12-01-08-09-10', 'pre-restore-2026-12-01-08-09-10-1');
+      openTab(tab);
+      fireEvent.click(await screen.findByRole('button', { name: 'Restore #2' }));
+      const dialog = within(screen.getByRole('dialog'));
+      const checkbox = dialog.getByRole('checkbox', { name: 'Save before restore' }) as HTMLInputElement;
+      expect(checkbox.checked).toBe(false);
+      expect(dialog.queryByRole('textbox', { name: 'Save name' })).toBeNull();
+      fireEvent.click(checkbox);
+      const name = dialog.getByRole('textbox', { name: 'Save name' }) as HTMLInputElement;
+      expect(name.value).toBe('pre-restore-2026-12-01-08-09-10-2');
+      const restore = dialog.getByRole('button', { name: 'Restore #2' }) as HTMLButtonElement;
+      for (const value of [' ', '_autosave7.zip', 'bad/name', 'two.zip.zip', '.', 'x'.repeat(101), 'world.zip']) {
+        fireEvent.change(name, { target: { value } });
+        expect(name.getAttribute('aria-invalid')).toBe('true');
+        expect(dialog.getByRole('alert').textContent).toBeTruthy();
+        expect(restore.disabled).toBe(true);
+      }
+      fireEvent.change(name, { target: { value: 'before trains.zip' } });
+      fireEvent.click(dialog.getByRole('radio', { name: /normal retention/i }));
+      restoreError = { code: 'PRE_RESTORE_SAVE_NAME', message: 'A save named "before trains" already exists' };
+      fireEvent.click(restore);
+      expect(await dialog.findByRole('alert')).toHaveProperty('textContent', 'A save named "before trains" already exists');
+      expect(name.getAttribute('aria-invalid')).toBe('true');
+      fireEvent.change(name, { target: { value: 'fresh copy' } });
+      fireEvent.click(restore);
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(writes.map(w => w.body)).toEqual([
+        expect.objectContaining({ preRestoreSaveName: 'before trains', retain: [] }),
+        expect.objectContaining({ preRestoreSaveName: 'fresh copy', retain: [] }),
+      ]);
+    } finally { vi.useRealTimers(); }
+  });
+
+  test.each(['archive', 'named'])('supports capture for an immediate %s restore', async kind => {
+    running = true;
+    archives = [{ name: 'old', source: 'morning', kind: 'manual', sizeBytes: 12, createdAt: date(2) }];
+    saveNames.push('trains');
+    openTab('saves');
+    const row = (await screen.findByText(kind === 'archive' ? 'morning' : 'trains')).closest('tr')!;
+    fireEvent.click(within(row).getByRole('button', { name: 'Restore' }));
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.click(dialog.getByRole('checkbox', { name: 'Save before restore' }));
+    const name = dialog.getByRole('textbox', { name: 'Save name' });
+    fireEvent.change(name, { target: { value: 'my factory' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Restore' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(writes).toEqual([{ method: 'POST', url: '/api/servers/nauvis/' + (kind === 'archive' ? 'backups/old' : 'saves/trains') + '/restore',
+      body: kind === 'archive' ? { startNow: true, preRestoreSaveName: 'my factory' } : { preRestoreSaveName: 'my factory' } }]);
+  });
+
+  test('closes a library restore confirmation when the replacement server is already starting', async () => {
+    running = true;
+    saveNames.push('trains');
+    openTab('saves');
+    const row = (await screen.findByText('trains')).closest('tr')!;
+    fireEvent.click(within(row).getByRole('button', { name: 'Restore' }));
+    restoreError = { code: 'RESTORE_PENDING', status: 409, message: 'Factorio is still loading the restored world.' };
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Restore' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  test('a stopped server cannot silently retry a restore without the requested capture', async () => {
+    running = true;
+    openTab('saves');
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore #2' }));
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.click(dialog.getByRole('checkbox', { name: 'Save before restore' }));
+    running = false;
+    restoreError = { code: 'SERVER_STOPPED', status: 409, message: 'The game has stopped.' };
+    fireEvent.click(dialog.getByRole('button', { name: 'Restore #2' }));
+    await waitFor(() => expect(dialog.queryByRole('checkbox', { name: 'Save before restore' })).toBeNull());
+    expect((dialog.getByRole('button', { name: 'Restore #2' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(dialog.getByText(/review the restore again/i)).toBeTruthy();
+    expect(writes).toHaveLength(1);
+  });
+
+  test('unchecking after a capture failure retries without saving', async () => {
+    running = true;
+    openTab('saves');
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore #2' }));
+    const dialog = within(screen.getByRole('dialog'));
+    const checkbox = dialog.getByRole('checkbox', { name: 'Save before restore' });
+    fireEvent.click(checkbox);
+    restoreError = { code: 'RCON_ERROR', message: 'RCON disconnected' };
+    fireEvent.click(dialog.getByRole('button', { name: 'Restore #2' }));
+    expect(await dialog.findByText('RCON disconnected')).toBeTruthy();
+    fireEvent.click(checkbox);
+    expect(dialog.queryByRole('textbox', { name: 'Save name' })).toBeNull();
+    fireEvent.click(dialog.getByRole('button', { name: 'Restore #2' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(writes[0].body).toHaveProperty('preRestoreSaveName');
+    expect(writes[1].body).not.toHaveProperty('preRestoreSaveName');
   });
 
   test('Back up now captures a distinct named manual save without changing the startup target', async () => {

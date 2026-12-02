@@ -511,3 +511,110 @@ test('uploading over the current file never passes unplayed bytes off as saved p
   await manager.captureSave(id, 'after-stop');
   assert.equal(serverFiles.readSave(id, 'after-stop').toString(), 'later shutdown');
 });
+
+function liveWorld() {
+  const zip = new AdmZip();
+  zip.addFile('world/level.dat0', Buffer.from('current progress'));
+  const bytes = zip.toBuffer();
+  const rcon = { send: async (row: { id: string }, command: string) => {
+    const match = /^\/save (fsm-capture-[^/]+\/world)$/.exec(command);
+    assert.ok(match);
+    fs.writeFileSync(path.join(serverFiles.savesDir(row.id), match[1] + '.zip'), bytes);
+    return 'Saving map to ' + match[1];
+  } };
+  return { rcon, bytes };
+}
+
+for (const target of ['named save', 'checkpoint', 'backup']) {
+  test(`an immediate ${target} restore publishes the requested live copy before shutdown`, async () => {
+    const { rcon, bytes } = liveWorld();
+    const captureName = 'Before expansion';
+    const checkPublished = async (id: string) => {
+      assert.deepEqual(serverFiles.readSave(id, captureName), bytes);
+    };
+    const { db, repo, manager } = harness(undefined, true, { stop: checkPublished, remove: checkPublished }, rcon);
+    const id = await activeServer(repo, manager);
+    if (target === 'named save') {
+      await manager.restoreFromSave(id, 'my-world', captureName);
+    } else if (target === 'checkpoint') {
+      serverFiles.writeSave(id, '_autosave1', Buffer.from('checkpoint'));
+      const { runs, checkpoints } = manager.history(id);
+      const serial = checkpoints[0].serial;
+      await manager.restoreCheckpoint(id, serial, { expectedRunId: runs[0].id, expectedLatest: serial, retain: [serial] }, captureName);
+      assert.deepEqual(manager.history(id).checkpoints[0].holds, [manager.history(id).runs[0].id]);
+    } else {
+      const backup = serverFiles.backupSave(id, 'my-world', 'auto');
+      await manager.restoreBackup(id, backup, true, captureName);
+    }
+    assert.equal(manager.listSaves(id).saves.find(save => save.name === captureName)?.origin, 'manual');
+    assert.deepEqual(manager.history(id).runs[0].preRestoreSave, { name: captureName, available: true });
+    db.close();
+  });
+}
+
+test('invalid or duplicate capture names and an RCON failure leave the outgoing world running', async () => {
+  const { repo, manager, events } = harness(undefined, true, {}, { send: async () => { throw new Error('RCON disconnected'); } });
+  const id = await activeServer(repo, manager);
+  repo.setStatus(id, 'running', 'fake-container-id');
+  for (const name of ['my-world', 'bad/name', '_autosave10', 'a'.repeat(101)]) {
+    await assert.rejects(() => manager.restoreFromSave(id, 'my-world', name), { code: 'PRE_RESTORE_SAVE_NAME' });
+  }
+  await assert.rejects(() => manager.restoreFromSave(id, 'my-world', 'capture'), /RCON disconnected/);
+  assert.deepEqual(events, []);
+  assert.equal(manager.get(id).status, 'running');
+  assert.equal(manager.history(id).runs.length, 1);
+  assert.deepEqual(serverFiles.listSaves(id).map(s => s.name), ['my-world']);
+});
+
+test('an invalid target does not trigger a capture and a later load failure preserves the requested copy', async () => {
+  const { rcon, bytes } = liveWorld();
+  let running = true;
+  const { repo, manager } = harness('Error loading level', true, {
+    status: async () => ({ running, exists: true, containerId: 'fake-container-id' }),
+    remove: async () => { running = false; },
+  }, rcon);
+  const id = await activeServer(repo, manager);
+  await assert.rejects(() => manager.restoreFromSave(id, 'absent', 'before'), /missing/);
+  assert.equal(serverFiles.saveExists(id, 'before'), false);
+  await assert.rejects(() => manager.restoreFromSave(id, 'my-world', 'before'), /before hosting/);
+  assert.deepEqual(serverFiles.readSave(id, 'before'), bytes);
+  assert.equal(manager.listSaves(id).saves.find(save => save.name === 'before')?.origin, 'manual');
+  assert.equal(manager.history(id).runs.length, 1);
+});
+
+test('a server that stopped after review cannot substitute an offline save for a requested live capture', async () => {
+  const { repo, manager, events } = harness();
+  const id = await activeServer(repo, manager);
+  repo.setStatus(id, 'running', 'fake-container-id');
+  await assert.rejects(() => manager.restoreFromSave(id, 'my-world', 'before'), /running/);
+  assert.deepEqual(events, []);
+  assert.equal(serverFiles.saveExists(id, 'before'), false);
+});
+
+test('a recovered restore links to the capture made before the manager lost contact', async () => {
+  const { rcon } = liveWorld();
+  let reportHosting = false;
+  const { repo, manager } = harness(undefined, true, {
+    logs: async () => {
+      if (!reportHosting) throw new Error('Docker connection interrupted');
+      return 'Hosting game';
+    },
+  }, rcon);
+  const id = await activeServer(repo, manager);
+  await assert.rejects(() => manager.restoreFromSave(id, 'my-world', 'before'), /connection interrupted/);
+  reportHosting = true;
+  await manager.recoverHistoryBoots();
+  assert.deepEqual(manager.history(id).runs[0].preRestoreSave, { name: 'before', available: true });
+});
+
+test('capturing under a former working filename gives the new manual save normal retention', async () => {
+  const { rcon, bytes } = liveWorld();
+  const { db, repo, manager } = harness(undefined, true, {}, rcon);
+  const id = await activeServer(repo, manager);
+  // A previous working file was removed externally before its cleanup finished.
+  db.prepare('INSERT INTO history_working_saves (server_id, save_name) VALUES (?, ?)').run(id, 'former working name');
+  await manager.restoreFromSave(id, 'my-world', 'former working name');
+  assert.deepEqual(serverFiles.readSave(id, 'former working name'), bytes);
+  assert.equal(manager.listSaves(id).saves.find(s => s.name === 'former working name')?.working, false);
+  db.close();
+});

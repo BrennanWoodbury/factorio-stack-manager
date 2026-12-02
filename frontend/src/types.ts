@@ -159,6 +159,7 @@ export interface FactorioImageInfo {
 }
 
 export interface HistoryRun {
+  preRestoreSave?: { name: string; available: boolean };
   id: number;
   startedAt: string;
   source: string;
@@ -175,6 +176,7 @@ export interface Checkpoint {
 }
 
 export interface CheckpointRestore {
+  preRestoreSaveName?: string;
   retain: number[];
   expectedRunId: number;
   expectedLatest: number | null;

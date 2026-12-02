@@ -6,6 +6,8 @@ When restoring a save on a running server, show an unchecked **Save before resto
 
 Start each confirmation unchecked. For a stopped server, omit the checkbox. The existing autosave retention choices apply independently.
 
+Checking the box reveals an editable **Save name** field. Prefill it with `pre-restore-YYYY-MM-DD-HH-MM-SS`, using the same UTC timestamp format as **Back up now**. Suggest an available name, adding a numeric suffix if necessary. The user can accept the suggestion or type a name of their own. Apply the manual save naming rules. If the name is invalid or already taken, show the error by the field and let the user edit it before the restore proceeds. Unchecking the box hides the field and skips capture.
+
 ## Capture and restore
 
 When checked, capture the live world using the same mechanism as **Back up now**. Verify and publish the copy before stopping the running game to restore the selected save. If the capture fails, keep the game running and explain the failure. If the capture succeeds and the restore later fails, keep the copy available in the library.
@@ -18,4 +20,4 @@ We considered keeping only the last pre-restore copy per server. After several r
 
 ## Finding a copy
 
-Give the save a label such as **Before restoring autosave #10** and show its capture time. Use a unique identity for each copy, even when two captures have the same display label. Provide the existing **Download**, **Restore**, and **Delete** actions. Link to the capture from its restore event in History. After deletion, the event can still show that a capture was made and deleted.
+Show the chosen name and capture time in the Save library. Provide the existing **Download**, **Restore**, and **Delete** actions. Link to the capture by its identity from its restore event in History, so a custom name still leads to the right copy. After deletion, the event can still show that a capture was made and deleted.

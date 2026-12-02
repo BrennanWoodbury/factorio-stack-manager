@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import type { BackupInfo, Checkpoint, HistoryRun, SaveList, Server, ServerHistory } from '../types';
+import { manualSaveNames } from '../manualSaveName';
 import { toastError, toastSuccess } from '../ui';
 import { CurrentWorld } from './CurrentWorld';
 import { SaveLibrary } from './SaveLibrary';
@@ -63,6 +64,9 @@ function RunDetails({ serverId, run, current, checkpoints, retained, onRestore }
         {run.source !== 'Original run' && <p className="small">
           Retained by this restore · {retained.length ? retained.map(c => '#' + c.serial).join(', ') : 'None'}
         </p>}
+        {run.preRestoreSave && <p className="small">Saved before restore · {run.preRestoreSave.available
+          ? <Link to={`?tab=saves&restoreRun=${run.id}`}>{run.preRestoreSave.name}</Link>
+          : <span className="muted">{run.preRestoreSave.name} (deleted)</span>}</p>}
         {checkpoints.length > 0 && <CheckpointList serverId={serverId} checkpoints={checkpoints} onRestore={onRestore} />}
       </>}
     </Collapsible>
@@ -71,10 +75,11 @@ function RunDetails({ serverId, run, current, checkpoints, retained, onRestore }
 
 type Choice = { review: ServerHistory; checkpoint: Checkpoint; releaseRunId?: number };
 
-export function ServerHistoryPanel({ server, view, stopped, onChanged }: {
+export function ServerHistoryPanel({ server, view, stopped, running, onChanged }: {
   server: Server;
   view: 'saves' | 'history';
   stopped: boolean;
+  running: boolean;
   onChanged: () => void;
 }) {
   const [history, setHistory] = useState<ServerHistory | null>(null);
@@ -88,12 +93,15 @@ export function ServerHistoryPanel({ server, view, stopped, onChanged }: {
   const [catalogError, setCatalogError] = useState('');
   const [managed, setManaged] = useState<number | null>(null);
   const version = useRef(0);
+  const [searchParams] = useSearchParams();
+  const linkedRun = searchParams.get('restoreRun');
+  const linkedSave = linkedRun && history?.runs.find(run => String(run.id) === linkedRun)?.preRestoreSave;
   const load = useCallback(async () => {
     const request = ++version.current;
     setLoading(true);
     const [timeline, files, archives] = await Promise.allSettled([
       api.getHistory(server.id),
-      view === 'saves' ? api.listSaves(server.id) : Promise.resolve(null),
+      view === 'saves' || running ? api.listSaves(server.id) : Promise.resolve(null),
       view === 'saves' ? api.listBackups(server.id) : Promise.resolve(null),
     ]);
     if (version.current !== request) return;
@@ -110,7 +118,7 @@ export function ServerHistoryPanel({ server, view, stopped, onChanged }: {
       setBackupError('');
     } else setBackupError((archives.reason as Error).message);
     setLoading(false);
-  }, [server.id, view]);
+  }, [server.id, view, running]);
 
   useEffect(() => {
     void load();
@@ -135,6 +143,11 @@ export function ServerHistoryPanel({ server, view, stopped, onChanged }: {
       cancel();
       if (restored) { onChanged(); await load(); }
     } catch (err) {
+      if (restored) {
+        onChanged();
+        void load();
+        throw err;
+      }
       toastError((err as Error).message);
       if (err instanceof ApiError && (err.status === 409 || err.status === 404)) {
         cancel();
@@ -183,7 +196,9 @@ export function ServerHistoryPanel({ server, view, stopped, onChanged }: {
             ? `View ${held.length} retained save${held.length === 1 ? '' : 's'}` : 'View retained saves'}</Link>
         </section>
         {backupError && <p role="alert">Could not load backups. {backupError}</p>}
-        {catalog && <SaveLibrary server={server} catalog={catalog} backups={backups} stopped={stopped}
+        {linkedSave && !loading && !linkedSave.available && <p role="status">The pre-restore save “{linkedSave.name}” has been deleted.</p>}
+        {catalog && <SaveLibrary server={server} catalog={catalog} backups={backups} stopped={stopped} running={running}
+          focusSaveName={linkedSave && !loading && linkedSave.available ? linkedSave.name : undefined}
           showRawSlots={!!history && !error && history.checkpoints.length === 0}
           onChanged={() => { onChanged(); void load(); }} />}
       </>
@@ -245,7 +260,8 @@ export function ServerHistoryPanel({ server, view, stopped, onChanged }: {
             }), `Released hold on #${choice.checkpoint.serial} for run ${choice.releaseRunId}`,
           )} />
       : <RestoreDialog history={choice.review} checkpoint={choice.checkpoint}
-          busy={busy} onCancel={cancel} onConfirm={selection => void apply(
+          running={running} saveNames={manualSaveNames(catalog, server.saveName)}
+          busy={busy} onCancel={cancel} onConfirm={selection => apply(
             () => api.restoreCheckpoint(server.id, choice.checkpoint.serial, selection),
             `Restored autosave #${choice.checkpoint.serial}`, true,
           )} />)}
