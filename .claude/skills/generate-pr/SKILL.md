@@ -44,8 +44,6 @@ steps, upgrade instructions, or checklist ticks that the diff doesn't support.
        the behavior, don't assume.
      - `.version` unchanged, or MAJOR bumped exactly once for a breaking change. Flag a missing
        required MAJOR bump and leave this item unchecked.
-     - `CHANGELOG.md` — check whether `[Unreleased]` got an entry; this is optional per
-       the file's own header, so leave unchecked with a note if skipped intentionally.
      - `README.md` / Unraid template — only if a documented contract changed.
      - `UPGRADING.md` — verify that manual upgrade or rollback steps from **What changed**
        are documented here. Mark the checklist item N/A if neither requires action.

@@ -1,15 +1,14 @@
 # Changelog
 
-Optional curated history for notable changes. GitHub generates release notes from the
-pull requests merged between tags, and the Unraid template links to those releases, so
-this file is not a publication prerequisite.
+See [GitHub Releases](https://github.com/BrennanWoodbury/factorio-stack-manager/releases)
+for the full changelog, including the latest release. Selected release highlights appear below.
 
 Versioning is [semantic](https://semver.org/): the **major** covers anything a user has
 to act on — a renamed environment variable, a changed data-dir layout, a template field
 they must re-enter, or a migration that can't be undone. Those get a documented upgrade
 path in the release notes and are never shipped in a minor or patch.
 
-## [Unreleased]
+## [2.1.0] - 2026-12-02
 
 ### Added
 
@@ -27,12 +26,16 @@ path in the release notes and are never shipped in a minor or patch.
 - **Restore** replaces **Load next**. Restoring starts a stopped server or restarts
   a running one with the chosen save.
 
+## [2.0.15] - 2026-11-29
+
 ### Fixed
 
 - **Load from save** reads the header of the world as last saved (`level.dat0`)
   instead of the map-creation snapshot (`level-init.dat`), so mods added or removed
   after the map was created, and the current Factorio version, are no longer reported
   wrong.
+
+## [1.0.1] - 2026-07-25
 
 ### Release process
 
@@ -87,5 +90,7 @@ here on, `latest` only moves when a version is tagged.
   rolling back across the additive ones — nearly all of them — just works. The manager
   refuses to start only when a release made a genuinely one-way change.
 
-[Unreleased]: https://github.com/BrennanWoodbury/factorio-stack-manager/compare/v1.0.0...HEAD
+[2.1.0]: https://github.com/BrennanWoodbury/factorio-stack-manager/releases/tag/v2.1.0
+[2.0.15]: https://github.com/BrennanWoodbury/factorio-stack-manager/releases/tag/v2.0.15
+[1.0.1]: https://github.com/BrennanWoodbury/factorio-stack-manager/releases/tag/v1.0.1
 [1.0.0]: https://github.com/BrennanWoodbury/factorio-stack-manager/releases/tag/v1.0.0
