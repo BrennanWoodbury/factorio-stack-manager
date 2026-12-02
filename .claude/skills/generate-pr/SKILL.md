@@ -5,7 +5,7 @@ description: Compose and open a pull request for the current branch, filling in 
 
 Use this skill when the user asks to open, create, or generate a PR for the current
 branch. It produces a PR body grounded in the real diff — never invent verification
-steps, release-impact reasoning, or checklist ticks that the diff doesn't support.
+steps, upgrade instructions, or checklist ticks that the diff doesn't support.
 
 ## Steps
 
@@ -26,13 +26,11 @@ steps, release-impact reasoning, or checklist ticks that the diff doesn't suppor
 
 3. **Fill in `.github/pull_request_template.md`** section by section, grounded in what
    you actually read in step 2:
-   - **What changed** — lead with the user/developer-visible outcome.
-   - **Release impact** — CI calculates Patch/Minor/Major from migrations and runtime
-     changes, so don't guess that classification. Your job is the **Reasoning**: state
-     whether any user-facing contract changed (env vars, Unraid Config targets, data
-     paths, port defaults, migrations) and whether a manual MAJOR bump is warranted. If
-     `.version`'s `MAJOR` wasn't touched but the diff has a breaking contract change,
-     flag that mismatch explicitly rather than filling the box in either direction.
+   - **What changed** — lead with the user/developer-visible outcome. Describe any
+     action operators must take to upgrade or roll back, including changes to
+     environment variables, Unraid Config targets, data paths, or port defaults.
+     Omit the release class and predicted version from the PR body. CI checks the
+     release policy and the release workflow calculates the version after merge.
    - **Why do? / What do?** — the problem/constraint and the approach taken, from the
      actual commits.
    - **Database** — check whether `backend/src/db/migrations.ts` changed. If so, find
@@ -44,11 +42,13 @@ steps, release-impact reasoning, or checklist ticks that the diff doesn't suppor
    - **Readiness checklist** — check each box only if the diff supports it:
      - Tests cover the changed behavior — verify test files actually changed alongside
        the behavior, don't assume.
-     - `.version` unchanged, or MAJOR bumped exactly once for a breaking change.
+     - `.version` unchanged, or MAJOR bumped exactly once for a breaking change. Flag a missing
+       required MAJOR bump and leave this item unchecked.
      - `CHANGELOG.md` — check whether `[Unreleased]` got an entry; this is optional per
        the file's own header, so leave unchecked with a note if skipped intentionally.
      - `README.md` / Unraid template — only if a documented contract changed.
-     - `UPGRADING.md` — only if there's a manual upgrade step.
+     - `UPGRADING.md` — verify that manual upgrade or rollback steps from **What changed**
+       are documented here. Mark the checklist item N/A if neither requires action.
      Leave unaddressed items unchecked with a short inline note explaining why, instead
      of ticking them to look complete.
 
@@ -58,7 +58,7 @@ steps, release-impact reasoning, or checklist ticks that the diff doesn't suppor
 
 5. **Preview before submitting** — show the composed title and full body to the user
    and wait for their go-ahead or edits before calling `gh pr create`. Don't skip this;
-   it's the one point to catch a wrong release-impact call or a missing checklist note
+   it's the one point to catch a missing upgrade or rollback instruction or a missing checklist note
    before it's posted publicly.
 
 6. **Push and create**
