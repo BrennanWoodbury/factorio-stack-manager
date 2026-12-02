@@ -97,7 +97,7 @@ export class ServersRepo {
         "SELECT id FROM servers WHERE lifecycle = 'draft' AND expires_at IS NOT NULL AND expires_at < ?",
       )
       .all(nowIso);
-    for (const { id } of rows) this.db.prepare('DELETE FROM servers WHERE id = ?').run(id);
+    for (const { id } of rows) this.delete(id);
     return rows.map((r) => r.id);
   }
 
@@ -190,6 +190,9 @@ export class ServersRepo {
 
   delete(id: string): void {
     // port_allocations and dns_records cascade via FK ON DELETE CASCADE.
-    this.db.prepare('DELETE FROM servers WHERE id = ?').run(id);
+    this.db.transaction(() => {
+      this.db.prepare('DELETE FROM kv WHERE key IN (?, ?, ?)').run('save-origins:' + id, 'active-save:' + id, 'replaced-active:' + id);
+      this.db.prepare('DELETE FROM servers WHERE id = ?').run(id);
+    })();
   }
 }

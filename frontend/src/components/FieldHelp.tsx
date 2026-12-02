@@ -4,9 +4,8 @@ import { createPortal } from 'react-dom';
 
 const descriptions = {
   'Auto-restart on settings change': 'If a running server needs a restart to apply a change, the manager restarts it automatically. Players will briefly disconnect.',
-  'Automatic backups': 'The manager makes scheduled copies of the server’s latest save. You can restore these from Backups.',
-  'Automatic backups to keep': 'After each automatic backup, the manager deletes the oldest automatic backups over this limit.',
-  'Manual backups to keep': 'After each manual backup, the manager deletes the oldest manual backups over this limit.',
+  'Scheduled backups': 'The manager makes scheduled copies of the server’s world. You can restore them from the Save library.',
+  'Scheduled backups to keep': 'After each scheduled backup, the manager deletes the oldest scheduled backups over this limit.',
   'List in public server browser': 'Players can find this server in Factorio’s public game list. Public listing uses the account under Manager config.',
   'Advertise on LAN': 'Players on the same local network can find this server in Factorio’s LAN browser.',
   'Require factorio.com verification': 'Players must sign in with a valid Factorio.com account to join.',

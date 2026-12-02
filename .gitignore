@@ -8,3 +8,7 @@ backend/data/
 .env
 *.local
 tsconfig.tsbuildinfo
+
+# Local Superpowers plans, specs, and session files
+superpowers/
+.superpowers/

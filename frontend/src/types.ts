@@ -158,10 +158,50 @@ export interface FactorioImageInfo {
   modeIssues?: Record<string, string>;
 }
 
+export interface HistoryRun {
+  preRestoreSave?: { name: string; available: boolean };
+  id: number;
+  startedAt: string;
+  source: string;
+  sourceSerial: number | null;
+  previousSerial: number | null;
+}
+
+export interface Checkpoint {
+  serial: number;
+  runId: number;
+  createdAt: string;
+  available: boolean;
+  holds: number[];
+}
+
+export interface CheckpointRestore {
+  preRestoreSaveName?: string;
+  retain: number[];
+  expectedRunId: number;
+  expectedLatest: number | null;
+  expectedKeep: number;
+  expectedEndpointHolds: { serial: number; holds: number[] }[];
+}
+
+export interface ServerHistory {
+  keep: number;
+  runs: HistoryRun[];
+  checkpoints: Checkpoint[];
+}
+
 export interface SaveInfo {
+  working?: boolean;
+  origin?: 'uploaded' | 'manual' | null;
   name: string;
   sizeBytes: number;
   modifiedAt: string;
+}
+
+export interface SaveList {
+  selected: string;
+  selectedCheckpointSerial: number | null;
+  saves: SaveInfo[];
 }
 
 export interface ModEntry {

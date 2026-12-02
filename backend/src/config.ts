@@ -45,6 +45,7 @@ export const config = {
   /** Build identity, stamped into the image by CI from the release tag. */
   appVersion: existsSync(imageVersionFile) ? readFileSync(imageVersionFile, 'utf8').trim() : opt('APP_VERSION', 'dev'),
   port: intOpt('PORT', 8080),
+  listenHost: process.env.LISTEN_HOST || undefined,
   dataDir: path.resolve(opt('DATA_DIR', path.resolve(process.cwd(), '../data'))),
   dbPath: opt('DB_PATH', path.resolve(opt('DATA_DIR', path.resolve(process.cwd(), '../data')), 'manager.db')),
 

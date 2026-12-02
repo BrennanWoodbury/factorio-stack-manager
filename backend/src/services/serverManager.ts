@@ -1,3 +1,6 @@
+import { withLiveSave } from './liveCapture.js';
+import { knownSaveOrigins, recordSaveOrigin, saveRevision, type SaveReference } from './saveOrigins.js';
+import fs from 'node:fs';
 import { randomUUID, randomBytes } from 'node:crypto';
 import type { AppConfig } from '../config.js';
 import { kvGet, kvSet, type DB } from '../db/index.js';
@@ -9,6 +12,7 @@ import { DnsService } from './dnsService.js';
 import { serverDnsEnabled } from './dnsSettings.js';
 import { RconService } from './rconService.js';
 import { serverFiles, sanitizeName, type ModEntry } from './serverFiles.js';
+import { SaveHistory } from './saveHistory.js';
 import { getFactorioAccount } from './factorioAccount.js';
 import {
   readSaveHeader,
@@ -33,7 +37,7 @@ import {
   resetServerSetting,
   type CascadeDef,
 } from './globalDefaults.js';
-import { DockerError, DuplicateSubdomainError, NotFoundError, ValidationError } from '../lib/errors.js';
+import { AppError, DockerError, DuplicateSubdomainError, NotFoundError, ValidationError } from '../lib/errors.js';
 import { getLogger } from '../lib/logger.js';
 
 const draftLog = getLogger('draft');
@@ -41,6 +45,18 @@ const finalizeLog = getLogger('finalize');
 const managerLog = getLogger('manager');
 const backupLog = getLogger('backup');
 const startupLog = getLogger('startup');
+const hostingPatterns = [/Hosting game/i, /changing state from\(CreatingGame\) to\(InGame\)/i];
+
+function persistentSaveName(requested: string): string {
+  const name = sanitizeName(requested);
+  if (sanitizeName(name) !== name || name === '.') {
+    throw new ValidationError('Choose a save name with at most one .zip extension and no trailing spaces.');
+  }
+  if (/^_autosave\d+$/.test(name)) {
+    throw new ValidationError('Rename the file to keep it outside Factorio’s rotating autosave slots.');
+  }
+  return name;
+}
 
 /** Extract the payload our decode/encode scenarios log between FTM_BEGIN…FTM_END. */
 function extractMarker(logs: string): string | undefined {
@@ -82,7 +98,6 @@ export interface UpdateServerInput {
   subdomain?: string;
   maxPlayers?: number;
   description?: string;
-  saveName?: string;
   generateNewSave?: boolean;
   factorioTag?: string;
   autoRestart?: boolean;
@@ -92,6 +107,29 @@ export interface UpdateServerInput {
   backupIntervalMinutes?: number;
   backupKeep?: number;
   backupKeepManual?: number;
+}
+
+class RestoreLoadFailed extends DockerError {}
+
+interface RestoreSelection {
+  retain: number[];
+  expectedRunId: number;
+  expectedLatest: number | null;
+  expectedKeep?: number;
+  expectedEndpointHolds?: { serial: number; holds: number[] }[];
+}
+
+function sameHolds(actual: number[], expected: number[]): boolean {
+  return actual.length === expected.length && actual.every(owner => expected.includes(owner));
+}
+
+interface RestoreTarget {
+  saveName: string;
+  source: string;
+  sourceSerial: number | null;
+  selection?: RestoreSelection;
+  preRestoreSave?: SaveReference;
+  continueRun?: boolean;
 }
 
 const SUBDOMAIN_RE = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -125,6 +163,10 @@ export class ServerManager {
   /** Bundled-mod graph per Factorio image, read from the image and cached. */
   readonly imageProfiles: ImageProfileService;
 
+  private readonly saveHistory: SaveHistory;
+  private readonly lifecycleBusy = new Set<string>();
+  private historyScanActive = false;
+
   constructor(
     private readonly db: DB,
     private readonly repo: ServersRepo,
@@ -137,6 +179,7 @@ export class ServerManager {
     imageProfiles: ImageProfileService,
   ) {
     this.imageProfiles = imageProfiles;
+    this.saveHistory = new SaveHistory(db);
   }
 
   /**
@@ -492,6 +535,7 @@ export class ServerManager {
     const name = sanitizeName(filename.replace(/\.zip$/i, '')) || 'save';
     serverFiles.ensureDirs(id);
     serverFiles.writeSave(id, name, buffer);
+    recordSaveOrigin(this.db, id, name, 'uploaded');
     this.repo.update(id, { save_name: name, generate_new_save: 0 } as never);
 
     // Read what the save needs straight out of its header, so the wizard can show
@@ -644,12 +688,14 @@ export class ServerManager {
           errors: errs.length ? errs : [`Map generation failed (exit ${gen.exitCode ?? '?'}).`],
         };
       }
+      // This is an original world. Its display classification must never enroll it in restore-copy cleanup.
+      recordSaveOrigin(this.db, id, saveName, 'generated');
     }
 
     // 2) Boot the save — catches hosting/runtime failures.
     emit.status?.('Booting server to test…');
     const bootArgs = ['--start-server', savePath, '--server-settings', probeSettings, '--mod-directory', '/factorio/mods'];
-    const readyPatterns = [/Hosting game/i, /Starting RCON/i, /changing state from\(CreatingGame\) to\(InGame\)/i];
+    const readyPatterns = [...hostingPatterns, /Starting RCON/i];
     const boot = await this.docker.runProbe(row, serverFiles.hostDir(id), bootArgs, { readyPatterns, onLine });
     if (!boot.matched) {
       if (boot.timedOut)
@@ -772,6 +818,7 @@ export class ServerManager {
   }
 
   async update(id: string, input: UpdateServerInput): Promise<ServerRow> {
+    this.requireIdle(id);
     const current = this.get(id);
     const fields: Record<string, string | number> = {};
     // Track whether anything that only takes effect at (re)start actually changed,
@@ -788,10 +835,6 @@ export class ServerManager {
       set('description', input.description.trim(), true);
     if (input.maxPlayers !== undefined && input.maxPlayers !== current.max_players)
       set('max_players', input.maxPlayers, true);
-    if (input.saveName !== undefined) {
-      const save = input.saveName.trim() || 'default';
-      if (save !== current.save_name) set('save_name', save, true);
-    }
     if (input.generateNewSave !== undefined) {
       const gen = input.generateNewSave ? 1 : 0;
       if (gen !== current.generate_new_save) set('generate_new_save', gen, true);
@@ -842,7 +885,12 @@ export class ServerManager {
       subdomainChanged = true;
     }
 
-    this.repo.update(id, fields as never);
+    this.db.transaction(() => {
+      if ('generate_new_save' in fields && kvGet(this.db, 'active-save:' + id) === undefined) {
+        kvSet(this.db, 'active-save:' + id, this.activeSaveName(current) ?? '');
+      }
+      this.repo.update(id, fields as never);
+    })();
     const updated = this.get(id);
 
     // A subdomain change must update the SRV record name, and flipping the DNS
@@ -1089,8 +1137,299 @@ export class ServerManager {
     return this.sanitizeNames([...this.getGlobalAdminlist(), ...this.getServerAdminlist(id)]);
   }
 
-  async start(id: string): Promise<void> {
+  private historyKeep(id: string): number {
+    const slots = this.getSettings(id).settings.autosave_slots;
+    return typeof slots === 'number' && Number.isSafeInteger(slots) && slots >= 0 ? slots : 5;
+  }
+
+  private requireIdle(id: string): void {
+    if (this.lifecycleBusy.has(id) ||
+        this.db.prepare('SELECT 1 FROM history_boot_intents WHERE server_id = ?').get(id)) {
+      throw new AppError('A server operation is in progress. Try again once it finishes.', 409, 'SERVER_BUSY');
+    }
+  }
+
+  private async withLifecycle<T>(id: string, action: () => Promise<T>): Promise<T> {
+    this.requireIdle(id);
+    this.lifecycleBusy.add(id);
+    try {
+      return await action();
+    } finally {
+      this.lifecycleBusy.delete(id);
+    }
+  }
+
+  history(id: string) {
+    this.requireIdle(id);
+    return this.saveHistory.view(id, this.historyKeep(id));
+  }
+
+  checkpointDownload(id: string, serial: number): string {
+    this.requireIdle(id);
+    this.saveHistory.sync(id, this.historyKeep(id));
+    return this.saveHistory.pathFor(id, serial);
+  }
+
+  async scanHistory({ captureAutosaves = true } = {}): Promise<void> {
+    // A slow Docker call can outlast the poll interval. A second pass would
+    // process boot intents that the first pass still has in its snapshot.
+    if (this.historyScanActive) return;
+    this.historyScanActive = true;
+    try {
+      await this.recoverHistoryBoots();
+      if (captureAutosaves) this.captureHistory();
+    } finally {
+      this.historyScanActive = false;
+    }
+  }
+
+  /** Confirm boots interrupted by a manager restart before attributing new slot revisions. */
+  private async recoverHistoryBoots(): Promise<void> {
+    const pending = this.db.prepare<{ server_id: string; container_id: string; target_json: string }>(
+      'SELECT server_id, container_id, target_json FROM history_boot_intents',
+    ).all();
+    for (const boot of pending) {
+      const id = boot.server_id;
+      if (this.lifecycleBusy.has(id)) continue;
+      this.lifecycleBusy.add(id);
+      try {
+        const state = await this.docker.status(id);
+        if (state.containerId !== boot.container_id) {
+          this.clearBootIntent(id);
+          this.cleanWorkingSaves(id);
+          continue;
+        }
+        if (state.state === 'created') {
+          let rejection = state.startError;
+          if (!rejection) {
+            try {
+              await this.docker.start(id);
+              continue;
+            } catch (err) {
+              if (!conflictingHostPorts(err).length) throw err;
+              rejection = (err as Error).message;
+            }
+          }
+          managerLog.warn(`Restore container for ${id} failed to start: ${rejection}`);
+          await this.discardFailedRestore(id);
+          this.cleanWorkingSaves(id);
+          continue;
+        }
+        const logs = await this.docker.logs(id);
+        let hosted = hostingPatterns.some(pattern => pattern.test(logs));
+        if (!hosted && state.running && !state.restartCount) {
+          // A long-running game may have rotated its original startup logs.
+          hosted = await this.rcon.players(this.get(id)).then(() => true, () => false);
+          if (!hosted) continue;
+        }
+        if (hosted) {
+          this.finishStart(id, boot.container_id, JSON.parse(boot.target_json) as RestoreTarget, state.running);
+        } else {
+          await this.discardFailedRestore(id);
+        }
+        this.cleanWorkingSaves(id);
+      } catch (err) {
+        managerLog.warn(`Could not reconcile interrupted restore on ${id}: ${(err as Error).message}`);
+      } finally {
+        this.lifecycleBusy.delete(id);
+      }
+    }
+  }
+
+  private async discardFailedRestore(id: string): Promise<void> {
+    await this.docker.remove(id);
+    this.clearBootIntent(id);
+    this.repo.setStatus(id, 'stopped');
+  }
+
+  private clearBootIntent(id: string): void {
+    this.db.prepare('DELETE FROM history_boot_intents WHERE server_id = ?').run(id);
+  }
+
+  captureHistory(): void {
+    const pending = new Set(this.db.prepare<{ server_id: string }>('SELECT server_id FROM history_boot_intents').all().map(row => row.server_id));
+    for (const row of this.repo.list()) {
+      if (this.lifecycleBusy.has(row.id) || pending.has(row.id)) continue;
+      try {
+        this.saveHistory.sync(row.id, this.historyKeep(row.id));
+      } catch (err) {
+        managerLog.warn(`Could not capture autosaves for ${row.id}: ${(err as Error).message}`);
+      }
+    }
+  }
+
+  releaseHistoryHold(id: string, serial: number, runId: number, review: {
+    expectedHolds: number[]; expectedLatest: number | null; expectedKeep: number;
+  }) {
+    const view = this.history(id);
+    const checkpoint = view.checkpoints.find(c => c.serial === serial);
+    if (!checkpoint) throw new NotFoundError(`Checkpoint #${serial}`);
+    if (view.keep !== review.expectedKeep || (view.checkpoints[0]?.serial ?? null) !== review.expectedLatest ||
+        !sameHolds(checkpoint.holds, review.expectedHolds)) {
+      throw new AppError('Save history changed. Review the current holds before releasing one.', 409, 'HISTORY_CHANGED');
+    }
+    this.saveHistory.release(id, serial, runId, view.keep);
+    return this.history(id);
+  }
+
+  private validateRestore(id: string, serial: number, selection: RestoreSelection): void {
+    const view = this.saveHistory.view(id, this.historyKeep(id));
+    const holdsChanged = selection.expectedEndpointHolds?.some(expected => {
+      const checkpoint = view.checkpoints.find(c => c.serial === expected.serial);
+      return !checkpoint || !sameHolds(checkpoint.holds, expected.holds);
+    });
+    if (view.runs[0]?.id !== selection.expectedRunId || holdsChanged ||
+        (selection.expectedKeep !== undefined && view.keep !== selection.expectedKeep) ||
+        (view.checkpoints[0]?.serial ?? null) !== selection.expectedLatest) {
+      throw new AppError('Save history changed. Review the current checkpoints before restoring.', 409, 'HISTORY_CHANGED');
+    }
+    this.saveHistory.pathFor(id, serial);
+    for (const retained of selection.retain) this.saveHistory.pathFor(id, retained);
+  }
+
+  private copyWorkingSave(id: string, source: string, prefix: string): string {
+    serverFiles.ensureDirs(id);
+    const name = `${prefix}-${randomUUID().slice(0, 8)}`;
+    const destination = serverFiles.savePath(id, name);
+    const fd = fs.openSync(destination, 'wx');
+    fs.closeSync(fd);
+    try {
+      this.db.prepare('INSERT INTO history_working_saves (server_id, save_name) VALUES (?, ?)').run(id, name);
+      fs.copyFileSync(source, destination);
+    } catch (err) {
+      fs.rmSync(destination, { force: true });
+      this.forgetWorkingSave(id, name);
+      throw err;
+    }
+    return name;
+  }
+
+  private forgetWorkingSave(id: string, name: string): void {
+    this.db.prepare('DELETE FROM history_working_saves WHERE server_id = ? AND save_name = ?').run(id, name);
+  }
+
+  private cleanWorkingSaves(id: string): void {
+    const selected = this.get(id).save_name;
+    const stale = this.db.prepare<{ save_name: string }>(
+      'SELECT save_name FROM history_working_saves WHERE server_id = ? AND save_name <> ?',
+    ).all(id, selected);
+    for (const { save_name } of stale) {
+      try {
+        serverFiles.deleteSave(id, save_name);
+        this.forgetWorkingSave(id, save_name);
+      } catch (err) {
+        managerLog.warn(`Could not remove superseded working save ${id}/${save_name}: ${(err as Error).message}`);
+      }
+    }
+  }
+
+  listSaves(id: string) {
     const row = this.get(id);
+    const working = new Set(this.db.prepare<{ save_name: string }>(
+      'SELECT save_name FROM history_working_saves WHERE server_id = ?',
+    ).all(id).map(row => row.save_name));
+    const origins = knownSaveOrigins(this.db, id);
+    return {
+      selected: row.save_name,
+      selectedCheckpointSerial: row.generate_new_save ? null : this.saveHistory.serialForSlot(id, row.save_name),
+      saves: serverFiles.listSaves(id).map(save => {
+        const origin = origins.get(save.name);
+        return {
+          ...save,
+          working: working.has(save.name) || origin === 'generated',
+          origin: origin === 'generated' ? null : origin ?? null,
+        };
+      }),
+    };
+  }
+
+  uploadSave(id: string, requested: string, bytes: Buffer): void {
+    this.requireIdle(id);
+    const name = persistentSaveName(requested);
+    const row = this.get(id);
+    const replacesActive = name === this.activeSaveName(row) && (serverFiles.saveExists(id, name) || !!row.container_id);
+    this.saveHistory.sync(id, this.historyKeep(id));
+    // An upload makes this name user-owned even if it replaces a working copy.
+    this.forgetWorkingSave(id, name);
+    serverFiles.writeSave(id, name, bytes);
+    recordSaveOrigin(this.db, id, name, 'uploaded');
+    if (replacesActive) kvSet(this.db, 'replaced-active:' + id, name);
+  }
+
+  deleteSave(id: string, name: string): void {
+    this.requireIdle(id);
+    this.saveHistory.sync(id, this.historyKeep(id));
+    serverFiles.deleteSave(id, name);
+    recordSaveOrigin(this.db, id, name, null);
+    this.forgetWorkingSave(id, name);
+  }
+
+  private async startArchivedWorld(
+    id: string, file: string, prefix: string, target: Omit<RestoreTarget, 'saveName'>, preRestoreSaveName?: string,
+  ): Promise<string> {
+    const saveName = this.copyWorkingSave(id, file, prefix);
+    try {
+      await this.startServer(id, { ...target, saveName }, preRestoreSaveName);
+    } catch (err) {
+      // A lost start response leaves a boot intent for recovery. Keep its input.
+      if (this.get(id).save_name !== saveName &&
+          !this.db.prepare('SELECT 1 FROM history_boot_intents WHERE server_id = ?').get(id)) {
+        serverFiles.deleteSave(id, saveName);
+        this.forgetWorkingSave(id, saveName);
+      }
+      throw err;
+    }
+    return saveName;
+  }
+
+  async restoreCheckpoint(id: string, serial: number, selection: RestoreSelection, preRestoreSaveName?: string) {
+    return this.withLifecycle(id, async () => {
+      this.validateRestore(id, serial, selection);
+      await this.startArchivedWorld(id, this.saveHistory.pathFor(id, serial), `checkpoint-${serial}`, {
+        source: `Autosave #${serial}`, sourceSerial: serial, selection,
+      }, preRestoreSaveName);
+      return this.saveHistory.view(id, this.historyKeep(id));
+    });
+  }
+
+  private activeSaveName(row: ServerRow): string | undefined {
+    const remembered = kvGet(this.db, 'active-save:' + row.id);
+    if (remembered !== undefined) return remembered || undefined;
+    return row.generate_new_save ? undefined : row.save_name;
+  }
+
+  async start(id: string): Promise<void> {
+    return this.withLifecycle(id, () => this.startServer(id));
+  }
+
+  private async waitForRestore(id: string): Promise<void> {
+    const deadline = Date.now() + 180_000;
+    while (Date.now() < deadline) {
+      const logs = await this.docker.logs(id, 200);
+      if (hostingPatterns.some(pattern => pattern.test(logs))) return;
+      const state = await this.docker.status(id);
+      if (!state.running || state.restartCount) {
+        const details = extractProbeErrors(logs).join('\n');
+        throw new RestoreLoadFailed(`Restored server exited before hosting. ${details}`.trim());
+      }
+      await new Promise(resolve => setTimeout(resolve, 1_000));
+    }
+    throw new AppError('Factorio is still loading the restored world. History will update once it starts hosting.', 409, 'RESTORE_PENDING');
+  }
+
+  private async startServer(id: string, restore?: RestoreTarget, preRestoreSaveName?: string): Promise<void> {
+    const row = this.get(id);
+    if (restore && !serverFiles.saveExists(id, restore.saveName)) {
+      throw new ValidationError(`Selected restore save "${restore.saveName}" is missing`);
+    }
+    if (restore && preRestoreSaveName !== undefined) {
+      try {
+        restore.preRestoreSave = await this.captureLibrarySave(id, preRestoreSaveName, true);
+      } catch (err) {
+        if (err instanceof ValidationError) throw new AppError(err.message, 400, 'PRE_RESTORE_SAVE_NAME');
+        throw err;
+      }
+    }
     await this.docker.ensureNetwork();
     // The recorded save can go missing (deleted by hand, a botched restore, a
     // wizard step that pinned generate_new_save=0 before the upload landed) —
@@ -1098,7 +1437,7 @@ export class ServerManager {
     // dies with a raw Factorio-image error instead of a clear one. Fall back to
     // the newest save on disk: autosaves land in the same directory, so this is
     // usually the last autosave.
-    if (row.generate_new_save === 0 && !serverFiles.saveExists(id, row.save_name)) {
+    if (!restore && row.generate_new_save === 0 && !serverFiles.saveExists(id, row.save_name)) {
       const fallback = serverFiles.latestSaveName(id);
       if (!fallback) {
         throw new ValidationError(
@@ -1141,10 +1480,52 @@ export class ServerManager {
     // Effective whitelist / admin list = global ∪ per-server. Written each start.
     serverFiles.writeWhitelist(id, this.effectiveWhitelist(id));
     serverFiles.writeAdminlist(id, this.effectiveAdminlist(id));
-    const containerId = await this.startWithFreePorts(id);
-    this.repo.setStatus(id, 'running', containerId);
-    // Record intent so the server is resumed if the manager restarts.
-    this.repo.setDesiredState(id, 'running');
+    // A graceful shutdown writes progress back to the loaded ZIP. Keep a
+    // user-owned source intact by letting the game write to an independent copy.
+    const target = restore?.saveName ?? this.get(id).save_name;
+    const origin = knownSaveOrigins(this.db, id).get(target);
+    let staged: string | undefined;
+    if ((restore || !row.generate_new_save) && (origin === 'manual' || origin === 'uploaded')) {
+      staged = this.copyWorkingSave(id, serverFiles.savePath(id, target), 'world');
+      restore = restore ? { ...restore, saveName: staged }
+        : { saveName: staged, source: 'Save ' + target, sourceSerial: null, continueRun: true };
+    }
+    try {
+      const containerId = await this.startWithFreePorts(id, restore);
+      try {
+        if (restore) await this.waitForRestore(id);
+        this.finishStart(id, containerId, restore, true);
+      } catch (err) {
+        if (err instanceof RestoreLoadFailed) await this.discardFailedRestore(id);
+        throw err;
+      }
+    } catch (err) {
+      if (staged && this.get(id).save_name !== staged &&
+          !this.db.prepare('SELECT 1 FROM history_boot_intents WHERE server_id = ?').get(id)) {
+        serverFiles.deleteSave(id, staged);
+        this.forgetWorkingSave(id, staged);
+      }
+      throw err;
+    }
+    this.cleanWorkingSaves(id);
+  }
+
+  private finishStart(id: string, containerId: string, restore: RestoreTarget | undefined, running: boolean): void {
+    this.db.transaction(() => {
+      if (restore) {
+        this.repo.update(id, { save_name: restore.saveName, generate_new_save: 0 });
+        if (!restore.continueRun) {
+          this.saveHistory.recordRestore(
+            id, restore.source, restore.sourceSerial, restore.selection?.retain ?? [], this.historyKeep(id), restore.preRestoreSave,
+          );
+        }
+        this.clearBootIntent(id);
+      }
+      kvSet(this.db, 'active-save:' + id, this.get(id).save_name);
+      this.db.prepare('DELETE FROM kv WHERE key = ?').run('replaced-active:' + id);
+      this.repo.setStatus(id, running ? 'running' : 'stopped', containerId);
+      this.repo.setDesiredState(id, 'running');
+    })();
   }
 
   /**
@@ -1165,7 +1546,7 @@ export class ServerManager {
    * at this point (removed further down, in this same loop), so without the
    * exclusion its own ports would look "taken" and get moved on every restart.
    */
-  private async startWithFreePorts(id: string): Promise<string> {
+  private async startWithFreePorts(id: string, restore?: RestoreTarget): Promise<string> {
     const blocked = new Set(await this.docker.hostPortsInUse(id));
     for (let attempt = 1; ; attempt++) {
       let row = this.get(id);
@@ -1178,14 +1559,50 @@ export class ServerManager {
       }
       row = this.get(id);
 
+      if (restore?.selection) {
+        const serial = restore.sourceSerial!;
+        this.validateRestore(id, serial, restore.selection);
+        const previous = await this.docker.status(id);
+        if (previous.running) await this.docker.stop(id);
+        try {
+          // Check the final slot state while the old container still exists.
+          this.validateRestore(id, serial, restore.selection);
+        } catch (err) {
+          if (previous.running) {
+            this.repo.setStatus(id, 'stopped');
+            await this.docker.start(id);
+            this.repo.setStatus(id, 'running', previous.containerId);
+          }
+          throw err;
+        }
+      }
+      // An archive-copy failure must surface while the outgoing game can still run.
+      if (!restore?.selection) this.saveHistory.sync(id, this.historyKeep(id));
       await this.docker.remove(id);
+      this.repo.setStatus(id, 'stopped');
+      // Attribute any last slot rotation to the outgoing run before a named restore.
+      if (restore) {
+        if (!restore.selection) {
+          this.saveHistory.sync(id, this.historyKeep(id));
+          restore.sourceSerial = this.saveHistory.serialForSlot(id, restore.saveName);
+        }
+        row = { ...row, save_name: restore.saveName, generate_new_save: 0 };
+      }
       const containerId = await this.docker.createContainer(row, serverFiles.hostDir(id));
+      if (restore) {
+        this.db.prepare('INSERT INTO history_boot_intents (server_id, container_id, target_json) VALUES (?, ?, ?)')
+          .run(id, containerId, JSON.stringify(restore));
+      }
       try {
         await this.docker.start(id);
         return containerId;
       } catch (err) {
         const conflicts = conflictingHostPorts(err);
-        if (conflicts.length === 0 || attempt >= MAX_PORT_ATTEMPTS) throw err;
+        // A lost response may mean Docker started the game. Recovery inspects
+        // that container before deciding whether to commit or discard the restore.
+        if (conflicts.length === 0) throw err;
+        if (restore) await this.discardFailedRestore(id);
+        if (attempt >= MAX_PORT_ATTEMPTS) throw err;
         for (const port of conflicts) blocked.add(port);
         managerLog.warn(
           `${id}: host port(s) ${conflicts.join(', ')} taken by something else; reallocating`,
@@ -1223,8 +1640,11 @@ export class ServerManager {
    * log tail if generation fails.
    */
   async createSave(id: string, saveName: string): Promise<{ name: string }> {
+    return this.withLifecycle(id, () => this.generateSave(id, persistentSaveName(saveName)));
+  }
+
+  private async generateSave(id: string, name: string): Promise<{ name: string }> {
     const row = this.get(id);
-    const name = sanitizeName(saveName);
     const cs = await this.docker.status(id);
     if (cs.running) {
       throw new ValidationError('Stop the server before creating a save');
@@ -1250,23 +1670,23 @@ export class ServerManager {
     if (exitCode !== 0 || !serverFiles.saveExists(id, name)) {
       throw new DockerError(`save generation failed (exit ${exitCode}): ${logs.slice(-500)}`);
     }
+    this.forgetWorkingSave(id, name);
+    recordSaveOrigin(this.db, id, name, 'manual');
     return { name };
   }
 
   /**
    * Restore the server onto a given save: select it (don't generate a new one) and
    * (re)start so it loads immediately. Starts the server if it was stopped, restarts
-   * it if running. Discards any unsaved progress in the current game.
+   * it if running. Optionally capture live progress before replacing the game.
    */
-  async restoreFromSave(id: string, saveName: string): Promise<ServerRow> {
-    this.get(id);
-    const name = sanitizeName(saveName);
-    if (!serverFiles.saveExists(id, name)) throw new ValidationError(`No such save "${name}"`);
-    await this.update(id, { saveName: name, generateNewSave: false });
-    // start() recreates the container from scratch, so it loads the selected save
-    // whether the server was previously running or stopped.
-    await this.start(id);
-    return this.get(id);
+  async restoreFromSave(id: string, saveName: string, preRestoreSaveName?: string): Promise<ServerRow> {
+    return this.withLifecycle(id, async () => {
+      this.get(id);
+      const name = sanitizeName(saveName);
+      await this.startServer(id, { saveName: name, source: `Save ${name}`, sourceSerial: null }, preRestoreSaveName);
+      return this.get(id);
+    });
   }
 
   /**
@@ -1407,40 +1827,91 @@ export class ServerManager {
 
   // ---- Backups ----
 
-  /**
-   * Create a backup of a save. If the server is running, first force a fresh save
-   * over RCON (best-effort) so the backup captures current state. Backs up the given
-   * save, or the newest one. `kind` tags it manual vs auto and selects which
-   * retention window it's pruned against — manual and auto never evict each other.
-   * Only 'auto' advances the scheduler clock, so a manual backup doesn't delay the
-   * next scheduled one.
-   */
+  private async withCurrentWorld<T>(id: string, consume: (file: string, source: string) => T, liveOnly = false): Promise<T> {
+    const row = this.get(id);
+    const active = this.activeSaveName(row);
+    const working = active && this.db.prepare('SELECT 1 FROM history_working_saves WHERE server_id=? AND save_name=?').get(id, active);
+    const label = active && !working ? active : row.subdomain;
+    if ((await this.docker.status(id)).running) {
+      return withLiveSave(row, this.rcon, file => consume(file, label));
+    }
+
+    if (liveOnly) {
+      throw new AppError('The server is no longer running. Review the restore before continuing.', 409, 'SERVER_STOPPED');
+    }
+
+    // Only the actual boot file can contain the save Factorio made on shutdown.
+    // Compare it with checkpoints from the same run.
+    const latest = this.saveHistory.latestInCurrentRun(id, this.historyKeep(id));
+    const replaced = active && kvGet(this.db, 'replaced-active:' + id) === active &&
+      knownSaveOrigins(this.db, id).get(active) === 'uploaded';
+    if (active && !replaced) {
+      const file = serverFiles.savePath(id, active);
+      const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+      if (stat?.isFile() && stat.size > 0 && (!latest || Math.floor(stat.mtimeMs) > latest.at)) {
+        return consume(file, label);
+      }
+    }
+    if (latest?.file) return consume(latest.file, latest.name);
+    throw new ValidationError('Cannot identify a saved copy of the current world. Start the server to capture it.');
+  }
+
+  async captureSave(id: string, requested: string): Promise<{ name: string }> {
+    const { name } = await this.withLifecycle(id, () => this.captureLibrarySave(id, requested));
+    return { name };
+  }
+
+  /** Publish a manual save while the caller holds the lifecycle lock. */
+  private async captureLibrarySave(id: string, requested: string, liveOnly = false): Promise<SaveReference> {
+    if (requested.length > 100) throw new ValidationError('Save names can be at most 100 characters long.');
+    const name = persistentSaveName(requested);
+    const row = this.get(id);
+    const destination = serverFiles.savePath(id, name);
+    const duplicate = () => new ValidationError(`A save named "${name}" already exists`);
+    if (fs.existsSync(destination)) throw duplicate();
+    if ([row.save_name, this.activeSaveName(row)].some(reserved => reserved && serverFiles.savePath(id, reserved) === destination)) {
+      throw new ValidationError('Choose a different name. This file is reserved as a server boot target.');
+    }
+    return this.withCurrentWorld(id, source => {
+      try {
+        fs.copyFileSync(source, destination, fs.constants.COPYFILE_EXCL | fs.constants.COPYFILE_FICLONE);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'EEXIST') throw duplicate();
+        throw err;
+      }
+      try {
+        const revision = saveRevision(id, name);
+        if (!revision) throw new Error('The captured save disappeared before it could be published.');
+        this.db.transaction(() => {
+          this.forgetWorkingSave(id, name);
+          recordSaveOrigin(this.db, id, name, 'manual');
+        })();
+        return { name, revision };
+      } catch (err) {
+        fs.rmSync(destination, { force: true });
+        throw err;
+      }
+    }, liveOnly);
+  }
+
   async backupNow(
     id: string,
     saveName?: string,
     kind: 'manual' | 'auto' = 'manual',
   ): Promise<{ name: string; source: string }> {
-    const row = this.get(id);
-    let cs;
-    try {
-      cs = await this.docker.status(id);
-    } catch {
-      cs = { running: false } as { running: boolean };
-    }
-    if (cs.running) {
-      try {
-        await this.rcon.send(row, '/server-save');
-        await new Promise((r) => setTimeout(r, 2500)); // let the save flush to disk
-      } catch (err) {
-        backupLog.warn(`/server-save on ${id} failed: ${(err as Error).message}`);
+    return this.withLifecycle(id, async () => {
+      const row = this.get(id);
+      const save = (file: string, source: string) => ({
+        name: serverFiles.backupSave(id, source, kind, file), source,
+      });
+      const result = saveName !== undefined ? save(serverFiles.savePath(id, saveName), sanitizeName(saveName))
+        : await this.withCurrentWorld(id, save);
+      if (kind === 'auto') {
+        serverFiles.pruneScheduledBackups(id, row.backup_keep, result.name);
+        kvSet(this.db, `backup_last_${id}`, String(Date.now()));
       }
-    }
-    const source = saveName ?? serverFiles.latestSaveName(id);
-    if (!source) throw new ValidationError('No save available to back up');
-    const name = serverFiles.backupSave(id, source, kind);
-    serverFiles.pruneBackups(id, kind, kind === 'auto' ? row.backup_keep : row.backup_keep_manual);
-    if (kind === 'auto') kvSet(this.db, `backup_last_${id}`, String(Date.now()));
-    return { name, source };
+      return result;
+    });
   }
 
   listBackups(id: string) {
@@ -1453,15 +1924,14 @@ export class ServerManager {
     serverFiles.deleteBackup(id, name);
   }
 
-  /** Restore a backup into saves/ and select it. Server must be stopped. */
-  async restoreBackup(id: string, name: string): Promise<string> {
-    this.get(id);
-    if ((await this.docker.status(id).catch(() => ({ running: false }))).running) {
-      throw new ValidationError('Stop the server before restoring a backup');
-    }
-    const source = serverFiles.restoreBackup(id, name);
-    await this.update(id, { saveName: source, generateNewSave: false });
-    return source;
+  async restoreBackup(id: string, name: string, preRestoreSaveName?: string): Promise<string> {
+    return this.withLifecycle(id, async () => {
+      this.get(id);
+      this.saveHistory.sync(id, this.historyKeep(id));
+      const backup = serverFiles.backupPath(id, name);
+      if (!fs.existsSync(backup)) throw new NotFoundError(`Backup "${name}"`);
+      return this.startArchivedWorld(id, backup, 'backup-restore', { source: `Backup ${name}`, sourceSerial: null }, preRestoreSaveName);
+    });
   }
 
   /** Run scheduled backups for any auto-backup server whose interval has elapsed. */
@@ -1481,12 +1951,14 @@ export class ServerManager {
   }
 
   async stop(id: string): Promise<void> {
-    this.get(id);
-    await this.rcon.disconnect(id);
-    await this.docker.stop(id);
-    this.repo.setStatus(id, 'stopped');
-    // Explicit stop = the server should stay stopped across a manager restart.
-    this.repo.setDesiredState(id, 'stopped');
+    return this.withLifecycle(id, async () => {
+      this.get(id);
+      await this.rcon.disconnect(id);
+      await this.docker.stop(id);
+      this.repo.setStatus(id, 'stopped');
+      this.repo.setDesiredState(id, 'stopped');
+      this.saveHistory.sync(id, this.historyKeep(id));
+    });
   }
 
   /**
@@ -1524,6 +1996,10 @@ export class ServerManager {
   }
 
   async delete(id: string): Promise<void> {
+    return this.withLifecycle(id, () => this.deleteServer(id));
+  }
+
+  private async deleteServer(id: string): Promise<void> {
     const row = this.get(id);
     await this.rcon.disconnect(id);
     // Remove the container (best-effort; ignore if already gone).

@@ -37,12 +37,15 @@ export const LEGACY_MANAGED_LABEL = 'factorio-manager.managed';
 export const LEGACY_SERVER_ID_LABEL = 'factorio-manager.server-id';
 
 export interface ContainerStatus {
+  containerId?: string;
   exists: boolean;
   running: boolean;
   /** Factorio version declared by the exact image backing a running container. */
   factorioVersion?: string;
   startedAt?: string;
   state?: string;
+  /** Docker records a rejected start here even when the container is still created. */
+  startError?: string;
   /** Exit code of the last run — meaningful only once it has exited at least once. */
   exitCode?: number;
   /** How many times the restart policy has restarted it. Non-zero means it died. */
@@ -721,10 +724,12 @@ export class DockerService {
       const factorioVersion = running && info.Image ? await this.factorioVersion(info.Image) : undefined;
       return {
         exists: true,
+        containerId: info.Id,
         running,
         factorioVersion,
         startedAt: info.State.StartedAt,
         state: info.State.Status,
+        startError: info.State.Error,
         exitCode: info.State.ExitCode,
         restartCount: info.RestartCount,
       };
