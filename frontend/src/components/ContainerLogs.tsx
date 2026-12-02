@@ -125,6 +125,14 @@ export function ContainerLogs({ id, running }: { id: string; running: boolean })
           </button>
           <a
             className="button-link ghost small"
+            href={`/api/servers/${encodeURIComponent(id)}/logs/active`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            View full log
+          </a>
+          <a
+            className="button-link ghost small"
             href={`/api/servers/${encodeURIComponent(id)}/logs/download`}
             download
             title="Download all available logs from the current container"

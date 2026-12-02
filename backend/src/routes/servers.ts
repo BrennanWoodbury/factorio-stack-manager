@@ -463,16 +463,25 @@ export function serversRouter(ctx: AppContext): Router {
     }),
   );
 
-  r.get(
-    '/:id/logs/download',
+  const sendContainerLogs = (disposition: 'inline' | 'attachment') =>
     asyncHandler(async (req, res) => {
       const { id } = manager.get(req.params.id);
       const controller = new AbortController();
       const cancel = () => controller.abort();
       res.once('close', cancel);
       try {
-        const logs = await ctx.docker.openLogDownload(id, controller.signal);
-        res.attachment(`factorio-${id}-logs.txt`).set('Cache-Control', 'no-store');
+        // Docker has no byte count for the demultiplexed text. HEAD checks
+        // availability with zero lines, including for stopped containers.
+        const logs = await ctx.docker.openLogDownload(id, controller.signal, req.method === 'HEAD' ? 0 : 'all');
+        if (disposition === 'inline') {
+          res.type('text/plain').set({
+            'Content-Disposition': 'inline',
+            'Cache-Control': 'private, no-store',
+            'X-Content-Type-Options': 'nosniff',
+          });
+        } else {
+          res.attachment(`factorio-${id}-logs.txt`).set('Cache-Control', 'no-store');
+        }
         await pipeline(logs, res, { signal: controller.signal });
       } catch (error) {
         // A failed or cancelled transfer has already closed the response.
@@ -480,8 +489,9 @@ export function serversRouter(ctx: AppContext): Router {
       } finally {
         res.off('close', cancel);
       }
-    }),
-  );
+    });
+  r.get('/:id/logs/active', sendContainerLogs('inline'));
+  r.get('/:id/logs/download', sendContainerLogs('attachment'));
 
   // Live container logs (SSE): scrollback then follow. Events: log | ended.
   r.get(

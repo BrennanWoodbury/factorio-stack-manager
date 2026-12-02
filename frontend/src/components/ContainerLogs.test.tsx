@@ -73,6 +73,14 @@ describe('ContainerLogs', () => {
     expect(download.title).toBe('Download all available logs from the current container');
   });
 
+  test('opens the full retained log in a new tab from an empty viewer', () => {
+    render(<ContainerLogs id="my server" running={false} />);
+    const view = screen.getByRole('link', { name: 'View full log' }) as HTMLAnchorElement;
+    expect(view.getAttribute('href')).toBe('/api/servers/my%20server/logs/active');
+    expect(view.target).toBe('_blank');
+    expect(view.relList.contains('noopener')).toBe(true);
+  });
+
   test('copies buffered lines in order and disables Copy when the buffer is empty', async () => {
     const copyText = vi.spyOn(clipboard, 'copyText').mockResolvedValue(undefined);
     render(<ContainerLogs id="abc" running />);
