@@ -11,6 +11,22 @@ path in the release notes and are never shipped in a minor or patch.
 
 ## [Unreleased]
 
+### Added
+
+- **History** shows which autosaves belong to each run. Restoring #10 after #14
+  starts a new run, and the next autosave is #15. You can retain selected autosaves
+  during a restore and release them later from History.
+- **Save before restore** lets you capture a running world under a name you choose
+  before switching worlds. Each capture stays in the Save library until you delete it.
+
+### Changed
+
+- The **Save library** brings manual saves, uploaded saves, and scheduled backups
+  together. **Back up now** creates a named manual save. Only scheduled backups
+  rotate out of the library automatically.
+- **Restore** replaces **Load next**. Restoring starts a stopped server or restarts
+  a running one with the chosen save.
+
 ### Fixed
 
 - **Load from save** reads the header of the world as last saved (`level.dat0`)
