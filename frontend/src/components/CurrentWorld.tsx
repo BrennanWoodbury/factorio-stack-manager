@@ -2,7 +2,9 @@ import type { SaveList, Server, ServerHistory } from '../types';
 import { localDate } from './CheckpointDialog';
 import { IconWorld } from './icons';
 
-export function CurrentWorld({ history, catalog, server }: { history: ServerHistory; catalog: SaveList; server: Server }) {
+export function CurrentWorld({ history, catalog, server, stopped }: {
+  history: ServerHistory; catalog: SaveList; server: Server; stopped: boolean;
+}) {
   const run = history.runs[0];
   const latest = history.checkpoints.find(c => c.runId === run?.id);
   // A freshly restored run can start at an older checkpoint than the highest serial.
@@ -27,9 +29,9 @@ export function CurrentWorld({ history, catalog, server }: { history: ServerHist
   return <section className="panel current-world" aria-labelledby="current-world-title">
     <div className="current-world-icon"><IconWorld size={28} /></div>
     <div>
-      <h2 id="current-world-title">Current world</h2>
+      <h2 id="current-world-title">Current Save</h2>
       <div className="world-name">{current}</div>
-      <p>{nextStart}</p>
+      {stopped && <p>{nextStart}</p>}
     </div>
     {savedAt && <div className="world-time small muted">{latest ? 'Latest autosave' : 'Saved'}<br /><time dateTime={savedAt}>{localDate(savedAt)}</time></div>}
   </section>;

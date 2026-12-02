@@ -257,8 +257,9 @@ It applies the `unraid` label automatically so reports remain searchable in this
 - **Lifecycle:** start / stop / restart / delete. Delete removes the container, DNS record,
   releases the ports and deletes the data dir.
 - **Console:** live RCON console + player list (over loopback / Docker network only).
-- **Saves:** see the current world and the configured next start, browse numbered autosaves, and
-  manage copies in the **Save library**. **Back up now** captures the current world under a name
+- **Saves:** the **Current Save** card shows the current save and, when the server is stopped,
+  what it will load next. Browse numbered autosaves and manage copies in the **Save library**.
+  **Back up now** captures the current world under a name
   you choose. **Upload .zip** adds an existing world. Both stay in the library until you delete
   them. Choose **Restore** to load a library entry immediately. A stopped server starts with that
   world, and a running server restarts with it. To keep the running world first, check

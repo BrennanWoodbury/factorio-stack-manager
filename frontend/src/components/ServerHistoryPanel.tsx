@@ -176,7 +176,7 @@ export function ServerHistoryPanel({ server, view, stopped, running, onChanged }
     {view === 'saves' ? (
       <>
         {catalogError && <p role="alert">Could not load save files. {catalogError}</p>}
-        {history && catalog && !error && !catalogError && <CurrentWorld history={history} catalog={catalog} server={server} />}
+        {history && catalog && !error && !catalogError && <CurrentWorld history={history} catalog={catalog} server={server} stopped={stopped} />}
         <section className="panel saves-section" aria-labelledby="autosaves-title">
           <div className="spread">
             <div>

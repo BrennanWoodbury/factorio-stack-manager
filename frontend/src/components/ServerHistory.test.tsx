@@ -347,7 +347,7 @@ describe('server history', () => {
     const prompt = vi.fn().mockReturnValueOnce('world').mockReturnValueOnce('before-trains');
     vi.stubGlobal('prompt', prompt);
     openTab('saves');
-    const current = within(await screen.findByRole('region', { name: 'Current world' }));
+    const current = within(await screen.findByRole('region', { name: 'Current Save' }));
     const backup = screen.getByRole('button', { name: 'Back up now' });
     fireEvent.click(backup);
     expect((await screen.findByRole('alert')).textContent).toMatch(/already exists/i);
@@ -360,9 +360,18 @@ describe('server history', () => {
     expect(writes).toEqual([{ method: 'POST', url: '/api/servers/nauvis/saves/capture', body: { name: 'before-trains' } }]);
   });
 
+  test('the running server shows its current save without next-start text', async () => {
+    running = true;
+    openTab('saves');
+    const card = within(await screen.findByRole('region', { name: 'Current Save' }));
+    expect(card.getByText('Autosave #6')).toBeTruthy();
+    expect(card.getByText('Latest autosave')).toBeTruthy();
+    expect(card.queryByText(/next start/i)).toBeNull();
+  });
+
   test('uploading adds a library entry without switching worlds', async () => {
     openTab('saves');
-    const current = within(await screen.findByRole('region', { name: 'Current world' }));
+    const current = within(await screen.findByRole('region', { name: 'Current Save' }));
     expect(await current.findByText('Autosave #6')).toBeTruthy();
     expect(current.getByText('Resumes on next start.')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Upload save ZIP'), {
@@ -393,9 +402,9 @@ describe('server history', () => {
     expect(writes).toEqual([]);
   });
 
-  test('restoring an older checkpoint changes Current world until a new autosave arrives', async () => {
+  test('restoring an older checkpoint changes Current Save until a new autosave arrives', async () => {
     openTab('saves');
-    const current = within(await screen.findByRole('region', { name: 'Current world' }));
+    const current = within(await screen.findByRole('region', { name: 'Current Save' }));
     expect(current.getByText('Autosave #6')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Restore #2' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Restore #2' }));
@@ -410,7 +419,7 @@ describe('server history', () => {
   test('uses the restored checkpoint as the endpoint until the new run produces an autosave', async () => {
     history.runs.unshift({ id: 4, startedAt: date(4), source: 'Autosave #3', sourceSerial: 3, previousSerial: 6 });
     openTab('saves');
-    const current = within(await screen.findByRole('region', { name: 'Current world' }));
+    const current = within(await screen.findByRole('region', { name: 'Current Save' }));
     expect(await current.findByText('Autosave #3')).toBeTruthy();
     expect(screen.queryByText('world')).toBeNull();
     const historyLink = await screen.findByRole('link', { name: 'View 2 retained saves' });
