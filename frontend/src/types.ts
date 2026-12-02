@@ -190,9 +190,17 @@ export interface ServerHistory {
 }
 
 export interface SaveInfo {
+  working?: boolean;
+  origin?: 'uploaded' | 'manual' | null;
   name: string;
   sizeBytes: number;
   modifiedAt: string;
+}
+
+export interface SaveList {
+  selected: string;
+  selectedCheckpointSerial: number | null;
+  saves: SaveInfo[];
 }
 
 export interface ModEntry {

@@ -384,3 +384,39 @@ button.field-help-trigger:hover, button.field-help-trigger:focus-visible { color
   border: 1px solid var(--border); border-radius: 4px;
   font-size: 13px; font-weight: normal; line-height: 1.45; text-transform: none; letter-spacing: normal;
 }
+
+.current-world {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  border-left: 3px solid var(--accent);
+}
+.current-world-icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  color: var(--accent);
+}
+.current-world h2 { margin: 0 0 4px; color: var(--muted); font-size: 13px; font-weight: 500; }
+.world-name { font-size: 22px; font-weight: 650; overflow-wrap: anywhere; }
+.current-world p { margin: 5px 0 0; }
+.world-time { margin-left: auto; text-align: right; line-height: 1.6; }
+.world-time time { color: var(--text); }
+.saves-section > .spread, .save-library > .spread { flex-wrap: wrap; }
+.saves-section h2, .save-library h2 { margin: 0; }
+.saves-section > .spread p, .save-library > .spread p { margin: 4px 0 0; }
+.saves-section .history-list, .saves-section .save-table-wrap { margin-top: 14px; }
+.retained-link { display: inline-block; margin-top: 10px; }
+.save-table-wrap { overflow-x: auto; }
+.save-table-wrap .row { align-items: center; }
+.file-origin { display: block; margin-top: 3px; font-family: inherit; }
+@media (max-width: 600px) {
+  .current-world { flex-wrap: wrap; gap: 10px; }
+  .world-time { width: 100%; margin: 0; text-align: left; }
+  .world-time br { display: none; }
+  .world-time time { margin-left: 6px; }
+}

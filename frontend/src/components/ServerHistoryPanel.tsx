@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api, ApiError } from '../api';
-import type { Checkpoint, HistoryRun, Server, ServerHistory } from '../types';
+import type { Checkpoint, HistoryRun, SaveList, Server, ServerHistory } from '../types';
 import { toastError, toastSuccess } from '../ui';
 import { BackupsPanel } from './BackupsPanel';
+import { CurrentWorld } from './CurrentWorld';
 import { SavesPanel } from './SavesPanel';
 import { Collapsible } from './Collapsible';
 import { localDate, ReleaseDialog, RestoreDialog } from './CheckpointDialog';
@@ -80,29 +82,33 @@ export function ServerHistoryPanel({ server, view, onChanged }: {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [choice, setChoice] = useState<Choice | null>(null);
-  const [savesVersion, setSavesVersion] = useState(0);
+  const [catalog, setCatalog] = useState<SaveList | null>(null);
+  const [catalogError, setCatalogError] = useState('');
   const [managed, setManaged] = useState<number | null>(null);
   const version = useRef(0);
   const load = useCallback(async () => {
     const request = ++version.current;
     setLoading(true);
-    try {
-      const result = await api.getHistory(server.id);
-      if (version.current === request) {
-        setError('');
-        setHistory(result);
-      }
-    } catch (err) {
-      if (version.current === request) setError((err as Error).message);
-    } finally {
-      if (version.current === request) setLoading(false);
-    }
-  }, [server.id]);
+    const [timeline, files] = await Promise.allSettled([
+      api.getHistory(server.id),
+      view === 'saves' ? api.listSaves(server.id) : Promise.resolve(null),
+    ]);
+    if (version.current !== request) return;
+    if (timeline.status === 'fulfilled') {
+      setHistory(timeline.value);
+      setError('');
+    } else setError((timeline.reason as Error).message);
+    if (files.status === 'fulfilled') {
+      setCatalog(files.value);
+      setCatalogError('');
+    } else setCatalogError((files.reason as Error).message);
+    setLoading(false);
+  }, [server.id, view]);
 
   useEffect(() => {
     void load();
     return () => { version.current++; };
-  }, [load]);
+  }, [load, server.updatedAt, server.status]);
 
   const refresh = <button className="small" disabled={loading || busy} onClick={() => void load()}>
     {loading ? 'Refreshing…' : 'Refresh'}
@@ -117,13 +123,10 @@ export function ServerHistoryPanel({ server, view, onChanged }: {
     try {
       const updated = await mutation();
       toastSuccess(success);
-      if (restored) {
-        setSavesVersion(v => v + 1);
-        onChanged();
-      }
       setHistory(updated);
       setError('');
       cancel();
+      if (restored) { onChanged(); await load(); }
     } catch (err) {
       toastError((err as Error).message);
       if (err instanceof ApiError && (err.status === 409 || err.status === 404)) {
@@ -152,17 +155,30 @@ export function ServerHistoryPanel({ server, view, onChanged }: {
   return <>
     {view === 'saves' ? (
       <>
-        <SavesPanel key={savesVersion} server={server} retainedCount={history ? held.length : undefined}
-          showRawSlots={!!history && !error && history.checkpoints.length === 0}
-          onChanged={() => { onChanged(); void load(); }} />
-        <section className="panel">
-          <div className="spread"><h2>Autosaves</h2>{refresh}</div>
+        {catalogError && <p role="alert">Could not load save files. {catalogError}</p>}
+        {history && catalog && !error && !catalogError && <CurrentWorld history={history} catalog={catalog} server={server} />}
+        <section className="panel saves-section" aria-labelledby="autosaves-title">
+          <div className="spread">
+            <div>
+              <h2 id="autosaves-title">Autosaves</h2>
+              {history && <p className="muted small">Keeps the newest {history.keep} autosaves and any retained by a restore.</p>}
+            </div>
+            <div className="row checkpoint-actions">
+              <Link className="small" to="?tab=settings&section=autosaves">Configure autosaves</Link>
+              {refresh}
+            </div>
+          </div>
           {loadStatus}
           {history && (available.length
             ? <CheckpointList serverId={server.id} checkpoints={available} onRestore={restore} />
             : <p className="muted small">No autosaves available.</p>)}
+          <Link className="small retained-link" to="?tab=history">{history
+            ? `View ${held.length} retained save${held.length === 1 ? '' : 's'}` : 'View retained saves'}</Link>
         </section>
-        <BackupsPanel server={server} onChanged={() => { onChanged(); void load(); }} />
+        <BackupsPanel server={server} catalog={catalog} onChanged={() => { onChanged(); void load(); }} />
+        {catalog && <SavesPanel server={server} catalog={catalog}
+          showRawSlots={!!history && !error && history.checkpoints.length === 0}
+          onChanged={() => { onChanged(); void load(); }} />}
       </>
     ) : (
       <>

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '../api';
-import type { BackupInfo, GlobalDefaults, Server } from '../types';
+import type { BackupInfo, SaveList, Server } from '../types';
 import { run, toastError, toastSuccess } from '../ui';
-import { OverridableField } from './OverridableField';
 
 function fmtSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -10,9 +10,8 @@ function fmtSize(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-export function BackupsPanel({ server, onChanged }: { server: Server; onChanged?: () => void }) {
+export function BackupsPanel({ server, catalog, onChanged }: { server: Server; catalog: SaveList | null; onChanged: () => void }) {
   const [backups, setBackups] = useState<BackupInfo[]>([]);
-  const [defaults, setDefaults] = useState<GlobalDefaults | null>(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -25,7 +24,6 @@ export function BackupsPanel({ server, onChanged }: { server: Server; onChanged?
 
   useEffect(() => {
     void load();
-    api.getGlobalDefaults().then((r) => setDefaults(r.defaults)).catch(() => {});
   }, [load]);
 
   const backupNow = async () => {
@@ -38,79 +36,35 @@ export function BackupsPanel({ server, onChanged }: { server: Server; onChanged?
     if (ok) void load();
   };
 
-  // Per-field override: editing commits an override, the reset button re-inherits.
-  const commit = (patch: Record<string, unknown>) =>
-    run(() => api.updateServer(server.id, patch), 'Saved').then((ok) => ok && onChanged?.());
-  const reset = (setting: string) =>
-    run(() => api.resetServerSetting(server.id, setting), 'Reset to global default').then(
-      (ok) => ok && onChanged?.(),
-    );
+  const sourceLabel = (source: string) => {
+    if (/^_autosave\d+$/.test(source)) return 'Autosave';
+    if (!catalog || catalog.saves.some(save => save.name === source && save.working)) return 'Server save';
+    return source;
+  };
 
   return (
-    <div className="panel">
-      <div className="spread" style={{ marginBottom: 12 }}>
-        <h2 style={{ margin: 0 }}>Backups</h2>
-        <button className="primary" disabled={busy} onClick={() => void backupNow()}>
-          {busy ? 'Backing up…' : 'Back up now'}
-        </button>
-      </div>
-      <div className="small muted" style={{ marginBottom: 12 }}>
-        Snapshots of a save kept under the server's <span className="mono">backups/</span> dir. Backing
-        up a running server forces a fresh save first. Manual and automatic backups have separate
-        retention — one never evicts the other, and a manual backup doesn't delay the auto schedule.
-      </div>
-
-      {/* Backup settings — each field inherits the global default until overridden. */}
-      {defaults && (
-        <div style={{ marginBottom: 6, maxWidth: 480 }}>
-          <OverridableField
-            label="Automatic backups"
-            kind="bool"
-            value={server.autoBackup}
-            globalValue={defaults.autoBackup}
-            overridden={server.overrides.autoBackup}
-            onCommit={(v) => void commit({ autoBackup: v })}
-            onReset={() => void reset('autoBackup')}
-          />
-          <OverridableField
-            label="Every (minutes)"
-            kind="number"
-            min={5}
-            value={server.backupIntervalMinutes}
-            globalValue={defaults.backupIntervalMinutes}
-            overridden={server.overrides.backupIntervalMinutes}
-            onCommit={(v) => void commit({ backupIntervalMinutes: v })}
-            onReset={() => void reset('backupIntervalMinutes')}
-          />
-          <OverridableField
-            label="Automatic backups to keep"
-            kind="number"
-            min={1}
-            value={server.backupKeep}
-            globalValue={defaults.backupKeep}
-            overridden={server.overrides.backupKeep}
-            onCommit={(v) => void commit({ backupKeep: v })}
-            onReset={() => void reset('backupKeep')}
-          />
-          <OverridableField
-            label="Manual backups to keep"
-            kind="number"
-            min={1}
-            value={server.backupKeepManual}
-            globalValue={defaults.backupKeepManual}
-            overridden={server.overrides.backupKeepManual}
-            onCommit={(v) => void commit({ backupKeepManual: v })}
-            onReset={() => void reset('backupKeepManual')}
-          />
+    <section className="panel saves-section" aria-labelledby="backups-title">
+      <div className="spread">
+        <div>
+          <h2 id="backups-title">Backups</h2>
+          <p className="small muted">{server.autoBackup
+            ? `Automatic backups every ${server.backupIntervalMinutes} minutes.`
+            : 'Automatic backups are off.'} Manual backups are kept separately.</p>
         </div>
-      )}
+        <div className="row checkpoint-actions">
+          <Link className="small" to="?tab=settings&section=backups">Backup settings</Link>
+          <button className="small" disabled={busy} onClick={() => void backupNow()}>
+            {busy ? 'Backing up…' : 'Back up now'}
+          </button>
+        </div>
+      </div>
 
       {backups.length === 0 ? (
         <div className="small muted" style={{ marginTop: 12 }}>
           No backups yet.
         </div>
       ) : (
-        <table style={{ marginTop: 12 }}>
+        <div className="save-table-wrap"><table>
           <thead>
             <tr>
               <th>Type</th>
@@ -129,30 +83,31 @@ export function BackupsPanel({ server, onChanged }: { server: Server; onChanged?
                     {b.kind === 'auto' ? 'Auto' : 'Manual'}
                   </span>
                 </td>
-                <td className="mono">{b.source}</td>
+                <td>{sourceLabel(b.source)}</td>
                 <td>{fmtSize(b.sizeBytes)}</td>
                 <td className="small muted">{new Date(b.createdAt).toLocaleString()}</td>
                 <td>
                   <div className="row" style={{ justifyContent: 'flex-end' }}>
-                    <a href={api.downloadBackupUrl(server.id, b.name)}>
-                      <button className="small">Download</button>
-                    </a>
+                    <a className="small" href={api.downloadBackupUrl(server.id, b.name)}>Download</a>
                     <button
                       className="small"
                       onClick={async () => {
                         if (
                           !confirm(
-                            `Restore this backup into the "${b.source}" save and select it? The server must be stopped.`,
+                            'Restore this backup for the next start? The server must be stopped. ' +
+                            (/^_autosave\d+$/.test(b.source)
+                              ? 'A working copy will be created from the backup.'
+                              : `This replaces the contents of “${sourceLabel(b.source)}” with the backup.`),
                           )
                         )
                           return;
                         const ok = await run(
                           () => api.restoreBackup(server.id, b.name),
-                          `Restored to "${b.source}"`,
+                          'Backup restored',
                         );
                         if (ok) {
                           toastSuccess('Start the server to load the restored save.');
-                          onChanged?.();
+                          onChanged();
                         }
                       }}
                     >
@@ -161,7 +116,7 @@ export function BackupsPanel({ server, onChanged }: { server: Server; onChanged?
                     <button
                       className="danger small"
                       onClick={async () => {
-                        if (!confirm(`Delete backup "${b.name}"?`)) return;
+                        if (!confirm(`Delete the ${b.kind} backup from ${new Date(b.createdAt).toLocaleString()}?`)) return;
                         await run(() => api.deleteBackup(server.id, b.name), 'Deleted');
                         await load();
                       }}
@@ -173,8 +128,8 @@ export function BackupsPanel({ server, onChanged }: { server: Server; onChanged?
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
-    </div>
+    </section>
   );
 }

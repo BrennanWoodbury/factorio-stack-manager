@@ -103,7 +103,7 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
       )}
       {tab === 'mapgen' && <MapGenPanel server={server} />}
       {tab === 'mods' && <ModsPanel server={server} />}
-      {tab === 'settings' && <SettingsPanel server={server} onChanged={load} onDeleted={onBack} />}
+      {tab === 'settings' && <SettingsPanel server={server} section={searchParams.get('section')} onChanged={load} onDeleted={onBack} />}
     </>
   );
 }

@@ -21,6 +21,7 @@ import type {
   ModpackDetail,
   ModpackMod,
   SaveInfo,
+  SaveList,
   Server,
   ServerStatus,
   ServerHistory,
@@ -138,7 +139,7 @@ export const api = {
 
   // saves
   listSaves: (id: string) =>
-    req<{ saves: SaveInfo[]; selected: string }>('GET', `/servers/${id}/saves`),
+    req<SaveList>('GET', `/servers/${id}/saves`),
   createSave: (id: string, name: string) =>
     req<{ name: string; saves: SaveInfo[] }>('POST', `/servers/${id}/saves/create`, { name }),
   selectSave: (id: string, name: string) =>

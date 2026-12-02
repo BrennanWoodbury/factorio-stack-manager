@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useRef, useState } from 'react';
 import { api } from '../api';
-import type { SaveInfo, Server } from '../types';
-import { run, toastError } from '../ui';
+import type { SaveList, Server } from '../types';
+import { run, toastSuccess } from '../ui';
 
 function fmtSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -10,54 +9,59 @@ function fmtSize(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-export function SavesPanel({ server, onChanged, showRawSlots, retainedCount }: {
+export function SavesPanel({ server, catalog, onChanged, showRawSlots }: {
   server: Server;
+  catalog: SaveList;
   onChanged: () => void;
   showRawSlots: boolean;
-  retainedCount?: number;
 }) {
-  const [saves, setSaves] = useState<SaveInfo[]>([]);
-  const [selected, setSelected] = useState(server.saveName);
+  const { selected, saves } = catalog;
   const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const load = useCallback(async () => {
-    try {
-      const r = await api.listSaves(server.id);
-      setSaves(r.saves);
-      setSelected(r.selected);
-    } catch (err) {
-      toastError((err as Error).message);
-    }
-  }, [server.id]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
   const upload = async (file: File) => {
+    setUploadError('');
+    // The route normalizes the supplied name, then savePath normalizes it again.
+    const stripZip = (name: string) => name.trim().replace(/\.zip$/i, '');
+    const name = stripZip(stripZip(file.name));
+    if (/^_autosave\d+$/.test(name)) {
+      setUploadError('Rename this ZIP before uploading. Factorio reserves this name for an autosave slot.');
+      return;
+    }
     setUploading(true);
-    await run(async () => {
-      await api.uploadSave(server.id, file);
-    }, 'Save uploaded');
-    setUploading(false);
-    await load();
+    try {
+      const latest = await api.listSaves(server.id);
+      const loadsNext = latest.selected === name && !server.generateNewSave;
+      const exists = latest.saves.some(save => save.name === name);
+      if (loadsNext || exists) {
+        const question = exists ? `Replace “${name}” with this upload?` : `Upload “${name}”?`;
+        const impact = loadsNext ? ' The next start will load the uploaded file.' : '';
+        if (!confirm(question + impact)) return;
+      }
+      await api.uploadSave(server.id, file, file.name);
+      toastSuccess('Save uploaded');
+      onChanged();
+    } catch (err) {
+      setUploadError((err as Error).message);
+    } finally {
+      setUploading(false);
+    }
   };
 
-  const visible = saves.filter(save => showRawSlots || !/^_autosave\d+$/i.test(save.name));
+  const visible = saves.filter(save => !save.working && (showRawSlots || !/^_autosave\d+$/.test(save.name)));
   return (
-    <div className="panel">
+    <section className="panel save-library" aria-labelledby="save-library-title">
       <div className="spread" style={{ marginBottom: 12 }}>
         <div>
-          <h2 style={{ margin: 0 }}>Saves</h2>
-          <Link className="small" to="?tab=history">
-            {retainedCount == null ? 'View retained saves' : `View ${retainedCount} retained save${retainedCount === 1 ? '' : 's'}`}
-          </Link>
+          <h2 id="save-library-title">Uploaded &amp; manual saves</h2>
+          <p className="muted small">Add a world here, then choose when to load it.</p>
         </div>
         <div className="row">
           <input
             ref={fileRef}
             type="file"
+            aria-label="Upload save ZIP"
             accept=".zip"
             style={{ display: 'none' }}
             onChange={(e) => {
@@ -73,26 +77,22 @@ export function SavesPanel({ server, onChanged, showRawSlots, retainedCount }: {
               const name = prompt('New save name (server must be stopped):', 'my-save');
               if (!name) return;
               const ok = await run(() => api.createSave(server.id, name), 'Save created');
-              if (ok) await load();
+              if (ok) onChanged();
             }}
           >
             + New save
           </button>
-          <button className="primary" disabled={uploading} onClick={() => fileRef.current?.click()}>
+          <button disabled={uploading} onClick={() => fileRef.current?.click()}>
             {uploading ? 'Uploading…' : 'Upload .zip'}
           </button>
         </div>
       </div>
 
-      {saves.length === 0 && (
-        <div className="muted small">
-          No saves yet. A new save named <span className="mono">{server.saveName}</span> is generated
-          on first start, or upload one here.
-        </div>
-      )}
+      {uploadError && <p role="alert">{uploadError}</p>}
+      {visible.length === 0 && <p className="small muted">No uploaded or manual saves yet.</p>}
 
       {visible.length > 0 && (
-        <table>
+        <div className="save-table-wrap"><table>
           <thead>
             <tr>
               <th>Name</th>
@@ -105,10 +105,11 @@ export function SavesPanel({ server, onChanged, showRawSlots, retainedCount }: {
             {visible.map((s) => (
               <tr key={s.name}>
                 <td className="mono">
-                  {s.name}
-                  {s.name === selected && (
+                  <strong>{s.name}</strong>
+                  {s.origin && <span className="file-origin muted small">{s.origin === 'uploaded' ? 'Uploaded' : 'Manual'}</span>}
+                  {s.name === selected && !server.generateNewSave && (
                     <span className="badge running" style={{ marginLeft: 8 }}>
-                      selected
+                      Loads on next start
                     </span>
                   )}
                 </td>
@@ -117,7 +118,7 @@ export function SavesPanel({ server, onChanged, showRawSlots, retainedCount }: {
                 <td>
                   <div className="row" style={{ justifyContent: 'flex-end' }}>
                     <button
-                      className="primary small"
+                      className="small"
                       title="Load this save now (restarts the server)"
                       onClick={async () => {
                         if (
@@ -130,10 +131,7 @@ export function SavesPanel({ server, onChanged, showRawSlots, retainedCount }: {
                           () => api.restoreSave(server.id, s.name),
                           `Restored — loading "${s.name}"`,
                         );
-                        if (ok) {
-                          await load();
-                          onChanged();
-                        }
+                        if (ok) onChanged();
                       }}
                     >
                       Restore
@@ -143,23 +141,20 @@ export function SavesPanel({ server, onChanged, showRawSlots, retainedCount }: {
                         className="small"
                         title="Select for the next start (no restart)"
                         onClick={async () => {
-                          await run(() => api.selectSave(server.id, s.name), 'Save selected');
-                          await load();
-                          onChanged();
+                          const ok = await run(() => api.selectSave(server.id, s.name), 'Save selected');
+                          if (ok) onChanged();
                         }}
                       >
                         Load next
                       </button>
                     )}
-                    <a href={api.downloadSaveUrl(server.id, s.name)}>
-                      <button className="small">Download</button>
-                    </a>
+                    <a className="small" href={api.downloadSaveUrl(server.id, s.name)}>Download</a>
                     <button
                       className="danger small"
                       onClick={async () => {
                         if (!confirm(`Delete save "${s.name}"?`)) return;
-                        await run(() => api.deleteSave(server.id, s.name), 'Deleted');
-                        await load();
+                        const ok = await run(() => api.deleteSave(server.id, s.name), 'Deleted');
+                        if (ok) onChanged();
                       }}
                     >
                       Delete
@@ -169,8 +164,8 @@ export function SavesPanel({ server, onChanged, showRawSlots, retainedCount }: {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
-    </div>
+    </section>
   );
 }

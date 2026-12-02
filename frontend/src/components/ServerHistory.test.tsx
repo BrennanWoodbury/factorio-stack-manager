@@ -22,6 +22,9 @@ const fixture = () => ({
   ].map(c => ({ ...c, available: c.serial > 1, createdAt: date(c.runId) })),
 });
 let history = fixture();
+let saveNames: string[];
+let selected: string;
+let selectedCheckpointSerial: number | null;
 let writes: { method: string; url: string; body?: unknown }[];
 
 function openTab(tab: string) {
@@ -34,17 +37,34 @@ function openTab(tab: string) {
 beforeEach(() => {
   history = fixture();
   writes = [];
+  selected = '_autosave1';
+  selectedCheckpointSerial = 6;
+  saveNames = ['world', '_autosave1', '_AutoSave1'];
   vi.stubGlobal('fetch', async (url: string, request: RequestInit) => {
     const method = request.method ?? 'GET';
-    if (method !== 'GET') writes.push({ method, url, ...(request.body && { body: JSON.parse(String(request.body)) }) });
+    if (request.body instanceof FormData) {
+      const file = request.body.get('file') as File;
+      saveNames.push(file.name.replace(/\.zip$/, ''));
+      writes.push({ method, url });
+    } else if (method !== 'GET') writes.push({ method, url, ...(request.body && { body: JSON.parse(String(request.body)) }) });
     if (method === 'DELETE') {
       const checkpoint = history.checkpoints.find(c => c.serial === 2)!;
       checkpoint.holds = checkpoint.holds.filter(id => id !== 3);
     }
     let result: unknown;
-    if (url.includes('/history')) result = history;
+    if (method === 'POST' && url.endsWith('/history/2/restore')) {
+      history.pendingSource = '';
+      history.runs.unshift({ id: 4, startedAt: date(4), source: 'Autosave #2', sourceSerial: 2, previousSerial: 6 });
+      selectedCheckpointSerial = null;
+      result = history;
+    } else if (url.includes('/history')) result = history;
     else if (url.endsWith('/status')) result = { id: 'nauvis', status: 'stopped', running: false };
-    else if (url.endsWith('/saves')) result = { selected: 'world', saves: ['world', '_autosave1'].map(name => ({ name, sizeBytes: 42, modifiedAt: date(1) })) };
+    else if (url.endsWith('/select')) {
+      selected = decodeURIComponent(url.split('/').slice(-2)[0]);
+      selectedCheckpointSerial = null;
+      history.pendingSource = `Save ${selected}`;
+      result = {};
+    } else if (url.endsWith('/saves')) result = { selected, selectedCheckpointSerial, saves: saveNames.map(name => ({ name, working: name === 'world', sizeBytes: 42, modifiedAt: date(1) })) };
     else if (url.endsWith('/backups')) result = { backups: [] };
     else if (url.endsWith('/defaults')) result = { defaults: null };
     else if (url.endsWith('/servers/nauvis')) result = { server: { id: 'nauvis', name: 'Nauvis', saveName: 'world', status: 'stopped' } };
@@ -126,14 +146,69 @@ describe('server history', () => {
     expect(within(screen.getByRole('dialog')).getByText(/1 more autosave.*#7/i)).toBeTruthy();
   });
 
+  test('uploading adds a library entry and only Load next queues it for startup', async () => {
+    history.pendingSource = '';
+    openTab('saves');
+    const current = within(await screen.findByRole('region', { name: 'Current world' }));
+    expect(await current.findByText('Autosave #6')).toBeTruthy();
+    expect(current.getByText('Resumes on next start.')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Upload save ZIP'), {
+      target: { files: [new File(['world'], 'rail-world.zip')] },
+    });
+    const row = (await screen.findByText('rail-world')).closest('tr')!;
+    expect(within(row).queryByText(/loads on next start/i)).toBeNull();
+    expect(current.getByText('Autosave #6')).toBeTruthy();
+    expect(writes).toEqual([{ method: 'POST', url: '/api/servers/nauvis/saves' }]);
+    fireEvent.click(within(row).getByRole('button', { name: 'Load next' }));
+    expect(await current.findByText(/Queued for next start.*Save rail-world/i)).toBeTruthy();
+    expect(within(row).getByText('Loads on next start')).toBeTruthy();
+    expect(current.getByText('Autosave #6')).toBeTruthy();
+  });
+
+  test('cancelling replacement of the configured startup save preserves it', async () => {
+    selected = 'world';
+    const confirm = vi.fn().mockReturnValue(false);
+    vi.stubGlobal('confirm', confirm);
+    openTab('saves');
+    const input = await screen.findByLabelText('Upload save ZIP');
+    fireEvent.change(input, { target: { files: [new File(['upload'], ' world.ZIP ')] } });
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/world.*next start/is)));
+    expect(writes).toEqual([]);
+  });
+
+  test('a native autosave slot must be renamed before uploading', async () => {
+    openTab('saves');
+    const input = await screen.findByLabelText('Upload save ZIP');
+    fireEvent.change(input, { target: { files: [new File(['upload'], '_autosave1.ZIP')] } });
+    expect((await screen.findByRole('alert')).textContent).toMatch(/rename.*autosave/i);
+    expect(writes).toEqual([]);
+  });
+
+  test('restoring an older checkpoint changes Current world until a new autosave arrives', async () => {
+    openTab('saves');
+    const current = within(await screen.findByRole('region', { name: 'Current world' }));
+    expect(current.getByText('Autosave #6')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Restore #2' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Restore #2' }));
+    expect(await current.findByText('Autosave #2')).toBeTruthy();
+
+    history.checkpoints.unshift({ serial: 7, runId: 4, createdAt: date(4), available: true, holds: [] });
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await current.findByText('Autosave #7')).toBeTruthy();
+    expect(current.queryByText('Resumes on next start.')).toBeNull();
+  });
+
   test('uses the restored checkpoint as the endpoint until the new run produces an autosave', async () => {
     history.runs.unshift({ id: 4, startedAt: date(4), source: 'Autosave #3', sourceSerial: 3, previousSerial: 6 });
     openTab('saves');
-    expect(await screen.findByText('world')).toBeTruthy();
+    const current = within(await screen.findByRole('region', { name: 'Current world' }));
+    expect(await current.findByText('Autosave #3')).toBeTruthy();
+    expect(screen.queryByText('world')).toBeNull();
     const historyLink = await screen.findByRole('link', { name: 'View 2 retained saves' });
     expect(screen.getByRole('link', { name: 'Download #2' }).getAttribute('href')).toBe('/api/servers/nauvis/history/2/download');
     fireEvent.click(await screen.findByRole('button', { name: 'Restore #2' }));
     expect(screen.queryByText('_autosave1')).toBeNull();
+    expect(screen.getByText('_AutoSave1')).toBeTruthy();
     const dialog = within(screen.getByRole('dialog'));
     expect(dialog.getByRole('radio', { name: /endpoints.*#3.*#2/i })).toBeTruthy();
     fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
