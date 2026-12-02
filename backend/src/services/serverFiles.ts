@@ -8,6 +8,8 @@ import { getLogger } from '../lib/logger.js';
 
 const log = getLogger('serverFiles');
 
+export const DEFAULT_AUTOSAVE_SLOTS = 25;
+
 export interface ModEntry {
   name: string;
   enabled: boolean;
@@ -90,7 +92,7 @@ export class ServerFilesService {
       // value makes the server refuse to start ("Invalid value ... AllowedCommands").
       allow_commands: 'admins-only',
       autosave_interval: 10,
-      autosave_slots: 5,
+      autosave_slots: DEFAULT_AUTOSAVE_SLOTS,
       afk_autokick_interval: 0,
       auto_pause: true,
       only_admins_can_pause_the_game: true,

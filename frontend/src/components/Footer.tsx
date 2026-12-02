@@ -1,9 +1,17 @@
-export function Footer() {
+export function Footer({ version }: { version?: string }) {
+  const feedbackUrl = new URL('https://github.com/BrennanWoodbury/factorio-stack-manager/issues/new/choose');
+  if (version) feedbackUrl.searchParams.set('app-version', version);
+
   return (
     <footer className="app-footer">
       <span>
         <a href="https://github.com/BrennanWoodbury/factorio-stack-manager" target="_blank" rel="noreferrer">
           GitHub
+        </a>
+      </span>
+      <span>
+        <a href={feedbackUrl.href} target="_blank" rel="noreferrer">
+          Report a problem or suggest an idea
         </a>
       </span>
       <span>

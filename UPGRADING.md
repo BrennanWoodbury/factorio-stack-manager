@@ -36,7 +36,17 @@ keeps the last known active world as the startup save. When an older build recor
 only the startup filename, the manager keeps that filename. To switch worlds, choose
 **Restore** in Saves or History when you’re ready to start or restart the server.
 
+If you tried the preview with **Warn and restart**, the upgrade switches those
+schedules to **Wait until empty** and keeps the daily time and time zone. An
+active countdown becomes a pending update that checks for an empty server.
+
 ## Rolling back
+
+If you roll the manager back during a Factorio server image update, the older
+manager leaves a stopped replacement stopped. Returning to the newer manager
+lets it verify the replacement and the saved world. If you stop the server,
+change its image tag, restore another world, or upload a replacement for the
+selected save in the older manager, FSM honors that action on re-upgrade.
 
 Set the image tag to the version you want — on Unraid, edit the container's Repository
 field to e.g. `brennanwoodbury/factorio-stack-manager:1.4.2` and apply.

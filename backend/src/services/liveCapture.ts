@@ -8,7 +8,7 @@ import { serverFiles } from './serverFiles.js';
 
 // Factorio writes its central directory last. Inspect the end records without
 // loading or inflating the world, including ZIP64 worlds over 4 GB.
-function isCompleteZip(file: string): boolean {
+export function isCompleteZip(file: string): boolean {
   const stat = fs.lstatSync(file, { throwIfNoEntry: false });
   if (!stat?.isFile() || stat.size < 22) return false;
   const fd = fs.openSync(file, 'r');
@@ -44,8 +44,8 @@ export async function withLiveSave<T>(row: ServerRow, rcon: RconService, consume
   const saves = serverFiles.savesDir(row.id);
   const dir = fs.mkdtempSync(path.join(saves, 'fsm-capture-'));
   try {
-    // The game may use a different UID from the manager in this shared bind mount.
-    fs.chmodSync(dir, 0o733);
+    // Factorio enumerates the directory before writing, even when the manager owns it.
+    fs.chmodSync(dir, 0o777);
     const name = path.basename(dir) + '/world';
     const file = path.join(dir, 'world.zip');
     const response = await rcon.send(row, '/save ' + name);

@@ -21,7 +21,7 @@ export function authRouter(ctx: AppContext): Router {
         return;
       }
       setSessionCookie(res, issueToken(ctx.config));
-      res.json({ ok: true });
+      res.json({ ok: true, version: ctx.config.appVersion });
     }),
   );
 
@@ -45,7 +45,7 @@ export function authRouter(ctx: AppContext): Router {
       try {
         const jwt = (await import('jsonwebtoken')).default;
         jwt.verify(token, ctx.config.jwtSecret);
-        res.json({ authenticated: true });
+        res.json({ authenticated: true, version: ctx.config.appVersion });
       } catch {
         res.status(401).json({ authenticated: false });
       }

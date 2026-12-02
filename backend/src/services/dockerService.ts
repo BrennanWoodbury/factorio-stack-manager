@@ -36,8 +36,13 @@ export const SERVER_ID_LABEL = 'factorio-stack-manager.server-id';
 export const LEGACY_MANAGED_LABEL = 'factorio-manager.managed';
 export const LEGACY_SERVER_ID_LABEL = 'factorio-manager.server-id';
 
+const IMAGE_UPDATE_LABEL = 'factorio-stack-manager.image-update';
+
 export interface ContainerStatus {
+  imageUpdateId?: string;
   containerId?: string;
+  imageId?: string;
+  saveName?: string;
   exists: boolean;
   running: boolean;
   /** Factorio version declared by the exact image backing a running container. */
@@ -48,6 +53,7 @@ export interface ContainerStatus {
   startError?: string;
   /** Exit code of the last run — meaningful only once it has exited at least once. */
   exitCode?: number;
+  oomKilled?: boolean;
   /** How many times the restart policy has restarted it. Non-zero means it died. */
   restartCount?: number;
 }
@@ -178,9 +184,9 @@ export class DockerService {
     }
   }
 
-  private pullImage(image: string): Promise<void> {
+  pullImage(image: string, signal?: AbortSignal): Promise<void> {
     return new Promise<void>((resolve, reject) => {
-      this.docker.pull(image, (err: Error | null, stream: NodeJS.ReadableStream) => {
+      this.docker.pull(image, { abortSignal: signal }, (err, stream) => {
         if (err || !stream) {
           reject(new DockerError(`pull ${image} failed: ${err?.message ?? 'no stream'}`));
           return;
@@ -409,11 +415,11 @@ export class DockerService {
    * the path as the *Docker daemon* sees it (the host path), not the manager's
    * in-container view. Returns the container id.
    */
-  async createContainer(server: ServerRow, hostDataDir: string): Promise<string> {
+  async createContainer(server: ServerRow, hostDataDir: string, pinnedImageId?: string, imageUpdateId?: string): Promise<string> {
     const gamePort = String(server.game_port);
     const rconPort = String(server.rcon_port);
-    const image = this.imageFor(server);
-    await this.ensureImage(image);
+    const image = pinnedImageId ?? this.imageFor(server);
+    if (!pinnedImageId) await this.ensureImage(image);
     try {
       const container = await this.docker.createContainer({
         name: this.containerName(server.id),
@@ -426,6 +432,7 @@ export class DockerService {
         Labels: {
           [MANAGED_LABEL]: 'true',
           [SERVER_ID_LABEL]: server.id,
+          ...(imageUpdateId && { [IMAGE_UPDATE_LABEL]: imageUpdateId }),
         },
         HostConfig: {
           Binds: [`${hostDataDir}:/factorio`],
@@ -688,8 +695,8 @@ export class DockerService {
     return stripDockerLogHeader(buf);
   }
 
-  async start(serverId: string): Promise<void> {
-    await this.withContainer(serverId, (c) => c.start());
+  async start(serverId: string, containerId?: string): Promise<void> {
+    await this.withContainer(serverId, (c) => c.start(), containerId);
   }
 
   async stop(serverId: string): Promise<void> {
@@ -699,6 +706,24 @@ export class DockerService {
       if (e.statusCode === 304) return;
       throw e;
     }));
+  }
+
+  /** Wait for Factorio to finish its final save, including unusually large worlds. */
+  async stopForImageUpdate(containerId: string): Promise<void> {
+    try {
+      await this.docker.getContainer(containerId).stop({ t: -1, abortSignal: AbortSignal.timeout(180_000) });
+    } catch (err) {
+      throw new DockerError(`graceful stop failed: ${(err as Error).message}`);
+    }
+  }
+
+  /** Refuse to remove a running container, or a different one that took its name. */
+  async removeStopped(containerId: string): Promise<void> {
+    try {
+      await this.docker.getContainer(containerId).remove({ force: false, v: false });
+    } catch (err) {
+      throw new DockerError(`remove stopped container failed: ${(err as Error).message}`);
+    }
   }
 
   async restart(serverId: string): Promise<void> {
@@ -725,12 +750,16 @@ export class DockerService {
       return {
         exists: true,
         containerId: info.Id,
+        imageId: info.Image,
+        imageUpdateId: info.Config?.Labels?.[IMAGE_UPDATE_LABEL],
+        saveName: info.Config?.Env?.find(value => value.startsWith('SAVE_NAME='))?.slice(10),
         running,
         factorioVersion,
         startedAt: info.State.StartedAt,
         state: info.State.Status,
         startError: info.State.Error,
         exitCode: info.State.ExitCode,
+        oomKilled: info.State.OOMKilled,
         restartCount: info.RestartCount,
       };
     } catch (err) {
@@ -755,13 +784,14 @@ export class DockerService {
   }
 
   /** Tail recent container logs (for surfacing start failures like a bad mod). */
-  async logs(serverId: string, tail = 200): Promise<string> {
+  async logs(serverId: string, tail = 200, boot?: Pick<ContainerStatus, 'containerId' | 'startedAt'>): Promise<string> {
     try {
-      const c = this.docker.getContainer(this.containerName(serverId));
+      const c = this.docker.getContainer(boot?.containerId ?? this.containerName(serverId));
       const buf = (await c.logs({
         stdout: true,
         stderr: true,
         tail,
+        since: boot?.startedAt ? Date.parse(boot.startedAt) / 1000 : undefined,
         follow: false,
       })) as unknown as Buffer;
       return stripDockerLogHeader(buf);
@@ -770,9 +800,9 @@ export class DockerService {
     }
   }
 
-  private async withContainer(serverId: string, fn: (c: Docker.Container) => Promise<unknown>) {
+  private async withContainer(serverId: string, fn: (c: Docker.Container) => Promise<unknown>, containerId?: string) {
     try {
-      const c = this.docker.getContainer(this.containerName(serverId));
+      const c = this.docker.getContainer(containerId ?? this.containerName(serverId));
       await fn(c);
     } catch (err) {
       if (err instanceof DockerError) throw err;

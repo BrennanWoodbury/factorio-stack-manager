@@ -95,6 +95,23 @@ export class RconService {
     return { count: declared ?? names.length, names };
   }
 
+  /** Maintenance may disconnect players, so only an explicit game count is usable. */
+  async onlineCount(server: ServerRow): Promise<number> {
+    const reply = await this.send(server, '/players online count');
+    const [header, ...players] = reply.trim().split(/\r?\n/);
+    const match = /^Online players \((\d+)\):?$/i.exec(header);
+    if (match) {
+      const count = Number(match[1]);
+      if (Number.isSafeInteger(count) && players.length <= count) return count;
+    }
+    throw new RconError('Could not confirm the online player count');
+  }
+
+  async announce(server: ServerRow, message: string): Promise<void> {
+    const reply = await this.send(server, `/shout ${message}`);
+    if (reply.trim()) throw new RconError(`Could not announce maintenance: ${reply.trim()}`);
+  }
+
   /** Close a server's connection (on stop/delete). Idempotent. */
   async disconnect(serverId: string): Promise<void> {
     const rcon = this.pool.get(serverId);

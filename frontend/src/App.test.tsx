@@ -4,6 +4,7 @@ import { App } from './App';
 
 const apiMocks = vi.hoisted(() => ({
   me: vi.fn(),
+  login: vi.fn(),
   logout: vi.fn(),
   listServers: vi.fn(),
   status: vi.fn(),
@@ -42,6 +43,32 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+});
+
+describe('feedback link', () => {
+  const chooser = 'https://github.com/BrennanWoodbury/factorio-stack-manager/issues/new/choose';
+  const name = 'Report a problem or suggest an idea';
+
+  test.each([
+    ['1.2.3+edge', '?app-version=1.2.3%2Bedge'],
+    [undefined, ''],
+  ])('opens the chooser from Settings with Manager version %s', async (version, query) => {
+    window.history.replaceState(null, '', '/settings');
+    apiMocks.me.mockResolvedValue({ authenticated: true, version });
+    render(<App />);
+    const link = await screen.findByRole('link', { name });
+    expect(link.getAttribute('href')).toBe(chooser + query);
+    expect(link.getAttribute('target')).toBe('_blank');
+  });
+
+  test('uses the version from a fresh sign-in', async () => {
+    apiMocks.me.mockResolvedValue({ authenticated: false });
+    apiMocks.login.mockResolvedValue({ ok: true, version: '2.0.1' });
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
+    const link = await screen.findByRole('link', { name });
+    expect(link.getAttribute('href')).toBe(chooser + '?app-version=2.0.1');
+  });
 });
 
 describe('App navigation', () => {

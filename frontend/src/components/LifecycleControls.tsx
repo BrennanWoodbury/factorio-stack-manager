@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { api } from '../api';
 import { run } from '../ui';
+import type { ImageUpdateCheck } from '../types';
+import { ImageUpdateDialog } from './ImageUpdateDialog';
 
 /**
  * Start / Stop / Restart controls for a server, shown depending on its running
@@ -20,6 +22,22 @@ export function LifecycleControls({
   small?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
+  const [check, setCheck] = useState<ImageUpdateCheck | null>(null);
+
+  const checkForUpdate = async () => {
+    setBusy(true);
+    await run(async () => setCheck(await api.checkImageUpdate(id)));
+    setBusy(false);
+  };
+
+  const applyUpdate = async () => {
+    if (!check?.available) return;
+    setBusy(true);
+    const ok = await run(() => api.applyImageUpdate(id, check.targetId), 'Server image updated');
+    setCheck(null);
+    if (ok && onChanged) await run(async () => onChanged());
+    setBusy(false);
+  };
 
   const act = async (e: React.MouseEvent, fn: () => Promise<unknown>, okMsg: string) => {
     e.stopPropagation();
@@ -59,6 +77,11 @@ export function LifecycleControls({
           Start
         </button>
       )}
+      <button className={cls} disabled={busy} onClick={() => void checkForUpdate()}>
+        Check for update
+      </button>
+      {check && <ImageUpdateDialog check={check} busy={busy}
+        onClose={() => setCheck(null)} onApply={() => void applyUpdate()} />}
       {busy && (
         <div className="lifecycle-overlay">
           <span className="spinner" />
