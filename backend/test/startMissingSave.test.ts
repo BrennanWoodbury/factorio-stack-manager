@@ -549,6 +549,9 @@ test('losing Docker connectivity while the new world boots preserves its restore
 test('checkpoint retention follows effective autosave slots, including zero', async () => {
   const { repo, manager } = harness();
   const id = await activeServer(repo, manager);
+  assert.equal(manager.history(id).keep, 25);
+  repo.setSettingsJson(id, JSON.stringify({ autosave_slots: 'invalid' }));
+  assert.equal(manager.history(id).keep, 25);
   repo.setSettingsJson(id, JSON.stringify({ autosave_slots: 0 }));
   serverFiles.writeSave(id, '_autosave1', Buffer.from('record only'));
   const history = manager.history(id);

@@ -12,7 +12,7 @@ import { DockerService, containerStatusLabel, conflictingHostPorts } from './doc
 import { DnsService } from './dnsService.js';
 import { serverDnsEnabled } from './dnsSettings.js';
 import { RconService } from './rconService.js';
-import { serverFiles, sanitizeName, type ModEntry } from './serverFiles.js';
+import { DEFAULT_AUTOSAVE_SLOTS, serverFiles, sanitizeName, type ModEntry } from './serverFiles.js';
 import { SaveHistory } from './saveHistory.js';
 import { getFactorioAccount } from './factorioAccount.js';
 import {
@@ -1146,7 +1146,7 @@ export class ServerManager {
 
   private historyKeep(id: string): number {
     const slots = this.getSettings(id).settings.autosave_slots;
-    return typeof slots === 'number' && Number.isSafeInteger(slots) && slots >= 0 ? slots : 5;
+    return typeof slots === 'number' && Number.isSafeInteger(slots) && slots >= 0 ? slots : DEFAULT_AUTOSAVE_SLOTS;
   }
 
   private requireIdle(id: string): void {

@@ -36,7 +36,10 @@ export function GlobalAdvancedSettings() {
   if (!s) return null;
 
   const set = (k: string, v: unknown) => setS((cur) => ({ ...(cur ?? {}), [k]: v }));
-  const num = (k: string, f = 0) => (typeof s[k] === 'number' ? (s[k] as number) : f);
+  const num = (key: string) => {
+    const value = s[key];
+    return typeof value === 'number' ? value : '';
+  };
   const str = (k: string) => (typeof s[k] === 'string' ? (s[k] as string) : '');
   const visibility = (s.visibility ?? {}) as { public?: boolean; lan?: boolean };
 
@@ -120,11 +123,11 @@ export function GlobalAdvancedSettings() {
           </div>
           <div>
             <HelpLabel topic="Autosave interval (min)" htmlFor="autosave-interval" />
-            <input id="autosave-interval" type="number" min={1} style={{ width: 110 }} value={num('autosave_interval', 10)} onChange={(e) => set('autosave_interval', Number(e.target.value))} />
+            <input id="autosave-interval" type="number" min={1} style={{ width: 110 }} value={num('autosave_interval')} onChange={(e) => set('autosave_interval', Number(e.target.value))} />
           </div>
           <div>
             <HelpLabel topic="Autosave slots" htmlFor="autosave-slots" />
-            <input id="autosave-slots" type="number" min={1} style={{ width: 110 }} value={num('autosave_slots', 5)} onChange={(e) => set('autosave_slots', Number(e.target.value))} />
+            <input id="autosave-slots" type="number" min={1} style={{ width: 110 }} value={num('autosave_slots')} onChange={(e) => set('autosave_slots', Number(e.target.value))} />
           </div>
         </div>
 
