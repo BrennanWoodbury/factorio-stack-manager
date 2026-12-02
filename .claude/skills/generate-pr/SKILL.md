@@ -54,10 +54,11 @@ steps, upgrade instructions, or checklist ticks that the diff doesn't support.
    generating the work, in either the commit history or the PR body. The PR should
    read as the user's own.
 
-5. **Preview before submitting** — show the composed title and full body to the user
-   and wait for their go-ahead or edits before calling `gh pr create`. Don't skip this;
-   it's the one point to catch a missing upgrade or rollback instruction or a missing checklist note
-   before it's posted publicly.
+5. **Get sign-off on the preview** — follow the human sign-off rule in
+   [AGENTS.md](../../../AGENTS.md#human-sign-off-before-opening-a-pr). Show the exact
+   title and full body, ask for approval, and end your turn here. Continue to step 6
+   only when the user's next reply approves the preview. If they request edits,
+   repeat this step with the revised text.
 
 6. **Push and create**
    - If the branch isn't pushed or is behind its remote, push it (`-u` if it has no
