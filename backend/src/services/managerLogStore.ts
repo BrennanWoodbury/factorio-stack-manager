@@ -2,11 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, mkdir, open, opendir, rename, rm, type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
+import { getLogger } from '../lib/logger.js';
 import { activeName, archiveName, cleanTemporaryArchives, compressLog, download, endsWithRecord, inventory, maxLineBytes, pendingName, prune, readTail, restoreSize } from './managerLogFiles.js';
-import { clearStartupFailure, readStartupFailure } from './managerLogStartupFailure.js';
+import { claimStartupFailure, clearStartupFailure } from './managerLogStartupFailure.js';
 import { ManagerLogQueue } from './managerLogQueue.js';
 import type { ManagerLogRetention } from './managerLogSettings.js';
 
+const storageLog = getLogger('manager logs');
 const day = 86_400_000;
 const retryMs = 1000;
 const maxTimerMs = 2_147_483_647;
@@ -26,6 +28,7 @@ export class ManagerLogStore {
   private nextWrite = 0;
   private readonly errors: Partial<Record<Operation, string>> = {};
   private pruneAfter = 0;
+  private startupMarker?: { line: string; handle: FileHandle };
   private startupRecovery: 'read' | 'staged' | 'clear' | 'done' = 'read';
   private startupAfter = 0;
   private lastWarning = -Infinity;
@@ -57,7 +60,7 @@ export class ManagerLogStore {
     this.errors[operation] = message;
     if (Date.now() - this.lastWarning >= 60_000) {
       this.lastWarning = Date.now();
-      console.warn(message + '. Retrying.');
+      storageLog.warn(message + '. Retrying.', { consoleOnly: true });
     }
   }
 
@@ -111,7 +114,7 @@ export class ManagerLogStore {
     });
   }
 
-  private activePath() { return path.join(this.dir, 'active-' + this.startedAt + '.log'); }
+  private activePath(startedAt = this.startedAt) { return path.join(this.dir, 'active-' + startedAt + '.log'); }
   private async initialize() {
     await mkdir(this.dir, { recursive: true, mode: 0o700 });
     let existing: number | undefined;
@@ -137,10 +140,11 @@ export class ManagerLogStore {
     try {
       if (this.startupRecovery === 'read') {
         if (this.batch) return;
-        const line = await readStartupFailure(this.dir);
-        if (line === null) {
+        this.startupMarker ??= await claimStartupFailure(this.dir) ?? undefined;
+        if (!this.startupMarker) {
           this.startupRecovery = 'done';
         } else {
+          const { line } = this.startupMarker;
           const data = Buffer.from(line + '\n');
           if (await endsWithRecord(this.active!, this.bytes, data)) {
             await this.active!.datasync();
@@ -154,8 +158,10 @@ export class ManagerLogStore {
         }
       }
       if (this.startupRecovery === 'clear') {
-        await clearStartupFailure(this.dir);
+        await clearStartupFailure(this.dir, this.startupMarker!.handle);
         this.startupRecovery = 'done';
+        await this.startupMarker!.handle.close();
+        this.startupMarker = undefined;
       }
       this.startupAfter = 0;
       delete this.errors['startup recovery'];
@@ -271,6 +277,13 @@ export class ManagerLogStore {
   private async flush() {
     if (!this.batch) return;
     const { data, lines } = this.batch;
+    const now = Date.now();
+    if (this.bytes === 0 && now - this.startedAt >= this.retention.days * day) {
+      // A quiet manager can leave an empty file idle for an entire rotation.
+      // Give its first new record a fresh retention period across restarts.
+      await rename(this.activePath(), this.activePath(now));
+      this.startedAt = now;
+    }
     // Explicit offset makes a retry overwrite any partial write.
     let done = 0;
     while (done < data.length) {
@@ -369,7 +382,9 @@ export class ManagerLogStore {
     // when it returns, without keeping graceful shutdown waiting.
     const closed = this.exclusive(async () => {
       await this.active?.close();
+      await this.startupMarker?.handle.close();
       this.active = undefined;
+      this.startupMarker = undefined;
     });
     try { await Promise.race([closed, deadline]); }
     finally { clearTimeout(timeout); }

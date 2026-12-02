@@ -23,6 +23,7 @@ services:
       # --- Auth (required) ---
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
       JWT_SECRET: ${JWT_SECRET:-}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
 
       # --- Data ---
       # Data lives at this path on BOTH the host and inside the container (identity

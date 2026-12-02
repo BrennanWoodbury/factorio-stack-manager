@@ -247,6 +247,26 @@ test('a failed compressor holds one closed file while the next active file reach
   assert.match(remaining.join(''), /omitted/i);
 });
 
+test('an expired empty file keeps its first new record, including after restart', async t => {
+  for (const archives of [0, 3]) {
+    const dir = await setup(t);
+    await writeFile(path.join(dir, 'active-' + (Date.now() - 3 * 86400_000) + '.log'), '');
+    const retention = { ...defaults, days: 1, archives };
+    const first = new ManagerLogStore(dir, retention);
+    first.append('current build starting', 'info');
+    await first.start();
+    await first.close();
+    const restarted = new ManagerLogStore(dir, retention);
+    await restarted.start();
+    try {
+      const active = await restarted.openDownload('active');
+      assert.ok(active);
+      assert.equal((await buffer(active.stream)).toString(), 'current build starting\n');
+      assert.deepEqual(await restarted.list(), []);
+    } finally { await restarted.close(); }
+  }
+});
+
 test('an idle active file rotates when its persisted age crosses the configured deadline', async t => {
   const dir = await setup(t);
   const start = Date.now() - 86_400_000 + 300;
@@ -437,4 +457,109 @@ test('a failed disk sync leaves the startup diagnostic recoverable until the wri
   await until(async () => !store.error && await readStartupFailure(dir) === null);
   const content = await readFile(active, 'utf8');
   assert.equal(content, diagnostic + '\n');
+});
+
+for (const rotated of [false, true]) {
+  test('a blocked startup-marker unlink cannot replay the same diagnostic after ' + (rotated ? 'rotation' : 'later appends'), async t => {
+    const dir = await setup(t);
+    const { writeStartupFailure, readStartupFailure, startupFailureName } = await import('../src/services/managerLogStartupFailure.js');
+    await writeStartupFailure(dir, 'old-build', 'startup failed');
+    const diagnostic = await readStartupFailure(dir);
+    assert.ok(diagnostic);
+    const original = fs.rm;
+    const marker = path.join(dir, startupFailureName);
+    const fault = t.mock.method(fs, 'rm', async (file: string, ...args: []) => {
+      if (file === marker) throw Object.assign(new Error('deletion denied'), { code: 'EACCES' });
+      return original(file, ...args);
+    });
+    syncBuiltinESMExports();
+    t.after(() => { fault.mock.restore(); syncBuiltinESMExports(); });
+
+    const first = new ManagerLogStore(dir, { ...defaults, maxMB: 1 });
+    await first.start();
+    first.append('ordinary message after recovery', 'info');
+    if (rotated) {
+      const detail = 'x'.repeat(50_000);
+      let count = 0;
+      await first.follow(lines => { count += lines.filter(line => line === detail).length; });
+      for (let i = 0; i < 21; i++) {
+        first.append(detail, 'info');
+        await until(() => count === i + 1);
+      }
+    }
+    await first.close();
+    if (rotated) assert.equal((await first.list()).length, 1);
+
+    const second = new ManagerLogStore(dir, defaults);
+    second.append('following restart', 'info');
+    await second.start();
+    await second.close();
+    const archives: string[] = [];
+    for (const archive of await second.list()) {
+      const file = await second.openDownload(archive.name);
+      assert.ok(file);
+      archives.push(new AdmZip(await buffer(file.stream)).getEntries()[0].getData().toString());
+    }
+    const [active] = (await readdir(dir)).filter(n => n.startsWith('active-'));
+    const history = archives.concat(await readFile(path.join(dir, active), 'utf8')).join('').split('\n');
+    assert.ok(history.includes('ordinary message after recovery'));
+    assert.ok(history.includes('following restart'));
+    assert.equal(history.filter(line => line === diagnostic).length, 1);
+    assert.equal(await readStartupFailure(dir), null);
+  });
+}
+
+test('a read-only startup marker waits for a writable replacement while ordinary log records continue', async t => {
+  const dir = await setup(t);
+  const { writeStartupFailure, readStartupFailure, startupFailureName } = await import('../src/services/managerLogStartupFailure.js');
+  const { constants } = await import('node:fs');
+  const marker = path.join(dir, startupFailureName);
+  await writeStartupFailure(dir, 'restored-build', 'failure to recover');
+  const diagnostic = await readStartupFailure(dir);
+  assert.ok(diagnostic);
+  const originalInode = (await fs.stat(marker)).ino;
+  const openFile = fs.open;
+  const renameFile = fs.rename;
+  const openFault = t.mock.method(fs, 'open', async (file: string, flags: number, mode: number) => {
+    if (file === marker && (flags & constants.O_RDWR) && (await fs.stat(file)).ino === originalInode) {
+      throw Object.assign(new Error('marker is read-only'), { code: 'EACCES' });
+    }
+    return openFile(file, flags, mode);
+  });
+  let directoryWritable = false;
+  const renameFault = t.mock.method(fs, 'rename', async (source: string, dest: string) => {
+    if (dest === marker && !directoryWritable) throw Object.assign(new Error('replacement denied'), { code: 'EACCES' });
+    return renameFile(source, dest);
+  });
+  syncBuiltinESMExports();
+  t.after(() => { openFault.mock.restore(); renameFault.mock.restore(); syncBuiltinESMExports(); });
+
+  const store = new ManagerLogStore(dir, defaults);
+  store.append('ordinary startup', 'info');
+  await store.start();
+  t.after(() => store.close());
+  assert.match(store.error!, /EACCES/);
+  const lines: string[] = [];
+  await store.follow(batch => lines.push(...batch));
+  assert.deepEqual(lines, ['ordinary startup']);
+  assert.equal(await readStartupFailure(dir), diagnostic);
+  directoryWritable = true;
+  await until(() => !store.error && lines.includes(diagnostic));
+  assert.equal(await readStartupFailure(dir), null);
+  assert.deepEqual(lines, ['ordinary startup', diagnostic]);
+});
+
+test('cleanup removes the synced diagnostic marker if its inode cannot be truncated', async t => {
+  const dir = await setup(t);
+  const { writeStartupFailure, claimStartupFailure, clearStartupFailure, readStartupFailure } =
+    await import('../src/services/managerLogStartupFailure.js');
+  await writeStartupFailure(dir, 'old-build', 'startup failed');
+  const marker = await claimStartupFailure(dir);
+  assert.ok(marker);
+  t.after(() => marker.handle.close());
+  t.mock.method(marker.handle, 'truncate', async () => {
+    throw Object.assign(new Error('I/O error'), { code: 'EIO' });
+  });
+  await clearStartupFailure(dir, marker.handle);
+  assert.equal(await readStartupFailure(dir), null);
 });

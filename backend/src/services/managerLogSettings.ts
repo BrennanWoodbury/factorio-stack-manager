@@ -36,13 +36,16 @@ export class ManagerLogSettings {
   private debugState: DebugState;
   private retentionState: ManagerLogRetention;
 
-  constructor(private readonly db: DB, private readonly applyDebug: (enabled: boolean) => void) {
+  constructor(private readonly db: DB, private readonly applyDebug: (enabled: boolean, timedSessionActive?: () => boolean) => void) {
     this.retentionState = readSetting(db, retentionKey, retentionSchema, defaultManagerLogRetention);
     this.debugState = readSetting(db, debugKey, storedDebugSchema, off);
     this.apply();
   }
 
-  get debug() { return this.debugState; }
+  get debug() {
+    if (this.debugState.mode === 'timed' && Date.now() >= this.debugState.expiresAt) this.apply();
+    return this.debugState;
+  }
   get retention() { return this.retentionState; }
 
   setDebug(input: unknown): void {
@@ -83,7 +86,10 @@ export class ManagerLogSettings {
         this.timer.unref();
       }
     }
-    this.applyDebug(this.debugState.mode !== 'off');
+    // A suspended host or adjusted wall clock can pass the deadline before
+    // Node dispatches the timer. The retained transport checks on debug writes.
+    const timedSessionActive = this.debugState.mode === 'timed' ? () => this.debug.mode === 'timed' : undefined;
+    this.applyDebug(this.debugState.mode !== 'off', timedSessionActive);
   }
 
   close(): void { clearTimeout(this.timer); }

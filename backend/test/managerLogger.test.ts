@@ -55,6 +55,26 @@ test('console debug remains available before and after a retained debug session'
   assert.match(retained[0], /during capture/);
 });
 
+test('storage warnings use the console formatter and stay out of the retained sink', async t => {
+  const { ManagerLogStore } = await import('../src/services/managerLogStore.js');
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'fsm-log-warning-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const logDir = path.join(dir, 'logs');
+  await writeFile(logDir, 'temporarily unavailable');
+  const retained: string[] = [];
+  t.after(logger.attachManagerLog(line => retained.push(line)));
+  const stderr: string[] = [];
+  t.mock.method(process.stderr, 'write', (line: string) => { stderr.push(line); return true; });
+  const retention = { days: 7, maxMB: 10, archives: 3 };
+  const store = new ManagerLogStore(logDir, retention);
+  await store.start();
+  await rm(logDir);
+  await store.setRetention(retention);
+  await store.close();
+  assert.match(stderr.join(''), / warn: \[manager logs\] Manager log write failed/);
+  assert.equal(retained.length, 0);
+});
+
 test('unhandled request errors preserve diagnostic codes without persisting raw dependency details', async t => {
   const { errorHandler } = await import('../src/middleware/errorHandler.js');
   const events: string[] = [];

@@ -65,14 +65,23 @@ export function getLogger(label: string): Logger {
   return root.child({ label });
 }
 
-export function setManagerDebug(enabled: boolean): void {
+let timedSessionActive: (() => boolean) | undefined;
+
+export function setManagerDebug(enabled: boolean, checkSession?: () => boolean): void {
+  timedSessionActive = checkSession;
   root.level = enabled ? 'debug' : 'info';
 }
 
 /** The store owns buffering. Hand off a formatted line and release Winston immediately. */
 export function attachManagerLog(append: (line: string, level: string) => void): () => void {
   const transport = new Transport({
-    format: lineFormat(true),
+    format: winston.format.combine(
+      winston.format(info => {
+        if (info.consoleOnly || (info.level === 'debug' && timedSessionActive?.() === false)) return false;
+        return info;
+      })(),
+      lineFormat(true),
+    ),
     log(info, next) {
       append(info[Symbol.for('message')], info.level);
       next();

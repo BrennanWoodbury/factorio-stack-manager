@@ -24,6 +24,29 @@ test('debug defaults off, expires while idle, and permits replacing a timer', (t
   assert.equal(applied.at(-1), true);
 });
 
+test('a wall-clock jump past expiry immediately stops capture and updates status', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+  const { attachManagerLog, getLogger, setManagerDebug } = await import('../src/lib/logger.js');
+  const db = openDb(':memory:');
+  const settings = new ManagerLogSettings(db, setManagerDebug);
+  const captured: string[] = [];
+  const detach = attachManagerLog(line => captured.push(line));
+  t.after(() => { detach(); settings.close(); setManagerDebug(false); db.close(); });
+  const log = getLogger('manager');
+  settings.setDebug({ mode: 'timed', duration: 6, unit: 'hours' });
+  log.debug('before suspend');
+  // Simulate waking after the absolute deadline, with no timer callbacks run.
+  t.mock.timers.setTime(1000 + 7 * 3_600_000);
+  log.debug('after resume');
+  assert.equal(captured.length, 1);
+  assert.match(captured[0], /before suspend/);
+  assert.deepEqual(settings.debug, { mode: 'off', expiresAt: null });
+
+  settings.setDebug({ mode: 'timed', duration: 1, unit: 'hours' });
+  t.mock.timers.setTime(1000 + 9 * 3_600_000);
+  assert.deepEqual(settings.debug, { mode: 'off', expiresAt: null });
+});
+
 test('retains large limits and the original deadline through restart', (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000000 });
   const db = openDb(':memory:');
