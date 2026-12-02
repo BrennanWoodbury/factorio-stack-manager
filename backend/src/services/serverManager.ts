@@ -2275,15 +2275,21 @@ export class ServerManager {
     const signal = /^\s*\d+\.\d+ Quitting: signal\.\s*$/gm;
     const lastSignal = [...logs.matchAll(signal)].at(-1)?.index;
     const shutdown = lastSignal === undefined ? '' : logs.slice(lastSignal);
-    const written = [...shutdown.matchAll(/^\s*\d+\.\d+ Info MainLoop\.cpp:\d+: Saving map as \/factorio\/saves\/(.+)\.zip\s*$/gm)].at(-1)?.[1];
-    // Some entrypoints report SIGTERM (143) after Factorio has saved and exited normally.
-    const cleanExit = stopped.exitCode === 0 || (stopped.exitCode === 143 &&
-      /^\s*\d+\.\d+ Goodbye\s*$/m.test(shutdown.slice(shutdown.lastIndexOf('Saving map as '))));
+    const save = [...shutdown.matchAll(/^\s*\d+\.\d+ Info MainLoop\.cpp:\d+: Saving map as \/factorio\/saves\/(.+)\.zip\s*$/gm)].at(-1);
+    const afterSave = save ? shutdown.slice(save.index + save[0].length) : '';
+    // The entrypoint can terminate the process during multiplayer teardown, after the save
+    // has finished but before Goodbye. Require both game milestones in order for that case.
+    const progress = /^\s*\d+\.\d+ Info MainLoop\.cpp:\d+: Saving progress: 100(?:\.0+)?%\s*$/m.exec(afterSave);
+    const disconnected = /^\s*\d+\.\d+ Info ServerMultiplayerManager\.cpp:\d+: Disconnecting multiplayer connection\.\s*$/m.exec(afterSave);
+    const finishedSaving = progress && disconnected && progress.index < disconnected.index &&
+      !/^\s*\d+\.\d+ Error /m.test(afterSave.slice(0, disconnected.index));
+    const goodbye = /^\s*\d+\.\d+ Goodbye\s*$/m.test(afterSave);
+    const cleanExit = !stopped.oomKilled && (stopped.exitCode === 0 || (stopped.exitCode === 143 && (goodbye || finishedSaving)));
     await this.rcon.disconnect(id);
     this.requireImagePhase(id, intent, 'stopping', containerId);
     const active = intent.saveName;
     const after = saveRevision(id, active);
-    if (!cleanExit || written !== sanitizeName(active) || !after || intent.beforeRevision === after ||
+    if (!cleanExit || save?.[1] !== sanitizeName(active) || !after || intent.beforeRevision === after ||
         !isCompleteZip(serverFiles.savePath(id, active))) {
       throw new DockerError(`Could not verify the shutdown save "${active}"`);
     }

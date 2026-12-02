@@ -876,7 +876,7 @@ const oldImage = 'sha256:' + '1'.repeat(64);
 const newImage = 'sha256:' + '2'.repeat(64);
 
 function imageUpdateHarness({ exists = true, initiallyRunning = true, finalSave = true, failCreation = false,
-  loadedWorld = '', shutdownWorld = 'my-world', bootLogError = false, exitCode = 0, goodbye = true,
+  loadedWorld = '', shutdownWorld = 'my-world', bootLogError = false, exitCode = 0, shutdownTail = '  34.095 Goodbye', oomKilled = false,
   stopServersOnShutdown = false, onCreate = () => {}, onStart = async () => {}, interruptAt = '', requireScopedLogs = false } = {}) {
   let running = initiallyRunning;
   let containerId = exists ? 'original-container' : undefined;
@@ -906,7 +906,7 @@ function imageUpdateHarness({ exists = true, initiallyRunning = true, finalSave 
     status: async (id: string) => {
       serverId = id;
       return { exists: !!containerId, running, containerId, imageId, imageUpdateId: updateLabel, saveName: bootSave,
-        state: running ? 'running' : created ? 'created' : 'exited', exitCode, restartCount: 0 };
+        state: running ? 'running' : created ? 'created' : 'exited', exitCode, oomKilled, restartCount: 0 };
     },
     stopForImageUpdate: async (container: string) => {
       assert.equal(container, containerId);
@@ -948,7 +948,7 @@ function imageUpdateHarness({ exists = true, initiallyRunning = true, finalSave 
     logs: async (_id: string, _tail: number, boot?: { containerId?: string }) => {
       if (requireScopedLogs) assert.equal(boot?.containerId, containerId);
       if (!running && containerId === 'original-container') {
-        return '  33.816 Quitting: signal.\n  33.816 Info MainLoop.cpp:447: Saving map as /factorio/saves/' + shutdownWorld + '.zip' + (goodbye ? '\n  34.095 Goodbye' : '');
+        return '  33.816 Quitting: signal.\n  33.816 Info MainLoop.cpp:447: Saving map as /factorio/saves/' + shutdownWorld + '.zip\n' + shutdownTail;
       }
       if (bootLogError) { bootLogError = false; throw new Error('lost Docker response'); }
       return '   0.917 Loading map /factorio/saves/' + (loadedWorld || bootSave) + '.zip: 123 bytes\nHosting game at IP ADDR';
@@ -1088,18 +1088,41 @@ test('a replacement that explicitly loads a different world is stopped with the 
   assert.doesNotThrow(() => manager.history(id));
 });
 
-test('SIGTERM wrapper exit 143 requires a complete shutdown save and Factorio Goodbye', async () => {
-  for (const goodbye of [true, false]) {
-    const { repo, manager, operations } = imageUpdateHarness({ exitCode: 143, goodbye });
+test('a SIGTERM shutdown can finish saving before the entrypoint cuts off Goodbye', async () => {
+  const progress = '1353.660 Info MainLoop.cpp:444: Saving progress: 100.000000%';
+  const disconnect = '1353.855 Info ServerMultiplayerManager.cpp:120: Disconnecting multiplayer connection.';
+  const completed = [progress, disconnect, 'Session terminated, killing shell... ...killed.'].join('\n');
+  for (const options of [{}, { interruptAt: 'after stop' }]) {
+    const { repo, manager, final } = imageUpdateHarness({ exitCode: 143, shutdownTail: completed, ...options });
     const id = await activeServer(repo, manager);
-    if (goodbye) {
-      await manager.applyImageUpdate(id, newImage);
-      assert.ok(operations.includes('start'));
+    if (options.interruptAt) {
+      await assert.rejects(() => manager.applyImageUpdate(id, newImage), /interrupted after stop/);
+      await manager.scanHistory();
     } else {
-      await assert.rejects(() => manager.applyImageUpdate(id, newImage), /shutdown/i);
-      assert.deepEqual(operations, ['stop']);
+      await manager.applyImageUpdate(id, newImage);
     }
+    assert.equal(manager.get(id).container_id, 'new-container');
+    assert.deepEqual(serverFiles.readSave(id, manager.get(id).save_name), final);
   }
+
+  for (const options of [
+    { shutdownTail: '' }, { shutdownTail: progress }, { shutdownTail: disconnect },
+    { shutdownTail: [disconnect, progress].join('\n') },
+    { shutdownTail: [progress, '1353.700 Error Util.cpp:81: Failed to save map', disconnect].join('\n') },
+    { exitCode: 137 }, { oomKilled: true }, { finalSave: false }, { shutdownWorld: 'other' },
+  ]) {
+    const { repo, manager, operations } = imageUpdateHarness({ exitCode: 143, shutdownTail: completed, ...options });
+    const id = await activeServer(repo, manager);
+    await assert.rejects(() => manager.applyImageUpdate(id, newImage), /shutdown/i);
+    assert.deepEqual(operations, ['stop']);
+  }
+});
+
+test('a complete shutdown save and Goodbye verify a SIGTERM wrapper exit', async () => {
+  const { repo, manager, operations } = imageUpdateHarness({ exitCode: 143 });
+  const id = await activeServer(repo, manager);
+  await manager.applyImageUpdate(id, newImage);
+  assert.ok(operations.includes('start'));
 });
 
 test('a shutdown during replacement creation keeps the boot intent for the next startup', async () => {
