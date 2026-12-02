@@ -44,7 +44,7 @@ beforeEach(() => {
     let result: unknown;
     if (url.includes('/history')) result = history;
     else if (url.endsWith('/status')) result = { id: 'nauvis', status: 'stopped', running: false };
-    else if (url.endsWith('/saves')) result = { selected: 'world', saves: ['world', '_autosave1'].map(name => ({ name, sizeBytes: 42, modifiedAt: date(1) })) };
+    else if (url.endsWith('/saves')) result = { selected: 'world', saves: ['world', '_autosave1', '_AutoSave1'].map(name => ({ name, sizeBytes: 42, modifiedAt: date(1) })) };
     else if (url.endsWith('/backups')) result = { backups: [] };
     else if (url.endsWith('/defaults')) result = { defaults: null };
     else if (url.endsWith('/servers/nauvis')) result = { server: { id: 'nauvis', name: 'Nauvis', saveName: 'world', status: 'stopped' } };
@@ -134,6 +134,7 @@ describe('server history', () => {
     expect(screen.getByRole('link', { name: 'Download #2' }).getAttribute('href')).toBe('/api/servers/nauvis/history/2/download');
     fireEvent.click(await screen.findByRole('button', { name: 'Restore #2' }));
     expect(screen.queryByText('_autosave1')).toBeNull();
+    expect(screen.getByText('_AutoSave1')).toBeTruthy();
     const dialog = within(screen.getByRole('dialog'));
     expect(dialog.getByRole('radio', { name: /endpoints.*#3.*#2/i })).toBeTruthy();
     fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));

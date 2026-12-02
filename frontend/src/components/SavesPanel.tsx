@@ -44,7 +44,7 @@ export function SavesPanel({ server, onChanged, showRawSlots, retainedCount }: {
     await load();
   };
 
-  const visible = saves.filter(save => showRawSlots || !/^_autosave\d+$/i.test(save.name));
+  const visible = saves.filter(save => showRawSlots || !/^_autosave\d+$/.test(save.name));
   return (
     <div className="panel">
       <div className="spread" style={{ marginBottom: 12 }}>

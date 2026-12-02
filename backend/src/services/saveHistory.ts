@@ -93,24 +93,28 @@ export class SaveHistory {
     checkKeep(keep);
     this.db.transaction(() => this.currentRun(id))();
     const dir = serverFiles.savesDir(id);
-    if (fs.existsSync(dir)) {
+    try {
+      if (!fs.existsSync(dir)) return;
       const slots = fs.readdirSync(dir).filter(name => slotPattern.test(name))
         .map(name => slotInfo(dir, name)).filter((slot): slot is Slot => slot !== undefined)
         .sort((a, b) => a.modified < b.modified ? -1 : a.modified > b.modified ? 1 : a.name.localeCompare(b.name));
-      for (const slot of slots) this.capture(id, slot);
+      for (const slot of slots) this.capture(id, slot, keep);
+    } finally {
+      // A failed copy must not prevent a reduced retention limit from freeing space.
+      this.prune(id, keep);
     }
-    this.prune(id, keep);
   }
 
-  private capture(id: string, slot: Slot): void {
+  private capture(id: string, slot: Slot, keep: number): void {
     this.db.transaction(() => {
       if (this.lastSlot(id, slot.name)?.revision === slot.revision) return;
       const run = this.currentRun(id);
       const { serial } = this.db.prepare<{ serial: number }>(`
-        INSERT INTO save_checkpoints(server_id, serial, run_id, created_at, slot, revision)
-        SELECT ?, COALESCE(MAX(serial), 0) + 1, ?, ?, ?, ? FROM save_checkpoints WHERE server_id = ?
+        INSERT INTO save_checkpoints(server_id, serial, run_id, created_at, slot, revision, available)
+        SELECT ?, COALESCE(MAX(serial), 0) + 1, ?, ?, ?, ?, ? FROM save_checkpoints WHERE server_id = ?
         RETURNING serial
-      `).get(id, run.id, new Date(Number(slot.modified / 1_000_000n)).toISOString(), slot.name, slot.revision, id)!;
+      `).get(id, run.id, new Date(Number(slot.modified / 1_000_000n)).toISOString(), slot.name, slot.revision, keep > 0 ? 1 : 0, id)!;
+      if (keep === 0) return;
       const target = archivePath(id, serial);
       fs.mkdirSync(path.dirname(target), { recursive: true });
       // Readers only see the row after this independent copy completes. If the

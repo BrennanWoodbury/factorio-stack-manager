@@ -34,7 +34,7 @@ const profile = {
   ]),
 };
 
-function harness(bootLog: string | Error = 'Hosting game at IP ADDR', running = false) {
+function harness(bootLog: string | Error = 'Hosting game at IP ADDR', running = false, dockerOverrides = {}) {
   const db = openDb(':memory:');
   const repo = new ServersRepo(db);
   const createContainerCalls: unknown[] = [];
@@ -61,6 +61,7 @@ function harness(bootLog: string | Error = 'Hosting game at IP ADDR', running = 
         return 'fake-container-id';
       },
       start: async () => { events.push('start'); },
+      ...dockerOverrides,
     } as never,
     { createServerSrv: async () => {} } as never,
     undefined as never,
@@ -202,6 +203,16 @@ test('named restores, backup restores and load-next record a boundary only when 
   assert.match(manager.history(id).runs[0].source, /my-world/);
 });
 
+test('restoring a backup preserves a custom save name resembling an autosave slot', async () => {
+  const { repo, manager } = harness();
+  const id = await activeServer(repo, manager);
+  serverFiles.writeSave(id, '_AutoSave1', Buffer.from('named save'));
+  const backup = serverFiles.backupSave(id, '_AutoSave1');
+  serverFiles.deleteSave(id, '_AutoSave1');
+  assert.equal(await manager.restoreBackup(id, backup), '_AutoSave1');
+  assert.equal(serverFiles.readSave(id, '_AutoSave1').toString(), 'named save');
+});
+
 test('a failed Factorio load leaves the previous selection and run intact', async () => {
   const { repo, manager } = harness('Error while loading level');
   const id = await activeServer(repo, manager);
@@ -261,4 +272,49 @@ test('checkpoint retention follows effective autosave slots, including zero', as
   const history = manager.history(id);
   assert.equal(history.keep, 0);
   assert.equal(history.checkpoints[0].available, false);
+});
+
+test('archive failure leaves the current game running when a restart is requested', async () => {
+  const { repo, manager, events } = harness(undefined, true);
+  const id = await activeServer(repo, manager);
+  repo.setStatus(id, 'running', 'fake-container-id');
+  serverFiles.writeSave(id, '_autosave1', Buffer.from('new revision'));
+  fs.writeFileSync(path.join(serverFiles.localDir(id), 'checkpoints'), 'cannot archive here');
+
+  await assert.rejects(() => manager.restart(id), /EEXIST|ENOTDIR/);
+  assert.deepEqual(events, []);
+  assert.equal(repo.getById(id)!.status, 'running');
+
+  repo.setSettingsJson(id, JSON.stringify({ autosave_slots: 0 }));
+  await manager.restart(id);
+  assert.equal(manager.history(id).checkpoints[0].available, false);
+});
+
+test('a confirmed Docker start failure releases an interrupted restore for retry', async () => {
+  const status = { running: false, containerId: 'fake-container-id', state: 'created' };
+  const { db, repo, manager, events } = harness(undefined, false, {
+    status: async () => status,
+    start: async () => {
+      throw new Error('Bind for 0.0.0.0:34197 failed: port is already allocated');
+    },
+  });
+  const id = await activeServer(repo, manager);
+  db.prepare('INSERT INTO history_boot_intents (server_id, container_id, target_json) VALUES (?, ?, ?)').run(
+    id, status.containerId, JSON.stringify({ saveName: 'my-world', source: 'Save my-world', sourceSerial: null }),
+  );
+  await manager.recoverHistoryBoots();
+  await manager.recoverHistoryBoots();
+  assert.deepEqual(events, ['remove']);
+  assert.equal(manager.history(id).runs.length, 1);
+  assert.equal(repo.getById(id)!.status, 'stopped');
+});
+
+test('a lost Docker start response leaves the intent available for recovery', async () => {
+  const { db, repo, manager, events } = harness(undefined, false, {
+    start: async () => { throw new Error('socket hang up'); },
+  });
+  const id = await activeServer(repo, manager);
+  await assert.rejects(() => manager.restoreFromSave(id, 'my-world'), /socket hang up/);
+  assert.deepEqual(events, ['remove']);
+  assert.ok(db.prepare('SELECT 1 FROM history_boot_intents WHERE server_id = ?').get(id));
 });

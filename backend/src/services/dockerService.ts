@@ -44,6 +44,8 @@ export interface ContainerStatus {
   factorioVersion?: string;
   startedAt?: string;
   state?: string;
+  /** Docker records a rejected start here even when the container is still created. */
+  startError?: string;
   /** Exit code of the last run — meaningful only once it has exited at least once. */
   exitCode?: number;
   /** How many times the restart policy has restarted it. Non-zero means it died. */
@@ -727,6 +729,7 @@ export class DockerService {
         factorioVersion,
         startedAt: info.State.StartedAt,
         state: info.State.Status,
+        startError: info.State.Error,
         exitCode: info.State.ExitCode,
         restartCount: info.RestartCount,
       };
