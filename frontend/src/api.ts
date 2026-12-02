@@ -2,6 +2,7 @@ import type {
   ApplyResult,
   BackupInfo,
   CatalogEntry,
+  CheckpointRestore,
   DependencyResolution,
   DnsReconcileResult,
   DnsSettings,
@@ -20,8 +21,10 @@ import type {
   ModpackDetail,
   ModpackMod,
   SaveInfo,
+  SaveList,
   Server,
   ServerStatus,
+  ServerHistory,
   SystemStatus,
 } from './types';
 
@@ -126,15 +129,22 @@ export const api = {
   status: (id: string) => req<ServerStatus>('GET', `/servers/${id}/status`),
   logs: (id: string, tail = 200) => req<{ logs: string }>('GET', `/servers/${id}/logs?tail=${tail}`),
 
+  getHistory: (id: string) => req<ServerHistory>('GET', `/servers/${id}/history`),
+  downloadCheckpointUrl: (id: string, serial: number) => `/api/servers/${id}/history/${serial}/download`,
+  restoreCheckpoint: (id: string, serial: number, selection: CheckpointRestore) =>
+    req<ServerHistory>('POST', `/servers/${id}/history/${serial}/restore`, selection),
+  releaseHold: (id: string, serial: number, runId: number, reviewed: {
+    expectedHolds: number[]; expectedLatest: number | null; expectedKeep: number;
+  }) => req<ServerHistory>('DELETE', `/servers/${id}/history/${serial}/holds/${runId}`, reviewed),
+
   // saves
   listSaves: (id: string) =>
-    req<{ saves: SaveInfo[]; selected: string }>('GET', `/servers/${id}/saves`),
-  createSave: (id: string, name: string) =>
-    req<{ name: string; saves: SaveInfo[] }>('POST', `/servers/${id}/saves/create`, { name }),
-  selectSave: (id: string, name: string) =>
-    req<{ server: Server }>('POST', `/servers/${id}/saves/${encodeURIComponent(name)}/select`),
-  restoreSave: (id: string, name: string) =>
-    req<{ server: Server }>('POST', `/servers/${id}/saves/${encodeURIComponent(name)}/restore`),
+    req<SaveList>('GET', `/servers/${id}/saves`),
+  captureSave: (id: string, name: string) =>
+    req<{ name: string }>('POST', `/servers/${id}/saves/capture`, { name }),
+  restoreSave: (id: string, name: string, preRestoreSaveName?: string) =>
+    req<{ server: Server }>('POST', `/servers/${id}/saves/${encodeURIComponent(name)}/restore`,
+      preRestoreSaveName === undefined ? undefined : { preRestoreSaveName }),
   deleteSave: (id: string, name: string) =>
     req<void>('DELETE', `/servers/${id}/saves/${encodeURIComponent(name)}`),
   uploadSave: async (id: string, file: File, name?: string) => {
@@ -211,12 +221,9 @@ export const api = {
 
   // backups
   listBackups: (id: string) => req<{ backups: BackupInfo[] }>('GET', `/servers/${id}/backups`),
-  backupNow: (id: string, saveName?: string) =>
-    req<{ name: string; source: string; backups: BackupInfo[] }>('POST', `/servers/${id}/backups`, {
-      saveName,
-    }),
-  restoreBackup: (id: string, name: string) =>
-    req<{ restoredTo: string }>('POST', `/servers/${id}/backups/${encodeURIComponent(name)}/restore`),
+  restoreBackup: (id: string, name: string, preRestoreSaveName?: string) =>
+    req<{ restoredTo: string }>('POST', `/servers/${id}/backups/${encodeURIComponent(name)}/restore`,
+      preRestoreSaveName === undefined ? undefined : { preRestoreSaveName }),
   deleteBackup: (id: string, name: string) =>
     req<void>('DELETE', `/servers/${id}/backups/${encodeURIComponent(name)}`),
   downloadBackupUrl: (id: string, name: string) =>

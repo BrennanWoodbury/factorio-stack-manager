@@ -257,20 +257,30 @@ It applies the `unraid` label automatically so reports remain searchable in this
 - **Lifecycle:** start / stop / restart / delete. Delete removes the container, DNS record,
   releases the ports and deletes the data dir.
 - **Console:** live RCON console + player list (over loopback / Docker network only).
-- **Saves:** upload a `.zip`, list, create a new named save on demand (offline, via a one-shot
-  container), pick which to load next, **restore** (load a save now — selects it and (re)starts),
-  download, delete.
-- **Backups:** on-demand ("manual") snapshots (kept under the server's `backups/` dir) plus
-  **scheduled automatic backups** per server (toggle + interval, default every 15 min). Manual and
-  auto backups have **separate keep-newest-N retention** — one never evicts the other, and a manual
-  backup doesn't reset the auto schedule. Backing up a running server forces a fresh save via RCON
-  first. Each backup can be downloaded, restored ("Restore from here" — into a save; server stopped),
-  or deleted from the UI.
+- **Saves:** the **Current Save** card shows the current save and, when the server is stopped,
+  what it will load next. Browse numbered autosaves and manage copies in the **Save library**.
+  **Back up now** captures the current world under a name
+  you choose. **Upload .zip** adds an existing world. Both stay in the library until you delete
+  them. Choose **Restore** to load a library entry immediately. A stopped server starts with that
+  world, and a running server restarts with it. To keep the running world first, check
+  **Save before restore** and accept or edit the suggested name. The server verifies the
+  manual save before it restarts. Each copy stays in the Save library until you delete it,
+  and the restore event in History links back to it.
+- **History:** each server has a timeline of runs. The manager archives the numbered Factorio
+  autosave slots it observes and assigns each checkpoint a new serial. Restoring an older
+  checkpoint starts a run at that point. The next autosave continues the server-wide sequence.
+  The newest checkpoints stay available according to **Autosave slots**. During a restore you
+  can also retain specific checkpoints beyond that window. Under **History → Retained saves**,
+  each hold names the restore that created it. Releasing the last hold returns a checkpoint to
+  normal retention. Expired checkpoints remain visible in their original runs.
+- **Scheduled backups:** configure the schedule and the number of scheduled copies to keep in
+  server Settings. These appear in the Save library alongside manual saves and uploads. Rotation
+  applies only to scheduled backups. Existing manual backup archives remain available.
 - **Map generation:** the in-game map-generation sliders — resource frequency/size/richness (iron,
   copper, coal, stone, uranium, oil), water, trees, enemy bases, cliffs, starting-area size,
   peaceful mode and map seed — available **in the create-server wizard** and on a per-server **Map
   gen** tab. Written to `config/map-gen-settings.json` only when you customize it, and applied to the
-  **next new map generated** (first start with no save, or a new save from the Saves tab); doesn't
+  **next new map generated** (for example, on first start with no save); doesn't
   alter an existing world. `map-settings.json` (pollution/evolution/expansion) is left to the image's
   version-matched example — Factorio validates it strictly against the exact binary version, so a
   hand-written one isn't safe.
@@ -405,6 +415,15 @@ npm run dev
 > backend running on the host as *you* then gets `EACCES` on those paths. This only affects Option 2
 > — in the dev stack and in production the backend runs as root inside a container. Either use
 > Option 1, or `sudo chown -R $USER` the data dir between runs.
+
+To seed an isolated History preview, use a playable Factorio save ZIP and a new data directory.
+From `backend/`, run `node --import tsx scripts/seed-history.ts /path/to/world.zip /path/to/preview-data`.
+Start the manager with `DATA_DIR` pointing to that directory, `LISTEN_HOST=127.0.0.1` for a
+loopback-only preview, and open the server URL printed by
+the seed script. The fixture uses one world for all 17 checkpoints across four runs.
+Append `--saves` to seed the Saves tab with an upload, a manually created save, and both kinds of
+backup. The selected file initially matches autosave #17. This fixture uses the same server page,
+API and on-disk save files as a regular server.
 
 Typecheck, test and build:
 
@@ -609,6 +628,7 @@ prune job) deletes the row and releases its ports.
 | GET/PUT | `/global/defaults` · `/global/advanced-settings` | cascading server defaults / global server-settings defaults |
 | GET/PUT | `/global/dns` · POST `/global/dns/test` | Cloudflare settings / test connection |
 | GET/POST/DELETE | `/servers/:id/saves[...]` | list / upload / create / select / restore / download / delete |
+| POST | `/servers/:id/saves/capture` | capture the current world as a named manual save |
 | GET/POST/DELETE | `/servers/:id/backups[...]` | list / create / download / restore / delete |
 | GET/PUT | `/servers/:id/mods` | get / apply mod list |
 | POST | `/servers/:id/mods/{upload,update,deleteAll}` · GET `/mods/export` | mod ops |

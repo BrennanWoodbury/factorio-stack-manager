@@ -40,14 +40,19 @@ export class RconService {
     const existing = this.pool.get(server.id);
     if (existing) return existing;
     const t = this.targetFor(server);
-    let rcon: Rcon;
+    const rcon = new Rcon(t);
+    // Docker may publish the port before Factorio is ready to authenticate.
+    // Listen before connect() so an early socket reset cannot crash the manager.
+    const forget = () => {
+      if (this.pool.get(server.id) === rcon) this.pool.delete(server.id);
+    };
+    rcon.on('end', forget);
+    rcon.on('error', forget);
     try {
-      rcon = await Rcon.connect({ host: t.host, port: t.port, password: t.password });
+      await rcon.connect();
     } catch (err) {
       throw new RconError(`connect to ${t.host}:${t.port} failed: ${(err as Error).message}`);
     }
-    rcon.on('end', () => this.pool.delete(server.id));
-    rcon.on('error', () => this.pool.delete(server.id));
     this.pool.set(server.id, rcon);
     return rcon;
   }

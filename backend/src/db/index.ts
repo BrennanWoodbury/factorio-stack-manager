@@ -25,6 +25,10 @@ export class DB {
     this.raw = new DatabaseSync(filename);
   }
 
+  get inTransaction(): boolean {
+    return this.txnDepth > 0;
+  }
+
   exec(sql: string): void {
     this.raw.exec(sql);
   }
@@ -111,7 +115,34 @@ export function openDb(filename: string): DB {
   runMigrations(db, {
     onBeforeMigrate: isNew ? undefined : (from) => snapshotBeforeMigrate(db, filename, from),
   });
+  cancelLegacyQueuedRestores(db);
   return db;
+}
+
+// Older builds pin a queued load in servers.save_name before it actually boots.
+// Keep their queue table so rolling back still works. Check it on each open
+// because an older build can write new selections between upgrades.
+function cancelLegacyQueuedRestores(db: DB): void {
+  if (!db.prepare('SELECT 1 FROM pending_history_restores LIMIT 1').get()) return;
+  db.transaction(() => {
+    // An absent or empty active name means the previous world is unknown.
+    // Preserve the only known boot target in that case. Record the empty
+    // sentinel so current-world captures cannot mistake it for a confirmed
+    // active save. Docker recovery uses its own durable boot intent.
+    db.exec(`
+      INSERT OR IGNORE INTO kv (key, value)
+      SELECT 'active-save:' || servers.id, ''
+      FROM servers JOIN pending_history_restores AS queued ON queued.server_id = servers.id
+      WHERE queued.save_name = servers.save_name AND servers.generate_new_save = 0;
+
+      UPDATE servers SET save_name = active.value
+      FROM pending_history_restores AS queued
+      JOIN kv AS active ON active.key = 'active-save:' || queued.server_id
+      WHERE servers.id = queued.server_id AND servers.save_name = queued.save_name
+        AND servers.generate_new_save = 0 AND active.value <> '';
+      DELETE FROM pending_history_restores;
+    `);
+  })();
 }
 
 /** How many pre-migration snapshots to keep before pruning the oldest. */

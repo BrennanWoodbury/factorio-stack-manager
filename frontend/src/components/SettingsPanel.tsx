@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import type { DnsSettings, GlobalDefaults, Server } from '../types';
 import { run, toast } from '../ui';
@@ -12,10 +12,12 @@ export function SettingsPanel({
   server,
   onChanged,
   onDeleted,
+  section,
 }: {
   server: Server;
   onChanged: () => void;
   onDeleted: () => void;
+  section?: string | null;
 }) {
   const [name, setName] = useState(server.name);
   const [subdomain, setSubdomain] = useState(server.subdomain);
@@ -30,6 +32,20 @@ export function SettingsPanel({
     api.getDns().then((r) => setDns(r.dns)).catch(() => {});
     api.getGlobalDefaults().then((r) => setDefaults(r.defaults)).catch(() => {});
   }, []);
+
+  const backupHeading = useRef<HTMLHeadingElement>(null);
+  const defaultsLoaded = defaults != null;
+  useEffect(() => {
+    if (section === 'backups' && defaultsLoaded) backupHeading.current?.focus();
+  }, [section, defaultsLoaded]);
+
+  // Per-field override: editing commits an override, the reset button re-inherits.
+  const commit = (patch: Record<string, unknown>) =>
+    run(() => api.updateServer(server.id, patch), 'Saved').then((ok) => ok && onChanged());
+  const reset = (setting: string) =>
+    run(() => api.resetServerSetting(server.id, setting), 'Reset to global default').then(
+      (ok) => ok && onChanged(),
+    );
 
   const running = server.status === 'running';
 
@@ -149,7 +165,42 @@ export function SettingsPanel({
         </div>
       </div>
 
-      <AdvancedSettings serverId={server.id} />
+      <AdvancedSettings serverId={server.id} focusAutosaves={section === 'autosaves'} />
+
+      {defaults && <section className="panel" aria-labelledby="backup-settings-title">
+        <h2 id="backup-settings-title" ref={backupHeading} tabIndex={-1}>Backup settings</h2>
+        <div style={{ maxWidth: 480 }}>
+          <OverridableField
+            label="Scheduled backups"
+            kind="bool"
+            value={server.autoBackup}
+            globalValue={defaults.autoBackup}
+            overridden={server.overrides.autoBackup}
+            onCommit={(v) => void commit({ autoBackup: v })}
+            onReset={() => void reset('autoBackup')}
+          />
+          <OverridableField
+            label="Every (minutes)"
+            kind="number"
+            min={5}
+            value={server.backupIntervalMinutes}
+            globalValue={defaults.backupIntervalMinutes}
+            overridden={server.overrides.backupIntervalMinutes}
+            onCommit={(v) => void commit({ backupIntervalMinutes: v })}
+            onReset={() => void reset('backupIntervalMinutes')}
+          />
+          <OverridableField
+            label="Scheduled backups to keep"
+            kind="number"
+            min={1}
+            value={server.backupKeep}
+            globalValue={defaults.backupKeep}
+            overridden={server.overrides.backupKeep}
+            onCommit={(v) => void commit({ backupKeep: v })}
+            onReset={() => void reset('backupKeep')}
+          />
+        </div>
+      </section>}
 
       <WhitelistPanel
         title="Player whitelist"

@@ -51,7 +51,7 @@ const updateSchema = z.object({
   subdomain: z.string().min(1).max(63).optional(),
   maxPlayers: z.number().int().min(0).max(500).optional(),
   description: z.string().max(1000).optional(),
-  saveName: z.string().max(100).optional(),
+  saveName: z.never({ invalid_type_error: 'Use the save restore endpoint to change worlds.' }).optional(),
   generateNewSave: z.boolean().optional(),
   factorioTag: z.string().max(128).optional(),
   autoRestart: z.boolean().optional(),
@@ -591,13 +591,57 @@ export function serversRouter(ctx: AppContext): Router {
     }),
   );
 
+  const restoreOptions = z.object({ preRestoreSaveName: z.string().optional() });
+  const historyId = z.number().int().positive().safe();
+  const historyRouteId = (value: string) => parse(historyId, Number(value));
+
+  r.get(
+    '/:id/history',
+    asyncHandler(async (req, res) => {
+      res.json(manager.history(req.params.id));
+    }),
+  );
+
+  r.get(
+    '/:id/history/:serial/download',
+    asyncHandler(async (req, res) => {
+      const serial = historyRouteId(req.params.serial);
+      res.download(manager.checkpointDownload(req.params.id, serial), `autosave-${serial}.zip`);
+    }),
+  );
+
+  r.post(
+    '/:id/history/:serial/restore',
+    asyncHandler(async (req, res) => {
+      const { preRestoreSaveName, ...selection } = parse(restoreOptions.extend({
+        retain: z.array(historyId),
+        expectedRunId: historyId,
+        expectedLatest: historyId.nullable(),
+        expectedKeep: z.number().int().nonnegative().safe().optional(),
+        expectedEndpointHolds: z.array(z.object({ serial: historyId, holds: z.array(historyId) })).optional(),
+      }), req.body);
+      res.json(await manager.restoreCheckpoint(req.params.id, historyRouteId(req.params.serial), selection, preRestoreSaveName));
+    }),
+  );
+
+  r.delete(
+    '/:id/history/:serial/holds/:runId',
+    asyncHandler(async (req, res) => {
+      const review = parse(z.object({
+        expectedHolds: z.array(historyId),
+        expectedLatest: historyId.nullable(),
+        expectedKeep: z.number().int().nonnegative().safe(),
+      }), req.body);
+      res.json(manager.releaseHistoryHold(req.params.id, historyRouteId(req.params.serial), historyRouteId(req.params.runId), review));
+    }),
+  );
+
   // ---- Saves ----
 
   r.get(
     '/:id/saves',
     asyncHandler(async (req, res) => {
-      const row = manager.get(req.params.id);
-      res.json({ saves: serverFiles.listSaves(row.id), selected: row.save_name });
+      res.json(manager.listSaves(req.params.id));
     }),
   );
 
@@ -608,9 +652,8 @@ export function serversRouter(ctx: AppContext): Router {
       const row = manager.get(req.params.id);
       if (!req.file) throw new ValidationError('Expected a multipart file field named "file"');
       const rawName = (req.body?.name as string) || req.file.originalname;
-      const name = sanitizeName(rawName);
-      serverFiles.writeSave(row.id, name, req.file.buffer);
-      res.status(201).json({ saves: serverFiles.listSaves(row.id) });
+      manager.uploadSave(row.id, rawName, req.file.buffer);
+      res.status(201).json(manager.listSaves(row.id));
     }),
   );
 
@@ -619,7 +662,16 @@ export function serversRouter(ctx: AppContext): Router {
     asyncHandler(async (req, res) => {
       const body = parse(z.object({ name: z.string().min(1).max(100) }), req.body);
       const result = await manager.createSave(req.params.id, body.name);
-      res.status(201).json({ ...result, saves: serverFiles.listSaves(req.params.id) });
+      res.status(201).json({ ...result, ...manager.listSaves(req.params.id) });
+    }),
+  );
+
+  r.post(
+    '/:id/saves/capture',
+    asyncHandler(async (req, res) => {
+      const body = parse(z.object({ name: z.string().min(1).max(100) }), req.body);
+      const result = await manager.captureSave(req.params.id, body.name);
+      res.status(201).json({ ...result, ...manager.listSaves(req.params.id) });
     }),
   );
 
@@ -636,22 +688,11 @@ export function serversRouter(ctx: AppContext): Router {
   );
 
   r.post(
-    '/:id/saves/:name/select',
-    asyncHandler(async (req, res) => {
-      const row = manager.get(req.params.id);
-      const name = sanitizeName(req.params.name);
-      if (!serverFiles.saveExists(row.id, name)) throw new ValidationError(`No such save "${name}"`);
-      // Selecting an existing save means: load it, don't generate a new one.
-      const updated = await manager.update(row.id, { saveName: name, generateNewSave: false });
-      res.json({ server: dtoOf(updated) });
-    }),
-  );
-
-  r.post(
     '/:id/saves/:name/restore',
     asyncHandler(async (req, res) => {
       const name = sanitizeName(req.params.name);
-      const row = await manager.restoreFromSave(req.params.id, name);
+      const body = parse(restoreOptions, req.body ?? {});
+      const row = await manager.restoreFromSave(req.params.id, name, body.preRestoreSaveName);
       res.json({ server: dtoOf(row) });
     }),
   );
@@ -661,7 +702,7 @@ export function serversRouter(ctx: AppContext): Router {
     asyncHandler(async (req, res) => {
       const row = manager.get(req.params.id);
       const name = sanitizeName(req.params.name);
-      serverFiles.deleteSave(row.id, name);
+      manager.deleteSave(row.id, name);
       res.status(204).end();
     }),
   );
@@ -699,7 +740,10 @@ export function serversRouter(ctx: AppContext): Router {
   r.post(
     '/:id/backups/:name/restore',
     asyncHandler(async (req, res) => {
-      const source = await manager.restoreBackup(req.params.id, sanitizeName(req.params.name));
+      const body = parse(restoreOptions.extend({
+        startNow: z.literal(true, { errorMap: () => ({ message: 'Backup restores start the server immediately.' }) }).optional(),
+      }), req.body ?? {});
+      const source = await manager.restoreBackup(req.params.id, sanitizeName(req.params.name), body.preRestoreSaveName);
       res.json({ restoredTo: source });
     }),
   );

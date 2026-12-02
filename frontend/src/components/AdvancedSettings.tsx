@@ -1,5 +1,5 @@
 import { FieldHelp, hasFieldHelp } from './FieldHelp';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { run, toastError } from '../ui';
 
@@ -11,7 +11,7 @@ type Settings = Record<string, unknown>;
  * overridden fields (those differing from the global default) are persisted, so the
  * rest keep tracking the global. A raw-JSON escape hatch covers everything else.
  */
-export function AdvancedSettings({ serverId }: { serverId: string }) {
+export function AdvancedSettings({ serverId, focusAutosaves }: { serverId: string; focusAutosaves?: boolean }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [globalDefaults, setGlobalDefaults] = useState<Settings>({});
   const [saving, setSaving] = useState(false);
@@ -32,6 +32,12 @@ export function AdvancedSettings({ serverId }: { serverId: string }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const interval = useRef<HTMLInputElement>(null);
+  const settingsLoaded = settings != null;
+  useEffect(() => {
+    if (focusAutosaves && settingsLoaded) interval.current?.focus();
+  }, [focusAutosaves, settingsLoaded]);
 
   if (!settings) return null;
 
@@ -154,7 +160,7 @@ export function AdvancedSettings({ serverId }: { serverId: string }) {
       </div>
 
       <div className="row" style={{ marginTop: 6, gap: 20, flexWrap: 'wrap' }}>
-        {row('Autosave interval (min)', 'autosave_interval', <input type="number" min={1} value={num('autosave_interval', 10)} onChange={(e) => set('autosave_interval', Number(e.target.value))} />)}
+        {row('Autosave interval (min)', 'autosave_interval', <input ref={interval} aria-label="Autosave interval (min)" type="number" min={1} value={num('autosave_interval', 10)} onChange={(e) => set('autosave_interval', Number(e.target.value))} />)}
         {row('Autosave slots', 'autosave_slots', <input type="number" min={1} value={num('autosave_slots', 5)} onChange={(e) => set('autosave_slots', Number(e.target.value))} />)}
         {row('AFK autokick (min, 0=off)', 'afk_autokick_interval', <input type="number" min={0} value={num('afk_autokick_interval', 0)} onChange={(e) => set('afk_autokick_interval', Number(e.target.value))} />)}
       </div>
