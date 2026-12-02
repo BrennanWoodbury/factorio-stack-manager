@@ -146,3 +146,20 @@ test('a first run and a no-op open both leave no snapshot behind', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('a v15 database acquires the history tables without changing its compatibility floor', () => {
+  const db = new DB(':memory:');
+  try {
+    db.exec('CREATE TABLE servers (id TEXT PRIMARY KEY)');
+    db.exec('CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+    db.exec("INSERT INTO servers VALUES ('factory')");
+    db.exec("INSERT INTO kv VALUES ('schema_min_compatible', '3')");
+    db.exec('PRAGMA user_version = 15');
+    runMigrations(db);
+    db.exec("INSERT INTO save_runs (server_id, started_at, source) VALUES ('factory', '2026-12-01', 'Original run')");
+    assert.equal(db.prepare<{ n: number }>('SELECT COUNT(*) AS n FROM save_checkpoints').get()?.n, 0);
+    assert.equal(db.prepare<{ value: string }>("SELECT value FROM kv WHERE key = 'schema_min_compatible'").get()?.value, '3');
+  } finally {
+    db.close();
+  }
+});
