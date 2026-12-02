@@ -1,7 +1,10 @@
 import type { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import type { AppConfig } from '../config.js';
+import { getLogger } from '../lib/logger.js';
+import type { ApiKeyAccess, ApiKeys } from '../services/apiKeys.js';
 
+const audit = getLogger('api-keys');
 const COOKIE_NAME = 'ftm_session';
 
 export function issueToken(config: AppConfig): string {
@@ -26,13 +29,60 @@ export function clearSessionCookie(res: Response): void {
   res.clearCookie(COOKIE_NAME);
 }
 
-/**
- * Guard middleware: rejects requests without a valid session cookie. Applied to
- * every mutating/administrative route — this app can start/stop/delete
- * infrastructure and must not be left open.
- */
-export function requireAuth(config: AppConfig) {
+// Server IDs are the first eight hex characters of a UUID. This also keeps
+// wizard routes such as /servers/draft outside the server-detail permission.
+const serverPath = /^\/servers\/[0-9a-f]{8}(\/.*)?$/;
+const serverReads = new Set(['', '/status', '/logs', '/logs/active', '/logs/download', '/logs/stream']);
+const serverActions = new Set(['/start', '/stop', '/restart']);
+const editableFields = new Set(['name', 'description', 'maxPlayers', 'autoRestart']);
+
+function keyCanAccess(req: Request, path: string, access: ApiKeyAccess): boolean {
+  const server = serverPath.exec(path);
+  const operation = server?.[1] ?? '';
+  if (req.method === 'GET' || req.method === 'HEAD') {
+    if (req.method === 'HEAD' && path.endsWith('/stream')) return false;
+    if (server) return serverReads.has(operation);
+    return path === '/servers' || /^\/system\/manager-logs(?:\/(?:active|stream|download\/[^/]+))?$/.test(path);
+  }
+  if (access !== 'write') return false;
+  if (!server) return req.method === 'PUT' && path === '/system/manager-logs/debug';
+  if (req.method === 'POST') return serverActions.has(operation);
+  // This PATCH also supports backup pruning, DNS and image changes for humans.
+  // Reject mixed requests before applying any fields.
+  return req.method === 'PATCH' && operation === '' && req.body !== null &&
+    typeof req.body === 'object' && !Array.isArray(req.body) &&
+    Object.keys(req.body).every(field => editableFields.has(field));
+}
+
+/** Mounted at /api. An explicit bearer credential takes precedence over the browser cookie. */
+export function requireAuth(config: AppConfig, keys?: Pick<ApiKeys, 'authenticate' | 'onRevoke'>) {
   return (req: Request, res: Response, next: NextFunction): void => {
+    const authorization = req.get('authorization');
+    if (authorization && /^Bearer(?:\s|$)/i.test(authorization)) {
+      const bearer = /^Bearer[ \t]+(\S+)$/i.exec(authorization);
+      const key = bearer && keys?.authenticate(bearer[1]);
+      if (!key || !keys) {
+        res.status(401).json({ error: { code: 'UNAUTHENTICATED', message: 'Invalid API key' } });
+        return;
+      }
+      const path = req.path.replace(/\/$/, '');
+      if (!keyCanAccess(req, path, key.access)) {
+        res.status(403).json({ error: { code: 'FORBIDDEN', message: 'This API key cannot perform that operation' } });
+        return;
+      }
+      res.locals.apiKey = key;
+      res.set('Cache-Control', 'private, no-store');
+      if (path.endsWith('/stream')) {
+        const unsubscribe = keys.onRevoke(key.id, () => res.destroy());
+        res.once('close', unsubscribe);
+      }
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        // A disconnected client can still trigger a change. Record admission before dispatch.
+        audit.info(`Key ${JSON.stringify(key.name)} (${key.id}) requested ${req.method} ${path}`);
+      }
+      next();
+      return;
+    }
     const token = req.cookies?.[COOKIE_NAME];
     if (!token) {
       res.status(401).json({ error: { code: 'UNAUTHENTICATED', message: 'Login required' } });

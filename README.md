@@ -244,12 +244,12 @@ It applies the `unraid` label automatically so reports remain searchable in this
   the last container's output. **Copy** copies the viewer's buffer. **View full log** opens all
   stdout and stderr Docker still retains for the current container as plain text in a new tab.
   **Download** saves the same snapshot, even after you clear the viewer. Scripts can read it with
-  `GET /api/servers/:id/logs/active` and an authenticated FSM session cookie. Refresh for newer
+  `GET /api/servers/:id/logs/active` with an API key or FSM session cookie. Refresh for newer
   entries. `HEAD` checks availability without reading log lines or reporting a byte count.
 - **Manager logs:** Open **Settings → Manager config → Manager logs** to follow the last 500
   lines or download the active file or an older ZIP. **View full log** opens the entire active
   file as plain text in a new tab. For troubleshooting scripts, send
-  `GET /api/system/manager-logs/active` with an authenticated FSM session cookie.
+  `GET /api/system/manager-logs/active` with an API key or FSM session cookie.
   Each request returns a snapshot. Refresh for newer entries, or use `HEAD` to check the
   size without reading the file. Each startup records the FSM build version.
   To investigate an upgrade, turn debug **On** before updating, or
@@ -263,7 +263,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
   per-server credentials.
 - **Settings page:** the **Settings** tab groups shared server defaults and access lists,
   server presets, and manager configuration. Find the Factorio.com account, DNS / Cloudflare,
-  and manager logs under **Manager config**. Each section has a direct link using
+  API keys, and manager logs under **Manager config**. Each section has a direct link using
   `#settings/<key>`.
 - **Server defaults (cascade):** the **Defaults** section sets global defaults for auto-restart and backup
   config. These **cascade**: saving pushes the new value to every server that hasn't overridden it;
@@ -629,11 +629,50 @@ stores wizard progress in `draft_state_json`. The repository's `list()` filters 
 DNS. Finalizing flips the row to `active` and assigns the real subdomain; abandoning it (or the
 prune job) deletes the row and releases its ports.
 
-### REST API (all under `/api`, session-cookie auth except `/auth/*`)
+### API keys for agents
+
+In **Settings → Manager config → API keys**, choose a name and access level. Copy the
+secret when it appears. FSM stores its hash and lists only the key’s name, access,
+ID, and creation time. Each key applies to every active server in this manager.
+
+| Access | Allowed operations |
+| --- | --- |
+| Read only | List servers, read server details and status, and read manager and container logs, including live streams and retained manager archives. |
+| Read and write | All read operations, plus start, stop, or restart a server, set manager debug capture, and edit `name`, `description`, `maxPlayers`, or `autoRestart` with `PATCH /api/servers/:id`. |
+
+Other operations require a human session, including key management, credentials, RCON commands,
+log retention, and deleting servers or saves. FSM records the key’s name and ID on write requests.
+Revoking a key rejects future requests and disconnects its live log viewers.
+
+Send the secret in the `Authorization: Bearer` header. With `FSM_URL` set to your manager’s
+base URL and `FSM_API_KEY` set to the issued secret, a read-only client can discover servers
+and fetch the full container log for a returned `SERVER_ID`.
+
+```sh
+curl --fail-with-body -H "Authorization: Bearer $FSM_API_KEY" "$FSM_URL/api/servers"
+curl --fail-with-body -H "Authorization: Bearer $FSM_API_KEY" "$FSM_URL/api/servers/$SERVER_ID/logs/active"
+```
+
+This request enables ten minutes of manager debug capture with a write key.
+
+```sh
+curl --fail-with-body -X PUT -H "Authorization: Bearer $FSM_API_KEY" \
+  -H 'Content-Type: application/json' -d '{"mode":"timed","duration":10,"unit":"minutes"}' \
+  "$FSM_URL/api/system/manager-logs/debug"
+```
+
+An invalid or revoked key returns `401`. A valid key used outside its permissions returns `403`.
+
+### REST API
+
+Paths below are relative to `/api`. The web UI uses a session cookie. API keys can access the
+operations listed above.
 
 | Method | Path | |
 | --- | --- | --- |
 | POST | `/auth/login` `/auth/logout` · GET `/auth/me` | auth |
+| GET/POST | `/system/api-keys` | list keys or create a key (human session) |
+| DELETE | `/system/api-keys/:id` | revoke a key (human session) |
 | GET | `/system/status` | docker/dns/ddns health + port capacity |
 | GET | `/system/factorio-image?tag=` | what an image supports: version, bundled mods, unavailable game modes |
 | GET/POST | `/servers` | list (active only) / create directly |
