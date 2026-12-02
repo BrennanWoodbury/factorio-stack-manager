@@ -1183,7 +1183,19 @@ export class ServerManager {
           continue;
         }
         if (state.state === 'created') {
-          await this.docker.start(id);
+          let rejection = state.startError;
+          if (!rejection) {
+            try {
+              await this.docker.start(id);
+              continue;
+            } catch (err) {
+              if (!conflictingHostPorts(err).length) throw err;
+              rejection = (err as Error).message;
+            }
+          }
+          managerLog.warn(`Restore container for ${id} failed to start: ${rejection}`);
+          await this.discardFailedRestore(id);
+          this.cleanWorkingSaves(id);
           continue;
         }
         const logs = await this.docker.logs(id);
@@ -1196,9 +1208,7 @@ export class ServerManager {
         if (hosted) {
           this.finishStart(id, boot.container_id, JSON.parse(boot.target_json) as RestoreTarget, state.running);
         } else {
-          await this.docker.remove(id);
-          this.clearBootIntent(id);
-          this.repo.setStatus(id, 'stopped');
+          await this.discardFailedRestore(id);
         }
         this.cleanWorkingSaves(id);
       } catch (err) {
@@ -1207,6 +1217,12 @@ export class ServerManager {
         this.lifecycleBusy.delete(id);
       }
     }
+  }
+
+  private async discardFailedRestore(id: string): Promise<void> {
+    await this.docker.remove(id);
+    this.clearBootIntent(id);
+    this.repo.setStatus(id, 'stopped');
   }
 
   private clearBootIntent(id: string): void {
@@ -1453,9 +1469,7 @@ export class ServerManager {
     } catch (err) {
       if (err instanceof RestoreLoadFailed) {
         // Keep a failed load from looping under Docker's restart policy.
-        await this.docker.remove(id);
-        this.clearBootIntent(id);
-        this.repo.setStatus(id, 'stopped');
+        await this.discardFailedRestore(id);
       }
       throw err;
     }
@@ -1523,11 +1537,16 @@ export class ServerManager {
           throw err;
         }
       }
+      // An archive-copy failure must surface while the outgoing game can still run.
+      if (!restore?.selection) this.saveHistory.sync(id, this.historyKeep(id));
       await this.docker.remove(id);
       this.repo.setStatus(id, 'stopped');
-      if (!restore?.selection) this.saveHistory.sync(id, this.historyKeep(id));
+      // Attribute any last slot rotation to the outgoing run before a named restore.
       if (restore) {
-        if (!restore.selection) restore.sourceSerial = this.saveHistory.serialForSlot(id, restore.saveName);
+        if (!restore.selection) {
+          this.saveHistory.sync(id, this.historyKeep(id));
+          restore.sourceSerial = this.saveHistory.serialForSlot(id, restore.saveName);
+        }
         row = { ...row, save_name: restore.saveName, generate_new_save: 0 };
       }
       const containerId = await this.docker.createContainer(row, serverFiles.hostDir(id));
@@ -1539,12 +1558,12 @@ export class ServerManager {
         await this.docker.start(id);
         return containerId;
       } catch (err) {
-        if (restore) {
-          await this.docker.remove(id);
-          this.clearBootIntent(id);
-        }
         const conflicts = conflictingHostPorts(err);
-        if (conflicts.length === 0 || attempt >= MAX_PORT_ATTEMPTS) throw err;
+        // A lost response may mean Docker started the game. Recovery inspects
+        // that container before deciding whether to commit or discard the restore.
+        if (conflicts.length === 0) throw err;
+        if (restore) await this.discardFailedRestore(id);
+        if (attempt >= MAX_PORT_ATTEMPTS) throw err;
         for (const port of conflicts) blocked.add(port);
         managerLog.warn(
           `${id}: host port(s) ${conflicts.join(', ')} taken by something else; reallocating`,
@@ -1826,7 +1845,7 @@ export class ServerManager {
       this.saveHistory.sync(id, this.historyKeep(id));
       const originalName = parseBackupName(name).source;
       // A backup of a rotating slot is an explicit restore, not a fresh autosave.
-      const source = /^_autosave\d+$/i.test(originalName)
+      const source = /^_autosave\d+$/.test(originalName)
         ? this.copyWorkingSave(id, serverFiles.backupPath(id, name), 'backup-restore')
         : serverFiles.restoreBackup(id, name);
       this.db.transaction(() => {
