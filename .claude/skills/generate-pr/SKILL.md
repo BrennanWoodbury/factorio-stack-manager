@@ -26,7 +26,14 @@ steps, upgrade instructions, or checklist ticks that the diff doesn't support.
 
 3. **Fill in `.github/pull_request_template.md`** section by section, grounded in what
    you actually read in step 2:
-   - **What changed** — lead with the user/developer-visible outcome. Describe any
+   - **What changed** — every PR that produces a major, minor, or patch release
+     must include release notes here, including simple changes and no-ops. If
+     operators will see no difference, say so and identify what changed internally.
+     The operator decides how much detail to include. Write the PR title as a
+     release-note summary. GitHub publishes the title and links to the full PR.
+     PRs that produce no release (e.g. docs-only or tests-only changes) are exempt.
+     Keep dated headings in `CHANGELOG.md` for published tags.
+     Lead with the user/developer-visible outcome when there is one. Describe any
      action operators must take to upgrade or roll back, including changes to
      environment variables, Unraid Config targets, data paths, or port defaults.
      Omit the release class and predicted version from the PR body. CI checks the

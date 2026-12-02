@@ -1,6 +1,10 @@
 ## What changed
 
-<!-- Lead with the user/developer outcome. Link an issue if one exists.
+<!-- Every PR that produces a major, minor, or patch release needs release notes here.
+If it has no user-visible effect, say so and describe what changed. Use as much
+detail as the change warrants. GitHub publishes the PR title in the release notes
+and links back here. PRs that produce no release are exempt.
+Lead with the user/developer outcome. Link an issue if one exists.
 Describe any action operators need to take when upgrading or rolling back. -->
 
 ## Why do?
