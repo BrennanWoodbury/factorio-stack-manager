@@ -89,7 +89,7 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
 
       <nav className="tabs server-tabs" aria-label="Server sections">
         {TABS.map((t) => (
-          <button key={t} className={`tab ${tab === t ? 'active' : ''}`} aria-current={tab === t ? 'page' : undefined} onClick={() => setTab(t)}>
+          <button key={t} type="button" className={`tab ${tab === t ? 'active' : ''}`} aria-current={tab === t ? 'page' : undefined} onClick={() => setTab(t)}>
             {TAB_LABELS[t]}
           </button>
         ))}

@@ -127,15 +127,11 @@ async function main() {
       .catch((err) => startupLog.warn(`DNS reconciliation failed: ${(err as Error).message}`))
       .finally(() => ctx.ddns.start());
   } else ctx.ddns.start();
-  const captureHistory = async () => {
-    await ctx.manager.recoverHistoryBoots();
-    ctx.manager.captureHistory();
-  };
   // Reconcile interrupted restores before resume. The first scheduled scan (or
   // opening History) can import existing ZIPs once the web server is available.
-  await ctx.manager.recoverHistoryBoots();
+  await ctx.manager.scanHistory({ captureAutosaves: false });
   const historyTimer = setInterval(() => {
-    void captureHistory().catch(err => serverLog.warn(`history capture failed: ${(err as Error).message}`));
+    void ctx.manager.scanHistory().catch(err => serverLog.warn(`history capture failed: ${(err as Error).message}`));
   }, 10_000);
   ctx.backups.start();
   ctx.draftPrune.start();

@@ -271,12 +271,40 @@ test('recovery records a hosted restore before collecting autosaves made while t
     id, 'fake-container-id', JSON.stringify({ saveName: 'my-world', source: 'Save my-world', sourceSerial: null }),
   );
   serverFiles.writeSave(id, '_autosave1', Buffer.from('from restored game'));
-  await manager.recoverHistoryBoots();
+  await manager.scanHistory({ captureAutosaves: false });
   const history = manager.history(id);
   assert.notEqual(history.runs[0].id, original);
   assert.equal(history.checkpoints[0].runId, history.runs[0].id);
-  await manager.recoverHistoryBoots();
+  await manager.scanHistory();
   assert.equal(manager.history(id).runs.length, 2);
+});
+
+test('overlapping recovery scans record each interrupted restore only once', async () => {
+  let releaseFirst!: () => void;
+  const waiting = new Promise<void>(resolve => { releaseFirst = resolve; });
+  let statusCalls = 0;
+  const { db, repo, manager } = harness(undefined, true, {
+    status: async () => {
+      if (++statusCalls === 1) await waiting;
+      return { running: true, containerId: 'fake-container-id' };
+    },
+  });
+  const first = await activeServer(repo, manager);
+  repo.update(first, { subdomain: 'first-server' });
+  const second = await activeServer(repo, manager);
+  for (const id of [first, second]) {
+    manager.history(id);
+    db.prepare('INSERT INTO history_boot_intents (server_id, container_id, target_json) VALUES (?, ?, ?)').run(
+      id, 'fake-container-id', JSON.stringify({ saveName: 'my-world', source: 'Save my-world', sourceSerial: null }),
+    );
+  }
+
+  const slowScan = manager.scanHistory();
+  await manager.scanHistory();
+  releaseFirst();
+  await slowScan;
+  for (const id of [first, second]) assert.equal(manager.history(id).runs.length, 2);
+  assert.equal(statusCalls, 2);
 });
 
 test('a final outgoing autosave invalidates review and resumes the original running container', async () => {
@@ -392,8 +420,8 @@ test('a confirmed Docker start failure releases an interrupted restore for retry
   db.prepare('INSERT INTO history_boot_intents (server_id, container_id, target_json) VALUES (?, ?, ?)').run(
     id, status.containerId, JSON.stringify({ saveName: 'my-world', source: 'Save my-world', sourceSerial: null }),
   );
-  await manager.recoverHistoryBoots();
-  await manager.recoverHistoryBoots();
+  await manager.scanHistory();
+  await manager.scanHistory();
   assert.deepEqual(events, ['remove']);
   assert.equal(manager.history(id).runs.length, 1);
   assert.equal(repo.getById(id)!.status, 'stopped');
@@ -607,7 +635,7 @@ test('a recovered restore links to the capture made before the manager lost cont
   const id = await activeServer(repo, manager);
   await assert.rejects(() => manager.restoreFromSave(id, 'my-world', 'before'), /connection interrupted/);
   reportHosting = true;
-  await manager.recoverHistoryBoots();
+  await manager.scanHistory();
   assert.deepEqual(manager.history(id).runs[0].preRestoreSave, { name: 'before', available: true });
 });
 

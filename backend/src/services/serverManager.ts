@@ -165,6 +165,7 @@ export class ServerManager {
 
   private readonly saveHistory: SaveHistory;
   private readonly lifecycleBusy = new Set<string>();
+  private historyScanActive = false;
 
   constructor(
     private readonly db: DB,
@@ -1169,8 +1170,21 @@ export class ServerManager {
     return this.saveHistory.pathFor(id, serial);
   }
 
+  async scanHistory({ captureAutosaves = true } = {}): Promise<void> {
+    // A slow Docker call can outlast the poll interval. A second pass would
+    // process boot intents that the first pass still has in its snapshot.
+    if (this.historyScanActive) return;
+    this.historyScanActive = true;
+    try {
+      await this.recoverHistoryBoots();
+      if (captureAutosaves) this.captureHistory();
+    } finally {
+      this.historyScanActive = false;
+    }
+  }
+
   /** Confirm boots interrupted by a manager restart before attributing new slot revisions. */
-  async recoverHistoryBoots(): Promise<void> {
+  private async recoverHistoryBoots(): Promise<void> {
     const pending = this.db.prepare<{ server_id: string; container_id: string; target_json: string }>(
       'SELECT server_id, container_id, target_json FROM history_boot_intents',
     ).all();
