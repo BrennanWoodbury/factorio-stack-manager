@@ -55,3 +55,13 @@ test('the named PR checks cover version, regression, template, impact, and gover
   }
   assert.match(governance, /name: Current maintainer approval/);
 });
+
+test('deployment links follow successful publication of latest and identify the released commit', () => {
+  const report = workflow.indexOf('name: Record distribution deployments');
+  assert.ok(report > workflow.indexOf('name: Create generated GitHub release notes if needed'));
+  const step = workflow.slice(report);
+  assert.match(step, /if: steps\.meta\.outcome == 'success'/);
+  assert.ok(step.includes('inputs.commit_sha || github.sha'));
+  assert.ok(step.includes('https://hub.docker.com/r/'));
+  assert.ok(step.includes('https://ca.unraid.net/apps/factorio-stack-manager-1hsrhtm1yyirfi'));
+});
