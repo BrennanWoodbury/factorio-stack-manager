@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { Readable } from 'node:stream';
+import { text } from 'node:stream/consumers';
+import type DockerModem from 'docker-modem';
 import type { AppConfig } from '../src/config.js';
 import {
   DockerService,
@@ -29,6 +32,39 @@ function fakeConfig(): AppConfig {
 function withFakeDocker(service: DockerService, fake: Record<string, unknown>): void {
   (service as unknown as { docker: unknown }).docker = fake;
 }
+
+test('log download streams all retained stdout and stderr as a finite text file', async () => {
+  const service = new DockerService(fakeConfig());
+  const older = 'older line\n'.repeat(6500);
+  const frame = (stream: number, line: string) => {
+    const payload = Buffer.from(line);
+    const header = Buffer.alloc(8);
+    header[0] = stream;
+    header.writeUInt32BE(payload.length, 4);
+    return Buffer.concat([header, payload]);
+  };
+  const bytes = Buffer.concat([frame(1, older), frame(2, '  warning 🔧\n\n'), frame(1, 'ready')]);
+  const modem: Pick<DockerModem, 'dial'> = {
+    dial(options, callback) {
+      assert.equal(options.path, '/containers/ftm-abc/logs?');
+      assert.equal(options.options?.follow, false);
+      assert.ok(options.options?.tail === undefined || options.options.tail === 'all');
+      assert.equal(options.options?.stdout, true);
+      assert.equal(options.options?.stderr, true);
+      assert.equal(options.isStream, true);
+      // Split headers and payloads across reads, including the final partial line.
+      callback!(null, Readable.from([
+        bytes.subarray(0, 3),
+        bytes.subarray(3, 42),
+        bytes.subarray(42, -2),
+        bytes.subarray(-2),
+      ]));
+    },
+  };
+  withFakeDocker(service, { modem });
+  const logs = await service.openLogDownload('abc', new AbortController().signal);
+  assert.equal(await text(logs), older + '  warning 🔧\n\nready');
+});
 
 test('stopAllManaged filters containers by either the new or legacy managed label', async () => {
   const service = new DockerService(fakeConfig());

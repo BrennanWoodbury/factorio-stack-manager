@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { copyText } from '../clipboard';
+import { run } from '../ui';
 
 /** Classify a log line for coloring (Factorio prefixes errors/warnings). */
 function lineClass(line: string): string | undefined {
@@ -87,16 +89,6 @@ export function ContainerLogs({ id, running }: { id: string; running: boolean })
     if (follow) boxRef.current?.scrollTo(0, boxRef.current.scrollHeight);
   }, [lines, follow]);
 
-  const download = () => {
-    const blob = new Blob([lines.join('\n')], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `factorio-${id}-logs.txt`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
   return (
     <div className="panel">
       <div className="spread" style={{ marginBottom: 10 }}>
@@ -123,9 +115,22 @@ export function ContainerLogs({ id, running }: { id: string; running: boolean })
           <button className="ghost small" onClick={() => setLines([])}>
             Clear
           </button>
-          <button className="ghost small" disabled={lines.length === 0} onClick={download}>
-            Download
+          <button
+            type="button"
+            className="ghost small"
+            disabled={lines.length === 0}
+            onClick={() => void run(() => copyText(lines.join('\n')), 'Copied logs to clipboard')}
+          >
+            Copy
           </button>
+          <a
+            className="button-link ghost small"
+            href={`/api/servers/${encodeURIComponent(id)}/logs/download`}
+            download
+            title="Download all available logs from the current container"
+          >
+            Download
+          </a>
         </div>
       </div>
       <div className="console" ref={boxRef}>

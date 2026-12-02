@@ -3,10 +3,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { Writable } from 'node:stream';
+import { Readable, Writable } from 'node:stream';
 import type { AppConfig } from '../config.js';
 import type { ServerRow } from '../db/models.js';
-import { DockerError } from '../lib/errors.js';
+import { DockerError, NotFoundError } from '../lib/errors.js';
 import { getLogger } from '../lib/logger.js';
 
 const log = getLogger('docker');
@@ -800,6 +800,30 @@ export class DockerService {
     }
   }
 
+  async openLogDownload(serverId: string, signal: AbortSignal): Promise<NodeJS.ReadableStream> {
+    // container.logs() buffers the whole response when follow is false. Request
+    // the same finite snapshot as a stream so large logs can go straight to disk.
+    const source = await new Promise<Readable>((resolve, reject) => {
+      this.docker.modem.dial({
+        path: `/containers/${encodeURIComponent(this.containerName(serverId))}/logs?`,
+        method: 'GET',
+        options: { stdout: true, stderr: true, follow: false, tail: 'all' },
+        isStream: true,
+        abortSignal: signal,
+        statusCodes: { 200: true, 404: 'no such container', 500: 'server error' },
+      }, (err, response) => {
+        if (err && 'statusCode' in err && err.statusCode === 404) {
+          reject(new NotFoundError('Current server container'));
+        } else if (err) {
+          reject(new DockerError(err.message));
+        } else {
+          resolve(response as Readable);
+        }
+      });
+    });
+    return source.compose(dockerLogPayloads);
+  }
+
   private async withContainer(serverId: string, fn: (c: Docker.Container) => Promise<unknown>, containerId?: string) {
     try {
       const c = this.docker.getContainer(containerId ?? this.containerName(serverId));
@@ -809,6 +833,34 @@ export class DockerService {
       throw new DockerError((err as Error).message);
     }
   }
+}
+
+/** Managed containers run without a TTY. Strip each 8-byte stdout/stderr
+ * header while forwarding payload bytes unchanged, even across chunk boundaries. */
+async function* dockerLogPayloads(source: AsyncIterable<Buffer>) {
+  const header = Buffer.alloc(8);
+  let headerBytes = 0;
+  let payloadLeft = 0;
+  for await (const chunk of source) {
+    let offset = 0;
+    while (offset < chunk.length) {
+      if (payloadLeft === 0) {
+        const count = chunk.copy(header, headerBytes, offset, offset + header.length - headerBytes);
+        headerBytes += count;
+        offset += count;
+        if (headerBytes === header.length) {
+          payloadLeft = header.readUInt32BE(4);
+          headerBytes = 0;
+        }
+      } else {
+        const count = Math.min(payloadLeft, chunk.length - offset);
+        yield chunk.subarray(offset, offset + count);
+        offset += count;
+        payloadLeft -= count;
+      }
+    }
+  }
+  if (headerBytes || payloadLeft) throw new DockerError('Incomplete container log frame');
 }
 
 /**

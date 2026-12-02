@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { pipeline } from 'node:stream/promises';
 import multer from 'multer';
 import { z } from 'zod';
 import type { AppContext } from '../context.js';
@@ -459,6 +460,26 @@ export function serversRouter(ctx: AppContext): Router {
       const tail = Math.min(Number(req.query.tail) || 200, 2000);
       const logs = await ctx.docker.logs(req.params.id, tail);
       res.json({ logs });
+    }),
+  );
+
+  r.get(
+    '/:id/logs/download',
+    asyncHandler(async (req, res) => {
+      const { id } = manager.get(req.params.id);
+      const controller = new AbortController();
+      const cancel = () => controller.abort();
+      res.once('close', cancel);
+      try {
+        const logs = await ctx.docker.openLogDownload(id, controller.signal);
+        res.attachment(`factorio-${id}-logs.txt`).set('Cache-Control', 'no-store');
+        await pipeline(logs, res, { signal: controller.signal });
+      } catch (error) {
+        // A failed or cancelled transfer has already closed the response.
+        if (!res.destroyed) throw error;
+      } finally {
+        res.off('close', cancel);
+      }
     }),
   );
 

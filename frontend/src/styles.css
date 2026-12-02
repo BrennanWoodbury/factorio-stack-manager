@@ -64,7 +64,7 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .small { font-size: 12px; }
 .mono { font-family: ui-monospace, 'SF Mono', Menlo, monospace; }
 
-button {
+button, .button-link {
   background: var(--panel-2);
   color: var(--text);
   border: 1px solid var(--border);
@@ -73,12 +73,13 @@ button {
   cursor: pointer;
   font-size: 13px;
 }
-button:hover { border-color: var(--accent-2); }
+.button-link { text-decoration: none; }
+button:hover, .button-link:hover { border-color: var(--accent-2); }
 button:disabled { opacity: 0.5; cursor: not-allowed; }
 button.primary { background: var(--accent); color: #201400; border-color: var(--accent); font-weight: 600; }
 button.danger { border-color: var(--red); color: var(--red); }
-button.ghost { background: transparent; }
-button.small { padding: 4px 10px; font-size: 12px; }
+button.ghost, .button-link.ghost { background: transparent; }
+button.small, .button-link.small { padding: 4px 10px; font-size: 12px; }
 
 input, textarea, select {
   background: var(--bg);
