@@ -242,7 +242,6 @@ export function ServerHistoryPanel({ server, view, stopped, running, onChanged }
             </ul>)}
         </section>
         {history && <section className="panel"><h2>Run history</h2>
-          {history.pendingSource && <p>Queued for next start · {history.pendingSource}</p>}
           <div className="history-runs">
             {history.runs.map((run, index) => <RunDetails key={run.id} serverId={server.id} run={run} current={index === 0}
               retained={held.filter(c => c.holds.includes(run.id))}

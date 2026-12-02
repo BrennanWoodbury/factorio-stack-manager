@@ -190,7 +190,7 @@ test('a checkpoint restore boots archived bytes exactly once and ordinary starts
   assert.equal(serverFiles.saveExists(id, 'my-world'), true);
 });
 
-test('named restores, backup restores and load-next record a boundary only when started', async () => {
+test('named and backup restores each start a run and ordinary starts continue it', async () => {
   const { repo, manager, createContainerCalls } = harness();
   const id = await activeServer(repo, manager);
   await manager.start(id);
@@ -201,17 +201,11 @@ test('named restores, backup restores and load-next record a boundary only when 
   serverFiles.writeSave(id, 'second', Buffer.from('a second save'));
   const backup = serverFiles.backupSave(id, 'second');
   await manager.restoreBackup(id, backup);
-  assert.equal(manager.history(id).runs.length, 2);
-  assert.match(manager.history(id).pendingSource!, new RegExp(backup));
-  await manager.start(id);
-  assert.match(manager.history(id).runs[0].source, new RegExp(backup));
+  assert.equal(createContainerCalls.length, 3);
+  assert.equal(manager.history(id).runs.length, 3);
+  assert.equal(manager.history(id).runs[0].source, 'Backup ' + backup);
   await manager.start(id);
   assert.equal(manager.history(id).runs.length, 3);
-  await manager.selectSave(id, 'my-world');
-  assert.equal(manager.history(id).runs.length, 3);
-  await manager.start(id);
-  assert.equal(manager.history(id).runs.length, 4);
-  assert.match(manager.history(id).runs[0].source, /my-world/);
 });
 
 for (const running of [false, true]) {
@@ -219,17 +213,31 @@ for (const running of [false, true]) {
     const { repo, manager, events } = harness(undefined, running);
     const id = await activeServer(repo, manager);
     const archive = serverFiles.backupSave(id, 'my-world', 'auto');
-    const working = await manager.restoreBackup(id, archive, true);
+    const working = await manager.restoreBackup(id, archive);
     assert.ok(events.includes('start'));
     assert.equal(manager.get(id).status, 'running');
     assert.equal(manager.get(id).save_name, working);
-    assert.equal(manager.history(id).pendingSource, undefined);
     assert.equal(manager.history(id).runs[0].source, 'Backup ' + archive);
     assert.notEqual(working, 'my-world');
     serverFiles.writeSave(id, working, Buffer.from('later progress'));
     assert.equal(serverFiles.readBackup(id, archive).toString(), 'a save');
   });
 }
+
+test('the backup restore route rejects a deferred request before starting the server', async () => {
+  const { serversRouter } = await import('../src/routes/servers.js');
+  const { repo, manager, events } = harness();
+  const id = await activeServer(repo, manager);
+  const backup = serverFiles.backupSave(id, 'my-world');
+  const router = serversRouter({ manager } as never);
+  const request = { method: 'POST', url: `/${id}/backups/${backup}/restore`, body: { startNow: false } };
+
+  await assert.rejects(new Promise((resolve, reject) => {
+    router(request as never, { json: resolve } as never, reject);
+  }), { status: 400 });
+  assert.deepEqual(events, []);
+  assert.equal(repo.getById(id)!.save_name, 'my-world');
+});
 
 test('backup restore preserves custom names resembling slots by staging an independent copy', async () => {
   const { repo, manager } = harness();
@@ -311,7 +319,7 @@ test('save inventory identifies only the selected slot revision and explicitly o
   manager.history(id);
   serverFiles.writeSave(id, '_autosave2', Buffer.from('second'));
   manager.history(id);
-  await manager.selectSave(id, '_autosave1');
+  await manager.restoreFromSave(id, '_autosave1');
   serverFiles.writeSave(id, 'checkpoint-123-abcd', Buffer.from('private restore'));
   db.prepare('INSERT INTO history_working_saves VALUES (?, ?)').run(id, 'checkpoint-123-abcd');
   serverFiles.writeSave(id, 'checkpoint-456-abcd', Buffer.from('user chose this name'));
@@ -337,7 +345,7 @@ test('save inventory identifies only the selected slot revision and explicitly o
   db.close();
 });
 
-test('wizard-generated baselines stay on disk after selecting a manually created save', async () => {
+test('wizard-generated baselines stay on disk after restoring a manually created save', async () => {
   const { db, repo, manager } = harness();
   const draft = await manager.createDraft({ source: 'generate' });
   const id = draft.id;
@@ -347,8 +355,7 @@ test('wizard-generated baselines stay on disk after selecting a manually created
   const listing = manager.listSaves(id);
   assert.equal(listing.saves.find(s => s.name === draft.save_name)?.working, true);
   assert.equal(listing.saves.find(s => s.name === 'another-map')?.origin, 'manual');
-  await manager.selectSave(id, 'another-map');
-  await manager.start(id);
+  await manager.restoreFromSave(id, 'another-map');
   assert.equal(serverFiles.readSave(id, draft.save_name).toString(), 'generated baseline');
   manager.uploadSave(id, draft.save_name, Buffer.from('player upload'));
   const replacement = manager.listSaves(id).saves.find(s => s.name === draft.save_name)!;
@@ -402,14 +409,13 @@ test('a lost Docker start response leaves the intent available for recovery', as
   assert.ok(db.prepare('SELECT 1 FROM history_boot_intents WHERE server_id = ?').get(id));
 });
 
-test('offline capture and scheduled backups use the active run, even while another save is queued', async () => {
+test('offline capture and scheduled backups use the active run even with a newer upload', async () => {
   const { db, repo, manager } = harness();
   const id = await activeServer(repo, manager);
   fs.utimesSync(serverFiles.savePath(id, 'my-world'), 100, 100);
   serverFiles.writeSave(id, '_autosave1', Buffer.from('active checkpoint'));
   fs.utimesSync(serverFiles.savePath(id, '_autosave1'), 110, 110);
   manager.uploadSave(id, 'next-world', Buffer.from('unrelated'));
-  await manager.selectSave(id, 'next-world');
   await manager.captureSave(id, 'milestone');
   assert.equal(serverFiles.readSave(id, 'milestone').toString(), 'active checkpoint');
   assert.equal(manager.listSaves(id).saves.find(s => s.name === 'milestone')?.origin, 'manual');
@@ -417,7 +423,7 @@ test('offline capture and scheduled backups use the active run, even while anoth
   serverFiles.writeSave(id, 'my-world', Buffer.from('clean shutdown'));
   const backup = await manager.backupNow(id, undefined, 'auto');
   assert.equal(serverFiles.readBackup(id, backup.name).toString(), 'clean shutdown');
-  assert.equal(manager.listSaves(id).selected, 'next-world');
+  assert.equal(manager.listSaves(id).selected, 'my-world');
   db.close();
 });
 
@@ -473,14 +479,12 @@ test('manual backup retention and restore preserve independently owned files', a
 test('starting an uploaded world protects its source from Factorio shutdown saves', async () => {
   const { db, repo, manager, createContainerCalls } = harness();
   const id = await activeServer(repo, manager);
-  manager.uploadSave(id, 'player', Buffer.from('persistent'));
-  await manager.selectSave(id, 'player');
-  assert.equal(manager.get(id).save_name, 'player');
+  manager.uploadSave(id, 'my-world', Buffer.from('persistent'));
   await manager.start(id);
   const loaded = (createContainerCalls[0] as { save_name: string }).save_name;
-  assert.notEqual(loaded, 'player');
+  assert.notEqual(loaded, 'my-world');
   serverFiles.writeSave(id, loaded, Buffer.from('progress on shutdown'));
-  assert.equal(serverFiles.readSave(id, 'player').toString(), 'persistent');
+  assert.equal(serverFiles.readSave(id, 'my-world').toString(), 'persistent');
   const automatic = await manager.backupNow(id, undefined, 'auto');
   assert.equal(automatic.source, 'test-server');
   assert.equal(serverFiles.readBackup(id, automatic.name).toString(), 'progress on shutdown');
@@ -544,7 +548,7 @@ for (const target of ['named save', 'checkpoint', 'backup']) {
       assert.deepEqual(manager.history(id).checkpoints[0].holds, [manager.history(id).runs[0].id]);
     } else {
       const backup = serverFiles.backupSave(id, 'my-world', 'auto');
-      await manager.restoreBackup(id, backup, true, captureName);
+      await manager.restoreBackup(id, backup, captureName);
     }
     assert.equal(manager.listSaves(id).saves.find(save => save.name === captureName)?.origin, 'manual');
     assert.deepEqual(manager.history(id).runs[0].preRestoreSave, { name: captureName, available: true });

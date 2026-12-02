@@ -186,7 +186,6 @@ export interface CheckpointRestore {
 
 export interface ServerHistory {
   keep: number;
-  pendingSource?: string | null;
   runs: HistoryRun[];
   checkpoints: Checkpoint[];
 }

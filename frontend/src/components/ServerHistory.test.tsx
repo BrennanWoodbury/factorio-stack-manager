@@ -7,7 +7,6 @@ import type { BackupInfo } from '../types';
 const date = (day: number) => `2026-08-0${day}T12:00:00Z`;
 const fixture = () => ({
   keep: 4,
-  pendingSource: 'Evening backup',
   runs: [
     { id: 3, startedAt: date(3), source: 'Autosave #2', sourceSerial: 2, previousSerial: 4 },
     { id: 2, startedAt: date(2), source: 'Autosave #2', sourceSerial: 2, previousSerial: 2 },
@@ -67,7 +66,6 @@ beforeEach(() => {
     }
     let result: unknown;
     if (method === 'POST' && url.endsWith('/history/2/restore')) {
-      history.pendingSource = '';
       history.runs.unshift({ id: 4, startedAt: date(4), source: 'Autosave #2', sourceSerial: 2, previousSerial: 6 });
       selectedCheckpointSerial = null;
       result = history;
@@ -123,7 +121,6 @@ describe('server history', () => {
     await screen.findByRole('heading', { name: 'Retained saves' });
     const current = (await screen.findByText(/current run/i)).closest('details')!;
     expect(current.open).toBe(true);
-    expect(screen.getByText(/queued for next start.*Evening backup/i)).toBeTruthy();
     expect(current.textContent).toMatch(/previous.*#4/i);
     expect(current.textContent).toMatch(/produced.*#5.*#6/i);
     expect(current.textContent).toMatch(/retained by this restore.*#3, #2/i);
@@ -207,8 +204,7 @@ describe('server history', () => {
     const uploaded = within(rows[3]);
     expect(backup.getByText('rail-world')).toBeTruthy();
     expect(uploaded.getByText('rail-world')).toBeTruthy();
-    expect(backup.queryByText('Loads on next start')).toBeNull();
-    expect(uploaded.getByText('Loads on next start')).toBeTruthy();
+    expect(library.queryByText(/next start/i)).toBeNull();
     for (const row of rows) {
       expect(Array.from((row as HTMLTableRowElement).cells[4].querySelectorAll('a,button'), action => action.textContent)).toEqual(['Download', 'Restore', 'Delete']);
     }
@@ -218,7 +214,7 @@ describe('server history', () => {
     const dialog = within(screen.getByRole('dialog'));
     expect(dialog.queryByRole('checkbox', { name: 'Save before restore' })).toBeNull();
     fireEvent.click(dialog.getByRole('button', { name: 'Restore' }));
-    await waitFor(() => expect(writes[0]).toEqual({ method: 'POST', url: '/api/servers/nauvis/backups/rail-world/restore', body: { startNow: true } }));
+    await waitFor(() => expect(writes[0]).toEqual({ method: 'POST', url: '/api/servers/nauvis/backups/rail-world/restore' }));
     fireEvent.click(backup.getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(library.queryByText('Scheduled backup')).toBeNull());
     expect(uploaded.getByText('rail-world')).toBeTruthy();
@@ -300,7 +296,7 @@ describe('server history', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Restore' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(writes).toEqual([{ method: 'POST', url: '/api/servers/nauvis/' + (kind === 'archive' ? 'backups/old' : 'saves/trains') + '/restore',
-      body: kind === 'archive' ? { startNow: true, preRestoreSaveName: 'my factory' } : { preRestoreSaveName: 'my factory' } }]);
+      body: { preRestoreSaveName: 'my factory' } }]);
   });
 
   test('closes a library restore confirmation when the replacement server is already starting', async () => {
@@ -348,7 +344,6 @@ describe('server history', () => {
   });
 
   test('Back up now captures a distinct named manual save without changing the startup target', async () => {
-    history.pendingSource = '';
     const prompt = vi.fn().mockReturnValueOnce('world').mockReturnValueOnce('before-trains');
     vi.stubGlobal('prompt', prompt);
     openTab('saves');
@@ -366,7 +361,6 @@ describe('server history', () => {
   });
 
   test('uploading adds a library entry without switching worlds', async () => {
-    history.pendingSource = '';
     openTab('saves');
     const current = within(await screen.findByRole('region', { name: 'Current world' }));
     expect(await current.findByText('Autosave #6')).toBeTruthy();
@@ -378,7 +372,6 @@ describe('server history', () => {
     expect(within(row).queryByText(/loads on next start/i)).toBeNull();
     expect(current.getByText('Autosave #6')).toBeTruthy();
     expect(writes).toEqual([{ method: 'POST', url: '/api/servers/nauvis/saves' }]);
-    expect(within(row).queryByRole('button', { name: 'Load next' })).toBeNull();
   });
 
   test('cancelling replacement of the configured startup save preserves it', async () => {

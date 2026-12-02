@@ -98,7 +98,6 @@ export interface UpdateServerInput {
   subdomain?: string;
   maxPlayers?: number;
   description?: string;
-  saveName?: string;
   generateNewSave?: boolean;
   factorioTag?: string;
   autoRestart?: boolean;
@@ -835,10 +834,6 @@ export class ServerManager {
       set('description', input.description.trim(), true);
     if (input.maxPlayers !== undefined && input.maxPlayers !== current.max_players)
       set('max_players', input.maxPlayers, true);
-    if (input.saveName !== undefined) {
-      const save = input.saveName.trim() || 'default';
-      if (save !== current.save_name) set('save_name', save, true);
-    }
     if (input.generateNewSave !== undefined) {
       const gen = input.generateNewSave ? 1 : 0;
       if (gen !== current.generate_new_save) set('generate_new_save', gen, true);
@@ -890,13 +885,10 @@ export class ServerManager {
     }
 
     this.db.transaction(() => {
-      if ('save_name' in fields || 'generate_new_save' in fields) this.rememberActiveSave(id);
-      this.repo.update(id, fields as never);
-      if ('save_name' in fields || 'generate_new_save' in fields) {
-        const row = this.get(id);
-        if (row.generate_new_save === 0) this.queueRestore(id, row.save_name, `Save ${row.save_name}`);
-        else this.db.prepare('DELETE FROM pending_history_restores WHERE server_id = ?').run(id);
+      if ('generate_new_save' in fields && kvGet(this.db, 'active-save:' + id) === undefined) {
+        kvSet(this.db, 'active-save:' + id, this.activeSaveName(current) ?? '');
       }
+      this.repo.update(id, fields as never);
     })();
     const updated = this.get(id);
 
@@ -1168,11 +1160,7 @@ export class ServerManager {
 
   history(id: string) {
     this.requireIdle(id);
-    const view = this.saveHistory.view(id, this.historyKeep(id));
-    const pending = this.db.prepare<{ source: string }>(
-      'SELECT source FROM pending_history_restores WHERE server_id = ?',
-    ).get(id);
-    return { ...view, pendingSource: pending?.source };
+    return this.saveHistory.view(id, this.historyKeep(id));
   }
 
   checkpointDownload(id: string, serial: number): string {
@@ -1393,34 +1381,7 @@ export class ServerManager {
   private activeSaveName(row: ServerRow): string | undefined {
     const remembered = kvGet(this.db, 'active-save:' + row.id);
     if (remembered !== undefined) return remembered || undefined;
-    if (row.generate_new_save || this.db.prepare('SELECT 1 FROM pending_history_restores WHERE server_id = ?').get(row.id)) return;
-    return row.save_name;
-  }
-
-  private rememberActiveSave(id: string): void {
-    if (kvGet(this.db, 'active-save:' + id) === undefined) {
-      kvSet(this.db, 'active-save:' + id, this.activeSaveName(this.get(id)) ?? '');
-    }
-  }
-
-  private queueRestore(id: string, saveName: string, source: string): void {
-    this.rememberActiveSave(id);
-    this.db.prepare(
-      `INSERT OR REPLACE INTO pending_history_restores (server_id, save_name, source)
-       VALUES (?, ?, ?)`,
-    ).run(id, saveName, source);
-  }
-
-  async selectSave(id: string, saveName: string): Promise<ServerRow> {
-    this.requireIdle(id);
-    this.get(id);
-    const name = sanitizeName(saveName);
-    if (!serverFiles.saveExists(id, name)) throw new ValidationError(`No such save "${name}"`);
-    this.db.transaction(() => {
-      this.queueRestore(id, name, `Save ${name}`);
-      this.repo.update(id, { save_name: name, generate_new_save: 0 });
-    })();
-    return this.get(id);
+    return row.generate_new_save ? undefined : row.save_name;
   }
 
   async start(id: string): Promise<void> {
@@ -1444,12 +1405,6 @@ export class ServerManager {
 
   private async startServer(id: string, restore?: RestoreTarget, preRestoreSaveName?: string): Promise<void> {
     const row = this.get(id);
-    if (!restore && !row.generate_new_save) {
-      const pending = this.db.prepare<{ source: string }>(
-        'SELECT source FROM pending_history_restores WHERE server_id = ? AND save_name = ?',
-      ).get(id, row.save_name);
-      if (pending) restore = { saveName: row.save_name, source: pending.source, sourceSerial: null };
-    }
     if (restore && !serverFiles.saveExists(id, restore.saveName)) {
       throw new ValidationError(`Selected restore save "${restore.saveName}" is missing`);
     }
@@ -1552,7 +1507,6 @@ export class ServerManager {
         }
         this.clearBootIntent(id);
       }
-      this.db.prepare('DELETE FROM pending_history_restores WHERE server_id = ?').run(id);
       kvSet(this.db, 'active-save:' + id, this.get(id).save_name);
       this.db.prepare('DELETE FROM kv WHERE key = ?').run('replaced-active:' + id);
       this.repo.setStatus(id, running ? 'running' : 'stopped', containerId);
@@ -1873,7 +1827,7 @@ export class ServerManager {
     }
 
     // Only the actual boot file can contain the save Factorio made on shutdown.
-    // Compare it with checkpoints from this run, even if a different boot is queued.
+    // Compare it with checkpoints from the same run.
     const latest = this.saveHistory.latestInCurrentRun(id, this.historyKeep(id));
     const replaced = active && kvGet(this.db, 'replaced-active:' + id) === active &&
       knownSaveOrigins(this.db, id).get(active) === 'uploaded';
@@ -1956,31 +1910,13 @@ export class ServerManager {
     serverFiles.deleteBackup(id, name);
   }
 
-  /** The UI restores immediately. Existing API callers may stage a backup while stopped. */
-  async restoreBackup(id: string, name: string, startNow = false, preRestoreSaveName?: string): Promise<string> {
+  async restoreBackup(id: string, name: string, preRestoreSaveName?: string): Promise<string> {
     return this.withLifecycle(id, async () => {
       this.get(id);
-      if (!startNow && (await this.docker.status(id)).running) {
-        throw new ValidationError('Stop the server before restoring a backup');
-      }
       this.saveHistory.sync(id, this.historyKeep(id));
       const backup = serverFiles.backupPath(id, name);
       if (!fs.existsSync(backup)) throw new NotFoundError(`Backup "${name}"`);
-      if (startNow) {
-        return this.startArchivedWorld(id, backup, 'backup-restore', { source: `Backup ${name}`, sourceSerial: null }, preRestoreSaveName);
-      }
-      const source = this.copyWorkingSave(id, backup, 'backup-restore');
-      try {
-        this.db.transaction(() => {
-          this.queueRestore(id, source, `Backup ${name}`);
-          this.repo.update(id, { save_name: source, generate_new_save: 0 });
-        })();
-      } catch (err) {
-        serverFiles.deleteSave(id, source);
-        this.forgetWorkingSave(id, source);
-        throw err;
-      }
-      return source;
+      return this.startArchivedWorld(id, backup, 'backup-restore', { source: `Backup ${name}`, sourceSerial: null }, preRestoreSaveName);
     });
   }
 

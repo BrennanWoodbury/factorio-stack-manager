@@ -31,6 +31,11 @@ Read the [GitHub release notes](https://github.com/BrennanWoodbury/factorio-stac
 before a **major** version. Those are the only releases allowed to require anything
 of you, and the steps will be written there.
 
+If you used **Load next** before upgrading, the manager clears any recorded queue and
+keeps the last known active world as the startup save. When an older build recorded
+only the startup filename, the manager keeps that filename. To switch worlds, choose
+**Restore** in Saves or History when you’re ready to start or restart the server.
+
 ## Rolling back
 
 Set the image tag to the version you want — on Unraid, edit the container's Repository

@@ -9,8 +9,8 @@ export function CurrentWorld({ history, catalog, server }: { history: ServerHist
   const serial = latest?.serial ?? run?.sourceSerial;
   const selected = catalog.saves.find(save => save.name === catalog.selected);
   const named = selected && !selected.working && !/^_autosave\d+$/.test(selected.name);
-  const sameFile = named && !history.pendingSource && !server.generateNewSave;
-  const fileIsSource = sameFile && (run?.source === 'Original run' || run?.source === `Save ${selected.name}`);
+  const fileIsSource = named && !server.generateNewSave &&
+    (run?.source === 'Original run' || run?.source === `Save ${selected.name}`);
   const source = run?.source === 'Original run' ? 'Original world' : run?.source;
   let current = fileIsSource ? selected.name : source ?? 'Server world';
   if (serial != null) current = `Autosave #${serial}`;
@@ -19,7 +19,6 @@ export function CurrentWorld({ history, catalog, server }: { history: ServerHist
   const savedAt = checkpoint?.createdAt ?? (fileIsSource ? selected.modifiedAt : undefined);
   let nextStart: string;
   if (server.generateNewSave) nextStart = 'A new world will be generated on next start.';
-  else if (history.pendingSource) nextStart = `Queued for next start · ${history.pendingSource}`;
   else if (serial != null && catalog.selectedCheckpointSerial === serial) nextStart = 'Resumes on next start.';
   else if (catalog.selectedCheckpointSerial != null) nextStart = `Next start loads Autosave #${catalog.selectedCheckpointSerial}.`;
   else if (selected) nextStart = named ? `Next start loads ${selected.name}.` : 'Next start loads the configured server save.';

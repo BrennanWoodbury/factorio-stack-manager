@@ -66,7 +66,6 @@ export function SaveLibrary({ server, catalog, backups, stopped, running, onChan
     if (focusSaveName) linkedRow.current?.focus();
   }, [focusSaveName]);
   const entries = entriesFor(server, catalog, backups, showRawSlots);
-  const isNext = (entry: LibraryEntry) => !entry.archive && !server.generateNewSave && entry.name === catalog.selected;
 
   const upload = async (file: File) => {
     setError('');
@@ -177,10 +176,7 @@ export function SaveLibrary({ server, catalog, backups, stopped, running, onChan
                 <tr key={`${entry.archive ? 'backup' : 'save'}:${entry.name}`}
                   ref={!entry.archive && entry.name === focusSaveName ? linkedRow : undefined}
                   tabIndex={!entry.archive && entry.name === focusSaveName ? -1 : undefined}>
-                  <td>
-                    <strong>{entry.label}</strong>
-                    {isNext(entry) && <span className="badge running" style={{ marginLeft: 8 }}>Loads on next start</span>}
-                  </td>
+                  <td><strong>{entry.label}</strong></td>
                   <td>{entry.type}</td>
                   <td className="small muted"><time dateTime={entry.date}>{new Date(entry.date).toLocaleString()}</time></td>
                   <td>{fmtSize(entry.bytes)}</td>

@@ -163,3 +163,70 @@ test('a v15 database acquires the history tables without changing its compatibil
     db.close();
   }
 });
+
+test('opening v17 cancels staged loads across upgrades and keeps interrupted restores recoverable', t => {
+  const dir = tmpDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'manager.db');
+  const old = new DB(file);
+  old.exec(SCHEMA_SQL);
+  // Build the tables used by the v17 restore paths before the first open.
+  old.exec(`
+    CREATE TABLE pending_history_restores (server_id TEXT PRIMARY KEY, save_name TEXT NOT NULL, source TEXT NOT NULL);
+    CREATE TABLE history_boot_intents (server_id TEXT PRIMARY KEY, container_id TEXT NOT NULL, target_json TEXT NOT NULL);
+    PRAGMA user_version = 17;
+    INSERT INTO kv VALUES ('schema_min_compatible', '3');
+  `);
+  const insertServer = old.prepare(`INSERT INTO servers (id, name, subdomain, game_port, rcon_port, rcon_password, save_name, generate_new_save)
+    VALUES (?, 'Factory', ?, 1, 2, 'pass', ?, 0)`);
+  const queue = old.prepare('INSERT INTO pending_history_restores VALUES (?, ?, ?)');
+  const remember = old.prepare('INSERT INTO kv VALUES (?, ?)');
+  for (const [id, selected, pending, active] of [
+    ['named', 'uploaded-map', 'uploaded-map', 'working-map'],
+    ['backup', 'backup-restore-abcd', 'backup-restore-abcd', 'last-world'],
+    ['unknown', 'only-known-target', 'only-known-target', ''],
+    ['legacy', 'legacy-target', 'legacy-target', null],
+    ['stale', 'new-selection', 'old-selection', 'old-world'],
+    ['unqueued', 'ordinary-world', null, 'old-world'],
+  ] as const) {
+    insertServer.run(id, id, selected);
+    if (pending) queue.run(id, pending, id === 'backup' ? 'Backup archive' : `Save ${pending}`);
+    if (active !== null) remember.run('active-save:' + id, active);
+  }
+  const intent = JSON.stringify({ saveName: 'restoring-world', source: 'Autosave #4', sourceSerial: 4 });
+  old.prepare('INSERT INTO history_boot_intents VALUES (?, ?, ?)').run('named', 'starting-container', intent);
+  old.close();
+
+  const db = openDb(file);
+  try {
+    const selected = (id: string) => db.prepare<{ save_name: string }>('SELECT save_name FROM servers WHERE id = ?').get(id)?.save_name;
+    assert.equal(selected('named'), 'working-map');
+    assert.equal(selected('backup'), 'last-world');
+    assert.equal(selected('unknown'), 'only-known-target');
+    assert.equal(selected('legacy'), 'legacy-target');
+    assert.equal(db.prepare<{ value: string }>("SELECT value FROM kv WHERE key = 'active-save:legacy'").get()?.value, '');
+    assert.equal(selected('stale'), 'new-selection');
+    assert.equal(selected('unqueued'), 'ordinary-world');
+    assert.equal(db.prepare<{ target_json: string }>('SELECT target_json FROM history_boot_intents WHERE server_id = ? AND container_id = ?')
+      .get('named', 'starting-container')?.target_json, intent);
+    assert.equal(db.prepare('SELECT 1 FROM pending_history_restores').get(), undefined);
+    assert.equal(db.prepare<{ value: string }>("SELECT value FROM kv WHERE key = 'schema_min_compatible'").get()?.value, '3');
+  } finally {
+    db.close();
+  }
+
+  // The old binary can still stage another restore after a rollback.
+  const downgraded = new DB(file);
+  downgraded.exec(`
+    UPDATE servers SET save_name = 'second-selection' WHERE id = 'backup';
+    INSERT INTO pending_history_restores VALUES ('backup', 'second-selection', 'Save second-selection');
+  `);
+  downgraded.close();
+  const upgraded = openDb(file);
+  try {
+    assert.equal(upgraded.prepare<{ save_name: string }>("SELECT save_name FROM servers WHERE id = 'backup'").get()?.save_name, 'last-world');
+    assert.equal(upgraded.prepare('SELECT 1 FROM pending_history_restores').get(), undefined);
+  } finally {
+    upgraded.close();
+  }
+});

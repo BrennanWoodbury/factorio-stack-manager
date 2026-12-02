@@ -222,7 +222,8 @@ export const api = {
   // backups
   listBackups: (id: string) => req<{ backups: BackupInfo[] }>('GET', `/servers/${id}/backups`),
   restoreBackup: (id: string, name: string, preRestoreSaveName?: string) =>
-    req<{ restoredTo: string }>('POST', `/servers/${id}/backups/${encodeURIComponent(name)}/restore`, { startNow: true, preRestoreSaveName }),
+    req<{ restoredTo: string }>('POST', `/servers/${id}/backups/${encodeURIComponent(name)}/restore`,
+      preRestoreSaveName === undefined ? undefined : { preRestoreSaveName }),
   deleteBackup: (id: string, name: string) =>
     req<void>('DELETE', `/servers/${id}/backups/${encodeURIComponent(name)}`),
   downloadBackupUrl: (id: string, name: string) =>
