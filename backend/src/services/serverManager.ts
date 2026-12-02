@@ -39,7 +39,7 @@ import {
   type CascadeDef,
 } from './globalDefaults.js';
 import { AppError, DockerError, DuplicateSubdomainError, NotFoundError, ValidationError } from '../lib/errors.js';
-import { getLogger } from '../lib/logger.js';
+import { getLogger, logStage } from '../lib/logger.js';
 
 const draftLog = getLogger('draft');
 const finalizeLog = getLogger('finalize');
@@ -468,7 +468,7 @@ export class ServerManager {
       serverFiles.writeServerSettings(row, getGlobalAdvancedSettings(this.db), getFactorioAccount(this.db));
       if (input.mods && input.mods.length > 0) serverFiles.writeModList(id, input.mods);
     } catch (err) {
-      draftLog.warn(`file init failed for ${id}: ${(err as Error).message}`);
+      draftLog.warn(`file init failed for ${id}`, { error: err });
     }
     return this.repo.getById(id)!;
   }
@@ -505,7 +505,7 @@ export class ServerManager {
       try {
         if (row.save_name) serverFiles.deleteSave(id, row.save_name);
       } catch (err) {
-        draftLog.warn(`${id}: could not drop the tested save: ${(err as Error).message}`);
+        draftLog.warn(`${id}: could not drop the tested save`, { error: err });
       }
       this.repo.update(id, { generate_new_save: 1 } as never);
     }
@@ -525,7 +525,7 @@ export class ServerManager {
         serverFiles.ensureDirs(id);
         serverFiles.writeModList(id, patch.mods);
       } catch (err) {
-        draftLog.warn(`mod-list write failed for ${id}: ${(err as Error).message}`);
+        draftLog.warn(`mod-list write failed for ${id}`, { error: err });
       }
     }
     this.repo.setDraftState(id, JSON.stringify(next), this.draftExpiry());
@@ -585,7 +585,7 @@ export class ServerManager {
       patch.gameMode = gameModeForSave(header);
     } catch (err) {
       // A save we can't parse is still usable — the probe remains the backstop.
-      draftLog.warn(`${id}: could not read save header: ${(err as Error).message}`);
+      draftLog.warn(`${id}: could not read save header`, { error: err });
     }
     await this.updateDraft(id, patch);
     return {
@@ -645,7 +645,7 @@ export class ServerManager {
       serverFiles.writeServerSettings(row, getGlobalAdvancedSettings(this.db), getFactorioAccount(this.db));
     } catch (err) {
       // Non-fatal: settings are rewritten on start too.
-      finalizeLog.warn(`settings write failed for ${id}: ${(err as Error).message}`);
+      finalizeLog.warn(`settings write failed for ${id}`, { error: err });
     }
 
     // DNS side effect. On failure, roll back to a draft so nothing half-created leaks.
@@ -842,7 +842,7 @@ export class ServerManager {
       try {
         serverFiles.removeAll(id);
       } catch (err) {
-        draftLog.warn(`dir cleanup failed for ${id}: ${(err as Error).message}`);
+        draftLog.warn(`dir cleanup failed for ${id}`, { error: err });
       }
     }
     if (ids.length > 0) draftLog.info(`pruned ${ids.length} expired draft(s)`);
@@ -958,7 +958,7 @@ export class ServerManager {
     try {
       running = (await this.docker.status(id)).running;
     } catch (err) {
-      managerLog.warn(`auto-restart status check failed for ${id}: ${(err as Error).message}`);
+      managerLog.warn(`auto-restart status check failed for ${id}`, { error: err });
       return false;
     }
     if (!running) return false;
@@ -966,7 +966,7 @@ export class ServerManager {
     // Fire-and-forget: don't make the settings request wait for the restart. The
     // UI reflects it via status polling.
     void this.restart(id).catch((err) =>
-      managerLog.error(`auto-restart of ${id} failed: ${(err as Error).message}`),
+      managerLog.error(`auto-restart of ${id} failed`, { error: err }),
     );
     return true;
   }
@@ -1281,7 +1281,7 @@ export class ServerManager {
     const deadline = performance.now() + SHUTDOWN_RECOVERY_WAIT_MS;
     const stopped = await this.docker.stopAllManaged(timeoutSecs).catch(err => {
       if (!starting.length) throw err;
-      managerLog.warn(`Initial stop sweep failed; will retry after checking recovery starts: ${(err as Error).message}`);
+      managerLog.warn('Initial stop sweep failed; will retry after checking recovery starts', { error: err });
       return 0;
     });
     if (!starting.length) return stopped;
@@ -1318,7 +1318,7 @@ export class ServerManager {
             this.captureServerHistory(id);
           }
         } catch (err) {
-          managerLog.warn(`Could not reconcile interrupted restore on ${id}: ${(err as Error).message}`);
+          managerLog.warn(`Could not reconcile interrupted restore on ${id}`, { error: err });
         } finally {
           this.lifecycleBusy.delete(id);
         }
@@ -1355,18 +1355,18 @@ export class ServerManager {
       return;
     }
     if (state.state === 'created') {
-      let rejection = state.startError;
-      if (!rejection) {
+      let error: unknown = state.startError;
+      if (!error) {
         try {
           await this.startTracked(id);
           return;
         } catch (err) {
           if (!conflictingHostPorts(err).length) throw err;
           if (!stillCurrent()) return;
-          rejection = (err as Error).message;
+          error = err;
         }
       }
-      managerLog.warn(`Restore container for ${id} failed to start: ${rejection}`);
+      managerLog.warn(`Restore container for ${id} failed to start`, { error });
     } else {
       const logs = await this.docker.logs(id);
       if (!stillCurrent()) return;
@@ -1411,7 +1411,7 @@ export class ServerManager {
     try {
       this.saveHistory.sync(id, this.historyKeep(id));
     } catch (err) {
-      managerLog.warn(`Could not capture autosaves for ${id}: ${(err as Error).message}`);
+      managerLog.warn(`Could not capture autosaves for ${id}`, { error: err });
     }
   }
 
@@ -1476,7 +1476,7 @@ export class ServerManager {
         serverFiles.deleteSave(id, save_name);
         this.forgetWorkingSave(id, save_name);
       } catch (err) {
-        managerLog.warn(`Could not remove superseded working save ${id}/${save_name}: ${(err as Error).message}`);
+        managerLog.warn(`Could not remove superseded working save ${id}/${save_name}`, { error: err });
       }
     }
   }
@@ -1612,6 +1612,11 @@ export class ServerManager {
 
   private async startServer(id: string, restore?: RestoreTarget, preRestoreSaveName?: string): Promise<void> {
     const row = this.get(id);
+    return logStage(managerLog, row.id, 'server start', () => this.bootServer(row, restore, preRestoreSaveName));
+  }
+
+  private async bootServer(row: ServerRow, restore?: RestoreTarget, preRestoreSaveName?: string): Promise<void> {
+    const id = row.id;
     if (restore && !serverFiles.saveExists(id, restore.saveName)) {
       throw new ValidationError(`Selected restore save "${restore.saveName}" is missing`);
     }
@@ -1623,7 +1628,7 @@ export class ServerManager {
         throw err;
       }
     }
-    await this.docker.ensureNetwork();
+    await logStage(managerLog, id, 'start network', () => this.docker.ensureNetwork());
     // The recorded save can go missing (deleted by hand, a botched restore, a
     // wizard step that pinned generate_new_save=0 before the upload landed) —
     // without this, the container starts looking for a file that isn't there and
@@ -1640,7 +1645,10 @@ export class ServerManager {
       managerLog.warn(`${id}: save "${row.save_name}" missing; falling back to latest save "${fallback}"`);
       this.repo.update(id, { save_name: fallback } as never);
     }
-    await this.prepareServer(row, await this.imageProfiles.forServer(row));
+    await logStage(managerLog, id, 'start preparation', async () => {
+      const profile = await this.imageProfiles.forServer(row);
+      await this.prepareServer(row, profile);
+    });
     // A graceful shutdown writes progress back to the loaded ZIP. Keep a
     // user-owned source intact by letting the game write to an independent copy.
     const target = restore?.saveName ?? this.get(id).save_name;
@@ -1652,7 +1660,7 @@ export class ServerManager {
         : { saveName: staged, source: 'Save ' + target, sourceSerial: null, continueRun: true };
     }
     try {
-      const containerId = await this.startWithFreePorts(id, restore);
+      const containerId = await logStage(managerLog, id, 'start container', () => this.startWithFreePorts(id, restore));
       try {
         if (restore) await this.waitForRestore(id);
         this.finishStart(id, containerId, restore, true);
@@ -1857,7 +1865,7 @@ export class ServerManager {
       try {
         await this.dns.updateServerSrv(this.get(row.id));
       } catch (err) {
-        managerLog.warn(`${row.id}: SRV update after port change failed: ${(err as Error).message}`);
+        managerLog.warn(`${row.id}: SRV update after port change failed`, { error: err });
       }
     }
     return port;
@@ -2133,8 +2141,11 @@ export class ServerManager {
       const save = (file: string, source: string) => ({
         name: serverFiles.backupSave(id, source, kind, file), source,
       });
-      const result = saveName !== undefined ? save(serverFiles.savePath(id, saveName), sanitizeName(saveName))
-        : await this.withCurrentWorld(id, save);
+      const stage = kind === 'auto' ? 'scheduled backup capture' : 'manual backup capture';
+      const result = await logStage(backupLog, row.id, stage, async () =>
+        saveName !== undefined ? save(serverFiles.savePath(id, saveName), sanitizeName(saveName))
+          : this.withCurrentWorld(id, save),
+      );
       if (kind === 'auto') {
         serverFiles.pruneScheduledBackups(id, row.backup_keep, result.name);
         kvSet(this.db, `backup_last_${id}`, String(Date.now()));
@@ -2174,7 +2185,7 @@ export class ServerManager {
         const { name } = await this.backupNow(row.id, undefined, 'auto');
         backupLog.info(`auto-backed up ${row.subdomain}: ${name}`);
       } catch (err) {
-        backupLog.warn(`auto-backup of ${row.id} failed: ${(err as Error).message}`);
+        backupLog.warn(`auto-backup of ${row.id} failed`, { error: err });
       }
     }
   }
@@ -2234,7 +2245,7 @@ export class ServerManager {
           startupLog.info(`resumed ${row.subdomain} (${row.id})`);
         }
       } catch (err) {
-        startupLog.warn(`startup reconcile skipped for ${row.id}: ${(err as Error).message}`);
+        startupLog.warn(`startup reconcile skipped for ${row.id}`, { error: err });
       }
     }
   }
@@ -2537,13 +2548,13 @@ export class ServerManager {
     try {
       await this.docker.remove(id);
     } catch (err) {
-      managerLog.warn(`container remove during delete failed: ${(err as Error).message}`);
+      managerLog.warn('container remove during delete failed', { error: err });
     }
     // Remove DNS records (best-effort).
     try {
       await this.dns.deleteServerSrv(id);
     } catch (err) {
-      managerLog.warn(`SRV delete during delete failed: ${(err as Error).message}`);
+      managerLog.warn('SRV delete during delete failed', { error: err });
     }
     this.hardDelete(id);
     void row;

@@ -146,7 +146,7 @@ export class ServerUpdateJob {
         .catch((err: unknown) => {
           if (controller.signal.aborted || err instanceof DeferredUpdate) return;
           const message = err instanceof Error ? err.message : String(err);
-          log.warn(`Update check for ${row.server_id}: ${message}`);
+          log.warn(`Update check for ${row.server_id}`, { error: err });
           this.finish(row, `Update failed: ${message}`);
         })
         .finally(() => this.active.delete(row.server_id));
@@ -259,7 +259,7 @@ export class ServerUpdateJob {
         await this.presence.announce(id, 'Server update pending. The server will restart when all players have left.');
       } catch (err) {
         signal.throwIfAborted();
-        log.warn(`Could not announce pending update for ${id}: ${err}`);
+        log.warn(`Could not announce pending update for ${id}`, { error: err });
         this.save(row, 'wait', next, result, target, false);
       }
     }

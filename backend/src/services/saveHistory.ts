@@ -256,7 +256,7 @@ export class SaveHistory {
         try {
           fs.rmSync(archivePath(id, serial), { force: true });
         } catch (err) {
-          log.warn(`Could not prune checkpoint #${serial} for ${id}: ${err}`);
+          log.warn(`Could not prune checkpoint #${serial} for ${id}`, { error: err });
           this.db.prepare('UPDATE save_checkpoints SET available = 1 WHERE server_id = ? AND serial = ?').run(id, serial);
         }
       }

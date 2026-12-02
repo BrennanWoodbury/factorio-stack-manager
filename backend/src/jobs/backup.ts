@@ -19,7 +19,7 @@ export class BackupJob {
     this.timer = setInterval(() => {
       void this.manager
         .runDueBackups()
-        .catch((err) => log.warn(`tick failed: ${(err as Error).message}`));
+        .catch((err) => log.warn('tick failed', { error: err }));
     }, this.tickMs);
     log.info('scheduler started');
   }

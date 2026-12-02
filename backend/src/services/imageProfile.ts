@@ -349,8 +349,8 @@ export class ImageProfileService {
     } catch (err) {
       const version = identity.factorioVersion ?? 'unknown';
       log.warn(
-        `could not read bundled mods from ${image} (${(err as Error).message}); ` +
-          `falling back to built-in knowledge for ${version}`,
+        `could not read bundled mods from ${image}; ` +
+          `falling back to built-in knowledge for ${version}`, { error: err },
       );
       profile = fallbackProfile(identity.id, version);
     }

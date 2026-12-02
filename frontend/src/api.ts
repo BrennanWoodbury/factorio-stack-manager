@@ -15,6 +15,9 @@ import type {
   ImageUpdateCheck,
   ImageUpdateSchedule,
   ImageUpdateSettings,
+  ManagerDebugChange,
+  ManagerLogRetention,
+  ManagerLogStatus,
   MapGen,
   MapGenTemplate,
   MapGenTemplateDetail,
@@ -70,6 +73,11 @@ export const api = {
   logout: () => req<{ ok: boolean }>('POST', '/auth/logout'),
 
   // system
+  managerLogs: () => req<ManagerLogStatus>('GET', '/system/manager-logs'),
+  setManagerDebug: (change: ManagerDebugChange) =>
+    req<ManagerLogStatus>('PUT', '/system/manager-logs/debug', change),
+  setManagerLogRetention: (retention: ManagerLogRetention) =>
+    req<ManagerLogStatus>('PUT', '/system/manager-logs/retention', retention),
   systemStatus: () => req<SystemStatus>('GET', '/system/status'),
   factorioImageInfo: (tag: string) =>
     req<FactorioImageInfo>('GET', `/system/factorio-image?tag=${encodeURIComponent(tag)}`),
