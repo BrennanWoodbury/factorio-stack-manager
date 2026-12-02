@@ -1,22 +1,7 @@
 ## What changed
 
-<!-- Lead with the user/developer outcome. Link an issue if one exists. -->
-
-## Release impact
-
-<!-- Keep one: None / Patch / Minor / Major. CI calculates this; explain any
-breaking contract and the accompanying manual MAJOR increase. -->
-
-**Impact:** None / Patch / Minor / Major
-
-**Reasoning:**
-
-<!-- User-facing contracts include environment variables, Unraid Config targets,
-data paths, port defaults, migrations, and anything requiring manual action. -->
-
-- Contracts affected:
-- Existing installs:
-- Rollback:
+<!-- Lead with the user/developer outcome. Link an issue if one exists.
+Describe any action operators need to take when upgrading or rolling back. -->
 
 ## Why do?
 
@@ -49,4 +34,4 @@ when changing validation, compatibility, or version-policy behavior. -->
 - [ ] `.version` is unchanged, or MAJOR is increased exactly once for a breaking change
 - [ ] Any optional curated history belongs under `CHANGELOG.md` → `[Unreleased]`
 - [ ] `README.md` and the Unraid template are updated where their documented contract changed
-- [ ] Major changes or manual upgrade steps are documented in `UPGRADING.md`
+- [ ] Manual upgrade or rollback steps are described above and documented in `UPGRADING.md`, or marked N/A
