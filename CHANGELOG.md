@@ -8,6 +8,11 @@ to act on — a renamed environment variable, a changed data-dir layout, a templ
 they must re-enter, or a migration that can't be undone. Those get a documented upgrade
 path in the release notes and are never shipped in a minor or patch.
 
+## [2.2.3] - 2026-12-02
+
+- Server image updates can now verify a completed shutdown save when Factorio finishes saving
+  and disconnects multiplayer before the container records the final `Goodbye` message.
+
 ## [2.2.2] - 2026-12-02
 
 - The manager footer links directly to the feedback forms for reporting a problem or
@@ -360,6 +365,7 @@ here on, `latest` only moves when a version is tagged.
   rolling back across the additive ones — nearly all of them — just works. The manager
   refuses to start only when a release made a genuinely one-way change.
 
+[2.2.3]: https://github.com/BrennanWoodbury/factorio-stack-manager/releases/tag/v2.2.3
 [2.2.2]: https://github.com/BrennanWoodbury/factorio-stack-manager/releases/tag/v2.2.2
 [2.2.1]: https://github.com/BrennanWoodbury/factorio-stack-manager/releases/tag/v2.2.1
 [2.2.0]: https://github.com/BrennanWoodbury/factorio-stack-manager/releases/tag/v2.2.0
