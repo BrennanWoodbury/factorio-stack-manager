@@ -240,6 +240,7 @@ test('opening v18 moves only image boots and converts occupied-server countdowns
     DROP TRIGGER IF EXISTS cancel_image_update_on_desired_state;
     DROP TRIGGER IF EXISTS cancel_image_update_on_tag_change;
     DROP TABLE IF EXISTS pending_image_updates;
+    DROP TABLE api_keys;
     PRAGMA user_version = 18;
     INSERT INTO servers (id, name, subdomain, game_port, rcon_port, rcon_password)
       VALUES ('factory','Factory','factory',1,2,'pw'), ('other','Other','other',3,4,'pw');

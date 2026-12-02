@@ -1,3 +1,10 @@
+export interface ApiKey {
+  id: string;
+  name: string;
+  access: 'read' | 'write';
+  createdAt: string;
+}
+
 export interface Server {
   id: string;
   name: string;

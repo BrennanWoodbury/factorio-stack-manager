@@ -325,6 +325,19 @@ const MIGRATIONS: Migration[] = [
       adoptLegacyImageUpdates(db);
     },
   },
+  {
+    version: 20,
+    backwardCompatible: true,
+    up: (db) => db.exec(`
+      CREATE TABLE api_keys (
+        id         TEXT PRIMARY KEY NOT NULL,
+        name       TEXT NOT NULL,
+        access     TEXT NOT NULL CHECK (access IN ('read', 'write')),
+        created_at TEXT NOT NULL,
+        token_hash TEXT NOT NULL UNIQUE
+      );
+    `),
+  },
 ];
 
 /** Highest migration this build knows how to apply. */

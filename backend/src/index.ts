@@ -11,6 +11,8 @@ import { writeStartupFailure } from './services/managerLogStartupFailure.js';
 import { kvGet, kvSet } from './db/index.js';
 import { getFactorioAccount, setFactorioAccount } from './services/factorioAccount.js';
 import { authRouter } from './routes/auth.js';
+import { ApiKeys } from './services/apiKeys.js';
+import { apiKeysRouter } from './routes/apiKeys.js';
 import { serversRouter } from './routes/servers.js';
 import { modsRouter } from './routes/mods.js';
 import { modpacksRouter } from './routes/modpacks.js';
@@ -176,8 +178,9 @@ async function main() {
 
   // Unauthenticated auth endpoints.
   app.use('/api/auth', authRouter(ctx));
-  // Everything else under /api requires a valid session.
-  app.use('/api', requireAuth(config));
+  const apiKeys = new ApiKeys(ctx.db);
+  app.use('/api', requireAuth(config, apiKeys));
+  app.use('/api/system/api-keys', apiKeysRouter(apiKeys));
   app.use('/api/servers', serversRouter(ctx));
   app.use('/api/mods', modsRouter(ctx));
   app.use('/api/modpacks', modpacksRouter(ctx));

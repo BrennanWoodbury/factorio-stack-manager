@@ -1,4 +1,5 @@
 import type {
+  ApiKey,
   ApplyResult,
   BackupInfo,
   CatalogEntry,
@@ -73,6 +74,10 @@ export const api = {
   logout: () => req<{ ok: boolean }>('POST', '/auth/logout'),
 
   // system
+  listApiKeys: () => req<{ keys: ApiKey[] }>('GET', '/system/api-keys'),
+  createApiKey: (name: string, access: ApiKey['access']) =>
+    req<{ key: ApiKey; token: string }>('POST', '/system/api-keys', { name, access }),
+  revokeApiKey: (id: string) => req<void>('DELETE', `/system/api-keys/${encodeURIComponent(id)}`),
   managerLogs: () => req<ManagerLogStatus>('GET', '/system/manager-logs'),
   setManagerDebug: (change: ManagerDebugChange) =>
     req<ManagerLogStatus>('PUT', '/system/manager-logs/debug', change),
