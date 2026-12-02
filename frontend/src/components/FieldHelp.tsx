@@ -1,3 +1,4 @@
+import InfoOutlined from '@mui/icons-material/InfoOutlined';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -88,7 +89,9 @@ export function FieldHelp({ topic }: { topic: HelpTopic }) {
         onClick={() => {
           if (pinned) close();
           else { setOpen(true); setPinned(true); }
-        }}>?</button>
+        }}>
+        <InfoOutlined style={{ fontSize: 16, verticalAlign: 'middle' }} />
+      </button>
       {open && createPortal(
         <span ref={tip} className="field-help-tip" style={position} id={id} role="tooltip">
           {descriptions[topic]}
