@@ -161,7 +161,7 @@ export function AdvancedSettings({ serverId, focusAutosaves }: { serverId: strin
 
       <div className="row" style={{ marginTop: 6, gap: 20, flexWrap: 'wrap' }}>
         {row('Autosave interval (min)', 'autosave_interval', <input ref={interval} aria-label="Autosave interval (min)" type="number" min={1} value={num('autosave_interval', 10)} onChange={(e) => set('autosave_interval', Number(e.target.value))} />)}
-        {row('Autosave slots', 'autosave_slots', <input type="number" min={1} value={num('autosave_slots', 5)} onChange={(e) => set('autosave_slots', Number(e.target.value))} />)}
+        {row('Autosave slots', 'autosave_slots', <input type="number" min={1} value={num('autosave_slots', 25)} onChange={(e) => set('autosave_slots', Number(e.target.value))} />)}
         {row('AFK autokick (min, 0=off)', 'afk_autokick_interval', <input type="number" min={0} value={num('afk_autokick_interval', 0)} onChange={(e) => set('afk_autokick_interval', Number(e.target.value))} />)}
       </div>
 

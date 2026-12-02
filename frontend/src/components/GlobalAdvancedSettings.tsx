@@ -124,7 +124,7 @@ export function GlobalAdvancedSettings() {
           </div>
           <div>
             <HelpLabel topic="Autosave slots" htmlFor="autosave-slots" />
-            <input id="autosave-slots" type="number" min={1} style={{ width: 110 }} value={num('autosave_slots', 5)} onChange={(e) => set('autosave_slots', Number(e.target.value))} />
+            <input id="autosave-slots" type="number" min={1} style={{ width: 110 }} value={num('autosave_slots', 25)} onChange={(e) => set('autosave_slots', Number(e.target.value))} />
           </div>
         </div>
 
