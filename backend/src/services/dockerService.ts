@@ -53,6 +53,7 @@ export interface ContainerStatus {
   startError?: string;
   /** Exit code of the last run — meaningful only once it has exited at least once. */
   exitCode?: number;
+  oomKilled?: boolean;
   /** How many times the restart policy has restarted it. Non-zero means it died. */
   restartCount?: number;
 }
@@ -758,6 +759,7 @@ export class DockerService {
         state: info.State.Status,
         startError: info.State.Error,
         exitCode: info.State.ExitCode,
+        oomKilled: info.State.OOMKilled,
         restartCount: info.RestartCount,
       };
     } catch (err) {
