@@ -407,8 +407,7 @@ button.field-help-trigger:hover, button.field-help-trigger:focus-visible { color
 .current-world h2 { margin: 0 0 4px; color: var(--muted); font-size: 13px; font-weight: 500; }
 .world-name { font-size: 22px; font-weight: 650; overflow-wrap: anywhere; }
 .current-world p { margin: 5px 0 0; }
-.world-time { margin-left: auto; text-align: right; line-height: 1.6; }
-.world-time time { color: var(--text); }
+.world-history-link { margin-left: auto; white-space: nowrap; }
 .saves-section > .spread, .save-library > .spread { flex-wrap: wrap; }
 .saves-section h2, .save-library h2 { margin: 0; }
 .saves-section > .spread p, .save-library > .spread p { margin: 4px 0 0; }
@@ -419,7 +418,5 @@ button.field-help-trigger:hover, button.field-help-trigger:focus-visible { color
 .save-library tr:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
 @media (max-width: 600px) {
   .current-world { flex-wrap: wrap; gap: 10px; }
-  .world-time { width: 100%; margin: 0; text-align: left; }
-  .world-time br { display: none; }
-  .world-time time { margin-left: 6px; }
+  .world-history-link { margin-left: 0; }
 }

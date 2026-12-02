@@ -94,6 +94,11 @@ export function ServerHistoryPanel({ server, view, stopped, running, onChanged }
   const [managed, setManaged] = useState<number | null>(null);
   const version = useRef(0);
   const [searchParams] = useSearchParams();
+  const timelineHeading = useRef<HTMLHeadingElement>(null);
+  const showTimeline = view === 'history' && searchParams.get('section') === 'runs' && history !== null;
+  useEffect(() => {
+    if (showTimeline) timelineHeading.current?.focus();
+  }, [showTimeline]);
   const linkedRun = searchParams.get('restoreRun');
   const linkedSave = linkedRun && history?.runs.find(run => String(run.id) === linkedRun)?.preRestoreSave;
   const load = useCallback(async () => {
@@ -241,7 +246,7 @@ export function ServerHistoryPanel({ server, view, stopped, running, onChanged }
               })}
             </ul>)}
         </section>
-        {history && <section className="panel"><h2>Run history</h2>
+        {history && <section className="panel"><h2 ref={timelineHeading} tabIndex={-1}>Run history</h2>
           <div className="history-runs">
             {history.runs.map((run, index) => <RunDetails key={run.id} serverId={server.id} run={run} current={index === 0}
               retained={held.filter(c => c.holds.includes(run.id))}

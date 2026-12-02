@@ -1,5 +1,5 @@
+import { Link } from 'react-router-dom';
 import type { SaveList, Server, ServerHistory } from '../types';
-import { localDate } from './CheckpointDialog';
 import { IconWorld } from './icons';
 
 export function CurrentWorld({ history, catalog, server, stopped }: {
@@ -17,8 +17,6 @@ export function CurrentWorld({ history, catalog, server, stopped }: {
   let current = fileIsSource ? selected.name : source ?? 'Server world';
   if (serial != null) current = `Autosave #${serial}`;
   else if (!catalog.saves.length && run?.source === 'Original run') current = 'No saved world yet';
-  const checkpoint = latest ?? history.checkpoints.find(c => c.serial === run?.sourceSerial);
-  const savedAt = checkpoint?.createdAt ?? (fileIsSource ? selected.modifiedAt : undefined);
   let nextStart: string;
   if (server.generateNewSave) nextStart = 'A new world will be generated on next start.';
   else if (serial != null && catalog.selectedCheckpointSerial === serial) nextStart = 'Resumes on next start.';
@@ -33,6 +31,6 @@ export function CurrentWorld({ history, catalog, server, stopped }: {
       <div className="world-name">{current}</div>
       {stopped && <p>{nextStart}</p>}
     </div>
-    {savedAt && <div className="world-time small muted">{latest ? 'Latest autosave' : 'Saved'}<br /><time dateTime={savedAt}>{localDate(savedAt)}</time></div>}
+    <Link className="world-history-link small" to="?tab=history&section=runs">View run history</Link>
   </section>;
 }

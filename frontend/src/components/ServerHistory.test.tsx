@@ -365,8 +365,11 @@ describe('server history', () => {
     openTab('saves');
     const card = within(await screen.findByRole('region', { name: 'Current Save' }));
     expect(card.getByText('Autosave #6')).toBeTruthy();
-    expect(card.getByText('Latest autosave')).toBeTruthy();
+    expect(card.queryByText('Latest autosave')).toBeNull();
     expect(card.queryByText(/next start/i)).toBeNull();
+    fireEvent.click(card.getByRole('link', { name: 'View run history' }));
+    const timeline = await screen.findByRole('heading', { name: 'Run history' });
+    await waitFor(() => expect(document.activeElement).toBe(timeline));
   });
 
   test('uploading adds a library entry without switching worlds', async () => {
