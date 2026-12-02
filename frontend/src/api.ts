@@ -65,8 +65,8 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
 
 export const api = {
   // auth
-  me: () => req<{ authenticated: boolean }>('GET', '/auth/me'),
-  login: (password: string) => req<{ ok: boolean }>('POST', '/auth/login', { password }),
+  me: () => req<{ authenticated: boolean; version?: string }>('GET', '/auth/me'),
+  login: (password: string) => req<{ ok: boolean; version?: string }>('POST', '/auth/login', { password }),
   logout: () => req<{ ok: boolean }>('POST', '/auth/logout'),
 
   // system

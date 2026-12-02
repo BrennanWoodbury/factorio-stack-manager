@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { api } from '../api';
 import { toastError } from '../ui';
 
-export function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
+export function Login({ onLoggedIn }: { onLoggedIn: (version?: string) => void }) {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -10,8 +10,8 @@ export function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
     e.preventDefault();
     setBusy(true);
     try {
-      await api.login(password);
-      onLoggedIn();
+      const { version } = await api.login(password);
+      onLoggedIn(version);
     } catch (err) {
       toastError((err as Error).message);
     } finally {
