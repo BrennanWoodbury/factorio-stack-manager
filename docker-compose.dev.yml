@@ -22,6 +22,7 @@ services:
     environment:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-dev}
       JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
       DATA_DIR: /data
       # Host path the Docker daemon uses to bind-mount each Factorio container's
       # data dir. Must be a real host path — defaults to ./data/servers under the

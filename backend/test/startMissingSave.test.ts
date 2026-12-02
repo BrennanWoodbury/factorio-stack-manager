@@ -1323,3 +1323,38 @@ test('a late boot-log response cannot revive an image update already canceled', 
   assert.equal(manager.get(id).desired_state, 'stopped');
   assert.equal(db.prepare('SELECT 1 FROM kv WHERE key = ?').get('active-save:' + id), undefined);
 });
+
+test('debug logs time server start and backup stages without recording dependency errors or input names', async t => {
+  const { attachManagerLog, setManagerDebug } = await import('../src/lib/logger.js');
+  const lines: string[] = [];
+  const detach = attachManagerLog(line => lines.push(line));
+  setManagerDebug(true);
+  t.after(() => { detach(); setManagerDebug(false); });
+  const { repo, manager } = harness();
+  const id = await activeServer(repo, manager);
+  await manager.start(id);
+  await manager.backupNow(id, 'my-world');
+  await assert.rejects(() => manager.backupNow(id, 'private-save-title'));
+  serverFiles.deleteSave(id, 'my-world');
+  await assert.rejects(() => manager.start(id), /no other saves/);
+  assert.ok(lines.some(l => l.includes(id) && /server start failed.*\d+ ms/i.test(l)));
+  assert.ok(lines.some(l => l.includes(id) && /start.*container.*completed.*\d+ ms/i.test(l)));
+  assert.ok(lines.some(l => l.includes(id) && /backup.*completed.*\d+ ms/i.test(l)));
+  assert.ok(lines.some(l => l.includes(id) && /backup.*failed.*\d+ ms/i.test(l)));
+  assert.doesNotMatch(lines.join('\n'), /private-save-title/);
+});
+
+test('scheduled backup warnings with debug off omit RCON and dependency payloads', async t => {
+  const { attachManagerLog } = await import('../src/lib/logger.js');
+  const events: string[] = [];
+  const detach = attachManagerLog(line => events.push(line));
+  t.after(detach);
+  const { repo, manager } = harness(undefined, false, {
+    status: () => { throw Object.assign(new Error('GET https://user:pw@service/?token=private /command private'), { code: 'ETIMEDOUT' }); },
+  });
+  const id = await activeServer(repo, manager);
+  repo.update(id, { auto_backup: 1 });
+  await manager.runDueBackups();
+  assert.ok(events.some(line => line.includes(id) && line.includes('ETIMEDOUT') && /services\/serverManager\.ts:\d+/.test(line)));
+  assert.doesNotMatch(events.join('\n'), /private|user:pw|command| debug: /);
+});

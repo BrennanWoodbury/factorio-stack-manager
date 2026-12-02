@@ -218,7 +218,7 @@ export class DnsService {
         try {
           await cf.deleteRecord(row.cloudflare_record_id);
         } catch (err) {
-          log.warn(`failed to delete SRV ${row.name}: ${(err as Error).message}`);
+          log.warn(`failed to delete SRV ${row.name}`, { error: err });
         }
       }
       this.db.prepare('DELETE FROM dns_records WHERE id = ?').run(row.id);
@@ -306,7 +306,7 @@ export class DnsService {
         newARecordId = created.id;
       }
     } catch (err) {
-      log.warn(`host-label migration deferred, will retry next start: ${(err as Error).message}`);
+      log.warn('host-label migration deferred, will retry next start', { error: err });
       return; // marker stays unset
     }
 
@@ -326,7 +326,7 @@ export class DnsService {
       } catch (err) {
         allServersOk = false;
         log.warn(
-          `host-label migration: failed to repoint SRV for server ${server.id}: ${(err as Error).message}`,
+          `host-label migration: failed to repoint SRV for server ${server.id}`, { error: err },
         );
       }
     }
@@ -356,7 +356,7 @@ export class DnsService {
       }
     } catch (err) {
       log.warn(
-        `host-label migration: could not redirect old host record ${oldName}: ${(err as Error).message}`,
+        `host-label migration: could not redirect old host record ${oldName}`, { error: err },
       );
     }
   }
@@ -553,7 +553,7 @@ export class DnsService {
       try {
         await cf.deleteRecord(record.recordId);
       } catch (err) {
-        log.warn(`failed to roll back ${record.name}: ${(err as Error).message}`);
+        log.warn(`failed to roll back ${record.name}`, { error: err });
       }
     }
   }
@@ -585,7 +585,7 @@ export class DnsService {
       try {
         await cf.deleteRecord(recordId);
       } catch (err) {
-        log.warn(`failed to delete stale record ${recordId}: ${(err as Error).message}`);
+        log.warn(`failed to delete stale record ${recordId}`, { error: err });
       }
     }
   }

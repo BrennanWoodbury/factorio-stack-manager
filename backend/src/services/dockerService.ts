@@ -175,7 +175,7 @@ export class DockerService {
     } catch (pullErr) {
       try {
         await this.docker.getImage(image).inspect();
-        log.warn(`pull ${image} failed (${(pullErr as Error).message}); using local copy`);
+        log.warn(`pull ${image} failed; using local copy`, { error: pullErr });
       } catch {
         throw pullErr instanceof DockerError
           ? pullErr
@@ -214,7 +214,7 @@ export class DockerService {
         } catch (err) {
           const code = (err as { statusCode?: number }).statusCode;
           if (code !== 304 && code !== 404) {
-            log.warn(`stop ${c.Names?.[0] ?? c.Id} failed: ${(err as Error).message}`);
+            log.warn(`stop ${c.Names?.[0] ?? c.Id} failed`, { error: err });
           }
         }
       }),
@@ -266,7 +266,7 @@ export class DockerService {
     } catch (err) {
       // Never block an allocation on this: it is an optimisation over the
       // authoritative check, which is the bind itself.
-      log.warn(`could not list published ports: ${(err as Error).message}`);
+      log.warn('could not list published ports', { error: err });
     }
     return ports;
   }
@@ -350,7 +350,7 @@ export class DockerService {
     } catch (err) {
       const msg = (err as Error).message;
       if (/already exists|already attached|endpoint with name/i.test(msg)) return;
-      log.warn(`could not attach the manager to ${name}: ${msg} — RCON may fail`);
+      log.warn(`could not attach the manager to ${name} — RCON may fail`, { error: err });
     }
   }
 

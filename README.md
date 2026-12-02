@@ -189,7 +189,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
 | `TELEMETRY_ENABLED`     |          | `true`                         | Send an anonymous daily usage ping; set `false` to disable |
 | `APTABASE_HOST`         |          | —                               | Self-hosted [telemetry collector](https://github.com/BrennanWoodbury/telemetry-collector-aptabase) URL |
 | `APTABASE_APP_KEY`      |          | —                               | This app's key on that collector |
-| `LOG_LEVEL`             |          | `info`                         | winston log level: `error`, `warn`, `info`, `debug`, ... |
+| `LOG_LEVEL`             |          | `info`                         | Winston level for manager console output (e.g. `error`, `warn`, `info`, `debug`). Settings control the retained manager log. |
 
 > **DNS / Cloudflare is not configured via env** — set the server domain, Zone ID, API token, DDNS
 > interval and IP-check URL in the dashboard (**DNS / Cloudflare settings**). The host record is
@@ -243,13 +243,25 @@ It applies the `unraid` label automatically so reports remain searchable in this
   and automatic re-attach when the server restarts. Works on a stopped server too — you still see
   the last container's output. **Copy** copies the viewer's buffer. **Download** saves all logs
   Docker still retains for the current container, even after you clear the viewer.
+- **Manager logs:** Open **Settings → Manager config → Manager logs** to follow the last 500
+  lines or download the active file or an older ZIP. **View full log** opens the entire active
+  file as plain text in a new tab. For troubleshooting scripts, send
+  `GET /api/system/manager-logs/active` with an authenticated FSM session cookie.
+  Each request returns a snapshot. Refresh for newer entries, or use `HEAD` to check the
+  size without reading the file. Each startup records the FSM build version.
+  To investigate an upgrade, turn debug **On** before updating, or
+  choose **On for…** and set a duration that covers both builds. The setting survives a restart.
+  FSM keeps the files under `DATA_DIR/logs`. By default it rotates after 7 days or 10 MB,
+  whichever comes first, and keeps three ZIP archives. **Advanced logging** lets you change
+  the rotation age, file size, and archive count. Sizes over 100 MB display a warning and
+  can still be saved. Set saved archives to zero to keep only the active file.
 - **Factorio.com account:** one global account (username + token), set on the Servers dashboard,
   used by **every** server for mod-portal downloads and the public server listing. There are no
   per-server credentials.
-- **Settings page:** manager-wide configuration lives on a single **Settings** tab, split into
-  "Shared across instances" (Factorio.com account, server defaults, global whitelist/adminlist,
-  global advanced server settings) and "Manager config" (DNS / Cloudflare). The active subsection is
-  mirrored to the URL hash (`#settings/<key>`) so it can be linked directly.
+- **Settings page:** the **Settings** tab groups shared server defaults and access lists,
+  server presets, and manager configuration. Find the Factorio.com account, DNS / Cloudflare,
+  and manager logs under **Manager config**. Each section has a direct link using
+  `#settings/<key>`.
 - **Server defaults (cascade):** the **Defaults** section sets global defaults for auto-restart and backup
   config. These **cascade**: saving pushes the new value to every server that hasn't overridden it;
   a server that overrode a setting keeps its own value until you click **"Reset to global default"**

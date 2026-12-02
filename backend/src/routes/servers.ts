@@ -156,7 +156,7 @@ export function serversRouter(ctx: AppContext): Router {
         try {
           await ctx.modpacks.apply(defaults.modpackId, row.id);
         } catch (err) {
-          createLog.warn(`default modpack apply failed for ${row.id}: ${(err as Error).message}`);
+          createLog.warn(`default modpack apply failed for ${row.id}`, { error: err });
         }
       }
       res.status(201).json({ server: dtoOf(row) });
@@ -230,7 +230,7 @@ export function serversRouter(ctx: AppContext): Router {
         try {
           await ctx.modpacks.apply(defaults.modpackId, row.id);
         } catch (err) {
-          finalizeLog.warn(`default modpack apply failed for ${row.id}: ${(err as Error).message}`);
+          finalizeLog.warn(`default modpack apply failed for ${row.id}`, { error: err });
         }
       }
       let started = false;
@@ -239,7 +239,7 @@ export function serversRouter(ctx: AppContext): Router {
           await manager.start(row.id);
           started = true;
         } catch (err) {
-          finalizeLog.warn(`auto-start failed for ${row.id}: ${(err as Error).message}`);
+          finalizeLog.warn(`auto-start failed for ${row.id}`, { error: err });
         }
       }
       res.status(201).json({ server: dtoOf(manager.get(row.id)), started });

@@ -2,6 +2,7 @@ node_modules/
 dist/
 *.log
 data/servers/
+data/logs/
 data/*.db
 data/*.db-*
 backend/data/

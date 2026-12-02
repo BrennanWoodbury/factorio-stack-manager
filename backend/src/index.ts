@@ -6,6 +6,8 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { config, getHostServersDir, setHostServersDir } from './config.js';
 import { buildContext } from './context.js';
+import { SchemaTooNewError } from './db/migrations.js';
+import { writeStartupFailure } from './services/managerLogStartupFailure.js';
 import { kvGet, kvSet } from './db/index.js';
 import { getFactorioAccount, setFactorioAccount } from './services/factorioAccount.js';
 import { authRouter } from './routes/auth.js';
@@ -14,17 +16,63 @@ import { modsRouter } from './routes/mods.js';
 import { modpacksRouter } from './routes/modpacks.js';
 import { mapGenTemplatesRouter } from './routes/mapGenTemplates.js';
 import { globalRouter } from './routes/global.js';
+import { managerLogsRouter } from './routes/managerLogs.js';
+import { defaultManagerLogRetention, ManagerLogSettings } from './services/managerLogSettings.js';
+import { ManagerLogStore } from './services/managerLogStore.js';
 import { systemRouter } from './routes/system.js';
 import { requireAuth } from './middleware/auth.js';
 import { errorHandler } from './middleware/errorHandler.js';
-import { getLogger } from './lib/logger.js';
+import { attachManagerLog, describeError, getLogger, setManagerDebug } from './lib/logger.js';
 
 const startupLog = getLogger('startup');
 const serverLog = getLogger('server');
 const shutdownLog = getLogger('shutdown');
 
+const logDir = path.join(config.dataDir, 'logs');
+let closeManagerLog: (() => Promise<void>) | undefined;
+
+async function fatal(err: unknown) {
+  serverLog.error('fatal', { error: err });
+  let timeout: NodeJS.Timeout | undefined;
+  try {
+    if (closeManagerLog) {
+      await closeManagerLog();
+    } else {
+      // The DB could not provide retention. Preserve one failure without
+      // opening or pruning any managed files, even across repeated attempts.
+      const detail = err instanceof SchemaTooNewError
+        ? `database schema v${err.found} requires v${err.floor}, build supports v${err.supported}` : describeError(err);
+      await Promise.race([
+        writeStartupFailure(logDir, config.appVersion, detail),
+        new Promise<void>(resolve => { timeout = setTimeout(resolve, 1000); }),
+      ]);
+    }
+  } catch (error) {
+    serverLog.warn('could not flush manager diagnostics', { error });
+  } finally {
+    clearTimeout(timeout);
+    process.exit(1);
+  }
+}
+
 async function main() {
+  // Buffer the version marker and DB migration messages before SQLite can
+  // supply the saved policy. The store opens files only after start().
+  const store = new ManagerLogStore(logDir, defaultManagerLogRetention);
+  const detach = attachManagerLog((line, level) => store.append(line, level));
+  startupLog.info(`Factorio Stack Manager ${config.appVersion} starting`);
   const ctx = buildContext(config);
+  const settings = new ManagerLogSettings(ctx.db, setManagerDebug);
+  closeManagerLog = async () => {
+    settings.close();
+    detach();
+    await store.close();
+  };
+  // Log requests serialize behind initialization. A slow log volume must
+  // not delay the dashboard, server recovery or background jobs.
+  void store.start(settings.retention).catch(error => {
+    startupLog.warn('manager log initialization failed', { error });
+  });
 
   // FTM_DATA_DIR is the pre-rebrand name for FSM_DATA_DIR; still honored (compose
   // resolves it into DATA_DIR either way), but every renamed variable in this
@@ -41,7 +89,7 @@ async function main() {
     try {
       ctx.modpacks.seedSpaceAge();
     } catch (err) {
-      startupLog.warn(`modpack seed skipped: ${(err as Error).message}`);
+      startupLog.warn('modpack seed skipped', { error: err });
     }
     kvSet(ctx.db, 'default_modpacks_seeded', '1');
   }
@@ -63,7 +111,7 @@ async function main() {
         }
       }
     } catch (err) {
-      startupLog.warn(`factorio account migration skipped: ${(err as Error).message}`);
+      startupLog.warn('factorio account migration skipped', { error: err });
     }
     kvSet(ctx.db, 'factorio_account_migrated', '1');
   }
@@ -73,7 +121,7 @@ async function main() {
     try {
       ctx.mapGenTemplates.seedDefaults();
     } catch (err) {
-      startupLog.warn(`map template seed skipped: ${(err as Error).message}`);
+      startupLog.warn('map template seed skipped', { error: err });
     }
     kvSet(ctx.db, 'default_map_templates_seeded', '1');
   }
@@ -85,7 +133,7 @@ async function main() {
   await ctx.docker
     .ensureNetwork()
     .then(() => ctx.docker.ensureSelfOnNetwork())
-    .catch((err) => startupLog.warn(`network setup: ${(err as Error).message}`));
+    .catch((err) => startupLog.warn('network setup', { error: err }));
 
   if (!config.hostServersDirExplicit) {
     const hostData = await ctx.docker.resolveHostPath(config.dataDir).catch(() => null);
@@ -101,7 +149,7 @@ async function main() {
   try {
     await ctx.dns.migrateHostLabelRename();
   } catch (err) {
-    startupLog.warn(`DNS host-label migration failed: ${(err as Error).message}`);
+    startupLog.warn('DNS host-label migration failed', { error: err });
   }
 
   if (ctx.dns.enabled) {
@@ -110,11 +158,11 @@ async function main() {
       .then((result) => {
         if (!result.ok) startupLog.warn('DNS reconciliation completed with errors');
       })
-      .catch((err) => startupLog.warn(`DNS reconciliation failed: ${(err as Error).message}`))
+      .catch((err) => startupLog.warn('DNS reconciliation failed', { error: err }))
       .finally(() => ctx.ddns.start());
   } else ctx.ddns.start();
   const historyTimer = setInterval(() => {
-    void ctx.manager.scanHistory().catch(err => serverLog.warn(`history capture failed: ${(err as Error).message}`));
+    void ctx.manager.scanHistory().catch(err => serverLog.warn('history capture failed', { error: err }));
   }, 10_000);
   ctx.backups.start();
   ctx.draftPrune.start();
@@ -135,6 +183,7 @@ async function main() {
   app.use('/api/modpacks', modpacksRouter(ctx));
   app.use('/api/mapgen-templates', mapGenTemplatesRouter(ctx));
   app.use('/api/global', globalRouter(ctx));
+  app.use('/api/system/manager-logs', managerLogsRouter(settings, store));
   app.use('/api/system', systemRouter(ctx));
 
   // Serve the built SPA if present (single-container deployment).
@@ -156,11 +205,13 @@ async function main() {
       `game ports ${config.gamePortRange.join('-')}, rcon ${config.rconPortRange.join('-')}`);
   });
 
+  server.on('error', fatal);
+
   // Resume servers that were running before the manager stopped. In the background
   // (may pull images / take a while) so the API is available immediately.
   let shuttingDown = false;
   void ctx.manager.reconcileStartupServers(config.resumeServersOnStartup)
-    .catch(err => startupLog.error(`startup recovery or resume failed: ${(err as Error).message}`))
+    .catch(err => startupLog.error('startup recovery or resume failed', { error: err }))
     .finally(() => { if (!shuttingDown) ctx.serverUpdates.start(); });
 
   const shutdown = async () => {
@@ -171,6 +222,7 @@ async function main() {
     ctx.manager.stopHistoryScans();
     ctx.ddns.stop();
     ctx.backups.stop();
+    ctx.draftPrune.stop();
     const updatesDrained = ctx.serverUpdates.stop();
     ctx.updateCheck.stop();
     ctx.telemetry.stop();
@@ -179,7 +231,7 @@ async function main() {
         const n = await ctx.manager.stopManagedOnShutdown(config.shutdownStopTimeoutSecs);
         shutdownLog.info(`stopped ${n} managed Factorio container(s)`);
       } catch (err) {
-        shutdownLog.warn(`stopping managed containers failed: ${(err as Error).message}`);
+        shutdownLog.warn('stopping managed containers failed', { error: err });
       }
     }
     // Start the stop sweep promptly even if a registry or RCON request is slow.
@@ -198,14 +250,12 @@ async function main() {
     await ctx.manager.captureHistory();
     await ctx.rcon.disconnectAll();
     server.close();
+    await closeManagerLog?.();
     ctx.db.close();
     process.exit(0);
   };
-  process.on('SIGTERM', shutdown);
-  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', () => { void shutdown().catch(fatal); });
+  process.on('SIGINT', () => { void shutdown().catch(fatal); });
 }
 
-main().catch((err) => {
-  serverLog.error(`fatal: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);
-  process.exit(1);
-});
+void main().catch(fatal);

@@ -428,3 +428,13 @@ button.field-help-trigger:hover, button.field-help-trigger:focus-visible { color
 .image-update-fields { border: 0; padding: 0; margin: 0; max-width: 480px; min-width: 0; }
 .image-update-toggle { display: flex; align-items: center; gap: 8px; color: var(--text); }
 .image-update-toggle input { width: auto; }
+
+.manager-log-fields { align-items: flex-end; }
+.manager-log-fields label { flex: 1 1 110px; margin: 0; }
+.manager-log-fields input, .manager-log-fields select { display: block; margin-top: 4px; }
+.manager-log-toolbar { flex-wrap: wrap; margin-bottom: 10px; }
+.manager-log-toolbar h2 { margin: 0; }
+.manager-log-actions { align-items: center; gap: 8px; }
+.manager-log-actions label { display: inline-flex; align-items: center; gap: 4px; margin: 0; }
+.manager-log-actions input { width: auto; }
+.manager-log-output { overflow-wrap: anywhere; }
