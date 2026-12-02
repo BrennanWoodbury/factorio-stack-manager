@@ -54,6 +54,8 @@ const root = winston.createLogger({
   level: 'info',
   format: winston.format.timestamp(),
   transports: [new winston.transports.Console({
+    // Settings change the inherited file level. The console has its own threshold.
+    level: process.env.LOG_LEVEL || 'info',
     stderrLevels: ['error', 'warn'],
     format: lineFormat(false),
   })],

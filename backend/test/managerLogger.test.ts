@@ -6,12 +6,15 @@ import { mkdir, mkdtemp, open, readdir, readFile, rm, stat, writeFile } from 'no
 import os from 'node:os';
 import path from 'node:path';
 
-process.env.LOG_LEVEL = 'debug';
+process.env.LOG_LEVEL = 'warn';
 const logger = await import('../src/lib/logger.js');
 
-test('existing subsystem loggers follow the runtime level and write zoned, single-line events', t => {
+test('file debug follows Settings while the console keeps its warn threshold', t => {
   const log = logger.getLogger('startup');
-  assert.equal(log.isDebugEnabled(), false, 'a legacy LOG_LEVEL must not override the saved default');
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  t.mock.method(process.stdout, 'write', (line: string) => { stdout.push(line); return true; });
+  t.mock.method(process.stderr, 'write', (line: string) => { stderr.push(line); return true; });
   const events: Array<{ line: string; level: string }> = [];
   const detach = logger.attachManagerLog((line, level) => events.push({ line, level }));
   t.after(() => { detach(); logger.setManagerDebug(false); });
@@ -22,8 +25,34 @@ test('existing subsystem loggers follow the runtime level and write zoned, singl
   logger.setManagerDebug(false);
   log.debug('hidden again');
   log.info('manager ready');
-  assert.deepEqual(events.map(event => event.level), ['debug', 'info']);
+  log.warn('disk warning');
+  assert.deepEqual(events.map(event => event.level), ['debug', 'info', 'warn']);
+  assert.equal(stdout.join(''), '');
+  assert.match(stderr.join(''), /disk warning/);
   assert.match(events[0].line, /^\d{4}-\d\d-\d\dT\S+(?:Z|[+-]\d\d:\d\d) debug: \[startup\] operation\\nfinished$/);
+});
+
+test('console debug remains available before and after a retained debug session', async t => {
+  const previous = process.env.LOG_LEVEL;
+  process.env.LOG_LEVEL = 'debug';
+  t.after(() => { process.env.LOG_LEVEL = previous; });
+  // Load a fresh logger as on startup with a different console configuration.
+  const debugLogger: typeof logger = await import(new URL('../src/lib/logger.ts?console=debug', import.meta.url).href);
+  const log = debugLogger.getLogger('manager');
+  const stdout: string[] = [];
+  t.mock.method(process.stdout, 'write', (line: string) => { stdout.push(line); return true; });
+  const retained: string[] = [];
+  t.after(debugLogger.attachManagerLog(line => retained.push(line)));
+  log.debug('before capture');
+  debugLogger.setManagerDebug(true);
+  log.debug('during capture');
+  debugLogger.setManagerDebug(false);
+  await debugLogger.logStage(log, 'server-1', 'after capture', async () => {});
+  assert.match(stdout.join(''), /before capture/);
+  assert.match(stdout.join(''), /during capture/);
+  assert.match(stdout.join(''), /after capture completed/);
+  assert.equal(retained.length, 1);
+  assert.match(retained[0], /during capture/);
 });
 
 test('unhandled request errors preserve diagnostic codes without persisting raw dependency details', async t => {
@@ -88,7 +117,8 @@ test('an unreadable database reports the startup failure to the console and pres
   assert.match(contents, /recovery-build starting/);
 });
 
-test('turning debug off during a stage skips exception diagnostics', async () => {
+test('turning retained debug off during a stage skips exception diagnostics', async t => {
+  t.after(logger.attachManagerLog(() => {}));
   logger.setManagerDebug(true);
   let readStack = false;
   const failure = new Error('stage failed');

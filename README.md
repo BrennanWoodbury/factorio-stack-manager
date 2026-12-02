@@ -189,6 +189,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
 | `TELEMETRY_ENABLED`     |          | `true`                         | Send an anonymous daily usage ping; set `false` to disable |
 | `APTABASE_HOST`         |          | —                               | Self-hosted [telemetry collector](https://github.com/BrennanWoodbury/telemetry-collector-aptabase) URL |
 | `APTABASE_APP_KEY`      |          | —                               | This app's key on that collector |
+| `LOG_LEVEL`             |          | `info`                         | Winston level for manager console output (e.g. `error`, `warn`, `info`, `debug`). Settings control the retained manager log. |
 
 > **DNS / Cloudflare is not configured via env** — set the server domain, Zone ID, API token, DDNS
 > interval and IP-check URL in the dashboard (**DNS / Cloudflare settings**). The host record is
