@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
+import * as clipboard from '../clipboard';
 import { ContainerLogs } from './ContainerLogs';
 
 /**
@@ -54,6 +55,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 /** Let React flush the state updates a timer/event caused. */
@@ -64,6 +66,31 @@ const flush = async (ms = 0) => {
 };
 
 describe('ContainerLogs', () => {
+  test('offers the current container download even when the viewer is empty and stopped', () => {
+    render(<ContainerLogs id="abc" running={false} />);
+    const download = screen.getByRole('link', { name: 'Download' });
+    expect(download.getAttribute('href')).toBe('/api/servers/abc/logs/download');
+    expect(download.title).toBe('Download all available logs from the current container');
+  });
+
+  test('copies buffered lines in order and disables Copy when the buffer is empty', async () => {
+    const copyText = vi.spyOn(clipboard, 'copyText').mockResolvedValue(undefined);
+    render(<ContainerLogs id="abc" running />);
+    const copy = screen.getByRole('button', { name: 'Copy' }) as HTMLButtonElement;
+    expect(copy.disabled).toBe(true);
+
+    act(() => {
+      FakeEventSource.latest.emit('log', { line: 'Starting server' });
+      FakeEventSource.latest.emit('log', { line: '' });
+      FakeEventSource.latest.emit('log', { line: '  Ready' });
+    });
+    await act(async () => copy.click());
+    expect(copyText).toHaveBeenCalledWith('Starting server\n\n  Ready');
+
+    act(() => screen.getByRole('button', { name: 'Clear' }).click());
+    expect(copy.disabled).toBe(true);
+  });
+
   test('streams lines from the log events', async () => {
     render(<ContainerLogs id="abc" running />);
     await flush();

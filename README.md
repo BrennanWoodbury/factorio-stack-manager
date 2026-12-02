@@ -239,9 +239,10 @@ It applies the `unraid` label automatically so reports remain searchable in this
   draft also adopts its **game mode from the save** (see below), so an uploaded world is never given
   an expansion it was never built with, and the global default modpack is never layered on top of one.
 - **Container logs:** a live viewer for the container's stdout/stderr (separate from the RCON
-  console), streamed over SSE with scrollback, follow-tail, error/warning highlighting, download,
+  console), streamed over SSE with scrollback, follow-tail, error/warning highlighting,
   and automatic re-attach when the server restarts. Works on a stopped server too — you still see
-  the last container's output.
+  the last container's output. **Copy** copies the viewer's buffer. **Download** saves all logs
+  Docker still retains for the current container, even after you clear the viewer.
 - **Manager logs:** Open **Settings → Manager config → Manager logs** to follow the last 500
   lines or download the active file or an older ZIP. **View full log** opens the entire active
   file as plain text in a new tab. For troubleshooting scripts, send
@@ -644,6 +645,7 @@ prune job) deletes the row and releases its ports.
 | GET/PUT | `/servers/:id/image-update/schedule` | read or configure daily server image updates |
 | GET | `/servers/:id/status` | live state + players |
 | GET | `/servers/:id/logs` | container logs (one shot) |
+| GET | `/servers/:id/logs/download` | text file of all available logs from the current container |
 | GET | `/servers/:id/logs/stream` | **SSE** — live container log stream (scrollback + follow) |
 | GET/PUT | `/servers/:id/settings` · POST `/settings/reset` | full server-settings.json body / reset a field to global |
 | GET/PUT | `/servers/:id/mapgen` | this server's map-gen-settings (new-map generation) |
