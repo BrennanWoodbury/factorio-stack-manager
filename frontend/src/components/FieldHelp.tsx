@@ -14,7 +14,7 @@ const descriptions = {
   'Autosave interval (min)': 'How often Factorio saves the running game. The manager’s backup schedule is set separately.',
   'Autosave slots': 'How many autosaves Factorio keeps in rotation. Once all slots are full, the next autosave replaces the oldest.',
   'Auto-pause when empty': 'Pause the simulation when the last player leaves. The server stays online so players can reconnect.',
-  'Non-blocking saving': 'Let players keep playing during autosaves. Factorio marks this Linux saving mode as experimental.',
+  'Non-blocking saving': 'Do not pause the game when autosaving. Factorio marks this feature as experimental, and for Linux only.',
   'DDNS check interval (seconds)': 'How often the manager checks your public IP address and updates the shared DNS record if it changes.',
   'Public-IP check URL': 'Use a URL that returns your public IPv4 address as plain text.',
   'Resources': 'Frequency changes how often patches appear. Size changes how much ground they cover. Richness changes how much each patch yields.',
