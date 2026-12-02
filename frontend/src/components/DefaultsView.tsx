@@ -1,3 +1,4 @@
+import { FieldHelp, HelpLabel } from './FieldHelp';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
 import type { GlobalDefaults, MapGenTemplate, Modpack } from '../types';
@@ -72,25 +73,31 @@ export function DefaultsView() {
           value until reset). New servers start out inheriting all of these.
         </div>
 
-        <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '10px 0' }}>
-          <input
-            type="checkbox"
-            style={{ width: 'auto' }}
-            checked={d.autoRestart}
-            onChange={(e) => set('autoRestart', e.target.checked)}
-          />
-          Auto-restart on settings change
-        </label>
+        <div className="help-label">
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '10px 0' }}>
+            <input
+              type="checkbox"
+              style={{ width: 'auto' }}
+              checked={d.autoRestart}
+              onChange={(e) => set('autoRestart', e.target.checked)}
+            />
+            Auto-restart on settings change
+          </label>
+          <FieldHelp topic="Auto-restart on settings change" />
+        </div>
 
-        <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '10px 0' }}>
-          <input
-            type="checkbox"
-            style={{ width: 'auto' }}
-            checked={d.autoBackup}
-            onChange={(e) => set('autoBackup', e.target.checked)}
-          />
-          Automatic backups
-        </label>
+        <div className="help-label">
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '10px 0' }}>
+            <input
+              type="checkbox"
+              style={{ width: 'auto' }}
+              checked={d.autoBackup}
+              onChange={(e) => set('autoBackup', e.target.checked)}
+            />
+            Automatic backups
+          </label>
+          <FieldHelp topic="Automatic backups" />
+        </div>
 
         <div className="row" style={{ gap: 14, flexWrap: 'wrap' }}>
           <div>
@@ -104,8 +111,8 @@ export function DefaultsView() {
             />
           </div>
           <div>
-            <label>Keep auto (N)</label>
-            <input
+            <HelpLabel topic="Automatic backups to keep" htmlFor="backup-keep" />
+            <input id="backup-keep"
               type="number"
               min={1}
               style={{ width: 120 }}
@@ -114,8 +121,8 @@ export function DefaultsView() {
             />
           </div>
           <div>
-            <label>Keep manual (N)</label>
-            <input
+            <HelpLabel topic="Manual backups to keep" htmlFor="backup-keep-manual" />
+            <input id="backup-keep-manual"
               type="number"
               min={1}
               style={{ width: 120 }}

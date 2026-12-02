@@ -1,3 +1,4 @@
+import { FieldHelp, hasFieldHelp } from './FieldHelp';
 import { useEffect, useState } from 'react';
 
 /**
@@ -42,29 +43,32 @@ export function OverridableField({
   return (
     <div style={{ marginBottom: 12 }}>
       <div className="spread" style={{ alignItems: 'center', gap: 10 }}>
-        <label style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
-          {kind === 'bool' ? (
-            <input
-              type="checkbox"
-              style={{ width: 'auto' }}
-              checked={value as boolean}
-              onChange={(e) => onCommit(e.target.checked)}
-            />
-          ) : (
-            <input
-              type="number"
-              min={min}
-              style={{ width: 110 }}
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onBlur={commitNumber}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-              }}
-            />
-          )}
-          <span>{label}</span>
-        </label>
+        <div className="help-label">
+          <label style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+            {kind === 'bool' ? (
+              <input
+                type="checkbox"
+                style={{ width: 'auto' }}
+                checked={value as boolean}
+                onChange={(e) => onCommit(e.target.checked)}
+              />
+            ) : (
+              <input
+                type="number"
+                min={min}
+                style={{ width: 110 }}
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onBlur={commitNumber}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                }}
+              />
+            )}
+            <span>{label}</span>
+          </label>
+          {hasFieldHelp(label) && <FieldHelp topic={label} />}
+        </div>
         {overridden ? (
           <button className="ghost small" onClick={onReset}>
             ↺ Reset to global default: {fmt(globalValue)}

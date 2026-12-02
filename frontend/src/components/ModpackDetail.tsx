@@ -1,3 +1,4 @@
+import { FieldHelp } from './FieldHelp';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
 import type { ModpackDetail as Detail, ModpackMod } from '../types';
@@ -114,19 +115,22 @@ export function ModpackDetail({ id, onBack }: { id: string; onBack: () => void }
                     {m.version && <span className="small muted"> · pinned v{m.version}</span>}
                   </td>
                   <td style={{ width: 90 }}>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 6, margin: 0 }}>
-                      <input
-                        type="checkbox"
-                        style={{ width: 'auto' }}
-                        checked={m.enabled}
-                        onChange={(e) =>
-                          setMods((cur) =>
-                            cur.map((x, j) => (j === i ? { ...x, enabled: e.target.checked } : x)),
-                          )
-                        }
-                      />
-                      enabled
-                    </label>
+                    <div className="help-label">
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, margin: 0 }}>
+                        <input
+                          type="checkbox"
+                          style={{ width: 'auto' }}
+                          checked={m.enabled}
+                          onChange={(e) =>
+                            setMods((cur) =>
+                              cur.map((x, j) => (j === i ? { ...x, enabled: e.target.checked } : x)),
+                            )
+                          }
+                        />
+                        Enabled
+                      </label>
+                      <FieldHelp topic="Enabled" />
+                    </div>
                   </td>
                   <td style={{ width: 60 }}>
                     <button

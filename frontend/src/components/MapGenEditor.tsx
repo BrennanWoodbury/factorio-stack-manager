@@ -1,3 +1,4 @@
+import { FieldHelp, type HelpTopic } from './FieldHelp';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 import type { MapGenSettings, MapGenTemplate } from '../types';
@@ -75,10 +76,10 @@ function Slider({
 }
 
 /** A titled, bordered, tinted box grouping one thing's sliders (e.g. one ore). */
-function Group({ title, children }: { title: string; children: React.ReactNode }) {
+function Group({ title, help, children }: { title: string; help?: HelpTopic; children: React.ReactNode }) {
   return (
-    <fieldset className="mapgen-card">
-      <legend>{title}</legend>
+    <fieldset className="mapgen-card" aria-label={title}>
+      <legend>{title} {help && <FieldHelp topic={help} />}</legend>
       {children}
     </fieldset>
   );
@@ -372,7 +373,9 @@ export function MapGenEditor({
   const drifted = current !== null && !sameSettings(value, JSON.parse(current.snapshot));
 
   const controlSliders = (c: Ctrl) => (
-    <Group key={c.key} title={c.label}>
+    <Group key={c.key} title={c.label} help={
+      c.richness ? 'Resources' : c.key.includes('water') ? 'Water coverage' : c.label === 'Enemy bases' ? 'Enemy bases' : undefined
+    }>
       <Slider
         label="Frequency"
         disabled={bulk && !!c.richness}
@@ -436,7 +439,7 @@ export function MapGenEditor({
           </button>
         </div>
         <Section title="Global" customized={globalSettings.some(changed)} onReset={() => reset(globalSettings)}>
-          <Group title="Cliffs">
+          <Group title="Cliffs" help="Cliffs">
             <label className="mapgen-check">
               <input type="checkbox" checked={cliffRichness > 0} onChange={(e) => toggleCliffs(e.target.checked)} />
               Enable cliffs
@@ -445,7 +448,7 @@ export function MapGenEditor({
             <Slider label="Continuity" percent min={0.05} max={10} value={cliffRichness || previousContinuity}
               disabled={!cliffRichness} onChange={(v) => sg(['cliff_settings', 'richness'], v)} />
           </Group>
-          <Group title="Starting area">
+          <Group title="Starting area" help="Starting area">
             <Slider label="Size" value={g(['starting_area'])} onChange={(v) => sg(['starting_area'], v)} />
           </Group>
           <Group title="World options">
@@ -455,11 +458,12 @@ export function MapGenEditor({
             </label>
           </Group>
           {/* Master control: when checked, every resource inherits these values. */}
-          <Group title="All resources">
+          <Group title="All resources" help="Resources">
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: bulk ? 12 : 0 }}>
               <input type="checkbox" style={{ width: 'auto' }} checked={bulk} onChange={(e) => toggleBulk(e.target.checked)} />
               Set values for every resource at once
             </label>
+            <p className="small muted">Turning this on copies the first resource’s frequency, size, and richness to every resource. Turning it off lets you edit them individually again.</p>
             {resourceKeys.length > 0 && (
               <>
                 <Slider label="Frequency" disabled={!bulk} value={control(resourceKeys[0], 'frequency')} onChange={(v) => setAllResources('frequency', v)} />
