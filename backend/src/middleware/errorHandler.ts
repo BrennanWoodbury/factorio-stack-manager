@@ -29,7 +29,7 @@ export function errorHandler(
     res.status(err.status).json({ error: { code: err.code, message: err.message } });
     return;
   }
-  log.error(`unhandled: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);
+  log.error('unhandled', { error: err });
   const message = err instanceof Error ? err.message : 'Internal server error';
   res.status(500).json({ error: { code: 'INTERNAL', message } });
 }

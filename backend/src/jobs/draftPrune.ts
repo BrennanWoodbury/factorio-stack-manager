@@ -20,7 +20,7 @@ export class DraftPruneJob {
       try {
         this.manager.pruneDrafts();
       } catch (err) {
-        log.warn(`prune tick failed: ${(err as Error).message}`);
+        log.warn('prune tick failed', { error: err });
       }
     };
     tick(); // sweep once at startup (clears drafts abandoned before a restart)

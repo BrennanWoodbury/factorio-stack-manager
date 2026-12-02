@@ -385,3 +385,22 @@ export interface SystemStatus {
     rcon: PortCapacity;
   };
 }
+
+export type DebugDurationUnit = 'minutes' | 'hours' | 'days';
+
+export type ManagerDebugChange =
+  | { mode: 'off' | 'on' }
+  | { mode: 'timed'; duration: number; unit: DebugDurationUnit };
+
+export interface ManagerLogRetention {
+  days: number;
+  maxMB: number;
+  archives: number;
+}
+
+export interface ManagerLogStatus {
+  debug: { mode: 'off' | 'on' | 'timed'; expiresAt: number | null };
+  retention: ManagerLogRetention;
+  archives: { name: string; start: number; end: number; bytes: number }[];
+  error: string | null;
+}

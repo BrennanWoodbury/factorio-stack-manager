@@ -3,6 +3,7 @@ import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api';
 import { DefaultsView } from './DefaultsView';
 import { GlobalAdvancedSettings } from './GlobalAdvancedSettings';
+import { ManagerLogsPanel } from './ManagerLogsPanel';
 import { FactorioAccountPanel } from './FactorioAccountPanel';
 import { DnsSettingsPanel } from './DnsSettingsPanel';
 import { WhitelistPanel } from './WhitelistPanel';
@@ -89,6 +90,7 @@ const SECTIONS: Subsection[] = [
     render: () => <MapGenTemplatesView />,
   },
   { key: 'account', label: 'Factorio.com account', group: 'manager', render: () => <FactorioAccountPanel /> },
+  { key: 'manager-logs', label: 'Manager logs', group: 'manager', render: () => <ManagerLogsPanel /> },
   { key: 'dns', label: 'DNS / Cloudflare', group: 'manager', render: () => <DnsSettingsPanel /> },
 ];
 

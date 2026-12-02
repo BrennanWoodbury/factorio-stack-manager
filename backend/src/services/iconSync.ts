@@ -60,8 +60,9 @@ export interface IconSyncDeps {
 export class IconSync {
   constructor(private readonly deps: IconSyncDeps) {}
 
-  private log(msg: string): void {
-    (this.deps.log ?? ((m: string) => defaultLog.info(m)))(msg);
+  private log(msg: string, meta?: { error: unknown }): void {
+    if (this.deps.log) this.deps.log(msg);
+    else defaultLog.info(msg, meta);
   }
 
   /** Cache key a request would use, if a cache for it already exists. */
@@ -84,7 +85,7 @@ export class IconSync {
     try {
       requests = await this.deps.resolveVersions();
     } catch (err) {
-      this.log(`could not resolve versions in use: ${(err as Error).message}`);
+      this.log('could not resolve versions in use', { error: err });
       return [];
     }
 
@@ -116,7 +117,7 @@ export class IconSync {
       dataRaw = await this.deps.dumpDataRaw(req.version);
     } catch (err) {
       const reason = `could not dump prototypes: ${(err as Error).message}`;
-      this.log(`${req.version}: ${reason}`);
+      this.log(`${req.version}: could not dump prototypes`, { error: err });
       return { version: req.version, source: 'failed', reason };
     }
 
@@ -142,7 +143,7 @@ export class IconSync {
           missing: res.missing.length,
         };
       } catch (err) {
-        this.log(`${req.version}: local install unusable (${(err as Error).message}), trying download`);
+        this.log(`${req.version}: local install unusable, trying download`, { error: err });
       }
     }
 
@@ -167,7 +168,7 @@ export class IconSync {
       };
     } catch (err) {
       const reason = (err as Error).message;
-      this.log(`${req.version}: download failed (${reason})`);
+      this.log(`${req.version}: download failed`, { error: err });
       return { version: req.version, source: 'failed', reason };
     }
   }
@@ -204,7 +205,7 @@ export class IconSyncJob {
     try {
       await this.sync.syncAll();
     } catch (err) {
-      defaultLog.warn(`sync failed: ${(err as Error).message}`);
+      defaultLog.warn('sync failed', { error: err });
     } finally {
       this.running = false;
     }

@@ -60,7 +60,7 @@ export class UpdateCheckJob {
       this.lastError = undefined;
     } catch (err) {
       this.lastError = (err as Error).message;
-      log.warn(`check failed: ${this.lastError}`);
+      log.warn('check failed', { error: err });
     }
   }
 

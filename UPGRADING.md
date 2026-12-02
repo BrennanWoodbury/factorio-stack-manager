@@ -31,6 +31,17 @@ Read the [GitHub release notes](https://github.com/BrennanWoodbury/factorio-stac
 before a **major** version. Those are the only releases allowed to require anything
 of you, and the steps will be written there.
 
+Manager log history begins with the first build that writes to `DATA_DIR/logs`. Reuse the
+same data volume when replacing the manager container to keep the active log and archives.
+Each build writes its version at startup. Existing `LOG_LEVEL` settings continue to control
+manager console output. Debug capture for the retained log starts off. You can enable it in
+**Settings → Manager config → Manager logs**. Later upgrades preserve the saved mode and
+expiry time. If SQLite cannot open or migrate, the container console shows the full startup
+error. FSM saves a short record of the latest failed startup, including
+its build version, in `DATA_DIR/logs/startup-failure.log` when that directory is writable.
+The next startup that reads the database imports this record into the manager log. Existing
+archives keep their saved retention policy throughout recovery.
+
 If you used **Load next** before upgrading, the manager clears any recorded queue and
 keeps the last known active world as the startup save. When an older build recorded
 only the startup filename, the manager keeps that filename. To switch worlds, choose

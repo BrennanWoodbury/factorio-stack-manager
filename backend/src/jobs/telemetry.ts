@@ -112,7 +112,7 @@ export class TelemetryJob {
       this.lastError = undefined;
     } catch (err) {
       this.lastError = (err as Error).message;
-      log.warn(`ping failed: ${this.lastError}`);
+      log.warn('ping failed', { error: err });
     }
   }
 
