@@ -163,3 +163,72 @@ test('envFor sets DLC_SPACE_AGE to match each game mode', () => {
     envFor('space_age_no_quality').includes('DLC_SPACE_AGE=space-age elevated-rails'),
   );
 });
+
+test('checking an image reports registry failures even when the tag exists locally', async () => {
+  const service = new DockerService(fakeConfig());
+  withFakeDocker(service, {
+    pull: (_image: string, _options: unknown, cb: (err: Error) => void) => cb(new Error('offline')),
+    getImage: () => ({ inspect: async () => ({ Id: 'cached' }) }),
+  });
+  await assert.rejects(() => service.pullImage('factorio:stable'), /offline/);
+});
+
+test('pinned creation uses the reviewed image even after the tag moves', async () => {
+  const service = new DockerService(fakeConfig());
+  let image: string | undefined;
+  withFakeDocker(service, {
+    createContainer: async (options: { Image: string }) => {
+      image = options.Image;
+      return { id: 'new-container' };
+    },
+  });
+  await service.createContainer({ game_port: 1, rcon_port: 2 } as never, '/data', 'sha256:reviewed');
+  assert.equal(image, 'sha256:reviewed');
+});
+
+test('updates stop by immutable container ID and cannot force-remove a running world', async () => {
+  const service = new DockerService(fakeConfig());
+  const operations: unknown[] = [];
+  withFakeDocker(service, {
+    getContainer: (id: string) => ({
+      stop: async (options: { t: number; abortSignal?: AbortSignal }) => {
+        assert.ok(options.abortSignal instanceof AbortSignal, 'bound the wait for a daemon response');
+        operations.push([id, 'stop', { t: options.t }]);
+      },
+      remove: async (options: unknown) => operations.push([id, 'remove', options]),
+    }),
+  });
+  await service.stopForImageUpdate('outgoing-container');
+  await service.removeStopped('outgoing-container');
+  assert.deepEqual(operations, [
+    ['outgoing-container', 'stop', { t: -1 }],
+    ['outgoing-container', 'remove', { force: false, v: false }],
+  ]);
+});
+
+test('canceling a scheduled registry pull aborts the Docker request', async () => {
+  const service = new DockerService(fakeConfig());
+  const controller = new AbortController();
+  withFakeDocker(service, {
+    pull: (_image: string, options: { abortSignal: AbortSignal }, cb: (err: Error) => void) => {
+      options.abortSignal.addEventListener('abort', () => cb(new Error('request canceled')));
+    },
+  });
+  const pull = service.pullImage('factorio:stable', controller.signal);
+  controller.abort();
+  await assert.rejects(pull, /request canceled/);
+});
+
+test('reading a specific boot uses its immutable container ID and Docker numeric Unix timestamp', async () => {
+  const service = new DockerService(fakeConfig());
+  withFakeDocker(service, {
+    getContainer: (id: string) => {
+      assert.equal(id, 'immutable-container');
+      return { logs: async (options: { since: number }) => {
+        assert.equal(options.since, 1_713_916_800.125);
+        return Buffer.alloc(0);
+      } };
+    },
+  });
+  await service.logs('server', 200, { containerId: 'immutable-container', startedAt: '2024-04-24T00:00:00.125123456Z' });
+});

@@ -13,6 +13,7 @@ import { ServerManager } from './services/serverManager.js';
 import { ModService } from './services/modService.js';
 import { ImageProfileService } from './services/imageProfile.js';
 import { DdnsJob } from './jobs/ddns.js';
+import { ServerUpdateJob } from './jobs/serverUpdates.js';
 import { BackupJob } from './jobs/backup.js';
 import { DraftPruneJob } from './jobs/draftPrune.js';
 import { UpdateCheckJob } from './jobs/updateCheck.js';
@@ -33,6 +34,7 @@ export interface AppContext {
   manager: ServerManager;
   ddns: DdnsJob;
   backups: BackupJob;
+  serverUpdates: ServerUpdateJob;
   draftPrune: DraftPruneJob;
   updateCheck: UpdateCheckJob;
   telemetry: TelemetryJob;
@@ -54,8 +56,14 @@ export function buildContext(config: AppConfig): AppContext {
   const manager = new ServerManager(db, repo, allocator, docker, dns, rcon, config, mods, imageProfiles);
   const ddns = new DdnsJob(dns);
   const backups = new BackupJob(manager);
+  const serverUpdates = new ServerUpdateJob(db, manager, {
+    image: id => docker.imageFor(manager.get(id)),
+    status: id => docker.status(id),
+    players: id => rcon.onlineCount(manager.get(id)),
+    announce: (id, message) => rcon.announce(manager.get(id), message),
+  });
   const draftPrune = new DraftPruneJob(manager);
   const updateCheck = new UpdateCheckJob(config);
   const telemetry = new TelemetryJob(config, db, repo);
-  return { config, db, repo, allocator, docker, dns, rcon, mods, modpacks, mapGenTemplates, manager, ddns, backups, draftPrune, updateCheck, telemetry };
+  return { config, db, repo, allocator, docker, dns, rcon, mods, modpacks, mapGenTemplates, manager, ddns, backups, serverUpdates, draftPrune, updateCheck, telemetry };
 }

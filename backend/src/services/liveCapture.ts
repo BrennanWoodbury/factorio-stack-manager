@@ -8,7 +8,7 @@ import { serverFiles } from './serverFiles.js';
 
 // Factorio writes its central directory last. Inspect the end records without
 // loading or inflating the world, including ZIP64 worlds over 4 GB.
-function isCompleteZip(file: string): boolean {
+export function isCompleteZip(file: string): boolean {
   const stat = fs.lstatSync(file, { throwIfNoEntry: false });
   if (!stat?.isFile() || stat.size < 22) return false;
   const fd = fs.openSync(file, 'r');

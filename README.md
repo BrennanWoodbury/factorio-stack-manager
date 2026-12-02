@@ -345,6 +345,19 @@ It applies the `unraid` label automatically so reports remain searchable in this
   **latest (experimental)**, or **custom** (any image tag, e.g. `2.0.55`) — overriding just the tag
   of the configured base repo (`FACTORIO_IMAGE`). The image is **pulled on every start/restart** to
   pick up updates to moving tags; if the registry is unreachable it falls back to the local copy.
+- **Update a server image:** choose **Check for update** on the dashboard or server page to pull
+  the server's configured tag and compare it with its container. FSM detects rebuilds even when
+  the Factorio version is the same. Choose **Apply update** to save the running world, replace the
+  container and verify that it hosts that world again. The **Saves** tab keeps a recovery copy.
+  A stopped server stays stopped.
+- **Keep up to date:** enable this in the server's **Settings → Server image updates** and choose a
+  daily time and time zone. For example, 04:00 in `America/Los_Angeles` stays at 4 AM Pacific
+  through daylight saving changes. If the chosen time falls in a skipped hour, FSM checks the
+  next day. A repeated hour runs once. An unchanged image leaves the game running. If FSM misses
+  the scheduled check while offline, it checks at the next scheduled time.
+  - **Wait until empty** sends one in-game notice and checks every five minutes until everyone
+    leaves, even beyond the scheduled hour. FSM confirms the server is empty before stopping.
+  - **Skip until tomorrow** leaves an occupied server running until the next scheduled check.
 - **Mods:** search the Factorio Mod Portal by keyword and add mods with one click; upload a mod
   `.zip` manually; enable/disable; update all to latest; delete all; export a shareable manifest.
   With the global Factorio.com account set, enabled mods are downloaded on save. Changes apply on
@@ -615,6 +628,8 @@ prune job) deletes the row and releases its ports.
 | POST | `/servers/draft/:id/finalize` | promote draft → active (allocates subdomain + SRV) |
 | GET/PATCH/DELETE | `/servers/:id` | detail / update / delete |
 | POST | `/servers/:id/{start,stop,restart}` | lifecycle |
+| POST | `/servers/:id/image-update/{check,apply}` | check the configured tag or apply the checked image ID |
+| GET/PUT | `/servers/:id/image-update/schedule` | read or configure daily server image updates |
 | GET | `/servers/:id/status` | live state + players |
 | GET | `/servers/:id/logs` | container logs (one shot) |
 | GET | `/servers/:id/logs/stream` | **SSE** — live container log stream (scrollback + follow) |

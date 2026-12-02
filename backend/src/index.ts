@@ -160,7 +160,8 @@ async function main() {
   // (may pull images / take a while) so the API is available immediately.
   let shuttingDown = false;
   void ctx.manager.reconcileStartupServers(config.resumeServersOnStartup)
-    .catch(err => startupLog.error(`startup recovery or resume failed: ${(err as Error).message}`));
+    .catch(err => startupLog.error(`startup recovery or resume failed: ${(err as Error).message}`))
+    .finally(() => { if (!shuttingDown) ctx.serverUpdates.start(); });
 
   const shutdown = async () => {
     if (shuttingDown) return; // ignore repeated signals while stopping
@@ -170,6 +171,7 @@ async function main() {
     ctx.manager.stopHistoryScans();
     ctx.ddns.stop();
     ctx.backups.stop();
+    const updatesDrained = ctx.serverUpdates.stop();
     ctx.updateCheck.stop();
     ctx.telemetry.stop();
     if (config.stopServersOnShutdown) {
@@ -179,6 +181,19 @@ async function main() {
       } catch (err) {
         shutdownLog.warn(`stopping managed containers failed: ${(err as Error).message}`);
       }
+    }
+    // Start the stop sweep promptly even if a registry or RCON request is slow.
+    // Allow an update already switching containers to record its recovery state.
+    let drainTimer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([updatesDrained, new Promise<void>(resolve => {
+        drainTimer = setTimeout(() => {
+          shutdownLog.warn('Image update still pending at shutdown');
+          resolve();
+        }, config.stopServersOnShutdown ? 5_000 : 60_000);
+      })]);
+    } finally {
+      clearTimeout(drainTimer);
     }
     await ctx.manager.captureHistory();
     await ctx.rcon.disconnectAll();

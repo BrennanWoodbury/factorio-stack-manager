@@ -230,3 +230,81 @@ test('opening v17 cancels staged loads across upgrades and keeps interrupted res
     upgraded.close();
   }
 });
+
+test('opening v18 moves only image boots and converts occupied-server countdowns to waiting', t => {
+  const dir = tmpDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'manager.db');
+  const old = openDb(file);
+  old.exec(`
+    DROP TRIGGER IF EXISTS cancel_image_update_on_desired_state;
+    DROP TRIGGER IF EXISTS cancel_image_update_on_tag_change;
+    DROP TABLE IF EXISTS pending_image_updates;
+    PRAGMA user_version = 18;
+    INSERT INTO servers (id, name, subdomain, game_port, rcon_port, rcon_password)
+      VALUES ('factory','Factory','factory',1,2,'pw'), ('other','Other','other',3,4,'pw');
+    INSERT INTO server_update_schedules (server_id, enabled, time, time_zone, players, next_check,
+      phase, target_id, image_ref) VALUES
+      ('factory',1,'04:00','America/Los_Angeles','warn',123,'warn-apply','sha256:new','repo:stable'),
+      ('other',1,'02:00','UTC','warn',999,'daily',NULL,NULL);
+  `);
+  const image = JSON.stringify({ saveName: 'final-world', imageId: 'sha256:new', continueRun: true });
+  const restore = JSON.stringify({ saveName: 'explicit-restore', source: 'Save explicit-restore' });
+  const boot = old.prepare('INSERT INTO history_boot_intents VALUES (?, ?, ?)');
+  boot.run('factory', 'replacement', image);
+  boot.run('other', 'manual-container', restore);
+  old.close();
+
+  const db = openDb(file);
+  try {
+    assert.deepEqual({ ...db.prepare('SELECT server_id, container_id, phase, target_json FROM pending_image_updates').get() },
+      { server_id: 'factory', container_id: 'replacement', phase: 'booting', target_json: image });
+    assert.deepEqual({ ...db.prepare('SELECT * FROM history_boot_intents').get() },
+      { server_id: 'other', container_id: 'manual-container', target_json: restore });
+    assert.deepEqual({ ...db.prepare("SELECT time, time_zone, enabled, players, phase, target_id, image_ref, wait_notified FROM server_update_schedules WHERE server_id='factory'").get() },
+      { time: '04:00', time_zone: 'America/Los_Angeles', enabled: 1, players: 'wait', phase: 'wait',
+        target_id: 'sha256:new', image_ref: 'repo:stable', wait_notified: 0 });
+    assert.deepEqual({ ...db.prepare("SELECT players, phase, next_check FROM server_update_schedules WHERE server_id='other'").get() },
+      { players: 'wait', phase: 'daily', next_check: 999 });
+    assert.equal(db.prepare("SELECT value FROM kv WHERE key='schema_min_compatible'").get()?.value, '3');
+    assert.equal(db.prepare("SELECT value FROM kv WHERE key='active-save:factory'").get()?.value, '');
+    assert.equal(db.prepare("SELECT value FROM kv WHERE key='active-save:other'").get(), undefined);
+    // An older build can accept a new restore for the same server after a downgrade.
+    db.prepare('INSERT INTO history_boot_intents VALUES (?, ?, ?)').run('factory', 'later-container', restore);
+    db.exec("UPDATE server_update_schedules SET players='warn' WHERE server_id='other'");
+  } finally {
+    db.close();
+  }
+  const reopened = openDb(file);
+  try {
+    assert.equal(reopened.prepare('SELECT 1 FROM pending_image_updates').get(), undefined);
+    assert.equal(reopened.prepare("SELECT target_json FROM history_boot_intents WHERE server_id='factory'").get()?.target_json, restore);
+    assert.equal(reopened.prepare("SELECT players FROM server_update_schedules WHERE server_id='other'").get()?.players, 'wait');
+    reopened.prepare('INSERT INTO pending_image_updates (server_id, phase, container_id, target_json) VALUES (?, ?, ?, ?)')
+      .run('other', 'booting', 'replacement', image);
+    reopened.exec("DELETE FROM servers WHERE id='other'");
+    assert.equal(reopened.prepare('SELECT 1 FROM pending_image_updates').get(), undefined);
+  } finally {
+    reopened.close();
+  }
+});
+
+test('older managers can supersede a pending image update by stopping or changing its tag', () => {
+  const db = openDb(':memory:');
+  try {
+    db.exec(`INSERT INTO servers (id, name, subdomain, game_port, rcon_port, rcon_password)
+      VALUES ('factory','Factory','factory',1,2,'pw')`);
+    const prepare = db.prepare("INSERT INTO pending_image_updates VALUES ('factory','prepared','outgoing','{}')");
+    const pending = db.prepare('SELECT 1 FROM pending_image_updates');
+    prepare.run();
+    db.exec("UPDATE servers SET status='stopped', factorio_tag=NULL WHERE id='factory'");
+    assert.ok(pending.get(), 'an ordinary status refresh preserves recovery');
+    db.exec("UPDATE servers SET desired_state='stopped' WHERE id='factory'");
+    assert.equal(pending.get(), undefined, 'an explicit stop counts even if the server is already stopped');
+    prepare.run();
+    db.exec("UPDATE servers SET factorio_tag='stable' WHERE id='factory'");
+    assert.equal(pending.get(), undefined);
+  } finally {
+    db.close();
+  }
+});
