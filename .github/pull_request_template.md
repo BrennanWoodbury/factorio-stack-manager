@@ -32,6 +32,5 @@ when changing validation, compatibility, or version-policy behavior. -->
 
 - [ ] Tests cover the changed behavior, or the reason they do not is explained above
 - [ ] `.version` is unchanged, or MAJOR is increased exactly once for a breaking change
-- [ ] Any optional curated history belongs under `CHANGELOG.md` → `[Unreleased]`
 - [ ] `README.md` and the Unraid template are updated where their documented contract changed
 - [ ] Manual upgrade or rollback steps are described above and documented in `UPGRADING.md`, or marked N/A
