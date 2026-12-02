@@ -425,36 +425,103 @@ test('startup resumes an ordinary server while another restore waits for Docker'
   assert.equal(repo.getById(ordinary)?.status, 'running');
 });
 
-test('shutdown waits for issued Docker starts and preserves pending recovery for the next startup', async () => {
-  let release!: () => void;
-  const blocked = new Promise<void>(resolve => { release = resolve; });
-  let starts = 0;
+for (const operatorStops of [false, true]) {
+  test(operatorStops ? 'operator Stop wins during startup inspection' : 'dashboard status refresh preserves automatic resume', async () => {
+    let releaseInspect!: () => void;
+    const blocked = new Promise<void>(resolve => { releaseInspect = resolve; });
+    let inspections = 0;
+    const { manager, repo, events } = harness(undefined, false, {
+      status: async () => {
+        if (++inspections === 1) await blocked;
+        return { running: false, state: 'exited', containerId: 'fake-container-id' };
+      },
+    }, { disconnect: async () => {} });
+    const id = await activeServer(repo, manager);
+    repo.setStatus(id, 'running', 'fake-container-id');
+    repo.setDesiredState(id, 'running');
+    const startup = manager.reconcileStartupServers(true);
+    assert.equal((await manager.status(id)).status, 'stopped');
+    if (operatorStops) await manager.stop(id);
+    releaseInspect();
+    await startup;
+    assert.equal(events.filter(event => event === 'start').length, operatorStops ? 0 : 1);
+    assert.equal(repo.getById(id)?.desired_state, operatorStops ? 'stopped' : 'running');
+  });
+}
+
+test('shutdown captures stopped worlds and finishes when a Docker start never returns', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let healthy: string;
   let sweeps = 0;
+  let issued!: () => void;
+  const startIssued = new Promise<void>(resolve => { issued = resolve; });
   const { db, repo, manager } = harness(undefined, false, {
     status: async () => ({ state: 'created', containerId: 'fake-container-id' }),
-    start: async () => { starts++; await blocked; },
-    stopAllManaged: async () => ++sweeps === 1 ? 5 : 4,
+    start: () => {
+      issued();
+      return new Promise<void>(() => {});
+    },
+    stopAllManaged: async () => {
+      if (++sweeps === 1) serverFiles.writeSave(healthy, '_autosave1', Buffer.from('final world'));
+      return sweeps === 1 ? 1 : 0;
+    },
   });
-  for (let n = 0; n < 5; n++) {
-    const id = await activeServer(repo, manager, 'interrupted-' + n);
-    db.prepare('INSERT INTO history_boot_intents VALUES (?, ?, ?)').run(id, 'fake-container-id', '{}');
-  }
-  const scan = manager.scanHistory();
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(starts, 4);
+  healthy = await activeServer(repo, manager, 'healthy');
+  const restoring = await activeServer(repo, manager, 'restoring');
+  db.prepare('INSERT INTO history_boot_intents VALUES (?, ?, ?)').run(restoring, 'fake-container-id', '{}');
+  void manager.scanHistory({ captureAutosaves: false });
+  await startIssued;
   manager.stopHistoryScans();
-  let drained = false;
-  const drain = manager.stopManagedOnShutdown(30).then(total => { drained = true; return total; });
+  const shutdown = manager.stopManagedOnShutdown(30);
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(drained, false);
+  const checkpoint = db.prepare('SELECT serial FROM save_checkpoints WHERE server_id = ?').get(healthy);
+  assert.ok(checkpoint, 'the shutdown save was archived before waiting for Docker');
   assert.equal(sweeps, 1);
-  release();
-  await scan;
-  assert.equal(await drain, 9);
-  assert.equal(sweeps, 2);
-  assert.equal(starts, 4);
-  assert.equal(db.prepare<{ n: number }>('SELECT COUNT(*) AS n FROM history_boot_intents').get()?.n, 5);
+  t.mock.timers.tick(5_000);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(sweeps, 2, 'the final stop sweep ran despite the stalled start');
+  assert.equal(await shutdown, 1);
+  assert.ok(db.prepare('SELECT 1 FROM history_boot_intents WHERE server_id = ?').get(restoring));
 });
+
+for (const firstSweepFails of [false, true]) {
+  const name = firstSweepFails ? 'shutdown retries after Docker rejects the first stop sweep'
+    : 'shutdown waits for issued Docker starts and preserves pending recovery for the next startup';
+  test(name, async () => {
+    let release!: () => void;
+    const blocked = new Promise<void>(resolve => { release = resolve; });
+    let starts = 0;
+    let sweeps = 0;
+    const { db, repo, manager } = harness(undefined, false, {
+      status: async () => ({ state: 'created', containerId: 'fake-container-id' }),
+      start: async () => { starts++; await blocked; },
+      stopAllManaged: async () => {
+        sweeps++;
+        if (sweeps === 1 && firstSweepFails) throw new Error('Docker list unavailable');
+        return sweeps === 1 ? 5 : 4;
+      },
+    });
+    for (let n = 0; n < 5; n++) {
+      const id = await activeServer(repo, manager, 'interrupted-' + n);
+      db.prepare('INSERT INTO history_boot_intents VALUES (?, ?, ?)').run(id, 'fake-container-id', '{}');
+    }
+    const scan = manager.scanHistory();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(starts, 4);
+    manager.stopHistoryScans();
+    let drained = false;
+    const drain = manager.stopManagedOnShutdown(30).then(total => { drained = true; return total; });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(drained, false);
+    assert.equal(sweeps, 1);
+    release();
+    await scan;
+    assert.equal(await drain, firstSweepFails ? 4 : 9);
+    assert.equal(sweeps, 2);
+    assert.equal(starts, 4);
+    assert.equal(db.prepare<{ n: number }>('SELECT COUNT(*) AS n FROM history_boot_intents').get()?.n, 5);
+  });
+}
 
 test('a final outgoing autosave invalidates review and resumes the original running container', async () => {
   const { repo, manager, events } = harness(undefined, true);

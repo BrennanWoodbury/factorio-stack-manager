@@ -152,6 +152,7 @@ const cleanGameMode = (m: string | undefined): string =>
  */
 const MAX_PORT_ATTEMPTS = 5;
 const MAX_HISTORY_RECOVERIES = 4;
+const SHUTDOWN_RECOVERY_WAIT_MS = 5_000;
 
 // Valid Docker image tag (also allow empty to mean "use the global default").
 const TAG_RE = /^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$/;
@@ -1207,11 +1208,29 @@ export class ServerManager {
 
   async stopManagedOnShutdown(timeoutSecs: number): Promise<number> {
     const starting = [...this.recoveryStarts];
-    const stopped = await this.docker.stopAllManaged(timeoutSecs);
+    const deadline = performance.now() + SHUTDOWN_RECOVERY_WAIT_MS;
+    const stopped = await this.docker.stopAllManaged(timeoutSecs).catch(err => {
+      if (!starting.length) throw err;
+      managerLog.warn(`Initial stop sweep failed; will retry after checking recovery starts: ${(err as Error).message}`);
+      return 0;
+    });
     if (!starting.length) return stopped;
-    // Healthy servers receive SIGTERM immediately. A container that was still
-    // starting during the first enumeration is picked up by the final sweep.
-    await Promise.allSettled(starting);
+
+    // Archive the saves written by the first sweep while they are still on disk.
+    // A missing Docker start response must leave time for the final sweep and capture.
+    await this.captureHistory();
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<void>(resolve => {
+      timer = setTimeout(() => {
+        managerLog.warn('Recovery start still pending at shutdown; continuing with the final stop sweep');
+        resolve();
+      }, Math.max(0, deadline - performance.now()));
+    });
+    try {
+      await Promise.race([Promise.allSettled(starting), timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
     return stopped + await this.docker.stopAllManaged(timeoutSecs);
   }
 
@@ -2051,8 +2070,10 @@ export class ServerManager {
         const state = await this.docker.status(row.id);
         if (this.historyStopping) return;
         const current = this.repo.getById(row.id);
+        // Dashboard reads can refresh the cached status during inspection.
+        // Container identity and desired state track lifecycle changes.
         if (!current || this.lifecycleBusy.has(row.id) || current.container_id !== row.container_id ||
-            current.status !== row.status || current.desired_state !== row.desired_state) continue;
+            current.desired_state !== row.desired_state) continue;
         const status = containerStatusLabel(state);
         if (current.status !== status) this.repo.setStatus(row.id, status);
         if (resume && current.desired_state === 'running' && !state.running &&
