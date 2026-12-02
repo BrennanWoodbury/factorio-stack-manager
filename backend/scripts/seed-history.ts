@@ -1,12 +1,15 @@
-// From backend/: node --import tsx scripts/seed-history.ts WORLD.zip NEW_DATA_DIR
+// From backend/: node --import tsx scripts/seed-history.ts WORLD.zip NEW_DATA_DIR [--saves]
 // Uses one playable world for the mock checkpoints. The timeline and holds are real records.
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 
-const [world, target] = process.argv.slice(2);
-if (!world || !target) throw new Error('Usage: seed-history.ts WORLD.zip NEW_DATA_DIR');
+const [world, target, mode] = process.argv.slice(2);
+if (!world || !target || (mode && mode !== '--saves')) {
+  throw new Error('Usage: seed-history.ts WORLD.zip NEW_DATA_DIR [--saves]');
+}
+const savesPreview = mode === '--saves';
 const source = fs.readFileSync(world);
 const directory = path.resolve(target);
 if (fs.existsSync(directory) && fs.readdirSync(directory).length) {
@@ -15,7 +18,8 @@ if (fs.existsSync(directory) && fs.readdirSync(directory).length) {
 process.env.DATA_DIR = directory;
 process.env.DB_PATH = path.join(directory, 'manager.db');
 process.env.ADMIN_PASSWORD ??= 'local-history';
-const { openDb } = await import('../src/db/index.js');
+const { openDb, kvSet } = await import('../src/db/index.js');
+const { recordSaveOrigin } = await import('../src/services/saveOrigins.js');
 const { serverFiles } = await import('../src/services/serverFiles.js');
 const { SaveHistory } = await import('../src/services/saveHistory.js');
 const { PortAllocator } = await import('../src/services/portAllocator.js');
@@ -38,7 +42,8 @@ try {
     VALUES (?, 'Main factory', 'main-factory', 'Local history preview', 0, 0, ?, 'main-factory',
       0, 'space_age', 0, 'active', ?)`)
     .run(id, randomBytes(20).toString('hex'), JSON.stringify({ autosave_slots: keep }));
-  const ports = new PortAllocator(db, [34570, 34670], [27570, 27670]).allocatePair(id);
+  const ports = new PortAllocator(db, savesPreview ? [34680, 34780] : [34570, 34670],
+    savesPreview ? [27680, 27780] : [27570, 27670]).allocatePair(id);
   db.prepare('UPDATE servers SET game_port=?, rcon_port=?, created_at=? WHERE id=?')
     .run(ports.gamePort, ports.rconPort, time(18, 10).toISOString(), id);
   serverFiles.writeSave(id, 'main-factory', source);
@@ -71,7 +76,27 @@ try {
   assert.equal(view.checkpoints.find(c => c.serial === 10)?.holds.length, 2);
   assert.equal(view.checkpoints.find(c => c.serial === 14)?.holds.length, 1);
   assert.deepEqual(view.checkpoints.filter(c => c.available).map(c => c.serial), [17, 16, 15, 14, 13, 10]);
-  console.log('Seeded /servers/' + id + '?tab=history in ' + directory);
+  if (savesPreview) {
+    // SAVE_NAME selects the actual latest slot and ordinary Start continues the current run.
+    db.prepare('UPDATE servers SET save_name=? WHERE id=?').run('_autosave2', id);
+    assert.equal(history.serialForSlot(id, '_autosave2'), 17);
+    assert.deepEqual(serverFiles.readSave(id, '_autosave2'), fs.readFileSync(history.pathFor(id, 17)));
+
+    fs.utimesSync(serverFiles.savePath(id, 'main-factory'), time(18, 10), time(18, 10));
+    recordSaveOrigin(db, id, 'main-factory', 'generated');
+    for (const [name, origin, at] of [
+      ['rail-outpost', 'uploaded', time(18, 20)],
+      ['before-oil-expansion', 'manual', time(19, 10)],
+    ] as const) {
+      serverFiles.writeSave(id, name, source);
+      fs.utimesSync(serverFiles.savePath(id, name), at, at);
+      recordSaveOrigin(db, id, name, origin);
+    }
+    serverFiles.backupSave(id, 'before-oil-expansion', 'manual');
+    serverFiles.backupSave(id, 'main-factory', 'auto');
+    kvSet(db, 'backup_last_' + id, String(Date.now()));
+  }
+  console.log('Seeded /servers/' + id + '?tab=' + (savesPreview ? 'saves' : 'history') + ' in ' + directory);
 } finally {
   db.close();
 }

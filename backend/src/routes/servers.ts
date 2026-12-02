@@ -640,8 +640,7 @@ export function serversRouter(ctx: AppContext): Router {
   r.get(
     '/:id/saves',
     asyncHandler(async (req, res) => {
-      const row = manager.get(req.params.id);
-      res.json({ saves: serverFiles.listSaves(row.id), selected: row.save_name });
+      res.json(manager.listSaves(req.params.id));
     }),
   );
 
@@ -654,7 +653,7 @@ export function serversRouter(ctx: AppContext): Router {
       const rawName = (req.body?.name as string) || req.file.originalname;
       const name = sanitizeName(rawName);
       manager.uploadSave(row.id, name, req.file.buffer);
-      res.status(201).json({ saves: serverFiles.listSaves(row.id) });
+      res.status(201).json(manager.listSaves(row.id));
     }),
   );
 
@@ -663,7 +662,7 @@ export function serversRouter(ctx: AppContext): Router {
     asyncHandler(async (req, res) => {
       const body = parse(z.object({ name: z.string().min(1).max(100) }), req.body);
       const result = await manager.createSave(req.params.id, body.name);
-      res.status(201).json({ ...result, saves: serverFiles.listSaves(req.params.id) });
+      res.status(201).json({ ...result, ...manager.listSaves(req.params.id) });
     }),
   );
 

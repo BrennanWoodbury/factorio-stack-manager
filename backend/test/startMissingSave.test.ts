@@ -45,6 +45,16 @@ function harness(bootLog: string | Error = 'Hosting game at IP ADDR', running = 
     { allocatePair: () => ({ gamePort: 34197, rconPort: 27015 }), releaseServerPorts: () => {} } as never,
     {
       ensureNetwork: async () => {},
+      runProbe: async (row: { id: string }, _hostDir: string, args: string[]) => {
+        if (args[0] === '--create') {
+          serverFiles.writeSave(row.id, path.basename(args[1], '.zip'), Buffer.from('generated baseline'));
+        }
+        return { exitCode: 0, matched: true };
+      },
+      runOneShot: async (row: { id: string }, _hostDir: string, args: string[]) => {
+        serverFiles.writeSave(row.id, path.basename(args[1], '.zip'), Buffer.from('manual map'));
+        return { exitCode: 0, logs: '' };
+      },
       status: async () => ({ running, exists: true, containerId: 'fake-container-id' }),
       logs: async () => {
         if (bootLog instanceof Error) throw bootLog;
@@ -261,4 +271,57 @@ test('checkpoint retention follows effective autosave slots, including zero', as
   const history = manager.history(id);
   assert.equal(history.keep, 0);
   assert.equal(history.checkpoints[0].available, false);
+});
+
+test('save inventory identifies only the selected slot revision and explicitly owned files', async () => {
+  const { db, repo, manager } = harness();
+  const id = await activeServer(repo, manager);
+  serverFiles.writeSave(id, '_autosave1', Buffer.from('first'));
+  manager.history(id);
+  serverFiles.writeSave(id, '_autosave2', Buffer.from('second'));
+  manager.history(id);
+  await manager.selectSave(id, '_autosave1');
+  serverFiles.writeSave(id, 'checkpoint-123-abcd', Buffer.from('private restore'));
+  db.prepare('INSERT INTO history_working_saves VALUES (?, ?)').run(id, 'checkpoint-123-abcd');
+  serverFiles.writeSave(id, 'checkpoint-456-abcd', Buffer.from('user chose this name'));
+
+  const inventory = manager.listSaves(id);
+  assert.equal(inventory.selected, '_autosave1');
+  assert.equal(inventory.selectedCheckpointSerial, 1);
+  assert.deepEqual(inventory.saves.filter(s => s.working).map(s => s.name), ['checkpoint-123-abcd']);
+  assert.ok(inventory.saves.every(s => s.origin === null));
+
+  repo.update(id, { generate_new_save: 1 });
+  assert.equal(manager.listSaves(id).selectedCheckpointSerial, null);
+  repo.update(id, { generate_new_save: 0 });
+  serverFiles.writeSave(id, '_autosave1', Buffer.from('replaced on disk'));
+  assert.notEqual(manager.listSaves(id).selectedCheckpointSerial, 1);
+  manager.uploadSave(id, 'checkpoint-123-abcd', Buffer.from('uploaded bytes'));
+  const uploaded = manager.listSaves(id).saves.find(s => s.name === 'checkpoint-123-abcd')!;
+  assert.equal(uploaded.working, false);
+  assert.equal(uploaded.origin, 'uploaded');
+  manager.deleteSave(id, uploaded.name);
+  serverFiles.writeSave(id, uploaded.name, Buffer.from('external save with reused name'));
+  assert.equal(manager.listSaves(id).saves.find(s => s.name === uploaded.name)?.origin, null);
+  db.close();
+});
+
+test('wizard-generated baselines stay on disk after selecting a manually created save', async () => {
+  const { db, repo, manager } = harness();
+  const draft = await manager.createDraft({ source: 'generate' });
+  const id = draft.id;
+  assert.deepEqual(await manager.probeDraft(id), { ok: true, errors: [] });
+  repo.update(id, { lifecycle: 'active', subdomain: 'factory', dns_enabled: 0 } as never);
+  await manager.createSave(id, 'another-map');
+  const listing = manager.listSaves(id);
+  assert.equal(listing.saves.find(s => s.name === draft.save_name)?.working, true);
+  assert.equal(listing.saves.find(s => s.name === 'another-map')?.origin, 'manual');
+  await manager.selectSave(id, 'another-map');
+  await manager.start(id);
+  assert.equal(serverFiles.readSave(id, draft.save_name).toString(), 'generated baseline');
+  manager.uploadSave(id, draft.save_name, Buffer.from('player upload'));
+  const replacement = manager.listSaves(id).saves.find(s => s.name === draft.save_name)!;
+  assert.equal(replacement.working, false);
+  assert.equal(replacement.origin, 'uploaded');
+  db.close();
 });

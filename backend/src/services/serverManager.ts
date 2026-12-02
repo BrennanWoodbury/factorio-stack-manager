@@ -1,3 +1,4 @@
+import { knownSaveOrigins, recordSaveOrigin } from './saveOrigins.js';
 import fs from 'node:fs';
 import { randomUUID, randomBytes } from 'node:crypto';
 import type { AppConfig } from '../config.js';
@@ -520,6 +521,7 @@ export class ServerManager {
     const name = sanitizeName(filename.replace(/\.zip$/i, '')) || 'save';
     serverFiles.ensureDirs(id);
     serverFiles.writeSave(id, name, buffer);
+    recordSaveOrigin(this.db, id, name, 'uploaded');
     this.repo.update(id, { save_name: name, generate_new_save: 0 } as never);
 
     // Read what the save needs straight out of its header, so the wizard can show
@@ -672,6 +674,8 @@ export class ServerManager {
           errors: errs.length ? errs : [`Map generation failed (exit ${gen.exitCode ?? '?'}).`],
         };
       }
+      // This is an original world. Its display classification must never enroll it in restore-copy cleanup.
+      recordSaveOrigin(this.db, id, saveName, 'generated');
     }
 
     // 2) Boot the save — catches hosting/runtime failures.
@@ -1286,18 +1290,40 @@ export class ServerManager {
     }
   }
 
+  listSaves(id: string) {
+    const row = this.get(id);
+    const working = new Set(this.db.prepare<{ save_name: string }>(
+      'SELECT save_name FROM history_working_saves WHERE server_id = ?',
+    ).all(id).map(row => row.save_name));
+    const origins = knownSaveOrigins(this.db, id);
+    return {
+      selected: row.save_name,
+      selectedCheckpointSerial: row.generate_new_save ? null : this.saveHistory.serialForSlot(id, row.save_name),
+      saves: serverFiles.listSaves(id).map(save => {
+        const origin = origins.get(save.name);
+        return {
+          ...save,
+          working: working.has(save.name) || origin === 'generated',
+          origin: origin === 'generated' ? null : origin ?? null,
+        };
+      }),
+    };
+  }
+
   uploadSave(id: string, name: string, bytes: Buffer): void {
     this.requireIdle(id);
     this.saveHistory.sync(id, this.historyKeep(id));
     // An upload makes this name user-owned even if it replaces a working copy.
     this.forgetWorkingSave(id, name);
     serverFiles.writeSave(id, name, bytes);
+    recordSaveOrigin(this.db, id, name, 'uploaded');
   }
 
   deleteSave(id: string, name: string): void {
     this.requireIdle(id);
     this.saveHistory.sync(id, this.historyKeep(id));
     serverFiles.deleteSave(id, name);
+    recordSaveOrigin(this.db, id, name, null);
     this.forgetWorkingSave(id, name);
   }
 
@@ -1584,6 +1610,7 @@ export class ServerManager {
       throw new DockerError(`save generation failed (exit ${exitCode}): ${logs.slice(-500)}`);
     }
     this.forgetWorkingSave(id, name);
+    recordSaveOrigin(this.db, id, name, 'manual');
     return { name };
   }
 

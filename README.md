@@ -418,6 +418,9 @@ From `backend/`, run `node --import tsx scripts/seed-history.ts /path/to/world.z
 Start the manager with `DATA_DIR` pointing to that directory, `LISTEN_HOST=127.0.0.1` for a
 loopback-only preview, and open the server URL printed by
 the seed script. The fixture uses one world for all 17 checkpoints across four runs.
+Append `--saves` to seed the Saves tab with an upload, a manually created save, and both kinds of
+backup. The selected file initially matches autosave #17. This fixture uses the same server page,
+API and on-disk save files as a regular server.
 
 Typecheck, test and build:
 
