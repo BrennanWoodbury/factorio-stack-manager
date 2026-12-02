@@ -800,14 +800,14 @@ export class DockerService {
     }
   }
 
-  async openLogDownload(serverId: string, signal: AbortSignal): Promise<NodeJS.ReadableStream> {
+  async openLogDownload(serverId: string, signal: AbortSignal, tail: 'all' | 0 = 'all'): Promise<NodeJS.ReadableStream> {
     // container.logs() buffers the whole response when follow is false. Request
     // the same finite snapshot as a stream so large logs can go straight to disk.
     const source = await new Promise<Readable>((resolve, reject) => {
       this.docker.modem.dial({
         path: `/containers/${encodeURIComponent(this.containerName(serverId))}/logs?`,
         method: 'GET',
-        options: { stdout: true, stderr: true, follow: false, tail: 'all' },
+        options: { stdout: true, stderr: true, follow: false, tail },
         isStream: true,
         abortSignal: signal,
         statusCodes: { 200: true, 404: 'no such container', 500: 'server error' },

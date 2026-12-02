@@ -241,8 +241,11 @@ It applies the `unraid` label automatically so reports remain searchable in this
 - **Container logs:** a live viewer for the container's stdout/stderr (separate from the RCON
   console), streamed over SSE with scrollback, follow-tail, error/warning highlighting,
   and automatic re-attach when the server restarts. Works on a stopped server too — you still see
-  the last container's output. **Copy** copies the viewer's buffer. **Download** saves all logs
-  Docker still retains for the current container, even after you clear the viewer.
+  the last container's output. **Copy** copies the viewer's buffer. **View full log** opens all
+  stdout and stderr Docker still retains for the current container as plain text in a new tab.
+  **Download** saves the same snapshot, even after you clear the viewer. Scripts can read it with
+  `GET /api/servers/:id/logs/active` and an authenticated FSM session cookie. Refresh for newer
+  entries. `HEAD` checks availability without reading log lines or reporting a byte count.
 - **Manager logs:** Open **Settings → Manager config → Manager logs** to follow the last 500
   lines or download the active file or an older ZIP. **View full log** opens the entire active
   file as plain text in a new tab. For troubleshooting scripts, send
@@ -645,6 +648,7 @@ prune job) deletes the row and releases its ports.
 | GET/PUT | `/servers/:id/image-update/schedule` | read or configure daily server image updates |
 | GET | `/servers/:id/status` | live state + players |
 | GET | `/servers/:id/logs` | container logs (one shot) |
+| GET/HEAD | `/servers/:id/logs/active` | inline plain-text snapshot of all retained current-container logs |
 | GET | `/servers/:id/logs/download` | text file of all available logs from the current container |
 | GET | `/servers/:id/logs/stream` | **SSE** — live container log stream (scrollback + follow) |
 | GET/PUT | `/servers/:id/settings` · POST `/settings/reset` | full server-settings.json body / reset a field to global |
