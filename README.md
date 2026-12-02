@@ -426,6 +426,18 @@ Frontend tests run components for real under jsdom — which has no `EventSource
 viewer's tests stub it and drive `ended` / `error` by hand. That makes reconnect behaviour
 (including its backoff) deterministic and assertable without a network or a container.
 
+### Frontend icons
+
+Use Material UI icons from `@mui/icons-material` for new UI icons. Import each
+component from its own module, as in the Settings field help:
+
+```tsx
+import InfoOutlined from '@mui/icons-material/InfoOutlined';
+```
+
+For an icon-only button, give the button an accessible name that describes its
+action (for example, `aria-label="Help for autosave slots"`).
+
 ### Releases
 
 Reviewed changes release directly from their merge commit when they alter a shipped runtime

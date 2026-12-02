@@ -3,6 +3,11 @@
 Repo-specific guidance for AI coding agents working here, regardless of which tool
 you are.
 
+## Frontend icons
+
+Use MUI icons for new UI icons. Follow the [frontend icon convention](README.md#frontend-icons)
+for direct imports and accessible button labels.
+
 ## Agent workflows
 
 Reusable, repo-specific workflows for AI coding agents live under `.claude/skills/`
