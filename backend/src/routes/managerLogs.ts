@@ -72,19 +72,30 @@ export function managerLogsRouter(settings: ManagerLogSettings, files: LogFiles)
     res.json(await state());
   }));
   r.get('/stream', asyncHandler(async (_req, res) => streamTail(files, res)));
-  r.get('/download/:name', asyncHandler(async (req, res) => {
-    const name = req.params.name;
+  async function sendLog(res: Response, name: string, disposition: 'inline' | 'attachment') {
     const file = await files.openDownload(name);
     if (!file) throw new NotFoundError('Manager log');
-    res.attachment(name === 'active' ? 'manager.log' : name);
+    if (disposition === 'inline') {
+      res.set('Content-Disposition', 'inline; filename="manager.log"');
+      res.set('X-Content-Type-Options', 'nosniff');
+    } else {
+      res.attachment(name === 'active' ? 'manager.log' : name);
+    }
     res.type(name === 'active' ? 'text/plain' : 'application/zip');
     res.set('Content-Length', String(file.bytes));
+    if (res.req.method === 'HEAD') {
+      file.stream.destroy();
+      res.end();
+      return;
+    }
     try {
       await pipeline(file.stream, res);
     } catch {
       // A failed or cancelled transfer must terminate with an incomplete body.
       res.destroy();
     }
-  }));
+  }
+  r.get('/active', asyncHandler((_req, res) => sendLog(res, 'active', 'inline')));
+  r.get('/download/:name', asyncHandler((req, res) => sendLog(res, req.params.name, 'attachment')));
   return r;
 }

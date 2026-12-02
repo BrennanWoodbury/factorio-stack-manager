@@ -243,8 +243,12 @@ It applies the `unraid` label automatically so reports remain searchable in this
   and automatic re-attach when the server restarts. Works on a stopped server too — you still see
   the last container's output.
 - **Manager logs:** Open **Settings → Manager config → Manager logs** to follow the last 500
-  lines, download the full active log as text, or download an older ZIP. Each startup records
-  the FSM build version. To investigate an upgrade, turn debug **On** before updating, or
+  lines or download the active file or an older ZIP. **View full log** opens the entire active
+  file as plain text in a new tab. For troubleshooting scripts, send
+  `GET /api/system/manager-logs/active` with an authenticated FSM session cookie.
+  Each request returns a snapshot. Refresh for newer entries, or use `HEAD` to check the
+  size without reading the file. Each startup records the FSM build version.
+  To investigate an upgrade, turn debug **On** before updating, or
   choose **On for…** and set a duration that covers both builds. The setting survives a restart.
   FSM keeps the files under `DATA_DIR/logs`. By default it rotates after 7 days or 10 MB,
   whichever comes first, and keeps three ZIP archives. **Advanced logging** lets you change

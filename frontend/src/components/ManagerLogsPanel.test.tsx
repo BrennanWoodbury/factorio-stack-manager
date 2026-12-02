@@ -148,6 +148,10 @@ test('follows incoming lines while paused and replaces stale history on reconnec
   });
   expect(screen.queryByText('tail of old file')).toBeNull();
   expect(screen.getAllByText('first line after rotation')).toHaveLength(1);
+  const view = screen.getByRole('link', { name: 'View full log' });
+  expect(view.getAttribute('href')).toBe(base + '/active');
+  expect(view.getAttribute('target')).toBe('_blank');
+  expect(view.hasAttribute('download')).toBe(false);
   expect(screen.getByRole('link', { name: 'Download active log' }).getAttribute('href')).toBe(base + '/download/active');
   const start = new Date(archive.start).toLocaleString();
   const end = new Date(archive.end).toLocaleString();

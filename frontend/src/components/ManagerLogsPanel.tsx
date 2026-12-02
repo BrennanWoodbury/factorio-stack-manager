@@ -158,6 +158,7 @@ function LogViewer({ refresh }: { refresh: () => void }) {
         <div className="row manager-log-actions">
           <label><input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} /> Follow</label>
           <button className="small ghost" onClick={() => setLines([])}>Clear</button>
+          <a href={base + '/active'} target="_blank" rel="noopener noreferrer">View full log</a>
           <a href={base + '/download/active'} download>Download active log</a>
         </div>
       </div>
