@@ -337,6 +337,9 @@ th { color: var(--muted); font-weight: 500; font-size: 12px; }
   .mapgen-preview { position: static; }
 }
 
+/* Keep the server header and tabs aligned as panels change size or need a scrollbar. */
+html:has(.server-tabs) { scrollbar-gutter: stable; }
+.container:has(> .server-tabs) { width: 100%; }
 .server-tabs { flex-wrap: wrap; }
 .server-tabs .tab { background: transparent; border-width: 0 0 2px; border-radius: 0; font: inherit; }
 .history-list, .history-holds { list-style: none; padding: 0; margin: 0; }
