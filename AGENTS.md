@@ -18,6 +18,14 @@ it). Currently:
 - `preflight` — runs the full local CI-equivalent check suite against the current
   branch before opening or updating a PR.
 
+## Human sign-off before opening a PR
+
+A request like “open a PR” starts the `generate-pr` workflow. Show the exact title
+and full body, ask “Should I open this PR as shown?”, and end your turn. Push the
+branch for the PR and create it only after the user replies approving that preview.
+If the title or body changes, show the revised preview and wait for approval again.
+This applies to draft and ready-for-review PRs through any tool.
+
 ## Commit and PR authorship
 
 Commits and PRs in this repo should read as the human contributor's own. When an AI
