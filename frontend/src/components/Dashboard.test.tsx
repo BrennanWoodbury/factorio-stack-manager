@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import type { Server } from '../types';
 import { Dashboard } from './Dashboard';
 
@@ -37,6 +37,20 @@ afterEach(() => {
 });
 
 describe('Dashboard', () => {
+  test('shows version help with the settings info icon and an accessible description', async () => {
+    const capacity = { used: 0, external: 0, total: 81 };
+    apiMocks.systemStatus.mockResolvedValue({
+      version: 'dev', docker: { ok: true }, dns: { enabled: false },
+      ports: { game: capacity, rcon: capacity },
+    });
+    render(<Dashboard onOpen={vi.fn()} />);
+
+    const button = await screen.findByRole('button', {
+      name: 'About this version', description: /version of Factorio Stack Manager/,
+    });
+    expect(within(button).getByTestId('InfoOutlinedIcon')).toBeTruthy();
+  });
+
   test('shows the running game version without repeating overview-only details', async () => {
     render(<Dashboard onOpen={vi.fn()} />);
 

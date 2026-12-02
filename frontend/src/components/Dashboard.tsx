@@ -1,3 +1,4 @@
+import InfoOutlined from '@mui/icons-material/InfoOutlined';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api';
@@ -215,7 +216,9 @@ function SystemPanel({ system }: { system: SystemStatus }) {
             <div className="l">
               Version{' '}
               <span className="version-help">
-                <button type="button" aria-label="About this version" aria-describedby="manager-version-tip">ⓘ</button>
+                <button type="button" aria-label="About this version" aria-describedby="manager-version-tip">
+                  <InfoOutlined style={{ fontSize: 16, verticalAlign: 'middle' }} />
+                </button>
                 <span id="manager-version-tip" role="tooltip">
                   This is the version of Factorio Stack Manager currently running on your instance.
                 </span>
