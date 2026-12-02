@@ -44,8 +44,8 @@ export async function withLiveSave<T>(row: ServerRow, rcon: RconService, consume
   const saves = serverFiles.savesDir(row.id);
   const dir = fs.mkdtempSync(path.join(saves, 'fsm-capture-'));
   try {
-    // The game may use a different UID from the manager in this shared bind mount.
-    fs.chmodSync(dir, 0o733);
+    // Factorio enumerates the directory before writing, even when the manager owns it.
+    fs.chmodSync(dir, 0o777);
     const name = path.basename(dir) + '/world';
     const file = path.join(dir, 'world.zip');
     const response = await rcon.send(row, '/save ' + name);

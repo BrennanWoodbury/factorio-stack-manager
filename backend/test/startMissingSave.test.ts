@@ -683,6 +683,8 @@ test('live capture publishes a completed save produced by this RCON call and rem
     const match = /^\/save (fsm-capture-[^/]+\/world)$/.exec(command);
     assert.ok(match);
     const output = path.join(serverFiles.savesDir(row.id), match[1] + '.zip');
+    const mode = fs.statSync(path.dirname(output)).mode;
+    assert.equal(mode & 0o077, 0o077, 'Factorio running under a different UID must be able to list and write the capture directory');
     if (fail) throw new Error('RCON disconnected');
     // Simulate a save whose central directory arrives after the RCON response.
     fs.writeFileSync(output, bytes.subarray(0, bytes.length - 22));
