@@ -84,7 +84,7 @@ function harness(bootLog: string | Error = 'Hosting game at IP ADDR', running = 
 }
 
 /** A real, active (non-draft) server ready to start, pointed at a save that exists. */
-async function activeServer(repo: InstanceType<typeof ServersRepo>, manager: InstanceType<typeof ServerManager>) {
+async function activeServer(repo: InstanceType<typeof ServersRepo>, manager: InstanceType<typeof ServerManager>, subdomain = 'test-server') {
   const draft = await manager.createDraft({ source: 'save' });
   serverFiles.ensureDirs(draft.id);
   serverFiles.writeSave(draft.id, 'my-world', Buffer.from('a save'));
@@ -92,7 +92,7 @@ async function activeServer(repo: InstanceType<typeof ServersRepo>, manager: Ins
     draft.id,
     {
       lifecycle: 'active',
-      subdomain: 'test-server',
+      subdomain,
       dns_enabled: 0,
       save_name: 'my-world',
       generate_new_save: 0,
@@ -154,7 +154,7 @@ test('a checkpoint restore boots archived bytes exactly once and ordinary starts
   serverFiles.writeSave(id, '_autosave1', Buffer.from('restore me'));
   const first = manager.history(id);
   serverFiles.writeSave(id, '_autosave1', Buffer.from('keep this newer state'));
-  manager.captureHistory();
+  await manager.captureHistory();
   const before = manager.history(id);
   repo.update(id, { auto_restart: 1 } as never);
 
@@ -305,6 +305,155 @@ test('overlapping recovery scans record each interrupted restore only once', asy
   await slowScan;
   for (const id of [first, second]) assert.equal(manager.history(id).runs.length, 2);
   assert.equal(statusCalls, 2);
+});
+
+test('healthy servers keep capturing on later ticks while the recovery pool is busy', async () => {
+  const gates = new Map<string, () => void>();
+  const calls: string[] = [];
+  const { db, repo, manager } = harness(undefined, true, {
+    status: async (id: string) => {
+      calls.push(id);
+      await new Promise<void>(resolve => gates.set(id, resolve));
+      return { running: true, containerId: 'fake-container-id' };
+    },
+  });
+  const pending: string[] = [];
+  for (let n = 0; n < 6; n++) {
+    const id = await activeServer(repo, manager, 'recover-' + n);
+    manager.history(id);
+    db.prepare('INSERT INTO history_boot_intents (server_id, container_id, target_json) VALUES (?, ?, ?)').run(
+      id, 'fake-container-id', JSON.stringify({ saveName: 'my-world', source: 'Save my-world', sourceSerial: null }),
+    );
+    serverFiles.writeSave(id, '_autosave1', Buffer.from('restored'));
+    pending.push(id);
+  }
+  const healthy = await activeServer(repo, manager, 'healthy');
+  const counts = db.prepare<{ n: number }>('SELECT COUNT(*) AS n FROM save_checkpoints WHERE server_id = ?');
+  const startup = manager.scanHistory({ captureAutosaves: false });
+  assert.equal(calls.length, 4);
+  for (let tick = 1; tick <= 2; tick++) {
+    serverFiles.writeSave(healthy, '_autosave' + tick, Buffer.from('healthy'));
+    await manager.scanHistory();
+    assert.equal(counts.get(healthy)?.n, tick);
+    for (const id of pending) assert.equal(counts.get(id)?.n, 0);
+  }
+  // A free worker picks up the remaining queued servers even while the first is stuck.
+  for (let i = 1; i < pending.length; i++) {
+    gates.get(calls[i])!();
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  assert.equal(new Set(calls).size, pending.length);
+  gates.get(calls[0])!();
+  await startup;
+  await manager.scanHistory();
+  for (const id of pending) {
+    const history = manager.history(id);
+    assert.equal(history.runs.length, 2);
+    assert.equal(history.checkpoints[0].runId, history.runs[0].id);
+  }
+});
+
+test('periodic capture yields between servers and rechecks restore intents before copying', async () => {
+  const { db, repo, manager } = harness();
+  const ids: string[] = [];
+  for (let n = 0; n < 3; n++) {
+    const id = await activeServer(repo, manager, 'capture-' + n);
+    ids.push(id);
+    serverFiles.writeSave(id, '_autosave1', Buffer.from('slot'));
+  }
+  // A restore can begin on another request while the poll is yielding.
+  let restoring: string | undefined;
+  const scan = manager.scanHistory();
+  const request = new Promise<void>(resolve => setImmediate(() => {
+    const captured = db.prepare('SELECT 1 FROM save_checkpoints WHERE server_id = ?');
+    if (ids.some(id => captured.get(id))) restoring = ids.find(id => !captured.get(id));
+    if (restoring) db.prepare('INSERT INTO history_boot_intents VALUES (?, ?, ?)').run(restoring, 'new-boot', '{}');
+    resolve();
+  }));
+  await Promise.all([request, scan]);
+  assert.ok(restoring, 'a request ran before the scan finished');
+  assert.equal(db.prepare('SELECT 1 FROM save_checkpoints WHERE server_id = ?').get(restoring), undefined);
+  assert.equal(db.prepare<{ n: number }>('SELECT COUNT(*) AS n FROM save_checkpoints').get()?.n, 2);
+});
+
+test('recovery leaves a replacement boot intent alone when an old Docker response arrives', async () => {
+  let hosted!: (logs: string) => void;
+  const { db, manager, repo } = harness(undefined, true, {
+    logs: () => new Promise<string>(resolve => { hosted = resolve; }),
+  });
+  const id = await activeServer(repo, manager);
+  const original = manager.history(id).runs[0].id;
+  db.prepare('INSERT INTO history_boot_intents (server_id, container_id, target_json) VALUES (?, ?, ?)').run(
+    id, 'fake-container-id', JSON.stringify({ saveName: 'my-world', source: 'old attempt', sourceSerial: null }),
+  );
+  const scan = manager.scanHistory();
+  await new Promise(resolve => setImmediate(resolve));
+  db.prepare('UPDATE history_boot_intents SET container_id = ? WHERE server_id = ?').run('new-container', id);
+  hosted('Hosting game');
+  await scan;
+  assert.equal(db.prepare<{ id: number }>('SELECT MAX(id) AS id FROM save_runs WHERE server_id = ?').get(id)?.id, original);
+  assert.equal(db.prepare<{ container_id: string }>('SELECT container_id FROM history_boot_intents WHERE server_id = ?').get(id)?.container_id, 'new-container');
+});
+
+test('startup resumes an ordinary server while another restore waits for Docker', async () => {
+  let slow: string;
+  let release!: () => void;
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  let resumed!: () => void;
+  const started = new Promise<void>(resolve => { resumed = resolve; });
+  const { db, repo, manager } = harness(undefined, false, {
+    status: async (id: string) => {
+      if (id === slow) await blocked;
+      return { running: id === slow, containerId: 'fake-container-id' };
+    },
+    start: async (id: string) => { if (id !== slow) resumed(); },
+  });
+  slow = await activeServer(repo, manager, 'interrupted');
+  const ordinary = await activeServer(repo, manager, 'ordinary');
+  repo.setDesiredState(ordinary, 'running');
+  db.prepare('INSERT INTO history_boot_intents VALUES (?, ?, ?)').run(
+    slow, 'fake-container-id', JSON.stringify({ saveName: 'my-world', source: 'restore', sourceSerial: null }),
+  );
+  const startup = manager.reconcileStartupServers(true);
+  try {
+    await started;
+    assert.ok(db.prepare('SELECT 1 FROM history_boot_intents WHERE server_id = ?').get(slow));
+  } finally {
+    release();
+    await startup;
+  }
+  assert.equal(repo.getById(ordinary)?.status, 'running');
+});
+
+test('shutdown waits for issued Docker starts and preserves pending recovery for the next startup', async () => {
+  let release!: () => void;
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  let starts = 0;
+  let sweeps = 0;
+  const { db, repo, manager } = harness(undefined, false, {
+    status: async () => ({ state: 'created', containerId: 'fake-container-id' }),
+    start: async () => { starts++; await blocked; },
+    stopAllManaged: async () => ++sweeps === 1 ? 5 : 4,
+  });
+  for (let n = 0; n < 5; n++) {
+    const id = await activeServer(repo, manager, 'interrupted-' + n);
+    db.prepare('INSERT INTO history_boot_intents VALUES (?, ?, ?)').run(id, 'fake-container-id', '{}');
+  }
+  const scan = manager.scanHistory();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(starts, 4);
+  manager.stopHistoryScans();
+  let drained = false;
+  const drain = manager.stopManagedOnShutdown(30).then(total => { drained = true; return total; });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(drained, false);
+  assert.equal(sweeps, 1);
+  release();
+  await scan;
+  assert.equal(await drain, 9);
+  assert.equal(sweeps, 2);
+  assert.equal(starts, 4);
+  assert.equal(db.prepare<{ n: number }>('SELECT COUNT(*) AS n FROM history_boot_intents').get()?.n, 5);
 });
 
 test('a final outgoing autosave invalidates review and resumes the original running container', async () => {

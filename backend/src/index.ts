@@ -6,7 +6,6 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { config, getHostServersDir, setHostServersDir } from './config.js';
 import { buildContext } from './context.js';
-import { containerStatusLabel } from './services/dockerService.js';
 import { kvGet, kvSet } from './db/index.js';
 import { getFactorioAccount, setFactorioAccount } from './services/factorioAccount.js';
 import { authRouter } from './routes/auth.js';
@@ -34,19 +33,6 @@ async function main() {
     startupLog.warn(
       'FTM_DATA_DIR is the old name for FSM_DATA_DIR; still honored, but please rename it in your .env',
     );
-  }
-
-  // Best-effort startup reconcile: align each server's stored status with the
-  // actual container state (containers may have been started/stopped/crashed
-  // while the manager was down).
-  try {
-    for (const row of ctx.repo.list()) {
-      const cs = await ctx.docker.status(row.id);
-      const status = containerStatusLabel(cs);
-      if (row.status !== status) ctx.repo.setStatus(row.id, status);
-    }
-  } catch (err) {
-    startupLog.warn(`status reconcile skipped: ${(err as Error).message}`);
   }
 
   // Seed the built-in "Space Age" modpack once. The kv guard means a user who
@@ -127,9 +113,6 @@ async function main() {
       .catch((err) => startupLog.warn(`DNS reconciliation failed: ${(err as Error).message}`))
       .finally(() => ctx.ddns.start());
   } else ctx.ddns.start();
-  // Reconcile interrupted restores before resume. The first scheduled scan (or
-  // opening History) can import existing ZIPs once the web server is available.
-  await ctx.manager.scanHistory({ captureAutosaves: false });
   const historyTimer = setInterval(() => {
     void ctx.manager.scanHistory().catch(err => serverLog.warn(`history capture failed: ${(err as Error).message}`));
   }, 10_000);
@@ -175,31 +158,29 @@ async function main() {
 
   // Resume servers that were running before the manager stopped. In the background
   // (may pull images / take a while) so the API is available immediately.
-  if (config.resumeServersOnStartup) {
-    void ctx.manager
-      .resumeDesiredRunning()
-      .catch((err) => startupLog.error(`resume failed: ${(err as Error).message}`));
-  }
-
   let shuttingDown = false;
+  void ctx.manager.reconcileStartupServers(config.resumeServersOnStartup)
+    .catch(err => startupLog.error(`startup recovery or resume failed: ${(err as Error).message}`));
+
   const shutdown = async () => {
     if (shuttingDown) return; // ignore repeated signals while stopping
     shuttingDown = true;
     shutdownLog.info('shutting down');
     clearInterval(historyTimer);
+    ctx.manager.stopHistoryScans();
     ctx.ddns.stop();
     ctx.backups.stop();
     ctx.updateCheck.stop();
     ctx.telemetry.stop();
     if (config.stopServersOnShutdown) {
       try {
-        const n = await ctx.docker.stopAllManaged(config.shutdownStopTimeoutSecs);
+        const n = await ctx.manager.stopManagedOnShutdown(config.shutdownStopTimeoutSecs);
         shutdownLog.info(`stopped ${n} managed Factorio container(s)`);
       } catch (err) {
         shutdownLog.warn(`stopping managed containers failed: ${(err as Error).message}`);
       }
     }
-    ctx.manager.captureHistory();
+    await ctx.manager.captureHistory();
     await ctx.rcon.disconnectAll();
     server.close();
     ctx.db.close();

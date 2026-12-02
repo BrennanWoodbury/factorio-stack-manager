@@ -30,6 +30,9 @@ path in the release notes and are never shipped in a minor or patch.
 
 ### Fixed
 
+- History keeps recording autosaves for healthy servers while other servers recover
+  interrupted restores. The manager can serve requests between servers during a large autosave scan.
+
 - **Load from save** reads the header of the world as last saved (`level.dat0`)
   instead of the map-creation snapshot (`level-init.dat`), so mods added or removed
   after the map was created, and the current Factorio version, are no longer reported
