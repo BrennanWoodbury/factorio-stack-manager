@@ -1,6 +1,7 @@
 import { withLiveSave } from './liveCapture.js';
 import { knownSaveOrigins, recordSaveOrigin, saveRevision, type SaveReference } from './saveOrigins.js';
 import fs from 'node:fs';
+import { setImmediate } from 'node:timers/promises';
 import { randomUUID, randomBytes } from 'node:crypto';
 import type { AppConfig } from '../config.js';
 import { kvGet, kvSet, type DB } from '../db/index.js';
@@ -150,6 +151,8 @@ const cleanGameMode = (m: string | undefined): string =>
  * user should hear about rather than have papered over.
  */
 const MAX_PORT_ATTEMPTS = 5;
+const MAX_HISTORY_RECOVERIES = 4;
+const SHUTDOWN_RECOVERY_WAIT_MS = 5_000;
 
 // Valid Docker image tag (also allow empty to mean "use the global default").
 const TAG_RE = /^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$/;
@@ -165,7 +168,11 @@ export class ServerManager {
 
   private readonly saveHistory: SaveHistory;
   private readonly lifecycleBusy = new Set<string>();
-  private historyScanActive = false;
+  private readonly pendingHistoryRecoveries = new Set<string>();
+  private historyWorkers = 0;
+  private historyStopping = false;
+  private readonly recoveryStarts = new Set<Promise<void>>();
+  private backgroundHistoryCapture?: Promise<void>;
 
   constructor(
     private readonly db: DB,
@@ -1170,91 +1177,170 @@ export class ServerManager {
     return this.saveHistory.pathFor(id, serial);
   }
 
+  private interruptedServers(): Set<string> {
+    const intents = this.db.prepare<{ server_id: string }>('SELECT server_id FROM history_boot_intents').all();
+    return new Set(intents.map(row => row.server_id));
+  }
+
   async scanHistory({ captureAutosaves = true } = {}): Promise<void> {
-    // A slow Docker call can outlast the poll interval. A second pass would
-    // process boot intents that the first pass still has in its snapshot.
-    if (this.historyScanActive) return;
-    this.historyScanActive = true;
+    if (this.historyStopping) return;
+    for (const id of this.interruptedServers()) {
+      if (!this.lifecycleBusy.has(id)) this.pendingHistoryRecoveries.add(id);
+    }
+
+    const workers: Promise<void>[] = [];
+    while (this.pendingHistoryRecoveries.size && this.historyWorkers < MAX_HISTORY_RECOVERIES) {
+      workers.push(this.drainHistoryRecoveries(captureAutosaves));
+    }
+    if (captureAutosaves) {
+      this.backgroundHistoryCapture ??= this.captureHistory({ background: true }).finally(() => {
+        this.backgroundHistoryCapture = undefined;
+      });
+      workers.push(this.backgroundHistoryCapture);
+    }
+    await Promise.all(workers);
+  }
+
+  stopHistoryScans(): void {
+    this.historyStopping = true;
+    this.pendingHistoryRecoveries.clear();
+  }
+
+  async stopManagedOnShutdown(timeoutSecs: number): Promise<number> {
+    const starting = [...this.recoveryStarts];
+    const deadline = performance.now() + SHUTDOWN_RECOVERY_WAIT_MS;
+    const stopped = await this.docker.stopAllManaged(timeoutSecs).catch(err => {
+      if (!starting.length) throw err;
+      managerLog.warn(`Initial stop sweep failed; will retry after checking recovery starts: ${(err as Error).message}`);
+      return 0;
+    });
+    if (!starting.length) return stopped;
+
+    // Archive the saves written by the first sweep while they are still on disk.
+    // A missing Docker start response must leave time for the final sweep and capture.
+    await this.captureHistory();
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<void>(resolve => {
+      timer = setTimeout(() => {
+        managerLog.warn('Recovery start still pending at shutdown; continuing with the final stop sweep');
+        resolve();
+      }, Math.max(0, deadline - performance.now()));
+    });
     try {
-      await this.recoverHistoryBoots();
-      if (captureAutosaves) this.captureHistory();
+      await Promise.race([Promise.allSettled(starting), timeout]);
     } finally {
-      this.historyScanActive = false;
+      clearTimeout(timer);
+    }
+    return stopped + await this.docker.stopAllManaged(timeoutSecs);
+  }
+
+  private async drainHistoryRecoveries(captureAutosaves: boolean): Promise<void> {
+    this.historyWorkers++;
+    try {
+      for (const id of this.pendingHistoryRecoveries) {
+        this.pendingHistoryRecoveries.delete(id);
+        if (this.lifecycleBusy.has(id)) continue;
+        this.lifecycleBusy.add(id);
+        try {
+          await this.recoverHistoryBoot(id);
+          if (captureAutosaves && !this.historyStopping &&
+              !this.db.prepare('SELECT 1 FROM history_boot_intents WHERE server_id = ?').get(id)) {
+            this.captureServerHistory(id);
+          }
+        } catch (err) {
+          managerLog.warn(`Could not reconcile interrupted restore on ${id}: ${(err as Error).message}`);
+        } finally {
+          this.lifecycleBusy.delete(id);
+        }
+      }
+    } finally {
+      this.historyWorkers--;
     }
   }
 
-  /** Confirm boots interrupted by a manager restart before attributing new slot revisions. */
-  private async recoverHistoryBoots(): Promise<void> {
-    const pending = this.db.prepare<{ server_id: string; container_id: string; target_json: string }>(
-      'SELECT server_id, container_id, target_json FROM history_boot_intents',
-    ).all();
-    for (const boot of pending) {
-      const id = boot.server_id;
-      if (this.lifecycleBusy.has(id)) continue;
-      this.lifecycleBusy.add(id);
-      try {
-        const state = await this.docker.status(id);
-        if (state.containerId !== boot.container_id) {
-          this.clearBootIntent(id);
-          this.cleanWorkingSaves(id);
-          continue;
+  private async recoverHistoryBoot(id: string): Promise<void> {
+    const intent = this.db.prepare<{ container_id: string; target_json: string }>(
+      'SELECT container_id, target_json FROM history_boot_intents WHERE server_id = ?',
+    );
+    const boot = intent.get(id);
+    if (!boot) return;
+    // Docker may reply after shutdown begins or after this attempt was replaced.
+    const stillCurrent = () => {
+      if (this.historyStopping) return false;
+      const current = intent.get(id);
+      return current?.container_id === boot.container_id && current.target_json === boot.target_json;
+    };
+
+    const state = await this.docker.status(id);
+    if (!stillCurrent()) return;
+    if (state.containerId !== boot.container_id) {
+      this.clearBootIntent(id);
+      this.cleanWorkingSaves(id);
+      return;
+    }
+    if (state.state === 'created') {
+      let rejection = state.startError;
+      if (!rejection) {
+        const starting = this.docker.start(id);
+        this.recoveryStarts.add(starting);
+        try {
+          await starting;
+          return;
+        } catch (err) {
+          if (!conflictingHostPorts(err).length) throw err;
+          if (!stillCurrent()) return;
+          rejection = (err as Error).message;
+        } finally {
+          this.recoveryStarts.delete(starting);
         }
-        if (state.state === 'created') {
-          let rejection = state.startError;
-          if (!rejection) {
-            try {
-              await this.docker.start(id);
-              continue;
-            } catch (err) {
-              if (!conflictingHostPorts(err).length) throw err;
-              rejection = (err as Error).message;
-            }
-          }
-          managerLog.warn(`Restore container for ${id} failed to start: ${rejection}`);
-          await this.discardFailedRestore(id);
-          this.cleanWorkingSaves(id);
-          continue;
-        }
-        const logs = await this.docker.logs(id);
-        let hosted = hostingPatterns.some(pattern => pattern.test(logs));
-        if (!hosted && state.running && !state.restartCount) {
-          // A long-running game may have rotated its original startup logs.
-          hosted = await this.rcon.players(this.get(id)).then(() => true, () => false);
-          if (!hosted) continue;
-        }
-        if (hosted) {
-          this.finishStart(id, boot.container_id, JSON.parse(boot.target_json) as RestoreTarget, state.running);
-        } else {
-          await this.discardFailedRestore(id);
-        }
+      }
+      managerLog.warn(`Restore container for ${id} failed to start: ${rejection}`);
+    } else {
+      const logs = await this.docker.logs(id);
+      if (!stillCurrent()) return;
+      let hosted = hostingPatterns.some(pattern => pattern.test(logs));
+      if (!hosted && state.running && !state.restartCount) {
+        // A long-running game may have rotated its original startup logs.
+        hosted = await this.rcon.players(this.get(id)).then(() => true, () => false);
+        if (!hosted || !stillCurrent()) return;
+      }
+      if (hosted) {
+        this.finishStart(id, boot.container_id, JSON.parse(boot.target_json) as RestoreTarget, state.running);
         this.cleanWorkingSaves(id);
-      } catch (err) {
-        managerLog.warn(`Could not reconcile interrupted restore on ${id}: ${(err as Error).message}`);
-      } finally {
-        this.lifecycleBusy.delete(id);
+        return;
       }
     }
+    if (await this.discardFailedRestore(id, stillCurrent) && !this.historyStopping) this.cleanWorkingSaves(id);
   }
 
-  private async discardFailedRestore(id: string): Promise<void> {
+  private async discardFailedRestore(id: string, stillCurrent = () => true): Promise<boolean> {
     await this.docker.remove(id);
+    if (!stillCurrent()) return false;
     this.clearBootIntent(id);
     this.repo.setStatus(id, 'stopped');
+    return true;
   }
 
   private clearBootIntent(id: string): void {
     this.db.prepare('DELETE FROM history_boot_intents WHERE server_id = ?').run(id);
   }
 
-  captureHistory(): void {
-    const pending = new Set(this.db.prepare<{ server_id: string }>('SELECT server_id FROM history_boot_intents').all().map(row => row.server_id));
-    for (const row of this.repo.list()) {
-      if (this.lifecycleBusy.has(row.id) || pending.has(row.id)) continue;
-      try {
-        this.saveHistory.sync(row.id, this.historyKeep(row.id));
-      } catch (err) {
-        managerLog.warn(`Could not capture autosaves for ${row.id}: ${(err as Error).message}`);
+  async captureHistory({ background = false } = {}): Promise<void> {
+    const pending = this.db.prepare('SELECT 1 FROM history_boot_intents WHERE server_id = ?');
+    for (const { id } of this.repo.list()) {
+      if (background) {
+        await setImmediate();
+        if (this.historyStopping) return;
       }
+      if (!this.lifecycleBusy.has(id) && !pending.get(id)) this.captureServerHistory(id);
+    }
+  }
+
+  private captureServerHistory(id: string): void {
+    try {
+      this.saveHistory.sync(id, this.historyKeep(id));
+    } catch (err) {
+      managerLog.warn(`Could not capture autosaves for ${id}: ${(err as Error).message}`);
     }
   }
 
@@ -1961,31 +2047,42 @@ export class ServerManager {
     });
   }
 
-  /**
-   * On manager startup, start any server whose desired state is 'running' but
-   * whose container isn't currently running (e.g. after STOP_SERVERS_ON_SHUTDOWN,
-   * or a container that was removed). Best-effort per server; runs in the
-   * background so it never blocks the API coming up.
-   */
-  async resumeDesiredRunning(): Promise<void> {
-    const toResume: ServerRow[] = [];
-    for (const row of this.repo.list()) {
-      if (row.desired_state !== 'running') continue;
+  /** Ordinary servers can resume while interrupted restores are being reconciled. */
+  async reconcileStartupServers(resume: boolean): Promise<void> {
+    const pending = this.interruptedServers();
+    const servers = this.repo.list();
+    const recovery = this.scanHistory({ captureAutosaves: false });
+    await Promise.all([
+      this.reconcileServerStatuses(servers.filter(row => !pending.has(row.id)), resume),
+      recovery.then(() => {
+        if (pending.size && !this.historyStopping) {
+          return this.reconcileServerStatuses(this.repo.list().filter(row => pending.has(row.id)), resume);
+        }
+      }),
+    ]);
+  }
+
+  private async reconcileServerStatuses(servers: ServerRow[], resume: boolean): Promise<void> {
+    for (const row of servers) {
+      if (this.historyStopping) return;
+      if (this.lifecycleBusy.has(row.id)) continue;
       try {
-        if (!(await this.docker.status(row.id)).running) toResume.push(row);
-      } catch {
-        // Docker unreachable — skip; nothing we can do until it's back.
-        return;
-      }
-    }
-    if (toResume.length === 0) return;
-    startupLog.info(`resuming ${toResume.length} server(s) that were running`);
-    for (const row of toResume) {
-      try {
-        await this.start(row.id);
-        startupLog.info(`resumed ${row.subdomain} (${row.id})`);
+        const state = await this.docker.status(row.id);
+        if (this.historyStopping) return;
+        const current = this.repo.getById(row.id);
+        // Dashboard reads can refresh the cached status during inspection.
+        // Container identity and desired state track lifecycle changes.
+        if (!current || this.lifecycleBusy.has(row.id) || current.container_id !== row.container_id ||
+            current.desired_state !== row.desired_state) continue;
+        const status = containerStatusLabel(state);
+        if (current.status !== status) this.repo.setStatus(row.id, status);
+        if (resume && current.desired_state === 'running' && !state.running &&
+            !this.db.prepare('SELECT 1 FROM history_boot_intents WHERE server_id = ?').get(row.id)) {
+          await this.start(row.id);
+          startupLog.info(`resumed ${row.subdomain} (${row.id})`);
+        }
       } catch (err) {
-        startupLog.error(`failed to resume ${row.id}: ${(err as Error).message}`);
+        startupLog.warn(`startup reconcile skipped for ${row.id}: ${(err as Error).message}`);
       }
     }
   }
