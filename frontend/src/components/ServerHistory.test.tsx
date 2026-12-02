@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { ServerDetail } from './ServerDetail';
 import type { BackupInfo } from '../types';
@@ -96,6 +96,25 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('server history', () => {
+  test('going back to Saves dismisses an unconfirmed History restore', async () => {
+    let navigate!: ReturnType<typeof useNavigate>;
+    function ServerPage() {
+      navigate = useNavigate();
+      return <ServerDetail id="nauvis" onBack={vi.fn()} />;
+    }
+    render(<MemoryRouter initialEntries={['/servers/nauvis?tab=saves']}
+      future={{ v7_relativeSplatPath: true, v7_startTransition: true }}><ServerPage /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('link', { name: 'View run history' }));
+    const retained = await screen.findByRole('region', { name: 'Retained saves' });
+    fireEvent.click(within(retained).getByRole('button', { name: 'Restore #2' }));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+
+    act(() => navigate(-1));
+    await screen.findByRole('region', { name: 'Current Save' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(writes).toEqual([]);
+  });
+
   test('follows a restore event to its manual save in the library', async () => {
     const name = 'before-rail-rebuild';
     Object.assign(history.runs[0], { preRestoreSave: { name, available: true } });
