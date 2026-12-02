@@ -5,21 +5,21 @@ import type { Server, ServerStatus } from '../types';
 import { StatusBadge } from './StatusBadge';
 import { Console } from './Console';
 import { ContainerLogs } from './ContainerLogs';
-import { SavesPanel } from './SavesPanel';
-import { BackupsPanel } from './BackupsPanel';
+import { ServerHistoryPanel } from './ServerHistoryPanel';
 import { ModsPanel } from './ModsPanel';
 import { MapGenPanel } from './MapGenPanel';
 import { SettingsPanel } from './SettingsPanel';
 import { LifecycleControls } from './LifecycleControls';
 import { toastError } from '../ui';
 
-type Tab = 'overview' | 'console' | 'logs' | 'saves' | 'mapgen' | 'mods' | 'settings';
-const TABS: Tab[] = ['overview', 'console', 'logs', 'saves', 'mapgen', 'mods', 'settings'];
+type Tab = 'overview' | 'console' | 'logs' | 'saves' | 'history' | 'mapgen' | 'mods' | 'settings';
+const TABS: Tab[] = ['overview', 'console', 'logs', 'saves', 'history', 'mapgen', 'mods', 'settings'];
 const TAB_LABELS: Record<Tab, string> = {
   overview: 'Overview',
   console: 'Console',
   logs: 'Logs',
   saves: 'Saves',
+  history: 'History',
   mapgen: 'Map gen',
   mods: 'Mods',
   settings: 'Settings',
@@ -87,22 +87,19 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
         )}
       </div>
 
-      <div className="tabs">
+      <nav className="tabs server-tabs" aria-label="Server sections">
         {TABS.map((t) => (
-          <div key={t} className={`tab ${tab === t ? 'active' : ''}`} onClick={() => setTab(t)}>
+          <button key={t} className={`tab ${tab === t ? 'active' : ''}`} aria-current={tab === t ? 'page' : undefined} onClick={() => setTab(t)}>
             {TAB_LABELS[t]}
-          </div>
+          </button>
         ))}
-      </div>
+      </nav>
 
       {tab === 'overview' && <Overview server={server} status={status} />}
       {tab === 'console' && <Console id={id} running={running} />}
       {tab === 'logs' && <ContainerLogs id={id} running={running} />}
-      {tab === 'saves' && (
-        <>
-          <SavesPanel server={server} onChanged={load} />
-          <BackupsPanel server={server} onChanged={load} />
-        </>
+      {(tab === 'saves' || tab === 'history') && (
+        <ServerHistoryPanel key={id} server={server} view={tab} onChanged={load} />
       )}
       {tab === 'mapgen' && <MapGenPanel server={server} />}
       {tab === 'mods' && <ModsPanel server={server} />}

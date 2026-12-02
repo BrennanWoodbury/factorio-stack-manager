@@ -591,6 +591,50 @@ export function serversRouter(ctx: AppContext): Router {
     }),
   );
 
+  const historyId = z.number().int().positive().safe();
+  const historyRouteId = (value: string) => parse(historyId, Number(value));
+
+  r.get(
+    '/:id/history',
+    asyncHandler(async (req, res) => {
+      res.json(manager.history(req.params.id));
+    }),
+  );
+
+  r.get(
+    '/:id/history/:serial/download',
+    asyncHandler(async (req, res) => {
+      const serial = historyRouteId(req.params.serial);
+      res.download(manager.checkpointDownload(req.params.id, serial), `autosave-${serial}.zip`);
+    }),
+  );
+
+  r.post(
+    '/:id/history/:serial/restore',
+    asyncHandler(async (req, res) => {
+      const selection = parse(z.object({
+        retain: z.array(historyId),
+        expectedRunId: historyId,
+        expectedLatest: historyId.nullable(),
+        expectedKeep: z.number().int().nonnegative().safe().optional(),
+        expectedEndpointHolds: z.array(z.object({ serial: historyId, holds: z.array(historyId) })).optional(),
+      }), req.body);
+      res.json(await manager.restoreCheckpoint(req.params.id, historyRouteId(req.params.serial), selection));
+    }),
+  );
+
+  r.delete(
+    '/:id/history/:serial/holds/:runId',
+    asyncHandler(async (req, res) => {
+      const review = parse(z.object({
+        expectedHolds: z.array(historyId),
+        expectedLatest: historyId.nullable(),
+        expectedKeep: z.number().int().nonnegative().safe(),
+      }), req.body);
+      res.json(manager.releaseHistoryHold(req.params.id, historyRouteId(req.params.serial), historyRouteId(req.params.runId), review));
+    }),
+  );
+
   // ---- Saves ----
 
   r.get(
@@ -609,7 +653,7 @@ export function serversRouter(ctx: AppContext): Router {
       if (!req.file) throw new ValidationError('Expected a multipart file field named "file"');
       const rawName = (req.body?.name as string) || req.file.originalname;
       const name = sanitizeName(rawName);
-      serverFiles.writeSave(row.id, name, req.file.buffer);
+      manager.uploadSave(row.id, name, req.file.buffer);
       res.status(201).json({ saves: serverFiles.listSaves(row.id) });
     }),
   );
@@ -638,11 +682,7 @@ export function serversRouter(ctx: AppContext): Router {
   r.post(
     '/:id/saves/:name/select',
     asyncHandler(async (req, res) => {
-      const row = manager.get(req.params.id);
-      const name = sanitizeName(req.params.name);
-      if (!serverFiles.saveExists(row.id, name)) throw new ValidationError(`No such save "${name}"`);
-      // Selecting an existing save means: load it, don't generate a new one.
-      const updated = await manager.update(row.id, { saveName: name, generateNewSave: false });
+      const updated = await manager.selectSave(req.params.id, req.params.name);
       res.json({ server: dtoOf(updated) });
     }),
   );
@@ -661,7 +701,7 @@ export function serversRouter(ctx: AppContext): Router {
     asyncHandler(async (req, res) => {
       const row = manager.get(req.params.id);
       const name = sanitizeName(req.params.name);
-      serverFiles.deleteSave(row.id, name);
+      manager.deleteSave(row.id, name);
       res.status(204).end();
     }),
   );

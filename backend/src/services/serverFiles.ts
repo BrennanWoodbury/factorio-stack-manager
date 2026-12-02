@@ -630,7 +630,7 @@ export function deepMerge(
  * (new) or `<source>__<ts>` (legacy — treated as 'manual', so a pre-tag backup is
  * kept under manual retention rather than auto-pruned aggressively).
  */
-function parseBackupName(name: string): { source: string; kind: BackupKind } {
+export function parseBackupName(name: string): { source: string; kind: BackupKind } {
   const i = name.indexOf('__');
   const source = i >= 0 ? name.slice(0, i) : name;
   const rest = i >= 0 ? name.slice(i + 2) : '';

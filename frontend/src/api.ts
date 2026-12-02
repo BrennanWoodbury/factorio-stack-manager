@@ -2,6 +2,7 @@ import type {
   ApplyResult,
   BackupInfo,
   CatalogEntry,
+  CheckpointRestore,
   DependencyResolution,
   DnsReconcileResult,
   DnsSettings,
@@ -22,6 +23,7 @@ import type {
   SaveInfo,
   Server,
   ServerStatus,
+  ServerHistory,
   SystemStatus,
 } from './types';
 
@@ -125,6 +127,14 @@ export const api = {
   restart: (id: string) => req<{ ok: boolean }>('POST', `/servers/${id}/restart`),
   status: (id: string) => req<ServerStatus>('GET', `/servers/${id}/status`),
   logs: (id: string, tail = 200) => req<{ logs: string }>('GET', `/servers/${id}/logs?tail=${tail}`),
+
+  getHistory: (id: string) => req<ServerHistory>('GET', `/servers/${id}/history`),
+  downloadCheckpointUrl: (id: string, serial: number) => `/api/servers/${id}/history/${serial}/download`,
+  restoreCheckpoint: (id: string, serial: number, selection: CheckpointRestore) =>
+    req<ServerHistory>('POST', `/servers/${id}/history/${serial}/restore`, selection),
+  releaseHold: (id: string, serial: number, runId: number, reviewed: {
+    expectedHolds: number[]; expectedLatest: number | null; expectedKeep: number;
+  }) => req<ServerHistory>('DELETE', `/servers/${id}/history/${serial}/holds/${runId}`, reviewed),
 
   // saves
   listSaves: (id: string) =>

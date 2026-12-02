@@ -260,6 +260,13 @@ It applies the `unraid` label automatically so reports remain searchable in this
 - **Saves:** upload a `.zip`, list, create a new named save on demand (offline, via a one-shot
   container), pick which to load next, **restore** (load a save now — selects it and (re)starts),
   download, delete.
+- **History:** each server has a timeline of runs. The manager archives the numbered Factorio
+  autosave slots it observes and assigns each checkpoint a new serial. Restoring an older
+  checkpoint starts a run at that point. The next autosave continues the server-wide sequence.
+  The newest checkpoints stay available according to **Autosave slots**. During a restore you
+  can also retain specific checkpoints beyond that window. Under **History → Retained saves**,
+  each hold names the restore that created it. Releasing the last hold returns a checkpoint to
+  normal retention. Expired checkpoints remain visible in their original runs.
 - **Backups:** on-demand ("manual") snapshots (kept under the server's `backups/` dir) plus
   **scheduled automatic backups** per server (toggle + interval, default every 15 min). Manual and
   auto backups have **separate keep-newest-N retention** — one never evicts the other, and a manual
@@ -405,6 +412,12 @@ npm run dev
 > backend running on the host as *you* then gets `EACCES` on those paths. This only affects Option 2
 > — in the dev stack and in production the backend runs as root inside a container. Either use
 > Option 1, or `sudo chown -R $USER` the data dir between runs.
+
+To seed an isolated History preview, use a playable Factorio save ZIP and a new data directory.
+From `backend/`, run `node --import tsx scripts/seed-history.ts /path/to/world.zip /path/to/preview-data`.
+Start the manager with `DATA_DIR` pointing to that directory, `LISTEN_HOST=127.0.0.1` for a
+loopback-only preview, and open the server URL printed by
+the seed script. The fixture uses one world for all 17 checkpoints across four runs.
 
 Typecheck, test and build:
 

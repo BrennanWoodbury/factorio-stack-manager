@@ -25,6 +25,10 @@ export class DB {
     this.raw = new DatabaseSync(filename);
   }
 
+  get inTransaction(): boolean {
+    return this.txnDepth > 0;
+  }
+
   exec(sql: string): void {
     this.raw.exec(sql);
   }

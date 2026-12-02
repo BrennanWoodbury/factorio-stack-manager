@@ -127,6 +127,16 @@ async function main() {
       .catch((err) => startupLog.warn(`DNS reconciliation failed: ${(err as Error).message}`))
       .finally(() => ctx.ddns.start());
   } else ctx.ddns.start();
+  const captureHistory = async () => {
+    await ctx.manager.recoverHistoryBoots();
+    ctx.manager.captureHistory();
+  };
+  // Reconcile interrupted restores before resume. The first scheduled scan (or
+  // opening History) can import existing ZIPs once the web server is available.
+  await ctx.manager.recoverHistoryBoots();
+  const historyTimer = setInterval(() => {
+    void captureHistory().catch(err => serverLog.warn(`history capture failed: ${(err as Error).message}`));
+  }, 10_000);
   ctx.backups.start();
   ctx.draftPrune.start();
   ctx.updateCheck.start();
@@ -161,7 +171,7 @@ async function main() {
 
   app.use(errorHandler);
 
-  const server = app.listen(config.port, () => {
+  const server = app.listen({ port: config.port, host: config.listenHost }, () => {
     serverLog.info(`listening on :${config.port}`);
     serverLog.info(`DNS ${ctx.dns.enabled ? 'enabled' : 'disabled'}, ` +
       `game ports ${config.gamePortRange.join('-')}, rcon ${config.rconPortRange.join('-')}`);
@@ -180,6 +190,7 @@ async function main() {
     if (shuttingDown) return; // ignore repeated signals while stopping
     shuttingDown = true;
     shutdownLog.info('shutting down');
+    clearInterval(historyTimer);
     ctx.ddns.stop();
     ctx.backups.stop();
     ctx.updateCheck.stop();
@@ -192,6 +203,7 @@ async function main() {
         shutdownLog.warn(`stopping managed containers failed: ${(err as Error).message}`);
       }
     }
+    ctx.manager.captureHistory();
     await ctx.rcon.disconnectAll();
     server.close();
     ctx.db.close();

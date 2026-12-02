@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '../api';
 import type { SaveInfo, Server } from '../types';
 import { run, toastError } from '../ui';
@@ -9,7 +10,12 @@ function fmtSize(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-export function SavesPanel({ server, onChanged }: { server: Server; onChanged: () => void }) {
+export function SavesPanel({ server, onChanged, showRawSlots, retainedCount }: {
+  server: Server;
+  onChanged: () => void;
+  showRawSlots: boolean;
+  retainedCount?: number;
+}) {
   const [saves, setSaves] = useState<SaveInfo[]>([]);
   const [selected, setSelected] = useState(server.saveName);
   const [uploading, setUploading] = useState(false);
@@ -38,10 +44,16 @@ export function SavesPanel({ server, onChanged }: { server: Server; onChanged: (
     await load();
   };
 
+  const visible = saves.filter(save => showRawSlots || !/^_autosave\d+$/i.test(save.name));
   return (
     <div className="panel">
       <div className="spread" style={{ marginBottom: 12 }}>
-        <h2 style={{ margin: 0 }}>Saves</h2>
+        <div>
+          <h2 style={{ margin: 0 }}>Saves</h2>
+          <Link className="small" to="?tab=history">
+            {retainedCount == null ? 'View retained saves' : `View ${retainedCount} retained save${retainedCount === 1 ? '' : 's'}`}
+          </Link>
+        </div>
         <div className="row">
           <input
             ref={fileRef}
@@ -79,7 +91,7 @@ export function SavesPanel({ server, onChanged }: { server: Server; onChanged: (
         </div>
       )}
 
-      {saves.length > 0 && (
+      {visible.length > 0 && (
         <table>
           <thead>
             <tr>
@@ -90,7 +102,7 @@ export function SavesPanel({ server, onChanged }: { server: Server; onChanged: (
             </tr>
           </thead>
           <tbody>
-            {saves.map((s) => (
+            {visible.map((s) => (
               <tr key={s.name}>
                 <td className="mono">
                   {s.name}

@@ -32,6 +32,62 @@ CREATE TABLE IF NOT EXISTS servers (
   updated_at        TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- Checkpoint serials are monotonic within a server. Run ids also identify a
+-- restore's hold on a checkpoint, so several restores can retain the same copy.
+CREATE TABLE IF NOT EXISTS save_runs (
+  id              INTEGER PRIMARY KEY,
+  server_id       TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+  started_at      TEXT NOT NULL,
+  source          TEXT NOT NULL,
+  source_serial   INTEGER,
+  previous_serial INTEGER,
+  UNIQUE (server_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS save_checkpoints (
+  server_id  TEXT NOT NULL,
+  serial     INTEGER NOT NULL,
+  run_id     INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  slot       TEXT NOT NULL,
+  revision   TEXT NOT NULL,
+  available  INTEGER NOT NULL DEFAULT 1,
+  PRIMARY KEY (server_id, serial),
+  FOREIGN KEY (server_id, run_id) REFERENCES save_runs(server_id, id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_checkpoint_slot ON save_checkpoints(server_id, slot, serial);
+CREATE INDEX IF NOT EXISTS idx_checkpoint_run ON save_checkpoints(server_id, run_id, serial);
+CREATE INDEX IF NOT EXISTS idx_checkpoint_available ON save_checkpoints(server_id, serial) WHERE available = 1;
+
+CREATE TABLE IF NOT EXISTS save_holds (
+  server_id TEXT NOT NULL,
+  serial    INTEGER NOT NULL,
+  run_id    INTEGER NOT NULL,
+  PRIMARY KEY (server_id, serial, run_id),
+  FOREIGN KEY (server_id, serial) REFERENCES save_checkpoints(server_id, serial) ON DELETE CASCADE,
+  FOREIGN KEY (server_id, run_id) REFERENCES save_runs(server_id, id) ON DELETE CASCADE
+);
+
+-- A restore can outlive the manager process while Docker boots Factorio.
+CREATE TABLE IF NOT EXISTS history_boot_intents (
+  server_id     TEXT PRIMARY KEY REFERENCES servers(id) ON DELETE CASCADE,
+  container_id  TEXT NOT NULL,
+  target_json   TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS pending_history_restores (
+  server_id     TEXT PRIMARY KEY REFERENCES servers(id) ON DELETE CASCADE,
+  save_name     TEXT NOT NULL,
+  source        TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS history_working_saves (
+  server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+  save_name TEXT NOT NULL,
+  PRIMARY KEY (server_id, save_name)
+);
+
 CREATE TABLE IF NOT EXISTS port_allocations (
   kind         TEXT NOT NULL CHECK (kind IN ('game','rcon')),
   port         INTEGER NOT NULL,

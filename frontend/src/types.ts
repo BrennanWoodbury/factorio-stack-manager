@@ -158,6 +158,37 @@ export interface FactorioImageInfo {
   modeIssues?: Record<string, string>;
 }
 
+export interface HistoryRun {
+  id: number;
+  startedAt: string;
+  source: string;
+  sourceSerial: number | null;
+  previousSerial: number | null;
+}
+
+export interface Checkpoint {
+  serial: number;
+  runId: number;
+  createdAt: string;
+  available: boolean;
+  holds: number[];
+}
+
+export interface CheckpointRestore {
+  retain: number[];
+  expectedRunId: number;
+  expectedLatest: number | null;
+  expectedKeep: number;
+  expectedEndpointHolds: { serial: number; holds: number[] }[];
+}
+
+export interface ServerHistory {
+  keep: number;
+  pendingSource?: string | null;
+  runs: HistoryRun[];
+  checkpoints: Checkpoint[];
+}
+
 export interface SaveInfo {
   name: string;
   sizeBytes: number;
