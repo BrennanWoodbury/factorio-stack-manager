@@ -149,6 +149,28 @@ export interface ServerStatus {
  * `known: false` means it hasn't been pulled yet — the UI must not draw
  * conclusions from that; start/Test & Create do the authoritative check.
  */
+export interface ImageUpdateCheck {
+  image: string;
+  currentId: string | null;
+  targetId: string;
+  currentVersion?: string;
+  targetVersion?: string;
+  available: boolean;
+  running: boolean;
+}
+
+export interface ImageUpdateSettings {
+  enabled: boolean;
+  time: string;
+  timeZone: string;
+  players: 'wait' | 'warn' | 'skip';
+}
+
+export interface ImageUpdateSchedule extends ImageUpdateSettings {
+  nextCheck: string | null;
+  lastResult: string | null;
+}
+
 export interface FactorioImageInfo {
   known: boolean;
   image: string;

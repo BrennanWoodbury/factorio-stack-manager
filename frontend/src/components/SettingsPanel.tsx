@@ -5,6 +5,7 @@ import { run, toast } from '../ui';
 import { AdvancedSettings } from './AdvancedSettings';
 import { WhitelistPanel } from './WhitelistPanel';
 import { FactorioTagSelect } from './FactorioTagSelect';
+import { ImageUpdateSchedulePanel } from './ImageUpdateSchedulePanel';
 import { DnsNamePreview } from './DnsNamePreview';
 import { OverridableField } from './OverridableField';
 
@@ -164,6 +165,8 @@ export function SettingsPanel({
           </span>
         </div>
       </div>
+
+      <ImageUpdateSchedulePanel key={server.id} id={server.id} />
 
       <AdvancedSettings serverId={server.id} focusAutosaves={section === 'autosaves'} />
 

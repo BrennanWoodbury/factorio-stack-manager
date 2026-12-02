@@ -385,6 +385,43 @@ export function serversRouter(ctx: AppContext): Router {
   // ---- Lifecycle ----
 
   r.post(
+    '/:id/image-update/check',
+    asyncHandler(async (req, res) => {
+      res.json(await manager.checkImageUpdate(req.params.id));
+    }),
+  );
+
+  r.post(
+    '/:id/image-update/apply',
+    asyncHandler(async (req, res) => {
+      const { targetId } = parse(z.object({ targetId: z.string().regex(/^sha256:[0-9a-f]{64}$/) }), req.body);
+      await manager.applyImageUpdate(req.params.id, targetId);
+      res.json({ ok: true });
+    }),
+  );
+
+  r.get(
+    '/:id/image-update/schedule',
+    asyncHandler(async (req, res) => {
+      res.json(ctx.serverUpdates.get(req.params.id));
+    }),
+  );
+
+  r.put(
+    '/:id/image-update/schedule',
+    asyncHandler(async (req, res) => {
+      const schedule = parse(z.object({
+        enabled: z.boolean(),
+        time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+        timeZone: z.string().min(1).max(100),
+        players: z.enum(['wait', 'warn', 'skip']),
+      }), req.body);
+      res.json(ctx.serverUpdates.configure(req.params.id, schedule));
+    }),
+  );
+
+
+  r.post(
     '/:id/start',
     asyncHandler(async (req, res) => {
       await manager.start(req.params.id);

@@ -253,6 +253,27 @@ const MIGRATIONS: Migration[] = [
       ALTER TABLE save_runs ADD COLUMN pre_restore_save_revision TEXT;
     `),
   },
+  {
+    version: 18,
+    backwardCompatible: true,
+    up: (db) => db.exec(`
+      -- A row is created only when an operator configures a server. A pending image
+      -- is immutable, so waiting for players never silently picks up a different tag.
+      CREATE TABLE IF NOT EXISTS server_update_schedules (
+        server_id       TEXT PRIMARY KEY REFERENCES servers(id) ON DELETE CASCADE,
+        enabled         INTEGER NOT NULL,
+        time            TEXT NOT NULL,
+        time_zone       TEXT NOT NULL,
+        players         TEXT NOT NULL CHECK (players IN ('wait','warn','skip')),
+        next_check      INTEGER,
+        phase           TEXT NOT NULL DEFAULT 'daily' CHECK (phase IN ('daily','wait','warn-one','warn-apply')),
+        target_id       TEXT,
+        image_ref       TEXT,
+        wait_notified   INTEGER NOT NULL DEFAULT 0,
+        last_result     TEXT
+      );
+    `),
+  },
 ];
 
 /** Highest migration this build knows how to apply. */

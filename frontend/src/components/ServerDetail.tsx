@@ -72,7 +72,7 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
               game port {server.gamePort} · rcon 127.0.0.1:{server.rconPort} (loopback)
             </div>
           </div>
-          <LifecycleControls id={id} running={running} onChanged={load} />
+          <LifecycleControls key={id} id={id} running={running} onChanged={load} />
         </div>
         {running && status?.players && (
           <div className="small muted" style={{ marginTop: 10 }}>
