@@ -36,7 +36,10 @@ export const SERVER_ID_LABEL = 'factorio-stack-manager.server-id';
 export const LEGACY_MANAGED_LABEL = 'factorio-manager.managed';
 export const LEGACY_SERVER_ID_LABEL = 'factorio-manager.server-id';
 
+const IMAGE_UPDATE_LABEL = 'factorio-stack-manager.image-update';
+
 export interface ContainerStatus {
+  imageUpdateId?: string;
   containerId?: string;
   imageId?: string;
   saveName?: string;
@@ -411,7 +414,7 @@ export class DockerService {
    * the path as the *Docker daemon* sees it (the host path), not the manager's
    * in-container view. Returns the container id.
    */
-  async createContainer(server: ServerRow, hostDataDir: string, pinnedImageId?: string): Promise<string> {
+  async createContainer(server: ServerRow, hostDataDir: string, pinnedImageId?: string, imageUpdateId?: string): Promise<string> {
     const gamePort = String(server.game_port);
     const rconPort = String(server.rcon_port);
     const image = pinnedImageId ?? this.imageFor(server);
@@ -428,6 +431,7 @@ export class DockerService {
         Labels: {
           [MANAGED_LABEL]: 'true',
           [SERVER_ID_LABEL]: server.id,
+          ...(imageUpdateId && { [IMAGE_UPDATE_LABEL]: imageUpdateId }),
         },
         HostConfig: {
           Binds: [`${hostDataDir}:/factorio`],
@@ -690,8 +694,8 @@ export class DockerService {
     return stripDockerLogHeader(buf);
   }
 
-  async start(serverId: string): Promise<void> {
-    await this.withContainer(serverId, (c) => c.start());
+  async start(serverId: string, containerId?: string): Promise<void> {
+    await this.withContainer(serverId, (c) => c.start(), containerId);
   }
 
   async stop(serverId: string): Promise<void> {
@@ -746,6 +750,7 @@ export class DockerService {
         exists: true,
         containerId: info.Id,
         imageId: info.Image,
+        imageUpdateId: info.Config?.Labels?.[IMAGE_UPDATE_LABEL],
         saveName: info.Config?.Env?.find(value => value.startsWith('SAVE_NAME='))?.slice(10),
         running,
         factorioVersion,
@@ -793,9 +798,9 @@ export class DockerService {
     }
   }
 
-  private async withContainer(serverId: string, fn: (c: Docker.Container) => Promise<unknown>) {
+  private async withContainer(serverId: string, fn: (c: Docker.Container) => Promise<unknown>, containerId?: string) {
     try {
-      const c = this.docker.getContainer(this.containerName(serverId));
+      const c = this.docker.getContainer(containerId ?? this.containerName(serverId));
       await fn(c);
     } catch (err) {
       if (err instanceof DockerError) throw err;

@@ -872,12 +872,20 @@ const newImage = 'sha256:' + '2'.repeat(64);
 
 function imageUpdateHarness({ exists = true, initiallyRunning = true, finalSave = true, failCreation = false,
   loadedWorld = '', shutdownWorld = 'my-world', bootLogError = false, exitCode = 0, goodbye = true,
-  stopServersOnShutdown = false, onCreate = () => {}, onStart = async () => {} } = {}) {
+  stopServersOnShutdown = false, onCreate = () => {}, onStart = async () => {}, interruptAt = '', requireScopedLogs = false } = {}) {
   let running = initiallyRunning;
   let containerId = exists ? 'original-container' : undefined;
   let imageId = exists ? oldImage : undefined;
   let bootSave = 'my-world';
   let localId = newImage;
+  let updateLabel: string | undefined;
+  let created = false;
+  const interrupt = (boundary: string) => {
+    if (interruptAt === boundary) {
+      interruptAt = '';
+      throw new Error('interrupted ' + boundary);
+    }
+  };
   const operations: string[] = [];
   const { rcon } = liveWorld();
   const finalZip = new AdmZip();
@@ -892,14 +900,22 @@ function imageUpdateHarness({ exists = true, initiallyRunning = true, finalSave 
     }),
     status: async (id: string) => {
       serverId = id;
-      return { exists: !!containerId, running, containerId, imageId, saveName: 'my-world',
-        state: running ? 'running' : 'exited', exitCode, restartCount: 0 };
+      return { exists: !!containerId, running, containerId, imageId, imageUpdateId: updateLabel, saveName: bootSave,
+        state: running ? 'running' : created ? 'created' : 'exited', exitCode, restartCount: 0 };
     },
     stopForImageUpdate: async (container: string) => {
       assert.equal(container, containerId);
+      interrupt('before stop');
       operations.push(container === 'original-container' ? 'stop' : 'stop replacement');
       running = false;
       if (container === 'original-container' && finalSave) serverFiles.writeSave(serverId, 'my-world', final);
+      interrupt('after stop');
+    },
+    stop: async () => {
+      if (!containerId) throw new Error('No such container');
+      interrupt('operator stop');
+      operations.push('operator stop');
+      running = false;
     },
     removeStopped: async (container: string) => {
       assert.equal(container, containerId);
@@ -908,20 +924,24 @@ function imageUpdateHarness({ exists = true, initiallyRunning = true, finalSave 
       containerId = undefined;
       imageId = undefined;
     },
-    createContainer: async (row: { save_name: string; generate_new_save: number }, _dir: string, pinned: string) => {
+    createContainer: async (row: { save_name: string; generate_new_save: number }, _dir: string, pinned?: string, label?: string) => {
       operations.push('create');
       onCreate();
       if (failCreation) { failCreation = false; throw new Error('disk full'); }
-      assert.equal(pinned, newImage);
+      if (pinned !== undefined) assert.equal(pinned, newImage);
       assert.equal(row.generate_new_save, 0);
       bootSave = row.save_name;
-      imageId = pinned;
-      containerId = 'new-container';
+      imageId = pinned ?? localId;
+      updateLabel = label;
+      created = true;
+      containerId = pinned ? 'new-container' : 'restored-container';
+      interrupt('after create');
       return containerId;
     },
-    start: async () => { operations.push('start'); await onStart(); running = true; },
+    start: async () => { operations.push('start'); await onStart(); running = true; created = false; },
     stopAllManaged: async () => { operations.push('sweep'); running = false; return 0; },
-    logs: async () => {
+    logs: async (_id: string, _tail: number, boot?: { containerId?: string }) => {
+      if (requireScopedLogs) assert.equal(boot?.containerId, containerId);
       if (!running && containerId === 'original-container') {
         return '  33.816 Quitting: signal.\n  33.816 Info MainLoop.cpp:447: Saving map as /factorio/saves/' + shutdownWorld + '.zip' + (goodbye ? '\n  34.095 Goodbye' : '');
       }
@@ -1087,7 +1107,7 @@ test('a shutdown during replacement creation keeps the boot intent for the next 
     if (stopServersOnShutdown) {
       await assert.rejects(apply, /shutting down/i);
       assert.equal(operations.includes('start'), false);
-      const intent = db.prepare('SELECT target_json FROM history_boot_intents WHERE server_id = ?').get(id);
+      const intent = db.prepare('SELECT target_json FROM pending_image_updates WHERE server_id = ?').get(id);
       assert.ok(JSON.parse(intent.target_json).resumeAfterShutdown);
     } else {
       await apply;
@@ -1112,7 +1132,7 @@ test('shutdown sweeps again after an already-issued image replacement start comp
   await assert.rejects(apply, /shutting down/i);
   await shutdown;
   assert.equal(operations.filter(op => op === 'sweep').length, 2);
-  const intent = db.prepare('SELECT target_json FROM history_boot_intents WHERE server_id = ?').get(id);
+  const intent = db.prepare('SELECT target_json FROM pending_image_updates WHERE server_id = ?').get(id);
   assert.ok(JSON.parse(intent.target_json).resumeAfterShutdown);
 });
 
@@ -1125,12 +1145,12 @@ test('a resumed image boot waits for hosting in the new boot before completing i
       state: running ? 'running' : 'exited', exitCode: 0, restartCount: 0 }),
     start: async () => { running = true; },
     logs: async (_id: string, _tail: number, boot?: { startedAt: string }) => {
-      if (!hosting && boot?.startedAt === startedAt) return 'Loading mods';
+      if (running && !hosting && boot?.startedAt === startedAt) return 'Loading mods';
       return '   0.917 Loading map /factorio/saves/my-world.zip: 123 bytes.\nHosting game at IP ADDR';
     },
   });
   const id = await activeServer(repo, manager);
-  db.prepare('INSERT INTO history_boot_intents VALUES (?, ?, ?)').run(id, 'replacement', JSON.stringify({
+  db.prepare("INSERT INTO pending_image_updates (server_id, phase, container_id, target_json) VALUES (?, 'booting', ?, ?)").run(id, 'replacement', JSON.stringify({
     saveName: 'my-world', source: 'Image update', sourceSerial: null, continueRun: true,
     imageId: newImage, resumeAfterShutdown: true,
   }));
@@ -1142,4 +1162,136 @@ test('a resumed image boot waits for hosting in the new boot before completing i
   await manager.scanHistory({ captureAutosaves: false });
   assert.doesNotThrow(() => manager.history(id));
   assert.equal(manager.get(id).desired_state, 'running');
+});
+
+for (const boundary of ['after stop', 'after create']) {
+  test(`recovery completes the verified image handoff interrupted ${boundary} exactly once`, async () => {
+    const { db, repo, manager, operations, final } = imageUpdateHarness({ interruptAt: boundary });
+    const id = await activeServer(repo, manager);
+    repo.setDesiredState(id, 'running');
+    await assert.rejects(() => manager.applyImageUpdate(id, newImage), /interrupted/);
+    assert.equal(manager.get(id).desired_state, 'stopped');
+    assert.equal(db.prepare('SELECT 1 FROM history_boot_intents').get(), undefined);
+    await manager.reconcileStartupServers(true);
+    await manager.scanHistory();
+    const row = manager.get(id);
+    assert.equal(row.desired_state, 'running');
+    assert.deepEqual(serverFiles.readSave(id, row.save_name), final);
+    assert.equal(row.container_id, 'new-container');
+    assert.equal(db.prepare('SELECT 1 FROM pending_image_updates').get(), undefined);
+    await manager.scanHistory();
+    assert.deepEqual(operations, ['stop', 'remove', 'create', 'start']);
+  });
+}
+
+test('a lost stop request cannot stop a subsequently populated server on recovery and permits an explicit restore', async () => {
+  const { db, repo, manager, operations } = imageUpdateHarness({ interruptAt: 'before stop' });
+  const id = await activeServer(repo, manager);
+  repo.setDesiredState(id, 'running');
+  await assert.rejects(() => manager.applyImageUpdate(id, newImage, async () => {}), /interrupted/);
+  await manager.reconcileStartupServers(true);
+  assert.deepEqual(operations, []);
+  assert.equal(manager.get(id).desired_state, 'stopped');
+  assert.ok(db.prepare('SELECT 1 FROM pending_image_updates WHERE server_id = ?').get(id));
+  await assert.rejects(() => manager.restoreFromSave(id, 'missing'), /missing/);
+  assert.ok(db.prepare('SELECT 1 FROM pending_image_updates WHERE server_id = ?').get(id));
+  serverFiles.writeSave(id, 'chosen', Buffer.from('different save'));
+  await manager.restoreFromSave(id, 'chosen');
+  assert.equal(manager.get(id).save_name, 'chosen');
+  assert.equal(manager.get(id).container_id, 'restored-container');
+  assert.equal(manager.get(id).desired_state, 'running');
+  assert.equal(db.prepare('SELECT 1 FROM pending_image_updates').get(), undefined);
+  assert.equal(manager.listSaves(id).saves.filter(s => s.name.startsWith('image-update-recovery-')).length, 1);
+});
+
+test('image verification reads the specific replacement boot log', async () => {
+  const { repo, manager } = imageUpdateHarness({ requireScopedLogs: true });
+  const id = await activeServer(repo, manager);
+  await manager.applyImageUpdate(id, newImage);
+  assert.equal(manager.get(id).desired_state, 'running');
+});
+
+for (const boundary of ['after stop', 'after create']) {
+  test(`an upload on v17 following interruption ${boundary} cannot stand in for the verified world`, async () => {
+    const { db, repo, manager, operations } = imageUpdateHarness({ interruptAt: boundary });
+    const id = await activeServer(repo, manager);
+    await assert.rejects(() => manager.applyImageUpdate(id, newImage), /interrupted/);
+    const selected = manager.get(id).save_name;
+    const uploaded = new AdmZip();
+    uploaded.addFile('other/level.dat0', Buffer.from('operator upload'));
+    const bytes = uploaded.toBuffer();
+    // On v17 uploadSave writes the file, then records this revision's origin.
+    serverFiles.writeSave(id, selected, bytes);
+    const { recordSaveOrigin } = await import('../src/services/saveOrigins.js');
+    recordSaveOrigin(db, id, selected, 'uploaded');
+    await manager.reconcileStartupServers(true);
+    await manager.scanHistory();
+    assert.equal(manager.get(id).desired_state, 'stopped');
+    assert.deepEqual(serverFiles.readSave(id, selected), bytes);
+    assert.ok(!operations.includes('start'));
+    assert.equal(db.prepare('SELECT 1 FROM pending_image_updates').get(), undefined);
+  });
+}
+
+test('a shutdown marker cannot restart an exited replacement whose last boot hosted a different world', async () => {
+  const { repo, manager, db, events } = harness('  3.2 Loading map /factorio/saves/different.zip: 123 bytes\nHosting game', false, {
+    status: async () => ({ containerId: 'replacement', imageId: newImage, saveName: 'my-world',
+      state: 'exited', running: false, exitCode: 0, restartCount: 0 }),
+  });
+  const id = await activeServer(repo, manager);
+  db.prepare("INSERT INTO pending_image_updates (server_id, phase, container_id, target_json) VALUES (?, 'booting', ?, ?)").run(
+    id, 'replacement', JSON.stringify({ saveName: 'my-world', imageId: newImage, resumeAfterShutdown: true }),
+  );
+  await manager.reconcileStartupServers(true);
+  assert.deepEqual(events, []);
+  assert.equal(manager.get(id).desired_state, 'stopped');
+  assert.equal(db.prepare('SELECT 1 FROM pending_image_updates').get(), undefined);
+});
+
+test('Stop cancels a pending update while no Docker container exists', async () => {
+  const { db, repo, manager, operations } = imageUpdateHarness({ failCreation: true });
+  const id = await activeServer(repo, manager);
+  await assert.rejects(() => manager.applyImageUpdate(id, newImage), /disk full/);
+  const selected = manager.get(id).save_name;
+  await manager.stop(id);
+  await manager.reconcileStartupServers(true);
+  assert.equal(manager.get(id).save_name, selected);
+  assert.equal(manager.get(id).desired_state, 'stopped');
+  assert.equal(db.prepare('SELECT 1 FROM pending_image_updates').get(), undefined);
+  assert.deepEqual(operations, ['stop', 'remove', 'create']);
+});
+
+test('a lost Docker response during explicit Stop cannot revive a canceled image update', async () => {
+  const { db, repo, manager, operations } = imageUpdateHarness({ bootLogError: true, interruptAt: 'operator stop' });
+  const id = await activeServer(repo, manager);
+  await assert.rejects(() => manager.applyImageUpdate(id, newImage), /lost Docker response/);
+  await assert.rejects(() => manager.stop(id), /interrupted operator stop/);
+  await manager.reconcileStartupServers(true);
+  assert.equal(manager.get(id).desired_state, 'stopped');
+  assert.equal(db.prepare('SELECT 1 FROM pending_image_updates').get(), undefined);
+  assert.deepEqual(operations, ['stop', 'remove', 'create', 'start']);
+});
+
+test('a late boot-log response cannot revive an image update already canceled', async () => {
+  const requested = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const { db, repo, manager } = harness(undefined, true, {
+    status: async () => ({ exists: true, containerId: 'replacement', imageId: newImage, running: true }),
+    logs: async () => {
+      requested.resolve();
+      await release.promise;
+      return '   0.9 Loading map /factorio/saves/my-world.zip: 123 bytes\nHosting game';
+    },
+  });
+  const id = await activeServer(repo, manager);
+  db.prepare("INSERT INTO pending_image_updates (server_id, phase, container_id, target_json) VALUES (?, 'booting', ?, ?)").run(
+    id, 'replacement', JSON.stringify({ saveName: 'my-world', imageId: newImage, continueRun: true }),
+  );
+  const scan = manager.scanHistory({ captureAutosaves: false });
+  await requested.promise;
+  db.prepare('DELETE FROM pending_image_updates WHERE server_id = ?').run(id);
+  release.resolve();
+  await scan;
+  assert.equal(manager.get(id).desired_state, 'stopped');
+  assert.equal(db.prepare('SELECT 1 FROM kv WHERE key = ?').get('active-save:' + id), undefined);
 });

@@ -414,7 +414,7 @@ export function serversRouter(ctx: AppContext): Router {
         enabled: z.boolean(),
         time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
         timeZone: z.string().min(1).max(100),
-        players: z.enum(['wait', 'warn', 'skip']),
+        players: z.enum(['wait', 'skip']),
       }), req.body);
       res.json(ctx.serverUpdates.configure(req.params.id, schedule));
     }),

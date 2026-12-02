@@ -357,7 +357,6 @@ It applies the `unraid` label automatically so reports remain searchable in this
   the scheduled check while offline, it checks at the next scheduled time.
   - **Wait until empty** sends one in-game notice and checks every five minutes until everyone
     leaves, even beyond the scheduled hour. FSM confirms the server is empty before stopping.
-  - **Warn and restart** gives connected players five-minute and one-minute warnings.
   - **Skip until tomorrow** leaves an occupied server running until the next scheduled check.
 - **Mods:** search the Factorio Mod Portal by keyword and add mods with one click; upload a mod
   `.zip` manually; enable/disable; update all to latest; delete all; export a shareable manifest.

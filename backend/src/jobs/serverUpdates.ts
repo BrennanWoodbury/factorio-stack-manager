@@ -10,7 +10,7 @@ export interface ServerUpdateConfig {
   enabled: boolean;
   time: string;
   timeZone: string;
-  players: 'wait' | 'warn' | 'skip';
+  players: 'wait' | 'skip';
 }
 
 export interface ServerUpdateSchedule extends ServerUpdateConfig {
@@ -39,7 +39,7 @@ interface Row {
   time_zone: string;
   players: ServerUpdateConfig['players'];
   next_check: number | null;
-  phase: 'daily' | 'wait' | 'warn-one' | 'warn-apply';
+  phase: 'daily' | 'wait';
   target_id: string | null;
   image_ref: string | null;
   wait_notified: number;
@@ -49,7 +49,7 @@ interface Row {
 function validate(config: ServerUpdateConfig): void {
   if (!config || typeof config.enabled !== 'boolean' || typeof config.time !== 'string' ||
       !/^([01]\d|2[0-3]):[0-5]\d$/.test(config.time) ||
-      !['wait', 'warn', 'skip'].includes(config.players)) {
+      !['wait', 'skip'].includes(config.players)) {
     throw new ValidationError('Supply an enabled flag, a 24-hour time (HH:mm), and a player policy.');
   }
   try {
@@ -197,9 +197,8 @@ export class ServerUpdateJob {
           return;
         }
         running = status.running;
-      } catch (err) {
+      } catch {
         signal.throwIfAborted();
-        if (row.phase !== 'wait') throw err;
         this.save(row, 'wait', Date.now() + WAIT, 'Server status unavailable. Checking again in 5 minutes.',
           target, !!row.wait_notified);
         return;
@@ -208,18 +207,9 @@ export class ServerUpdateJob {
     }
     if (!target) throw new Error('Missing update image ID');
 
-    const onTime = () => Date.now() - row.next_check! < MINUTE;
-    if (running && row.phase === 'warn-one' && onTime()) {
-      await this.presence.announce(id, 'Server update: restarting in 1 minute.');
-      signal.throwIfAborted();
-      this.save(row, 'warn-apply', Date.now() + MINUTE, 'Restart announced for 1 minute from now.', target);
-      return;
-    }
-    // A stale final warning after extended downtime no longer gives a meaningful
-    // restart time. Send a fresh countdown if players are still connected.
     const requireSafeStop = async (isRunning: boolean) => {
       requireSelectedImage();
-      if (!isRunning || (row.phase === 'warn-apply' && onTime())) return;
+      if (!isRunning) return;
       const count = await this.playerCount(id);
       requireSelectedImage();
       if (count === 0) return;
@@ -255,12 +245,6 @@ export class ServerUpdateJob {
     const reason = count === null ? 'Player count unavailable.' : 'Players are connected.';
     if (row.players === 'skip') {
       this.finish(row, `${reason} Skipped this update window.`);
-      return;
-    }
-    if (row.players === 'warn') {
-      await this.presence.announce(id, 'Server update: restarting in 5 minutes.');
-      signal.throwIfAborted();
-      this.save(row, 'warn-one', Date.now() + 4 * MINUTE, 'Restart announced for 5 minutes from now.', target);
       return;
     }
     const shouldNotify = !row.wait_notified && count !== null;

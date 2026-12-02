@@ -2,7 +2,7 @@ import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import { SCHEMA_SQL } from './schema.js';
-import { runMigrations } from './migrations.js';
+import { adoptLegacyImageUpdates, runMigrations, schemaVersion } from './migrations.js';
 import { getLogger } from '../lib/logger.js';
 
 const log = getLogger('db');
@@ -112,9 +112,11 @@ export function openDb(filename: string): DB {
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
   db.exec(SCHEMA_SQL);
+  const previousVersion = schemaVersion(db);
   runMigrations(db, {
     onBeforeMigrate: isNew ? undefined : (from) => snapshotBeforeMigrate(db, filename, from),
   });
+  if (previousVersion >= 19) adoptLegacyImageUpdates(db);
   cancelLegacyQueuedRestores(db);
   return db;
 }

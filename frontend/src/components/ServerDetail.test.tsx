@@ -111,7 +111,7 @@ test('saves the daily check time, time zone and online-player policy independent
     enabled: false, time: '04:00', timeZone: 'UTC', players: 'wait', nextCheck: null, lastResult: null,
   });
   apiMocks.setImageUpdateSchedule.mockResolvedValue({
-    enabled: true, time: '06:45', timeZone: 'America/Los_Angeles', players: 'warn',
+    enabled: true, time: '06:45', timeZone: 'America/Los_Angeles', players: 'skip',
     nextCheck: '2026-12-01T14:45:00Z', lastResult: 'Image already current',
   });
   render(<SettingsPanel server={server('container')} onChanged={vi.fn()} onDeleted={vi.fn()} />);
@@ -121,8 +121,9 @@ test('saves the daily check time, time zone and online-player policy independent
   fireEvent.click(enabled);
   const policy = screen.getByRole('combobox', { name: 'When players are online' });
   expect((policy as HTMLSelectElement).value).toBe('wait');
+  expect(within(policy).getAllByRole('option')).toHaveLength(2);
   expect(within(policy).getByRole('option', { name: /skip until tomorrow/i })).toBeTruthy();
-  fireEvent.change(policy, { target: { value: 'warn' } });
+  fireEvent.change(policy, { target: { value: 'skip' } });
   fireEvent.change(screen.getByLabelText('Daily check time'), { target: { value: '06:45' } });
   fireEvent.change(screen.getByLabelText('Time zone'), { target: { value: 'America/Los_Angeles' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save update schedule' }));
@@ -130,7 +131,7 @@ test('saves the daily check time, time zone and online-player policy independent
   expect(await screen.findByText(/Image already current/)).toBeTruthy();
   expect(screen.getByText(/6:45/)).toBeTruthy();
   expect(apiMocks.setImageUpdateSchedule).toHaveBeenCalledWith('server-1', {
-    enabled: true, time: '06:45', timeZone: 'America/Los_Angeles', players: 'warn',
+    enabled: true, time: '06:45', timeZone: 'America/Los_Angeles', players: 'skip',
   });
 });
 

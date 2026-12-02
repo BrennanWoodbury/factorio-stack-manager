@@ -163,7 +163,7 @@ export interface ImageUpdateSettings {
   enabled: boolean;
   time: string;
   timeZone: string;
-  players: 'wait' | 'warn' | 'skip';
+  players: 'wait' | 'skip';
 }
 
 export interface ImageUpdateSchedule extends ImageUpdateSettings {

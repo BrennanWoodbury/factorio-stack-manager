@@ -94,7 +94,6 @@ export function ImageUpdateSchedulePanel({ id }: { id: string }) {
           <select id={fieldId + '-players'} value={draft.players}
             onChange={e => setEdits({ ...draft, players: e.target.value as ImageUpdateSettings['players'] })}>
             <option value="wait">Wait for the server to empty</option>
-            <option value="warn">Warn players 5 minutes and 1 minute before restarting</option>
             <option value="skip">Skip until tomorrow</option>
           </select>
         </>}

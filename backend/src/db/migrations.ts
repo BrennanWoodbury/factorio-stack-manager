@@ -33,6 +33,31 @@ interface Migration {
 /** kv key holding the oldest schema version still able to open this database. */
 const FLOOR_KEY = 'schema_min_compatible';
 
+/** v18 can write these legacy rows again if an operator rolls back and later upgrades. */
+export function adoptLegacyImageUpdates(db: DB): void {
+  db.transaction(() => db.exec(`
+    -- A restore or image update issued by the older manager supersedes our
+    -- unfinished operation. The older manager cannot write our pending table.
+    DELETE FROM pending_image_updates WHERE server_id IN (SELECT server_id FROM history_boot_intents);
+    INSERT INTO pending_image_updates (server_id, phase, container_id, target_json)
+      SELECT server_id, 'booting', container_id, target_json FROM history_boot_intents
+      WHERE json_valid(target_json) AND json_type(target_json, '$.imageId') = 'text';
+    -- Older managers infer the active world from the selected save if this key is absent.
+    -- A v18 replacement may have selected its shutdown copy without ever hosting it.
+    INSERT OR IGNORE INTO kv (key, value)
+      SELECT 'active-save:' || server_id, '' FROM history_boot_intents
+      WHERE server_id IN (SELECT server_id FROM pending_image_updates);
+    DELETE FROM history_boot_intents WHERE server_id IN (SELECT server_id FROM pending_image_updates);
+
+    UPDATE server_update_schedules SET players = 'wait',
+      phase = CASE WHEN phase = 'daily' THEN 'daily' ELSE 'wait' END,
+      next_check = CASE WHEN phase = 'daily' THEN next_check ELSE unixepoch() * 1000 END,
+      wait_notified = 0,
+      last_result = CASE WHEN phase = 'daily' THEN last_result ELSE 'Countdown canceled. Waiting for an empty server.' END
+      WHERE players = 'warn';
+  `))();
+}
+
 const MIGRATIONS: Migration[] = [
   {
     version: 1,
@@ -273,6 +298,32 @@ const MIGRATIONS: Migration[] = [
         last_result     TEXT
       );
     `),
+  },
+  {
+    version: 19,
+    backwardCompatible: true,
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE pending_image_updates (
+          server_id     TEXT PRIMARY KEY REFERENCES servers(id) ON DELETE CASCADE,
+          phase         TEXT NOT NULL CHECK (phase IN ('stopping','prepared','booting')),
+          container_id  TEXT NOT NULL,
+          target_json   TEXT NOT NULL
+        );
+        -- A rolled-back manager signals an explicit start or stop through desired_state.
+        -- Even setting it to stopped again supersedes our plan to resume the game.
+        CREATE TRIGGER cancel_image_update_on_desired_state AFTER UPDATE OF desired_state ON servers
+        BEGIN
+          DELETE FROM pending_image_updates WHERE server_id = NEW.id;
+        END;
+        CREATE TRIGGER cancel_image_update_on_tag_change AFTER UPDATE OF factorio_tag ON servers
+        WHEN NEW.factorio_tag IS NOT OLD.factorio_tag
+        BEGIN
+          DELETE FROM pending_image_updates WHERE server_id = NEW.id;
+        END;
+      `);
+      adoptLegacyImageUpdates(db);
+    },
   },
 ];
 

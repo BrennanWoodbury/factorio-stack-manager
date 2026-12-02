@@ -1,7 +1,7 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { setImmediate as flush } from 'node:timers/promises';
-import { AppError } from '../src/lib/errors.js';
+import { AppError, ValidationError } from '../src/lib/errors.js';
 import { openDb } from '../src/db/index.js';
 import { ServerUpdateJob, type ServerUpdateConfig } from '../src/jobs/serverUpdates.js';
 
@@ -54,8 +54,8 @@ test('existing servers default off and invalid schedules are rejected without lo
   assert.deepEqual(job.get('a'), { ...config, enabled: false, lastResult: null, nextCheck: null });
   assert.throws(() => job.get('absent'), /not found/i);
   const original = job.configure('a', config);
-  for (const bad of [{ time: '24:00' }, { timeZone: 'Mars/Base' }, { players: 'kick' }, { enabled: 'true' }]) {
-    assert.throws(() => job.configure('a', { ...config, ...bad } as ServerUpdateConfig));
+  for (const bad of [{ time: '24:00' }, { timeZone: 'Mars/Base' }, { players: 'kick' }, { players: 'warn' }, { enabled: 'true' }]) {
+    assert.throws(() => job.configure('a', { ...config, ...bad } as ServerUpdateConfig), ValidationError);
     assert.deepEqual(job.get('a'), original);
   }
 });
@@ -132,25 +132,10 @@ test('skip leaves occupied and unreachable servers running until the next daily 
   assert.equal(job.get('a').nextCheck, '2026-12-03T04:00:00.000Z');
 });
 
-test('warn gives five and one minute notices before applying an occupied server update', async (t) => {
-  const { state, start, tick } = fixture(t);
-  state.count = 2;
-  start('warn');
-  await tick(1);
-  assert.match(state.notices[0], /5 minutes/i);
-  await tick(3);
-  assert.deepEqual(state.applied, []);
-  assert.equal(state.notices.length, 1);
-  await tick(1);
-  assert.match(state.notices[1], /1 minute/i);
-  await tick(1);
-  assert.deepEqual(state.applied, ['target']);
-});
-
-test('changing settings cancels a warning countdown and an already queued stop', async (t) => {
+test('changing settings cancels a pending wait and an already queued stop', async (t) => {
   const { state, job, start, tick, manager } = fixture(t);
   state.count = 2;
-  start('warn');
+  start();
   await tick(1);
   job.configure('a', { ...config, enabled: false });
   await tick(5);
@@ -170,10 +155,10 @@ test('changing settings cancels a warning countdown and an already queued stop',
   assert.equal(job.get('a').nextCheck, null);
 });
 
-test('stopped servers apply without sending player queries or warnings', async (t) => {
+test('stopped servers apply without sending player queries or notices', async (t) => {
   const { state, start, tick } = fixture(t);
   state.running = false;
-  start('warn');
+  start();
   await tick(1);
   assert.deepEqual(state.applied, ['target']);
   assert.deepEqual(state.notices, []);
@@ -241,24 +226,6 @@ test('a stopped pending server applies the image without entering RCON', async (
   assert.equal(state.notices.length, 1);
 });
 
-test('an overdue final warning after downtime starts a fresh countdown', async (t) => {
-  const { job, state, start, tick, make } = fixture(t);
-  state.count = 1;
-  start('warn');
-  await tick(1);
-  await job.stop();
-  await tick(60);
-  const resumed = make();
-  t.after(() => resumed.stop());
-  resumed.start();
-  await flush();
-  assert.match(state.notices[1], /5 minutes/i);
-  await tick(4);
-  assert.match(state.notices[2], /1 minute/i);
-  await tick(1);
-  assert.deepEqual(state.applied, ['target']);
-});
-
 test('a manager resuming from host suspension skips an expired daily window', async (t) => {
   const { job, state, start, tick } = fixture(t);
   start();
@@ -287,13 +254,13 @@ test('a server with no installed image is waiting for its first start', async (t
   assert.deepEqual(state.applied, []);
 });
 
-test('a countdown ends quietly when a manual update installs the pending image', async (t) => {
+test('a wait ends quietly when a manual update installs the pending image', async (t) => {
   const { state, job, start, tick } = fixture(t);
   state.count = 1;
-  start('warn');
+  start();
   await tick(1);
   state.currentId = 'target';
-  await tick(4);
+  await tick(5);
   assert.match(job.get('a').lastResult!, /already up to date/i);
   assert.equal(state.notices.length, 1);
   assert.deepEqual(state.applied, []);
@@ -336,25 +303,23 @@ test('a manager restart during notice delivery preserves the wait and avoids dup
   assert.equal(state.checks, 1);
 });
 
-for (const policy of ['wait', 'warn'] as const) {
-  test(`changing the image tag retires the ${policy} update after a manager restart`, async (t) => {
-    const { job, state, start, tick, make } = fixture(t);
-    state.count = 1;
-    start(policy);
-    await tick(1);
-    await job.stop();
-    state.image = 'repo:another-tag';
-    state.count = 0;
-    const resumed = make();
-    t.after(() => resumed.stop());
-    resumed.start();
-    await tick(5);
-    assert.equal(state.notices.length, 1);
-    assert.deepEqual(state.applied, []);
-    assert.equal(resumed.get('a').nextCheck, '2026-12-02T04:00:00.000Z');
-    assert.match(resumed.get('a').lastResult!, /image.*changed/i);
-  });
-}
+test('changing the image tag retires a pending wait after a manager restart', async (t) => {
+  const { job, state, start, tick, make } = fixture(t);
+  state.count = 1;
+  start();
+  await tick(1);
+  await job.stop();
+  state.image = 'repo:another-tag';
+  state.count = 0;
+  const resumed = make();
+  t.after(() => resumed.stop());
+  resumed.start();
+  await tick(5);
+  assert.equal(state.notices.length, 1);
+  assert.deepEqual(state.applied, []);
+  assert.equal(resumed.get('a').nextCheck, '2026-12-02T04:00:00.000Z');
+  assert.match(resumed.get('a').lastResult!, /image.*changed/i);
+});
 
 test('wait retries lifecycle contention with the same image and no duplicate notice', async (t) => {
   const { job, state, start, tick, manager } = fixture(t);
