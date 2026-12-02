@@ -42,8 +42,10 @@ export function AdvancedSettings({ serverId, focusAutosaves }: { serverId: strin
   if (!settings) return null;
 
   const set = (key: string, value: unknown) => setSettings((s) => ({ ...(s ?? {}), [key]: value }));
-  const num = (key: string, fallback = 0) =>
-    typeof settings[key] === 'number' ? (settings[key] as number) : fallback;
+  const num = (key: string) => {
+    const value = settings[key];
+    return typeof value === 'number' ? value : '';
+  };
   const bool = (key: string) => settings[key] === true;
   const str = (key: string) => (typeof settings[key] === 'string' ? (settings[key] as string) : '');
   const visibility = (settings.visibility ?? {}) as { public?: boolean; lan?: boolean };
@@ -160,9 +162,9 @@ export function AdvancedSettings({ serverId, focusAutosaves }: { serverId: strin
       </div>
 
       <div className="row" style={{ marginTop: 6, gap: 20, flexWrap: 'wrap' }}>
-        {row('Autosave interval (min)', 'autosave_interval', <input ref={interval} aria-label="Autosave interval (min)" type="number" min={1} value={num('autosave_interval', 10)} onChange={(e) => set('autosave_interval', Number(e.target.value))} />)}
-        {row('Autosave slots', 'autosave_slots', <input type="number" min={1} value={num('autosave_slots', 25)} onChange={(e) => set('autosave_slots', Number(e.target.value))} />)}
-        {row('AFK autokick (min, 0=off)', 'afk_autokick_interval', <input type="number" min={0} value={num('afk_autokick_interval', 0)} onChange={(e) => set('afk_autokick_interval', Number(e.target.value))} />)}
+        {row('Autosave interval (min)', 'autosave_interval', <input ref={interval} aria-label="Autosave interval (min)" type="number" min={1} value={num('autosave_interval')} onChange={(e) => set('autosave_interval', Number(e.target.value))} />)}
+        {row('Autosave slots', 'autosave_slots', <input type="number" min={1} value={num('autosave_slots')} onChange={(e) => set('autosave_slots', Number(e.target.value))} />)}
+        {row('AFK autokick (min, 0=off)', 'afk_autokick_interval', <input type="number" min={0} value={num('afk_autokick_interval')} onChange={(e) => set('afk_autokick_interval', Number(e.target.value))} />)}
       </div>
 
       <div className="row" style={{ marginTop: 6, gap: 20, flexWrap: 'wrap' }}>
