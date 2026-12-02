@@ -191,7 +191,7 @@ export class ServersRepo {
   delete(id: string): void {
     // port_allocations and dns_records cascade via FK ON DELETE CASCADE.
     this.db.transaction(() => {
-      this.db.prepare('DELETE FROM kv WHERE key = ?').run('save-origins:' + id);
+      this.db.prepare('DELETE FROM kv WHERE key IN (?, ?, ?)').run('save-origins:' + id, 'active-save:' + id, 'replaced-active:' + id);
       this.db.prepare('DELETE FROM servers WHERE id = ?').run(id);
     })();
   }

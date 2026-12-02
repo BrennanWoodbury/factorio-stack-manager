@@ -140,8 +140,8 @@ export const api = {
   // saves
   listSaves: (id: string) =>
     req<SaveList>('GET', `/servers/${id}/saves`),
-  createSave: (id: string, name: string) =>
-    req<{ name: string; saves: SaveInfo[] }>('POST', `/servers/${id}/saves/create`, { name }),
+  captureSave: (id: string, name: string) =>
+    req<{ name: string }>('POST', `/servers/${id}/saves/capture`, { name }),
   selectSave: (id: string, name: string) =>
     req<{ server: Server }>('POST', `/servers/${id}/saves/${encodeURIComponent(name)}/select`),
   restoreSave: (id: string, name: string) =>
@@ -222,10 +222,6 @@ export const api = {
 
   // backups
   listBackups: (id: string) => req<{ backups: BackupInfo[] }>('GET', `/servers/${id}/backups`),
-  backupNow: (id: string, saveName?: string) =>
-    req<{ name: string; source: string; backups: BackupInfo[] }>('POST', `/servers/${id}/backups`, {
-      saveName,
-    }),
   restoreBackup: (id: string, name: string) =>
     req<{ restoredTo: string }>('POST', `/servers/${id}/backups/${encodeURIComponent(name)}/restore`),
   deleteBackup: (id: string, name: string) =>

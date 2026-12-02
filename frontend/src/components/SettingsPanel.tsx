@@ -171,7 +171,7 @@ export function SettingsPanel({
         <h2 id="backup-settings-title" ref={backupHeading} tabIndex={-1}>Backup settings</h2>
         <div style={{ maxWidth: 480 }}>
           <OverridableField
-            label="Automatic backups"
+            label="Scheduled backups"
             kind="bool"
             value={server.autoBackup}
             globalValue={defaults.autoBackup}
@@ -190,7 +190,7 @@ export function SettingsPanel({
             onReset={() => void reset('backupIntervalMinutes')}
           />
           <OverridableField
-            label="Automatic backups to keep"
+            label="Scheduled backups to keep"
             kind="number"
             min={1}
             value={server.backupKeep}
@@ -198,16 +198,6 @@ export function SettingsPanel({
             overridden={server.overrides.backupKeep}
             onCommit={(v) => void commit({ backupKeep: v })}
             onReset={() => void reset('backupKeep')}
-          />
-          <OverridableField
-            label="Manual backups to keep"
-            kind="number"
-            min={1}
-            value={server.backupKeepManual}
-            globalValue={defaults.backupKeepManual}
-            overridden={server.overrides.backupKeepManual}
-            onCommit={(v) => void commit({ backupKeepManual: v })}
-            onReset={() => void reset('backupKeepManual')}
           />
         </div>
       </section>}

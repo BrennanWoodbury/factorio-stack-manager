@@ -161,6 +161,20 @@ export class SaveHistory {
     };
   }
 
+  latestInCurrentRun(id: string, keep: number) {
+    this.sync(id, keep);
+    const run = this.currentRun(id);
+    const latest = this.db.prepare<{ serial: number; slot: string; createdAt: string; available: number }>(
+      'SELECT serial, slot, created_at AS createdAt, available FROM save_checkpoints WHERE server_id = ? AND run_id = ? ORDER BY serial DESC LIMIT 1',
+    ).get(id, run.id);
+    if (!latest) return;
+    const name = latest.slot.replace(/\.zip$/, '');
+    const archive = archivePath(id, latest.serial);
+    const file = latest.available && fs.existsSync(archive) ? archive
+      : this.serialForSlot(id, name) === latest.serial ? serverFiles.savePath(id, name) : undefined;
+    return { name, file, at: Date.parse(latest.createdAt) };
+  }
+
   pathFor(id: string, serial: number): string {
     const row = this.db.prepare<{ available: number }>(
       'SELECT available FROM save_checkpoints WHERE server_id = ? AND serial = ?',

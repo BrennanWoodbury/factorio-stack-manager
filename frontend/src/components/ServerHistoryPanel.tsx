@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, ApiError } from '../api';
-import type { Checkpoint, HistoryRun, SaveList, Server, ServerHistory } from '../types';
+import type { BackupInfo, Checkpoint, HistoryRun, SaveList, Server, ServerHistory } from '../types';
 import { toastError, toastSuccess } from '../ui';
-import { BackupsPanel } from './BackupsPanel';
 import { CurrentWorld } from './CurrentWorld';
-import { SavesPanel } from './SavesPanel';
+import { SaveLibrary } from './SaveLibrary';
 import { Collapsible } from './Collapsible';
 import { localDate, ReleaseDialog, RestoreDialog } from './CheckpointDialog';
 
@@ -72,9 +71,10 @@ function RunDetails({ serverId, run, current, checkpoints, retained, onRestore }
 
 type Choice = { review: ServerHistory; checkpoint: Checkpoint; releaseRunId?: number };
 
-export function ServerHistoryPanel({ server, view, onChanged }: {
+export function ServerHistoryPanel({ server, view, stopped, onChanged }: {
   server: Server;
   view: 'saves' | 'history';
+  stopped: boolean;
   onChanged: () => void;
 }) {
   const [history, setHistory] = useState<ServerHistory | null>(null);
@@ -83,15 +83,18 @@ export function ServerHistoryPanel({ server, view, onChanged }: {
   const [busy, setBusy] = useState(false);
   const [choice, setChoice] = useState<Choice | null>(null);
   const [catalog, setCatalog] = useState<SaveList | null>(null);
+  const [backups, setBackups] = useState<BackupInfo[]>([]);
+  const [backupError, setBackupError] = useState('');
   const [catalogError, setCatalogError] = useState('');
   const [managed, setManaged] = useState<number | null>(null);
   const version = useRef(0);
   const load = useCallback(async () => {
     const request = ++version.current;
     setLoading(true);
-    const [timeline, files] = await Promise.allSettled([
+    const [timeline, files, archives] = await Promise.allSettled([
       api.getHistory(server.id),
       view === 'saves' ? api.listSaves(server.id) : Promise.resolve(null),
+      view === 'saves' ? api.listBackups(server.id) : Promise.resolve(null),
     ]);
     if (version.current !== request) return;
     if (timeline.status === 'fulfilled') {
@@ -102,6 +105,10 @@ export function ServerHistoryPanel({ server, view, onChanged }: {
       setCatalog(files.value);
       setCatalogError('');
     } else setCatalogError((files.reason as Error).message);
+    if (archives.status === 'fulfilled') {
+      setBackups(archives.value?.backups ?? []);
+      setBackupError('');
+    } else setBackupError((archives.reason as Error).message);
     setLoading(false);
   }, [server.id, view]);
 
@@ -175,8 +182,8 @@ export function ServerHistoryPanel({ server, view, onChanged }: {
           <Link className="small retained-link" to="?tab=history">{history
             ? `View ${held.length} retained save${held.length === 1 ? '' : 's'}` : 'View retained saves'}</Link>
         </section>
-        <BackupsPanel server={server} catalog={catalog} onChanged={() => { onChanged(); void load(); }} />
-        {catalog && <SavesPanel server={server} catalog={catalog}
+        {backupError && <p role="alert">Could not load backups. {backupError}</p>}
+        {catalog && <SaveLibrary server={server} catalog={catalog} backups={backups} stopped={stopped}
           showRawSlots={!!history && !error && history.checkpoints.length === 0}
           onChanged={() => { onChanged(); void load(); }} />}
       </>

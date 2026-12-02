@@ -651,8 +651,7 @@ export function serversRouter(ctx: AppContext): Router {
       const row = manager.get(req.params.id);
       if (!req.file) throw new ValidationError('Expected a multipart file field named "file"');
       const rawName = (req.body?.name as string) || req.file.originalname;
-      const name = sanitizeName(rawName);
-      manager.uploadSave(row.id, name, req.file.buffer);
+      manager.uploadSave(row.id, rawName, req.file.buffer);
       res.status(201).json(manager.listSaves(row.id));
     }),
   );
@@ -662,6 +661,15 @@ export function serversRouter(ctx: AppContext): Router {
     asyncHandler(async (req, res) => {
       const body = parse(z.object({ name: z.string().min(1).max(100) }), req.body);
       const result = await manager.createSave(req.params.id, body.name);
+      res.status(201).json({ ...result, ...manager.listSaves(req.params.id) });
+    }),
+  );
+
+  r.post(
+    '/:id/saves/capture',
+    asyncHandler(async (req, res) => {
+      const body = parse(z.object({ name: z.string().min(1).max(100) }), req.body);
+      const result = await manager.captureSave(req.params.id, body.name);
       res.status(201).json({ ...result, ...manager.listSaves(req.params.id) });
     }),
   );

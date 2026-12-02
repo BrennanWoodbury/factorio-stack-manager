@@ -413,7 +413,6 @@ button.field-help-trigger:hover, button.field-help-trigger:focus-visible { color
 .retained-link { display: inline-block; margin-top: 10px; }
 .save-table-wrap { overflow-x: auto; }
 .save-table-wrap .row { align-items: center; }
-.file-origin { display: block; margin-top: 3px; font-family: inherit; }
 @media (max-width: 600px) {
   .current-world { flex-wrap: wrap; gap: 10px; }
   .world-time { width: 100%; margin: 0; text-align: left; }

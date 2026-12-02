@@ -122,8 +122,8 @@ export function MapGenPanel({ server }: { server: Server }) {
         </button>
       </div>
       <div className="small muted" style={{ marginBottom: 14 }}>
-        These apply to the <strong>next new map generated</strong> — a first start with no save, or a
-        new save created from the Saves tab. They don't change an existing world. Current selected
+        These apply to the <strong>next new map generated</strong>, such as the first start with no
+        save. Current selected
         save: <span className="mono">{server.saveName}</span>. Manage reusable presets under{' '}
         <strong>Settings → Server presets → World generation templates</strong>.
         {mapSettings && (

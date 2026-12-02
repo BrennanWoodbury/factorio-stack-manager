@@ -48,7 +48,6 @@ export function DefaultsView() {
           autoBackup: d.autoBackup,
           backupIntervalMinutes: d.backupIntervalMinutes,
           backupKeep: d.backupKeep,
-          backupKeepManual: d.backupKeepManual,
           modpackId: d.modpackId,
           mapTemplateId: d.mapTemplateId,
         }),
@@ -94,9 +93,9 @@ export function DefaultsView() {
               checked={d.autoBackup}
               onChange={(e) => set('autoBackup', e.target.checked)}
             />
-            Automatic backups
+            Scheduled backups
           </label>
-          <FieldHelp topic="Automatic backups" />
+          <FieldHelp topic="Scheduled backups" />
         </div>
 
         <div className="row" style={{ gap: 14, flexWrap: 'wrap' }}>
@@ -111,23 +110,13 @@ export function DefaultsView() {
             />
           </div>
           <div>
-            <HelpLabel topic="Automatic backups to keep" htmlFor="backup-keep" />
+            <HelpLabel topic="Scheduled backups to keep" htmlFor="backup-keep" />
             <input id="backup-keep"
               type="number"
               min={1}
               style={{ width: 120 }}
               value={d.backupKeep}
               onChange={(e) => set('backupKeep', Number(e.target.value))}
-            />
-          </div>
-          <div>
-            <HelpLabel topic="Manual backups to keep" htmlFor="backup-keep-manual" />
-            <input id="backup-keep-manual"
-              type="number"
-              min={1}
-              style={{ width: 120 }}
-              value={d.backupKeepManual}
-              onChange={(e) => set('backupKeepManual', Number(e.target.value))}
             />
           </div>
         </div>

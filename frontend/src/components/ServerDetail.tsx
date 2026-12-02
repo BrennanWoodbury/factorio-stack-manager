@@ -99,7 +99,7 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
       {tab === 'console' && <Console id={id} running={running} />}
       {tab === 'logs' && <ContainerLogs id={id} running={running} />}
       {(tab === 'saves' || tab === 'history') && (
-        <ServerHistoryPanel key={id} server={server} view={tab} onChanged={load} />
+        <ServerHistoryPanel key={id} server={server} view={tab} stopped={(status?.status ?? server.status) === 'stopped' && !running} onChanged={load} />
       )}
       {tab === 'mapgen' && <MapGenPanel server={server} />}
       {tab === 'mods' && <ModsPanel server={server} />}

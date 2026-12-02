@@ -257,9 +257,10 @@ It applies the `unraid` label automatically so reports remain searchable in this
 - **Lifecycle:** start / stop / restart / delete. Delete removes the container, DNS record,
   releases the ports and deletes the data dir.
 - **Console:** live RCON console + player list (over loopback / Docker network only).
-- **Saves:** upload a `.zip`, list, create a new named save on demand (offline, via a one-shot
-  container), pick which to load next, **restore** (load a save now — selects it and (re)starts),
-  download, delete.
+- **Saves:** see the current world and the configured next start, browse numbered autosaves, and
+  manage copies in the **Save library**. **Back up now** captures the current world under a name
+  you choose. **Upload .zip** adds an existing world. Both stay in the library until you delete
+  them. Choose an explicit restore or next-start action to switch worlds.
 - **History:** each server has a timeline of runs. The manager archives the numbered Factorio
   autosave slots it observes and assigns each checkpoint a new serial. Restoring an older
   checkpoint starts a run at that point. The next autosave continues the server-wide sequence.
@@ -267,17 +268,14 @@ It applies the `unraid` label automatically so reports remain searchable in this
   can also retain specific checkpoints beyond that window. Under **History → Retained saves**,
   each hold names the restore that created it. Releasing the last hold returns a checkpoint to
   normal retention. Expired checkpoints remain visible in their original runs.
-- **Backups:** on-demand ("manual") snapshots (kept under the server's `backups/` dir) plus
-  **scheduled automatic backups** per server (toggle + interval, default every 15 min). Manual and
-  auto backups have **separate keep-newest-N retention** — one never evicts the other, and a manual
-  backup doesn't reset the auto schedule. Backing up a running server forces a fresh save via RCON
-  first. Each backup can be downloaded, restored ("Restore from here" — into a save; server stopped),
-  or deleted from the UI.
+- **Scheduled backups:** configure the schedule and the number of scheduled copies to keep in
+  server Settings. These appear in the Save library alongside manual saves and uploads. Rotation
+  applies only to scheduled backups. Existing manual backup archives remain available.
 - **Map generation:** the in-game map-generation sliders — resource frequency/size/richness (iron,
   copper, coal, stone, uranium, oil), water, trees, enemy bases, cliffs, starting-area size,
   peaceful mode and map seed — available **in the create-server wizard** and on a per-server **Map
   gen** tab. Written to `config/map-gen-settings.json` only when you customize it, and applied to the
-  **next new map generated** (first start with no save, or a new save from the Saves tab); doesn't
+  **next new map generated** (for example, on first start with no save); doesn't
   alter an existing world. `map-settings.json` (pollution/evolution/expansion) is left to the image's
   version-matched example — Factorio validates it strictly against the exact binary version, so a
   hand-written one isn't safe.
@@ -613,6 +611,7 @@ prune job) deletes the row and releases its ports.
 | GET/PUT | `/global/defaults` · `/global/advanced-settings` | cascading server defaults / global server-settings defaults |
 | GET/PUT | `/global/dns` · POST `/global/dns/test` | Cloudflare settings / test connection |
 | GET/POST/DELETE | `/servers/:id/saves[...]` | list / upload / create / select / restore / download / delete |
+| POST | `/servers/:id/saves/capture` | capture the current world as a named manual save |
 | GET/POST/DELETE | `/servers/:id/backups[...]` | list / create / download / restore / delete |
 | GET/PUT | `/servers/:id/mods` | get / apply mod list |
 | POST | `/servers/:id/mods/{upload,update,deleteAll}` · GET `/mods/export` | mod ops |

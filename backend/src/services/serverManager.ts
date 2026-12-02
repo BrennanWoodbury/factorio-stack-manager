@@ -1,3 +1,4 @@
+import { withLiveSave } from './liveCapture.js';
 import { knownSaveOrigins, recordSaveOrigin } from './saveOrigins.js';
 import fs from 'node:fs';
 import { randomUUID, randomBytes } from 'node:crypto';
@@ -10,7 +11,7 @@ import { DockerService, containerStatusLabel, conflictingHostPorts } from './doc
 import { DnsService } from './dnsService.js';
 import { serverDnsEnabled } from './dnsSettings.js';
 import { RconService } from './rconService.js';
-import { serverFiles, sanitizeName, parseBackupName, type ModEntry } from './serverFiles.js';
+import { serverFiles, sanitizeName, type ModEntry } from './serverFiles.js';
 import { SaveHistory } from './saveHistory.js';
 import { getFactorioAccount } from './factorioAccount.js';
 import {
@@ -45,6 +46,17 @@ const managerLog = getLogger('manager');
 const backupLog = getLogger('backup');
 const startupLog = getLogger('startup');
 const hostingPatterns = [/Hosting game/i, /changing state from\(CreatingGame\) to\(InGame\)/i];
+
+function persistentSaveName(requested: string): string {
+  const name = sanitizeName(requested);
+  if (sanitizeName(name) !== name || name === '.') {
+    throw new ValidationError('Choose a save name with at most one .zip extension and no trailing spaces.');
+  }
+  if (/^_autosave\d+$/.test(name)) {
+    throw new ValidationError('Rename the file to keep it outside Factorio’s rotating autosave slots.');
+  }
+  return name;
+}
 
 /** Extract the payload our decode/encode scenarios log between FTM_BEGIN…FTM_END. */
 function extractMarker(logs: string): string | undefined {
@@ -117,6 +129,7 @@ interface RestoreTarget {
   source: string;
   sourceSerial: number | null;
   selection?: RestoreSelection;
+  continueRun?: boolean;
 }
 
 const SUBDOMAIN_RE = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -876,6 +889,7 @@ export class ServerManager {
     }
 
     this.db.transaction(() => {
+      if ('save_name' in fields || 'generate_new_save' in fields) this.rememberActiveSave(id);
       this.repo.update(id, fields as never);
       if ('save_name' in fields || 'generate_new_save' in fields) {
         const row = this.get(id);
@@ -1326,13 +1340,17 @@ export class ServerManager {
     };
   }
 
-  uploadSave(id: string, name: string, bytes: Buffer): void {
+  uploadSave(id: string, requested: string, bytes: Buffer): void {
     this.requireIdle(id);
+    const name = persistentSaveName(requested);
+    const row = this.get(id);
+    const replacesActive = name === this.activeSaveName(row) && (serverFiles.saveExists(id, name) || !!row.container_id);
     this.saveHistory.sync(id, this.historyKeep(id));
     // An upload makes this name user-owned even if it replaces a working copy.
     this.forgetWorkingSave(id, name);
     serverFiles.writeSave(id, name, bytes);
     recordSaveOrigin(this.db, id, name, 'uploaded');
+    if (replacesActive) kvSet(this.db, 'replaced-active:' + id, name);
   }
 
   deleteSave(id: string, name: string): void {
@@ -1363,7 +1381,21 @@ export class ServerManager {
     });
   }
 
+  private activeSaveName(row: ServerRow): string | undefined {
+    const remembered = kvGet(this.db, 'active-save:' + row.id);
+    if (remembered !== undefined) return remembered || undefined;
+    if (row.generate_new_save || this.db.prepare('SELECT 1 FROM pending_history_restores WHERE server_id = ?').get(row.id)) return;
+    return row.save_name;
+  }
+
+  private rememberActiveSave(id: string): void {
+    if (kvGet(this.db, 'active-save:' + id) === undefined) {
+      kvSet(this.db, 'active-save:' + id, this.activeSaveName(this.get(id)) ?? '');
+    }
+  }
+
   private queueRestore(id: string, saveName: string, source: string): void {
+    this.rememberActiveSave(id);
     this.db.prepare(
       `INSERT OR REPLACE INTO pending_history_restores (server_id, save_name, source)
        VALUES (?, ?, ?)`,
@@ -1462,14 +1494,30 @@ export class ServerManager {
     // Effective whitelist / admin list = global ∪ per-server. Written each start.
     serverFiles.writeWhitelist(id, this.effectiveWhitelist(id));
     serverFiles.writeAdminlist(id, this.effectiveAdminlist(id));
-    const containerId = await this.startWithFreePorts(id, restore);
+    // A graceful shutdown writes progress back to the loaded ZIP. Keep a
+    // user-owned source intact by letting the game write to an independent copy.
+    const target = restore?.saveName ?? this.get(id).save_name;
+    const origin = knownSaveOrigins(this.db, id).get(target);
+    let staged: string | undefined;
+    if ((restore || !row.generate_new_save) && (origin === 'manual' || origin === 'uploaded')) {
+      staged = this.copyWorkingSave(id, serverFiles.savePath(id, target), 'world');
+      restore = restore ? { ...restore, saveName: staged }
+        : { saveName: staged, source: 'Save ' + target, sourceSerial: null, continueRun: true };
+    }
     try {
-      if (restore) await this.waitForRestore(id);
-      this.finishStart(id, containerId, restore, true);
+      const containerId = await this.startWithFreePorts(id, restore);
+      try {
+        if (restore) await this.waitForRestore(id);
+        this.finishStart(id, containerId, restore, true);
+      } catch (err) {
+        if (err instanceof RestoreLoadFailed) await this.discardFailedRestore(id);
+        throw err;
+      }
     } catch (err) {
-      if (err instanceof RestoreLoadFailed) {
-        // Keep a failed load from looping under Docker's restart policy.
-        await this.discardFailedRestore(id);
+      if (staged && this.get(id).save_name !== staged &&
+          !this.db.prepare('SELECT 1 FROM history_boot_intents WHERE server_id = ?').get(id)) {
+        serverFiles.deleteSave(id, staged);
+        this.forgetWorkingSave(id, staged);
       }
       throw err;
     }
@@ -1480,10 +1528,12 @@ export class ServerManager {
     this.db.transaction(() => {
       if (restore) {
         this.repo.update(id, { save_name: restore.saveName, generate_new_save: 0 });
-        this.saveHistory.recordRestore(id, restore.source, restore.sourceSerial, restore.selection?.retain ?? [], this.historyKeep(id));
+        if (!restore.continueRun) this.saveHistory.recordRestore(id, restore.source, restore.sourceSerial, restore.selection?.retain ?? [], this.historyKeep(id));
         this.clearBootIntent(id);
       }
       this.db.prepare('DELETE FROM pending_history_restores WHERE server_id = ?').run(id);
+      kvSet(this.db, 'active-save:' + id, this.get(id).save_name);
+      this.db.prepare('DELETE FROM kv WHERE key = ?').run('replaced-active:' + id);
       this.repo.setStatus(id, running ? 'running' : 'stopped', containerId);
       this.repo.setDesiredState(id, 'running');
     })();
@@ -1601,8 +1651,11 @@ export class ServerManager {
    * log tail if generation fails.
    */
   async createSave(id: string, saveName: string): Promise<{ name: string }> {
+    return this.withLifecycle(id, () => this.generateSave(id, persistentSaveName(saveName)));
+  }
+
+  private async generateSave(id: string, name: string): Promise<{ name: string }> {
     const row = this.get(id);
-    const name = sanitizeName(saveName);
     const cs = await this.docker.status(id);
     if (cs.running) {
       throw new ValidationError('Stop the server before creating a save');
@@ -1785,44 +1838,77 @@ export class ServerManager {
 
   // ---- Backups ----
 
-  /**
-   * Create a backup of a save. If the server is running, first force a fresh save
-   * over RCON (best-effort) so the backup captures current state. Backs up the given
-   * save, or the newest one. `kind` tags it manual vs auto and selects which
-   * retention window it's pruned against — manual and auto never evict each other.
-   * Only 'auto' advances the scheduler clock, so a manual backup doesn't delay the
-   * next scheduled one.
-   */
+  private async withCurrentWorld<T>(id: string, consume: (file: string, source: string) => T): Promise<T> {
+    const row = this.get(id);
+    const active = this.activeSaveName(row);
+    const working = active && this.db.prepare('SELECT 1 FROM history_working_saves WHERE server_id=? AND save_name=?').get(id, active);
+    const label = active && !working ? active : row.subdomain;
+    if ((await this.docker.status(id)).running) {
+      return withLiveSave(row, this.rcon, file => consume(file, label));
+    }
+
+    // Only the actual boot file can contain the save Factorio made on shutdown.
+    // Compare it with checkpoints from this run, even if a different boot is queued.
+    const latest = this.saveHistory.latestInCurrentRun(id, this.historyKeep(id));
+    const replaced = active && kvGet(this.db, 'replaced-active:' + id) === active &&
+      knownSaveOrigins(this.db, id).get(active) === 'uploaded';
+    if (active && !replaced) {
+      const file = serverFiles.savePath(id, active);
+      const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+      if (stat?.isFile() && stat.size > 0 && (!latest || Math.floor(stat.mtimeMs) > latest.at)) {
+        return consume(file, label);
+      }
+    }
+    if (latest?.file) return consume(latest.file, latest.name);
+    throw new ValidationError('Cannot identify a saved copy of the current world. Start the server to capture it.');
+  }
+
+  async captureSave(id: string, requested: string): Promise<{ name: string }> {
+    return this.withLifecycle(id, async () => {
+      const name = persistentSaveName(requested);
+      const row = this.get(id);
+      const destination = serverFiles.savePath(id, name);
+      const duplicate = () => new ValidationError(`A save named "${name}" already exists`);
+      if (fs.existsSync(destination)) throw duplicate();
+      if ([row.save_name, this.activeSaveName(row)].some(reserved => reserved && serverFiles.savePath(id, reserved) === destination)) {
+        throw new ValidationError('Choose a different name. This file is reserved as a server boot target.');
+      }
+      await this.withCurrentWorld(id, source => {
+        try {
+          fs.copyFileSync(source, destination, fs.constants.COPYFILE_EXCL | fs.constants.COPYFILE_FICLONE);
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code === 'EEXIST') throw duplicate();
+          throw err;
+        }
+        try {
+          recordSaveOrigin(this.db, id, name, 'manual');
+        } catch (err) {
+          fs.unlinkSync(destination);
+          throw err;
+        }
+      });
+      return { name };
+    });
+  }
+
   async backupNow(
     id: string,
     saveName?: string,
     kind: 'manual' | 'auto' = 'manual',
   ): Promise<{ name: string; source: string }> {
-    return this.withLifecycle(id, () => this.createBackup(id, saveName, kind));
-  }
-
-  private async createBackup(id: string, saveName: string | undefined, kind: 'manual' | 'auto') {
-    const row = this.get(id);
-    let cs;
-    try {
-      cs = await this.docker.status(id);
-    } catch {
-      cs = { running: false } as { running: boolean };
-    }
-    if (cs.running) {
-      try {
-        await this.rcon.send(row, '/server-save');
-        await new Promise((r) => setTimeout(r, 2500)); // let the save flush to disk
-      } catch (err) {
-        backupLog.warn(`/server-save on ${id} failed: ${(err as Error).message}`);
+    return this.withLifecycle(id, async () => {
+      const row = this.get(id);
+      const save = (file: string, source: string) => ({
+        name: serverFiles.backupSave(id, source, kind, file), source,
+      });
+      const result = saveName !== undefined ? save(serverFiles.savePath(id, saveName), sanitizeName(saveName))
+        : await this.withCurrentWorld(id, save);
+      if (kind === 'auto') {
+        serverFiles.pruneScheduledBackups(id, row.backup_keep, result.name);
+        kvSet(this.db, `backup_last_${id}`, String(Date.now()));
       }
-    }
-    const source = saveName ?? serverFiles.latestSaveName(id);
-    if (!source) throw new ValidationError('No save available to back up');
-    const name = serverFiles.backupSave(id, source, kind);
-    serverFiles.pruneBackups(id, kind, kind === 'auto' ? row.backup_keep : row.backup_keep_manual);
-    if (kind === 'auto') kvSet(this.db, `backup_last_${id}`, String(Date.now()));
-    return { name, source };
+      return result;
+    });
   }
 
   listBackups(id: string) {
@@ -1843,15 +1929,19 @@ export class ServerManager {
         throw new ValidationError('Stop the server before restoring a backup');
       }
       this.saveHistory.sync(id, this.historyKeep(id));
-      const originalName = parseBackupName(name).source;
-      // A backup of a rotating slot is an explicit restore, not a fresh autosave.
-      const source = /^_autosave\d+$/.test(originalName)
-        ? this.copyWorkingSave(id, serverFiles.backupPath(id, name), 'backup-restore')
-        : serverFiles.restoreBackup(id, name);
-      this.db.transaction(() => {
-        this.repo.update(id, { save_name: source, generate_new_save: 0 });
-        this.queueRestore(id, source, `Backup ${name}`);
-      })();
+      const backup = serverFiles.backupPath(id, name);
+      if (!fs.existsSync(backup)) throw new NotFoundError(`Backup "${name}"`);
+      const source = this.copyWorkingSave(id, backup, 'backup-restore');
+      try {
+        this.db.transaction(() => {
+          this.queueRestore(id, source, `Backup ${name}`);
+          this.repo.update(id, { save_name: source, generate_new_save: 0 });
+        })();
+      } catch (err) {
+        serverFiles.deleteSave(id, source);
+        this.forgetWorkingSave(id, source);
+        throw err;
+      }
       return source;
     });
   }

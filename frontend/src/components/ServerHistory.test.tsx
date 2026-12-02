@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { ServerDetail } from './ServerDetail';
+import type { BackupInfo } from '../types';
 
 const date = (day: number) => `2026-08-0${day}T12:00:00Z`;
 const fixture = () => ({
@@ -24,6 +25,9 @@ const fixture = () => ({
 let history = fixture();
 let saveNames: string[];
 let selected: string;
+let archives: BackupInfo[];
+let origins: Record<string, 'uploaded' | 'manual'>;
+let running: boolean;
 let selectedCheckpointSerial: number | null;
 let writes: { method: string; url: string; body?: unknown }[];
 
@@ -37,6 +41,9 @@ function openTab(tab: string) {
 beforeEach(() => {
   history = fixture();
   writes = [];
+  origins = {};
+  archives = [];
+  running = false;
   selected = '_autosave1';
   selectedCheckpointSerial = 6;
   saveNames = ['world', '_autosave1', '_AutoSave1'];
@@ -47,7 +54,7 @@ beforeEach(() => {
       saveNames.push(file.name.replace(/\.zip$/, ''));
       writes.push({ method, url });
     } else if (method !== 'GET') writes.push({ method, url, ...(request.body && { body: JSON.parse(String(request.body)) }) });
-    if (method === 'DELETE') {
+    if (method === 'DELETE' && url.includes('/history/')) {
       const checkpoint = history.checkpoints.find(c => c.serial === 2)!;
       checkpoint.holds = checkpoint.holds.filter(id => id !== 3);
     }
@@ -58,14 +65,28 @@ beforeEach(() => {
       selectedCheckpointSerial = null;
       result = history;
     } else if (url.includes('/history')) result = history;
-    else if (url.endsWith('/status')) result = { id: 'nauvis', status: 'stopped', running: false };
-    else if (url.endsWith('/select')) {
+    else if (url.includes('/saves/') && url.endsWith('/restore')) result = {};
+    else if (method === 'DELETE' && url.includes('/saves/')) {
+      saveNames = saveNames.filter(name => !url.endsWith('/' + encodeURIComponent(name)));
+      result = {};
+    }
+    else if (url.endsWith('/status')) result = { id: 'nauvis', status: running ? 'running' : 'stopped', running };
+    else if (url.endsWith('/saves/capture')) {
+      const { name } = JSON.parse(String(request.body));
+      origins[name] = 'manual';
+      saveNames.push(name);
+      result = { name };
+    } else if (url.includes('/backups/') && url.endsWith('/restore')) result = { restoredTo: 'working-copy' };
+    else if (method === 'DELETE' && url.includes('/backups/')) {
+      archives = archives.filter(b => !url.endsWith('/' + encodeURIComponent(b.name)));
+      result = {};
+    } else if (url.endsWith('/select')) {
       selected = decodeURIComponent(url.split('/').slice(-2)[0]);
       selectedCheckpointSerial = null;
       history.pendingSource = `Save ${selected}`;
       result = {};
-    } else if (url.endsWith('/saves')) result = { selected, selectedCheckpointSerial, saves: saveNames.map(name => ({ name, working: name === 'world', sizeBytes: 42, modifiedAt: date(1) })) };
-    else if (url.endsWith('/backups')) result = { backups: [] };
+    } else if (url.endsWith('/saves')) result = { selected, selectedCheckpointSerial, saves: saveNames.map(name => ({ name, working: name === 'world', origin: origins[name] ?? null, sizeBytes: 42, modifiedAt: date(name === '_AutoSave1' ? 3 : 1) })) };
+    else if (url.endsWith('/backups')) result = { backups: archives };
     else if (url.endsWith('/defaults')) result = { defaults: null };
     else if (url.endsWith('/servers/nauvis')) result = { server: { id: 'nauvis', name: 'Nauvis', saveName: 'world', status: 'stopped' } };
     else throw new Error(`Unexpected request ${method} ${url}`);
@@ -144,6 +165,67 @@ describe('server history', () => {
     fireEvent.click(retained.getByRole('button', { name: 'Manage #3' }));
     fireEvent.click(retained.getByRole('button', { name: /release #3.*run 3/i }));
     expect(within(screen.getByRole('dialog')).getByText(/1 more autosave.*#7/i)).toBeTruthy();
+  });
+
+  test('orders files and archives together and routes same-name actions to the right item', async () => {
+    selected = 'rail-world';
+    saveNames.push('rail-world');
+    origins['rail-world'] = 'uploaded';
+    archives = [
+      { name: 'rail-world', source: 'rail-world', kind: 'auto', sizeBytes: 12, createdAt: date(4) },
+      { name: 'old-manual', source: 'world', kind: 'manual', sizeBytes: 12, createdAt: date(2) },
+    ];
+    vi.stubGlobal('confirm', vi.fn().mockReturnValue(true));
+    openTab('saves');
+    const library = within(await screen.findByRole('region', { name: 'Save library' }));
+    const rows = library.getAllByRole('row').slice(1);
+    expect(rows.map(row => (row as HTMLTableRowElement).cells[1].textContent)).toEqual(['Scheduled backup', 'Saved file', 'Manual save', 'Uploaded save']);
+    const backup = within(rows[0]);
+    const uploaded = within(rows[3]);
+    expect(backup.getByText('rail-world')).toBeTruthy();
+    expect(uploaded.getByText('rail-world')).toBeTruthy();
+    expect(backup.queryByText('Loads on next start')).toBeNull();
+    expect(uploaded.getByText('Loads on next start')).toBeTruthy();
+    expect(backup.queryByRole('button', { name: 'Restore' })).toBeNull();
+    expect(backup.getByRole('link', { name: 'Download' }).getAttribute('href')).toBe('/api/servers/nauvis/backups/rail-world/download');
+    expect(uploaded.getByRole('link', { name: 'Download' }).getAttribute('href')).toBe('/api/servers/nauvis/saves/rail-world/download');
+    fireEvent.click(backup.getByRole('button', { name: 'Load next' }));
+    await waitFor(() => expect(writes[0]?.url).toBe('/api/servers/nauvis/backups/rail-world/restore'));
+    fireEvent.click(backup.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(library.queryByText('Scheduled backup')).toBeNull());
+    expect(uploaded.getByText('rail-world')).toBeTruthy();
+    expect(writes[1]).toEqual({ method: 'DELETE', url: '/api/servers/nauvis/backups/rail-world' });
+    fireEvent.click(uploaded.getByRole('button', { name: 'Restore' }));
+    await waitFor(() => expect(writes[2]?.url).toBe('/api/servers/nauvis/saves/rail-world/restore'));
+    fireEvent.click(uploaded.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(library.queryByText('rail-world')).toBeNull());
+    expect(writes[3]).toEqual({ method: 'DELETE', url: '/api/servers/nauvis/saves/rail-world' });
+  });
+
+  test('an archive restore is unavailable while the live server is running', async () => {
+    running = true;
+    archives = [{ name: 'auto', source: '_autosave1', kind: 'auto', sizeBytes: 12, createdAt: date(2) }];
+    openTab('saves');
+    const row = (await screen.findByText('Scheduled backup')).closest('tr')!;
+    expect((within(row).getByRole('button', { name: 'Load next' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  test('Back up now captures a distinct named manual save without changing the startup target', async () => {
+    history.pendingSource = '';
+    const prompt = vi.fn().mockReturnValueOnce('world').mockReturnValueOnce('before-trains');
+    vi.stubGlobal('prompt', prompt);
+    openTab('saves');
+    const current = within(await screen.findByRole('region', { name: 'Current world' }));
+    const backup = screen.getByRole('button', { name: 'Back up now' });
+    fireEvent.click(backup);
+    expect((await screen.findByRole('alert')).textContent).toMatch(/already exists/i);
+    expect(writes).toEqual([]);
+    fireEvent.click(backup);
+    const row = (await screen.findByText('before-trains')).closest('tr')!;
+    expect(within(row).getByText('Manual save')).toBeTruthy();
+    expect(within(row).getByRole('button', { name: 'Load next' })).toBeTruthy();
+    expect(current.getByText('Resumes on next start.')).toBeTruthy();
+    expect(writes).toEqual([{ method: 'POST', url: '/api/servers/nauvis/saves/capture', body: { name: 'before-trains' } }]);
   });
 
   test('uploading adds a library entry and only Load next queues it for startup', async () => {

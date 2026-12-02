@@ -443,14 +443,22 @@ export class ServerFilesService {
    * name. The `<save>__` prefix lets restore recover the original save name; the
    * `<kind>-` prefix on the rest tags it manual vs auto for separate retention.
    */
-  backupSave(serverId: string, saveName: string, kind: BackupKind = 'manual'): string {
-    const src = this.savePath(serverId, saveName);
+  backupSave(serverId: string, saveName: string, kind: BackupKind = 'manual', src = this.savePath(serverId, saveName)): string {
     if (!fs.existsSync(src)) throw new NotFoundError(`Save "${saveName}"`);
     fs.mkdirSync(this.backupsDir(serverId), { recursive: true });
     const ts = new Date().toISOString().replace(/[:.]/g, '-');
     const name = `${sanitizeName(saveName)}__${kind}-${ts}`;
-    fs.copyFileSync(src, this.backupPath(serverId, name));
-    return name;
+    // Multiple requests can share a clock tick. Never overwrite an earlier archive.
+    let candidate = name;
+    for (let suffix = 1; ; suffix++) {
+      try {
+        fs.copyFileSync(src, this.backupPath(serverId, candidate), fs.constants.COPYFILE_EXCL);
+        return candidate;
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+        candidate = name + '-' + suffix;
+      }
+    }
   }
 
   listBackups(serverId: string): BackupInfo[] {
@@ -479,21 +487,11 @@ export class ServerFilesService {
     if (fs.existsSync(p)) fs.rmSync(p);
   }
 
-  /** Copy a backup into saves/ under its original save name. Returns that name. */
-  restoreBackup(serverId: string, backupName: string): string {
-    const p = this.backupPath(serverId, backupName);
-    if (!fs.existsSync(p)) throw new NotFoundError(`Backup "${backupName}"`);
-    const source = sanitizeName(parseBackupName(backupName).source || backupName);
-    this.ensureDirs(serverId);
-    fs.copyFileSync(p, this.savePath(serverId, source));
-    return source;
-  }
-
-  /** Keep only the newest `keep` backups of a given kind; delete the rest of that kind. */
-  pruneBackups(serverId: string, kind: BackupKind, keep: number): number {
+  /** Scheduled archives rotate. User-created archives persist until explicitly deleted. */
+  pruneScheduledBackups(serverId: string, keep: number, created: string): number {
     if (keep <= 0) return 0;
-    const backups = this.listBackups(serverId).filter((b) => b.kind === kind); // newest-first
-    const stale = backups.slice(keep);
+    const others = this.listBackups(serverId).filter(b => b.kind === 'auto' && b.name !== created);
+    const stale = others.slice(keep - 1);
     for (const b of stale) this.deleteBackup(serverId, b.name);
     return stale.length;
   }
@@ -625,16 +623,11 @@ export function deepMerge(
   return out;
 }
 
-/**
- * Split a backup name into its source save + kind. Names are `<source>__<kind>-<ts>`
- * (new) or `<source>__<ts>` (legacy — treated as 'manual', so a pre-tag backup is
- * kept under manual retention rather than auto-pruned aggressively).
- */
+/** Tagged archives and older untagged backups end in the file-safe ISO timestamp. */
 export function parseBackupName(name: string): { source: string; kind: BackupKind } {
-  const i = name.indexOf('__');
-  const source = i >= 0 ? name.slice(0, i) : name;
-  const rest = i >= 0 ? name.slice(i + 2) : '';
-  return { source, kind: rest.startsWith('auto-') ? 'auto' : 'manual' };
+  const suffix = /__(?:(auto|manual)-)?\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z(?:-[1-9]\d*)?$/.exec(name);
+  if (!suffix) return { source: name, kind: 'manual' };
+  return { source: name.slice(0, suffix.index), kind: suffix[1] === 'auto' ? 'auto' : 'manual' };
 }
 
 /** Prevent path traversal / illegal filename chars in user-supplied save names. */
