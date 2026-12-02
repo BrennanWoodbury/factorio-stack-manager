@@ -114,15 +114,20 @@ export function SaveLibrary({ server, catalog, backups, stopped, onChanged, show
   };
 
   const restore = async (entry: LibraryEntry) => {
-    const question = entry.archive
-      ? `Load the ${entry.type.toLowerCase()} of “${entry.label}” from ${new Date(entry.date).toLocaleString()} on next start? The server will use a separate working copy.`
-      : `Restore “${entry.label}” now? This restarts the server and discards unsaved progress.`;
-    if (!confirm(question)) return;
-    const ok = await run(
-      () => entry.archive ? api.restoreBackup(server.id, entry.name) : api.restoreSave(server.id, entry.name),
-      entry.archive ? 'Backup restored. Start the server to load the working copy.' : `Restored “${entry.label}”.`,
-    );
-    if (ok) onChanged();
+    const item = `the ${entry.type.toLowerCase()} “${entry.label}” from ${new Date(entry.date).toLocaleString()}`;
+    const impact = stopped ? 'This starts the server with that world.'
+      : 'This restarts the server. Unsaved progress in the current world will be lost.';
+    if (!confirm(`Restore ${item} now? ${impact}`)) return;
+    setBusy(true);
+    try {
+      const ok = await run(
+        () => entry.archive ? api.restoreBackup(server.id, entry.name) : api.restoreSave(server.id, entry.name),
+        `Restored “${entry.label}”.`,
+      );
+      if (ok) onChanged();
+    } finally {
+      setBusy(false);
+    }
   };
 
   const remove = async (entry: LibraryEntry) => {
@@ -180,15 +185,8 @@ export function SaveLibrary({ server, catalog, backups, stopped, onChanged, show
                       <a className="small" href={entry.archive
                         ? api.downloadBackupUrl(server.id, entry.name)
                         : api.downloadSaveUrl(server.id, entry.name)}>Download</a>
-                      <button className="small" disabled={entry.archive && !stopped}
-                        title={entry.archive ? 'Stop the server to restore a working copy for the next start' : 'Restore now and restart the server'}
-                        onClick={() => void restore(entry)}>{entry.archive ? 'Load next' : 'Restore'}</button>
-                      {!entry.archive && !isNext(entry) && <button className="small"
-                        onClick={async () => {
-                          const ok = await run(() => api.selectSave(server.id, entry.name), 'Queued for next start');
-                          if (ok) onChanged();
-                        }}>Load next</button>}
-                      <button className="danger small" onClick={() => void remove(entry)}>Delete</button>
+                      <button className="small" disabled={busy} onClick={() => void restore(entry)}>Restore</button>
+                      <button className="danger small" disabled={busy} onClick={() => void remove(entry)}>Delete</button>
                     </div>
                   </td>
                 </tr>

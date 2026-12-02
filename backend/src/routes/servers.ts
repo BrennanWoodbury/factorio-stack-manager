@@ -746,7 +746,8 @@ export function serversRouter(ctx: AppContext): Router {
   r.post(
     '/:id/backups/:name/restore',
     asyncHandler(async (req, res) => {
-      const source = await manager.restoreBackup(req.params.id, sanitizeName(req.params.name));
+      const body = parse(z.object({ startNow: z.boolean().optional() }), req.body ?? {});
+      const source = await manager.restoreBackup(req.params.id, sanitizeName(req.params.name), body.startNow);
       res.json({ restoredTo: source });
     }),
   );

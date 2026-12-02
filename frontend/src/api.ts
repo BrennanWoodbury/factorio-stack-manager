@@ -142,8 +142,6 @@ export const api = {
     req<SaveList>('GET', `/servers/${id}/saves`),
   captureSave: (id: string, name: string) =>
     req<{ name: string }>('POST', `/servers/${id}/saves/capture`, { name }),
-  selectSave: (id: string, name: string) =>
-    req<{ server: Server }>('POST', `/servers/${id}/saves/${encodeURIComponent(name)}/select`),
   restoreSave: (id: string, name: string) =>
     req<{ server: Server }>('POST', `/servers/${id}/saves/${encodeURIComponent(name)}/restore`),
   deleteSave: (id: string, name: string) =>
@@ -223,7 +221,7 @@ export const api = {
   // backups
   listBackups: (id: string) => req<{ backups: BackupInfo[] }>('GET', `/servers/${id}/backups`),
   restoreBackup: (id: string, name: string) =>
-    req<{ restoredTo: string }>('POST', `/servers/${id}/backups/${encodeURIComponent(name)}/restore`),
+    req<{ restoredTo: string }>('POST', `/servers/${id}/backups/${encodeURIComponent(name)}/restore`, { startNow: true }),
   deleteBackup: (id: string, name: string) =>
     req<void>('DELETE', `/servers/${id}/backups/${encodeURIComponent(name)}`),
   downloadBackupUrl: (id: string, name: string) =>

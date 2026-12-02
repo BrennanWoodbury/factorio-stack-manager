@@ -214,6 +214,23 @@ test('named restores, backup restores and load-next record a boundary only when 
   assert.match(manager.history(id).runs[0].source, /my-world/);
 });
 
+for (const running of [false, true]) {
+  test(`immediate archive restore hosts a working copy when running=${running}`, async () => {
+    const { repo, manager, events } = harness(undefined, running);
+    const id = await activeServer(repo, manager);
+    const archive = serverFiles.backupSave(id, 'my-world', 'auto');
+    const working = await manager.restoreBackup(id, archive, true);
+    assert.ok(events.includes('start'));
+    assert.equal(manager.get(id).status, 'running');
+    assert.equal(manager.get(id).save_name, working);
+    assert.equal(manager.history(id).pendingSource, undefined);
+    assert.equal(manager.history(id).runs[0].source, 'Backup ' + archive);
+    assert.notEqual(working, 'my-world');
+    serverFiles.writeSave(id, working, Buffer.from('later progress'));
+    assert.equal(serverFiles.readBackup(id, archive).toString(), 'a save');
+  });
+}
+
 test('backup restore preserves custom names resembling slots by staging an independent copy', async () => {
   const { repo, manager } = harness();
   const id = await activeServer(repo, manager);

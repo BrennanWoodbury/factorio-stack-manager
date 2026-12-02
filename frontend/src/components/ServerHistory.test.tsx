@@ -80,11 +80,6 @@ beforeEach(() => {
     else if (method === 'DELETE' && url.includes('/backups/')) {
       archives = archives.filter(b => !url.endsWith('/' + encodeURIComponent(b.name)));
       result = {};
-    } else if (url.endsWith('/select')) {
-      selected = decodeURIComponent(url.split('/').slice(-2)[0]);
-      selectedCheckpointSerial = null;
-      history.pendingSource = `Save ${selected}`;
-      result = {};
     } else if (url.endsWith('/saves')) result = { selected, selectedCheckpointSerial, saves: saveNames.map(name => ({ name, working: name === 'world', origin: origins[name] ?? null, sizeBytes: 42, modifiedAt: date(name === '_AutoSave1' ? 3 : 1) })) };
     else if (url.endsWith('/backups')) result = { backups: archives };
     else if (url.endsWith('/defaults')) result = { defaults: null };
@@ -186,11 +181,13 @@ describe('server history', () => {
     expect(uploaded.getByText('rail-world')).toBeTruthy();
     expect(backup.queryByText('Loads on next start')).toBeNull();
     expect(uploaded.getByText('Loads on next start')).toBeTruthy();
-    expect(backup.queryByRole('button', { name: 'Restore' })).toBeNull();
+    for (const row of rows) {
+      expect(Array.from((row as HTMLTableRowElement).cells[4].querySelectorAll('a,button'), action => action.textContent)).toEqual(['Download', 'Restore', 'Delete']);
+    }
     expect(backup.getByRole('link', { name: 'Download' }).getAttribute('href')).toBe('/api/servers/nauvis/backups/rail-world/download');
     expect(uploaded.getByRole('link', { name: 'Download' }).getAttribute('href')).toBe('/api/servers/nauvis/saves/rail-world/download');
-    fireEvent.click(backup.getByRole('button', { name: 'Load next' }));
-    await waitFor(() => expect(writes[0]?.url).toBe('/api/servers/nauvis/backups/rail-world/restore'));
+    fireEvent.click(backup.getByRole('button', { name: 'Restore' }));
+    await waitFor(() => expect(writes[0]).toEqual({ method: 'POST', url: '/api/servers/nauvis/backups/rail-world/restore', body: { startNow: true } }));
     fireEvent.click(backup.getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(library.queryByText('Scheduled backup')).toBeNull());
     expect(uploaded.getByText('rail-world')).toBeTruthy();
@@ -202,12 +199,16 @@ describe('server history', () => {
     expect(writes[3]).toEqual({ method: 'DELETE', url: '/api/servers/nauvis/saves/rail-world' });
   });
 
-  test('an archive restore is unavailable while the live server is running', async () => {
+  test('cancelling an immediate archive restore leaves a running server alone', async () => {
     running = true;
     archives = [{ name: 'auto', source: '_autosave1', kind: 'auto', sizeBytes: 12, createdAt: date(2) }];
     openTab('saves');
     const row = (await screen.findByText('Scheduled backup')).closest('tr')!;
-    expect((within(row).getByRole('button', { name: 'Load next' }) as HTMLButtonElement).disabled).toBe(true);
+    const confirm = vi.fn().mockReturnValue(false);
+    vi.stubGlobal('confirm', confirm);
+    fireEvent.click(within(row).getByRole('button', { name: 'Restore' }));
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/restart.*unsaved/i));
+    expect(writes).toEqual([]);
   });
 
   test('Back up now captures a distinct named manual save without changing the startup target', async () => {
@@ -223,12 +224,12 @@ describe('server history', () => {
     fireEvent.click(backup);
     const row = (await screen.findByText('before-trains')).closest('tr')!;
     expect(within(row).getByText('Manual save')).toBeTruthy();
-    expect(within(row).getByRole('button', { name: 'Load next' })).toBeTruthy();
+    expect(within(row).getByRole('button', { name: 'Restore' })).toBeTruthy();
     expect(current.getByText('Resumes on next start.')).toBeTruthy();
     expect(writes).toEqual([{ method: 'POST', url: '/api/servers/nauvis/saves/capture', body: { name: 'before-trains' } }]);
   });
 
-  test('uploading adds a library entry and only Load next queues it for startup', async () => {
+  test('uploading adds a library entry without switching worlds', async () => {
     history.pendingSource = '';
     openTab('saves');
     const current = within(await screen.findByRole('region', { name: 'Current world' }));
@@ -241,10 +242,7 @@ describe('server history', () => {
     expect(within(row).queryByText(/loads on next start/i)).toBeNull();
     expect(current.getByText('Autosave #6')).toBeTruthy();
     expect(writes).toEqual([{ method: 'POST', url: '/api/servers/nauvis/saves' }]);
-    fireEvent.click(within(row).getByRole('button', { name: 'Load next' }));
-    expect(await current.findByText(/Queued for next start.*Save rail-world/i)).toBeTruthy();
-    expect(within(row).getByText('Loads on next start')).toBeTruthy();
-    expect(current.getByText('Autosave #6')).toBeTruthy();
+    expect(within(row).queryByRole('button', { name: 'Load next' })).toBeNull();
   });
 
   test('cancelling replacement of the configured startup save preserves it', async () => {

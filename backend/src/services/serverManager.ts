@@ -1361,22 +1361,28 @@ export class ServerManager {
     this.forgetWorkingSave(id, name);
   }
 
+  private async startArchivedWorld(id: string, file: string, prefix: string, target: Omit<RestoreTarget, 'saveName'>): Promise<string> {
+    const saveName = this.copyWorkingSave(id, file, prefix);
+    try {
+      await this.startServer(id, { ...target, saveName });
+    } catch (err) {
+      // A lost start response leaves a boot intent for recovery. Keep its input.
+      if (this.get(id).save_name !== saveName &&
+          !this.db.prepare('SELECT 1 FROM history_boot_intents WHERE server_id = ?').get(id)) {
+        serverFiles.deleteSave(id, saveName);
+        this.forgetWorkingSave(id, saveName);
+      }
+      throw err;
+    }
+    return saveName;
+  }
+
   async restoreCheckpoint(id: string, serial: number, selection: RestoreSelection) {
     return this.withLifecycle(id, async () => {
       this.validateRestore(id, serial, selection);
-      const source = this.saveHistory.pathFor(id, serial);
-      const saveName = this.copyWorkingSave(id, source, `checkpoint-${serial}`);
-      try {
-        await this.startServer(id, { saveName, source: `Autosave #${serial}`, sourceSerial: serial, selection });
-      } catch (err) {
-        // Remove only a staged copy that never became the server's selected save.
-        if (this.get(id).save_name !== saveName &&
-            !this.db.prepare('SELECT 1 FROM history_boot_intents WHERE server_id = ?').get(id)) {
-          serverFiles.deleteSave(id, saveName);
-          this.forgetWorkingSave(id, saveName);
-        }
-        throw err;
-      }
+      await this.startArchivedWorld(id, this.saveHistory.pathFor(id, serial), `checkpoint-${serial}`, {
+        source: `Autosave #${serial}`, sourceSerial: serial, selection,
+      });
       return this.saveHistory.view(id, this.historyKeep(id));
     });
   }
@@ -1921,16 +1927,19 @@ export class ServerManager {
     serverFiles.deleteBackup(id, name);
   }
 
-  /** Restore a backup into saves/ and select it. Server must be stopped. */
-  async restoreBackup(id: string, name: string): Promise<string> {
+  /** The UI restores immediately. Existing API callers may stage a backup while stopped. */
+  async restoreBackup(id: string, name: string, startNow = false): Promise<string> {
     return this.withLifecycle(id, async () => {
       this.get(id);
-      if ((await this.docker.status(id)).running) {
+      if (!startNow && (await this.docker.status(id)).running) {
         throw new ValidationError('Stop the server before restoring a backup');
       }
       this.saveHistory.sync(id, this.historyKeep(id));
       const backup = serverFiles.backupPath(id, name);
       if (!fs.existsSync(backup)) throw new NotFoundError(`Backup "${name}"`);
+      if (startNow) {
+        return this.startArchivedWorld(id, backup, 'backup-restore', { source: `Backup ${name}`, sourceSerial: null });
+      }
       const source = this.copyWorkingSave(id, backup, 'backup-restore');
       try {
         this.db.transaction(() => {
