@@ -91,7 +91,7 @@ export class SaveHistory {
     return slot?.revision === row.revision ? row.serial : null;
   }
 
-  sync(id: string, keep: number): void {
+  sync(id: string, keep: number, { deferPruning = false } = {}): void {
     checkKeep(keep);
     this.db.transaction(() => this.currentRun(id))();
     const dir = serverFiles.savesDir(id);
@@ -103,7 +103,7 @@ export class SaveHistory {
       for (const slot of slots) this.capture(id, slot, keep);
     } finally {
       // A failed copy must not prevent a reduced retention limit from freeing space.
-      this.prune(id, keep);
+      if (!deferPruning) this.prune(id, keep);
     }
   }
 
@@ -137,8 +137,8 @@ export class SaveHistory {
     })();
   }
 
-  view(id: string, keep: number): SaveHistoryView {
-    this.sync(id, keep);
+  view(id: string, keep: number, options?: { deferPruning?: boolean }): SaveHistoryView {
+    this.sync(id, keep, options);
     const runs = this.db.prepare<Run & { captureName: string | null; captureRevision: string | null }>(`
       SELECT id, started_at AS startedAt, source, source_serial AS sourceSerial, previous_serial AS previousSerial,
              pre_restore_save_name AS captureName, pre_restore_save_revision AS captureRevision

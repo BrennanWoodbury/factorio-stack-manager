@@ -43,7 +43,7 @@ function harness(bootLog: string | Error = 'Hosting game at IP ADDR', running = 
   const manager = new ServerManager(
     db,
     repo,
-    { allocatePair: () => ({ gamePort: 34197, rconPort: 27015 }), releaseServerPorts: () => {} } as never,
+    { allocatePair: () => ({ gamePort: 34197, rconPort: 27015 }), reallocate: () => 27016, releaseServerPorts: () => {} } as never,
     {
       ensureNetwork: async () => {},
       runProbe: async (row: { id: string }, _hostDir: string, args: string[]) => {
@@ -523,19 +523,88 @@ for (const firstSweepFails of [false, true]) {
   });
 }
 
-test('a final outgoing autosave invalidates review and resumes the original running container', async () => {
+test('restoring a running server keeps the reviewed checkpoint when shutdown writes a final autosave', async () => {
   const { repo, manager, events } = harness(undefined, true);
+  const id = await activeServer(repo, manager);
+  repo.setSettingsJson(id, JSON.stringify({ autosave_slots: 1 }));
+  serverFiles.writeSave(id, '_autosave1', Buffer.from('reviewed'));
+  const history = manager.history(id);
+  const serial = history.checkpoints[0].serial;
+
+  const restored = await manager.restoreCheckpoint(id, serial, {
+    expectedRunId: history.runs[0].id, expectedLatest: serial, retain: [serial],
+    expectedKeep: 1, expectedEndpointHolds: [{ serial, holds: [] }],
+  });
+
+  assert.deepEqual(events, ['stop', 'remove', 'start']);
+  assert.equal(serverFiles.readSave(id, repo.getById(id)!.save_name).toString(), 'reviewed');
+  assert.equal(restored.runs.length, 2);
+  const [final, reviewed] = restored.checkpoints;
+  assert.equal(final.runId, history.runs[0].id);
+  assert.equal(restored.runs[0].previousSerial, final.serial);
+  assert.equal(restored.runs[0].sourceSerial, serial);
+  assert.deepEqual(reviewed.holds, [restored.runs[0].id]);
+  assert.equal(fs.readFileSync(manager.checkpointDownload(id, final.serial), 'utf8'), 'outgoing final autosave');
+  assert.equal(fs.readFileSync(manager.checkpointDownload(id, serial), 'utf8'), 'reviewed');
+});
+
+test('changing retention during shutdown rejects restore and resumes the outgoing server', async () => {
+  const { repo, manager, events } = harness(undefined, true, {
+    stop: async (id: string) => {
+      events.push('stop');
+      serverFiles.writeSave(id, '_autosave1', Buffer.from('final outgoing save'));
+      await manager.updateSettings(id, { autosave_slots: 3 });
+    },
+  });
   const id = await activeServer(repo, manager);
   serverFiles.writeSave(id, '_autosave1', Buffer.from('reviewed'));
   const history = manager.history(id);
   const serial = history.checkpoints[0].serial;
   await assert.rejects(() => manager.restoreCheckpoint(id, serial, {
-    expectedRunId: history.runs[0].id, expectedLatest: serial, retain: [],
-  }), /history.*changed/i);
+    expectedRunId: history.runs[0].id, expectedLatest: serial, expectedKeep: history.keep, retain: [],
+  }), { code: 'HISTORY_CHANGED' });
   assert.deepEqual(events, ['stop', 'start']);
-  assert.equal(manager.history(id).runs.length, 1);
-  assert.equal(manager.history(id).checkpoints.length, 2);
+  serverFiles.writeSave(id, '_autosave1', Buffer.from('after resuming'));
+  const after = manager.history(id);
+  assert.equal(after.runs.length, 1);
+  assert.equal(after.checkpoints.length, 3);
+  const final = after.checkpoints[1];
+  assert.equal(final.runId, history.runs[0].id);
+  assert.equal(fs.readFileSync(manager.checkpointDownload(id, final.serial), 'utf8'), 'final outgoing save');
 });
+
+for (const changeRetention of [false, true]) {
+  test(`checkpoint restore port retry ${changeRetention ? 'rejects changed retention' : 'keeps the reviewed checkpoint'}`, async () => {
+    let starts = 0;
+    const { repo, manager, createContainerCalls } = harness(undefined, true, {
+      start: async (id: string) => {
+        if (++starts === 1) {
+          if (changeRetention) await manager.updateSettings(id, { autosave_slots: 0 });
+          throw new Error('Bind for 0.0.0.0:27015 failed: port is already allocated');
+        }
+      },
+    });
+    const id = await activeServer(repo, manager);
+    await manager.updateSettings(id, { autosave_slots: 1 });
+    serverFiles.writeSave(id, '_autosave1', Buffer.from('selected'));
+    const { runs, checkpoints } = manager.history(id);
+    const serial = checkpoints[0].serial;
+    const restore = manager.restoreCheckpoint(id, serial, {
+      expectedRunId: runs[0].id, expectedLatest: serial, expectedKeep: 1, retain: [serial],
+    });
+    if (changeRetention) {
+      await assert.rejects(restore, { code: 'HISTORY_CHANGED' });
+      assert.equal(createContainerCalls.length, 1);
+      assert.equal(manager.history(id).runs.length, 1);
+    } else {
+      const restored = await restore;
+      assert.equal(createContainerCalls.length, 2);
+      assert.equal(restored.runs.length, 2);
+      assert.deepEqual(restored.checkpoints.find(c => c.serial === serial)?.holds, [restored.runs[0].id]);
+      assert.equal(fs.readFileSync(manager.checkpointDownload(id, serial), 'utf8'), 'selected');
+    }
+  });
+}
 
 test('losing Docker connectivity while the new world boots preserves its restore intent', async () => {
   const { db, repo, manager, events } = harness(new Error('Docker socket unavailable'));
