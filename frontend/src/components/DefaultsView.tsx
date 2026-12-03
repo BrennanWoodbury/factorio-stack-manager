@@ -124,12 +124,12 @@ export function DefaultsView() {
       </div>
 
       <div className="panel">
-        <h3 style={{ marginTop: 0 }}>New-server defaults</h3>
+        <h2>New-server defaults</h2>
         <div className="small muted" style={{ marginBottom: 12 }}>
           Applied when a server is created (not retroactively). You can still change them per server
           in the create wizard.
         </div>
-        <label>Default modpack</label>
+        <label>Default Server Template</label>
         <select
           value={d.modpackId ?? ''}
           onChange={(e) => set('modpackId', e.target.value || null)}
@@ -143,7 +143,7 @@ export function DefaultsView() {
           ))}
         </select>
 
-        <label style={{ marginTop: 12 }}>Default world generation template</label>
+        <label style={{ marginTop: 12 }}>Default World Gen Preset</label>
         <select
           value={d.mapTemplateId ?? ''}
           onChange={(e) => set('mapTemplateId', e.target.value || null)}

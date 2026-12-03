@@ -5,14 +5,16 @@ import { inDownloads, ModState } from './ModListBuilder';
 const SHOWN = ['downloading', 'failed', 'canceled', 'waiting'];
 
 /** Mods being downloaded, and any that didn't make it. Nothing when all is in place. */
-export function DownloadsPanel({ downloads, tag, onDownload, onCancel }: {
+export function DownloadsPanel({ downloads, uploaded, tag, onDownload, onCancel }: {
   downloads: PackDownloads | null;
+  /** Mods that don't download. */
+  uploaded: ReadonlySet<string>;
   tag: string;
   onDownload: (update?: boolean, mod?: string) => void;
   onCancel: (mod: string) => void;
 }) {
   const mods = (downloads?.mods ?? [])
-    .filter(inDownloads)
+    .filter((m) => inDownloads(m) && !uploaded.has(m.name))
     .sort((a, b) => SHOWN.indexOf(a.state) - SHOWN.indexOf(b.state));
   if (!downloads || mods.length === 0) return null;
   return (

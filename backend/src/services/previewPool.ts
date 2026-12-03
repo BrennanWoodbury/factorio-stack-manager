@@ -195,7 +195,7 @@ export class PreviewPool {
       );
       if (w.temp.stopped) throw new StoppedByUserError();
       if (opts.signal?.aborted) throw new CancelledError();
-      if (w.closed) throw new DockerError('the modpack changed while this preview was being drawn');
+      if (w.closed) throw new DockerError('the template changed while this preview was being drawn');
       return opts.collect(result, dir);
     } catch (err) {
       if (w?.temp.stopped) throw new StoppedByUserError();

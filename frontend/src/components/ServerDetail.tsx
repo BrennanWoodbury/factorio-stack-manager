@@ -55,7 +55,7 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
   return (
     <>
       <button className="ghost" onClick={onBack} style={{ marginBottom: 14 }}>
-        ← Back
+        ← Back to Servers
       </button>
 
       <div className="panel">

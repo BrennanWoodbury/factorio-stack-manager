@@ -128,7 +128,10 @@ export class TemplateDraftService {
       const have = new Map(row ? this.packMods.installed(row.id).map((m) => [m.name, m.version]) : []);
       return new Map(
         (row ? this.packs.listMods(row.id) : []).map((m) => {
-          const version = KNOWN_BUNDLED_MODS.has(m.name) ? 'included' : (m.version ?? have.get(m.name) ?? 'newest');
+          const version =
+            KNOWN_BUNDLED_MODS.has(m.name) ? 'included'
+            : m.uploaded ? `${have.get(m.name)} (uploaded ${m.uploaded.slice(0, 8)})`
+            : (m.version ?? have.get(m.name) ?? 'newest');
           return [m.name, m.enabled === 1 ? version : `${version} (off)`];
         }),
       );

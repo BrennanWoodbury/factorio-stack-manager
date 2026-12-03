@@ -14,6 +14,8 @@ export interface ModpackModDto {
   name: string;
   enabled: boolean;
   version: string | null;
+  /** Its file was uploaded; the mod portal is never used for it. */
+  uploaded?: boolean;
 }
 
 /** The official Factorio Space Age expansion mods (ship with the DLC). */
@@ -104,7 +106,7 @@ export class ModpackService {
       baseGame: row.base_game,
       factorioTag: row.factorio_tag,
       templateCount: this.templates?.listByModpack(row.id).length ?? 0,
-      modCount: this.repo.countMods(row.id),
+      modCount: this.repo.listMods(row.id).filter((m) => !KNOWN_BUNDLED_MODS.has(m.name)).length,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -115,6 +117,7 @@ export class ModpackService {
       name: m.name,
       enabled: m.enabled === 1,
       version: m.version,
+      ...(m.uploaded != null ? { uploaded: true } : {}),
     }));
   }
 
@@ -124,7 +127,7 @@ export class ModpackService {
 
   get(id: string): { pack: ModpackDto; mods: ModpackModDto[]; usedBy: { id: string; name: string; mounted: boolean }[] } {
     const row = this.repo.getById(id);
-    if (!row) throw new NotFoundError('Modpack');
+    if (!row) throw new NotFoundError('Server Template');
     return {
       pack: this.toDto(row),
       mods: this.modsDto(id),
@@ -135,7 +138,7 @@ export class ModpackService {
   /** Create a pack, auto-deduping the name so imports never fail on a clash. */
   create(input: ModpackInput & { name: string }, dedupe = false, published = true): ModpackRow {
     const name = input.name.trim();
-    if (!name) throw new ValidationError('Modpack name is required');
+    if (!name) throw new ValidationError('A Server Template needs a name');
     let finalName = name;
     if (this.repo.getByName(finalName)) {
       if (!dedupe) throw new DuplicateModpackError(finalName);
@@ -158,7 +161,7 @@ export class ModpackService {
 
   update(id: string, fields: ModpackInput): ModpackDto {
     const row = this.repo.getById(id);
-    if (!row) throw new NotFoundError('Modpack');
+    if (!row) throw new NotFoundError('Server Template');
     const patch: Partial<Omit<ModpackRow, 'id' | 'created_at' | 'updated_at'>> = {};
     if (fields.name !== undefined) {
       const name = fields.name.trim();
@@ -176,7 +179,7 @@ export class ModpackService {
 
   delete(id: string): void {
     const row = this.repo.getById(id);
-    if (!row) throw new NotFoundError('Modpack');
+    if (!row) throw new NotFoundError('Server Template');
     const using = this.servers.listByModpack(id).filter((s) => s.modpack_mounted === 1);
     if (using.length > 0) {
       throw new ConflictError(
@@ -199,8 +202,8 @@ export class ModpackService {
   }
 
   setMods(id: string, mods: ModpackModDto[]): ModpackModDto[] {
-    if (!this.repo.getById(id)) throw new NotFoundError('Modpack');
-    this.repo.replaceMods(id, mods);
+    if (!this.repo.getById(id)) throw new NotFoundError('Server Template');
+    this.repo.replaceMods(id, mods.map(({ name, enabled, version }) => ({ name, enabled, version })));
     return this.modsDto(id);
   }
 
@@ -218,7 +221,7 @@ export class ModpackService {
       .getModList(serverId)
       .filter((m) => m.name !== 'base')
       .map((m) => ({ name: m.name, enabled: m.enabled, version: null }));
-    this.repo.replaceMods(pack.id, entries);
+    this.repo.replaceMods(pack.id, entries.map(({ uploaded: _, ...m }) => m));
     // Hand-uploaded mods aren't on the portal, so start from the files the server has.
     this.packMods?.copyFrom(pack.id, serverFiles.modsDir(serverId));
     return pack;
@@ -234,7 +237,7 @@ export class ModpackService {
    */
   plan(id: string, serverId: string): { mods: string[]; missing: string[] } {
     const pack = this.repo.getById(id);
-    if (!pack) throw new NotFoundError('Modpack');
+    if (!pack) throw new NotFoundError('Server Template');
     const server = this.servers.getById(serverId);
     if (!server) throw new NotFoundError('Server');
     const entries: ModEntry[] = this.repo
@@ -248,7 +251,7 @@ export class ModpackService {
 
   async apply(id: string, serverId: string): Promise<ApplyResult> {
     const pack = this.repo.getById(id);
-    if (!pack) throw new NotFoundError('Modpack');
+    if (!pack) throw new NotFoundError('Server Template');
     if (pack.draft_of || !pack.published) throw new ConflictError('Publish this template before a server uses it.');
     const server = this.servers.getById(serverId);
     if (!server) throw new NotFoundError('Server');
@@ -322,14 +325,14 @@ export class ModpackService {
   detach(serverId: string): void {
     const server = this.servers.getById(serverId);
     if (!server) throw new NotFoundError('Server');
-    if (!this.packMods || server.modpack_mounted !== 1) throw new ValidationError('This server does not use a shared modpack');
+    if (!this.packMods || server.modpack_mounted !== 1) throw new ValidationError('This server does not use a Server Template');
     this.packMods.copyTo(server.applied_modpack_id!, serverFiles.ownModsDir(serverId));
     this.servers.setModpackLink(serverId, null);
   }
 
   /** Re-apply a pack to every server currently marked as using it (explicit). */
   async applyToAllUsing(id: string): Promise<ApplyResult[]> {
-    if (!this.repo.getById(id)) throw new NotFoundError('Modpack');
+    if (!this.repo.getById(id)) throw new NotFoundError('Server Template');
     const out: ApplyResult[] = [];
     for (const s of this.servers.listByModpack(id)) {
       out.push(await this.apply(id, s.id));
@@ -339,7 +342,7 @@ export class ModpackService {
 
   exportManifest(id: string): ModpackManifest {
     const row = this.repo.getById(id);
-    if (!row) throw new NotFoundError('Modpack');
+    if (!row) throw new NotFoundError('Server Template');
     return {
       name: row.name,
       description: row.description,
@@ -358,13 +361,13 @@ export class ModpackService {
   seedSpaceAge(): void {
     if (this.repo.getByName(SPACE_AGE_PACK.name)) return;
     const pack = this.create({ name: SPACE_AGE_PACK.name, description: SPACE_AGE_PACK.description });
-    this.repo.replaceMods(pack.id, SPACE_AGE_PACK.mods);
+    this.repo.replaceMods(pack.id, SPACE_AGE_PACK.mods.map(({ uploaded: _, ...m }) => m));
   }
 
   /** Create a pack from an exported manifest (name auto-deduped on clash). */
   importManifest(manifest: ModpackManifest): ModpackDto {
     if (!manifest?.name || !Array.isArray(manifest.mods)) {
-      throw new ValidationError('Invalid modpack manifest');
+      throw new ValidationError('Not a valid Server Template file');
     }
     const pack = this.create(
       {
@@ -379,7 +382,7 @@ export class ModpackService {
     );
     this.repo.replaceMods(
       pack.id,
-      manifest.mods.map((m) => ({ name: m.name, enabled: m.enabled, version: m.version ?? null })),
+      manifest.mods.map((m) => ({ name: m.name, enabled: m.enabled, version: m.version ?? null, uploaded: m.uploaded ? '' : null })),
     );
     return this.toDto(this.repo.getById(pack.id)!);
   }

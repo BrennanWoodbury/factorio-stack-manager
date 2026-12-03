@@ -377,11 +377,11 @@ export function MapGenEditor({
     }
   };
   const saveAsTemplate = async () => {
-    const name = prompt('Save current settings as a template named:');
+    const name = prompt('Save current settings as a preset named:');
     if (!name?.trim()) return;
     const ok = await run(
       () => api.createMapGenTemplate({ name: name.trim(), settings: value, mapSettings, gameMode: mode }),
-      `Saved template "${name.trim()}"`,
+      `Saved preset "${name.trim()}"`,
     );
     if (ok) await loadTemplates();
   };
@@ -422,12 +422,12 @@ export function MapGenEditor({
       {showTemplates && (
         <div className="row" style={{ marginBottom: 14, flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
           <select
-            aria-label="World generation template"
+            aria-label="World Gen Preset"
             value={current?.id ?? ''}
             onChange={(e) => void applyTemplate(e.target.value)}
             style={{ maxWidth: 220 }}
           >
-            <option value="">Load a template…</option>
+            <option value="">Load a preset…</option>
             <PresetOptions presets={templates} />
           </select>
           {/* Re-selecting the same option fires no change event, so an explicit

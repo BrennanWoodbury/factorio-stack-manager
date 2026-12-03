@@ -887,7 +887,7 @@ export class ServerManager {
     if (input.gameMode !== undefined) {
       const gm = cleanGameMode(input.gameMode);
       if (gm !== current.game_mode && current.modpack_mounted === 1)
-        throw new ValidationError('This server’s modpack decides its game mode. Change it on the modpack.');
+        throw new ValidationError('This server’s Server Template decides its game mode. Change it there.');
       if (gm !== current.game_mode) set('game_mode', gm, true); // changes mods → restart-relevant
     }
     // DNS participation is a Cloudflare-only concern: the container is unaffected,

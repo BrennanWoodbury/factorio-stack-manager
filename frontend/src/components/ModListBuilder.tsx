@@ -10,7 +10,7 @@ import { ModDependencyDialog } from './ModDependencyDialog';
 
 const updates = (n: number) => (n > 0 ? ` (${n} update${n === 1 ? '' : 's'})` : '');
 
-export type ModTab = 'pack' | 'add' | 'builtin';
+export type ModTab = 'pack' | 'add' | 'builtin' | 'custom';
 
 /**
  * Edits a template's mods as one draft. Two builders, each on its own tab with its queue on the right:
@@ -28,6 +28,7 @@ export function ModListBuilder({
   downloads,
   onDownload,
   onCancelDownload,
+  actions,
   readOnly = false,
   tab,
   onTab,
@@ -35,7 +36,11 @@ export function ModListBuilder({
   changed,
   builtin,
   builtinChanged,
+  custom,
+  isNew = false,
 }: {
+  /** Buttons for the top right. */
+  actions?: ReactNode;
   /** Mods already in the pack, with any unsaved enabled toggles. */
   mods: ModpackMod[];
   queued: PickedMod[];
@@ -55,6 +60,10 @@ export function ModListBuilder({
   /** The built-in mods tab, which shows for live templates too. */
   builtin: ReactNode;
   builtinChanged: number;
+  /** There is no draft yet. */
+  isNew?: boolean;
+  /** The uploaded mods tab. */
+  custom: ReactNode;
   tab: ModTab | null;
   onTab: (tab: ModTab) => void;
   /** Filled with a way to queue a mod, and what it needs, from outside. */
@@ -65,6 +74,7 @@ export function ModListBuilder({
 
   const mods = allMods.filter((m) => !isBuiltin(m.name));
   const kept = mods.filter((m) => !removed.has(m.name));
+  const uploaded = new Set(mods.filter((m) => m.uploaded).map((m) => m.name));
   const inPack = new Set(mods.map((m) => m.name));
   const installed = [...kept.map((m) => m.name), ...queued.map((m) => m.name)];
 
@@ -137,7 +147,7 @@ export function ModListBuilder({
         <div className="mod-pane-list">
           {kept.length === 0 && (
             <div className="small muted">
-              {mods.length === 0 ? 'No mods saved in this template yet.' : 'Every mod is queued for removal.'}
+              {mods.length === 0 ? 'No mods in this template.' : 'Every mod is queued for removal.'}
             </div>
           )}
           {kept.length > 0 && shown.length === 0 && <div className="small muted">No mods match the filter.</div>}
@@ -150,7 +160,7 @@ export function ModListBuilder({
                 tag={factorioTag}
                 version={state?.version ?? m.version}
                 size={state?.size}
-                included={state?.state === 'included'}
+                included={state?.state === 'included' || m.uploaded}
                 before={!readOnly && (
                   <input
                     type="checkbox"
@@ -164,11 +174,13 @@ export function ModListBuilder({
                 )}
                 after={
                   <>
-                    {state && inDownloads(state) ? (
+                    {m.uploaded && <span className="small muted">Custom</span>}
+                    {state && inDownloads(state) && !m.uploaded ? (
                       <span className={`small mod-state mod-${state.state}`}>{STATE_TEXT[state.state]}</span>
                     ) : (
                       <ModState
                         status={state}
+                        noRetry={m.uploaded}
                         onRetry={() => onDownload(false, m.name)}
                         onCancel={() => onCancelDownload(m.name)}
                       />
@@ -213,7 +225,7 @@ export function ModListBuilder({
                 tag={factorioTag}
                 version={states.get(m.name)?.version ?? m.version}
                 size={states.get(m.name)?.size}
-                included={states.get(m.name)?.state === 'included'}
+                included={states.get(m.name)?.state === 'included' || m.uploaded}
                 before={
                   <button aria-label={`Keep ${m.name}`} title="Keep" onClick={() => onRemoved(without(removed, [m.name]))}>
                     <ArrowBack fontSize="inherit" />
@@ -282,7 +294,9 @@ export function ModListBuilder({
                   tag={factorioTag}
                   after={
                     taken ? (
-                      <span className="small muted">{status(r.name)}</span>
+                      uploaded.has(r.name)
+                        ? <span className="small mod-failed">You uploaded a mod with this name. Remove it to use this one.</span>
+                        : <span className="small muted">{status(r.name)}</span>
                     ) : (
                       <button
                         className="primary"
@@ -317,8 +331,8 @@ export function ModListBuilder({
             </button>
           </div>
           <div className="mod-pane-list">
-            {queued.length > 0 && <div className="small mod-waiting">Not downloaded yet. Update the draft to download {queued.length === 1 ? 'it' : 'them'}.</div>}
-            {queued.length === 0 && <div className="small muted">Mods you pick appear here. They download when you update the draft.</div>}
+            {queued.length > 0 && <div className="small mod-waiting">Not downloaded yet. {isNew ? 'Create' : 'Update'} the draft to download {queued.length === 1 ? 'it' : 'them'}.</div>}
+            {queued.length === 0 && <div className="small muted">Mods you pick appear here. They download when you {isNew ? 'create' : 'update'} the draft.</div>}
             {queued.map((m) => (
               <ModItem
                 key={m.name}
@@ -344,7 +358,13 @@ export function ModListBuilder({
 
   return (
     <div className="panel">
-      <h2>Mods</h2>
+      <div className="mod-header">
+        <div className="mod-header-title">
+          <h2>Mods</h2>
+          <div className="small muted info-note">Mods for this template. Servers that use it get these mods.</div>
+        </div>
+        {actions && <div className="mod-header-actions">{actions}</div>}
+      </div>
       <nav className="tabs server-tabs" aria-label="Mod sections">
         <button className={`tab ${active === 'pack' ? 'active' : ''}`} aria-current={active === 'pack' ? 'page' : undefined} onClick={() => onTab('pack')}>
           Current Mods{updates(leaving.length + changed)}
@@ -357,8 +377,12 @@ export function ModListBuilder({
         <button className={`tab ${active === 'builtin' ? 'active' : ''}`} aria-current={active === 'builtin' ? 'page' : undefined} onClick={() => onTab('builtin')}>
           Built-in Mods{updates(builtinChanged)}
         </button>
+        <button className={`tab ${active === 'custom' ? 'active' : ''}`} aria-current={active === 'custom' ? 'page' : undefined} onClick={() => onTab('custom')}>
+          Custom Mods
+        </button>
       </nav>
       <div hidden={active !== 'builtin'}>{builtin}</div>
+      <div hidden={active !== 'custom'}>{custom}</div>
       <div hidden={active !== 'pack'}>{packSection}</div>
       {!readOnly && <div hidden={active !== 'add'}>{addSection}</div>}
 
@@ -384,16 +408,22 @@ const STATE_TEXT: Record<PackModStatus['state'], string> = {
   disabled: 'Off',
 };
 
-export function ModState({ status, onRetry, onCancel }: { status?: PackModStatus; onRetry: () => void; onCancel: () => void }) {
+export function ModState({ status, noRetry = false, onRetry, onCancel }: {
+  status?: PackModStatus;
+  /** Downloading can't fix it. */
+  noRetry?: boolean;
+  onRetry: () => void;
+  onCancel: () => void;
+}) {
   if (!status) return null;
   if (status.state === 'downloading' || status.state === 'waiting') return <ModProgress status={status} onCancel={onCancel} />;
   return (
     <>
       <span className={`small mod-state mod-${status.state}`}>
-        {STATE_TEXT[status.state]}
+        {noRetry && status.state === 'downloaded' ? 'Uploaded' : STATE_TEXT[status.state]}
         {status.error ? `: ${status.error}` : ''}
       </span>
-      {(status.state === 'failed' || status.state === 'canceled') && (
+      {!noRetry && (status.state === 'failed' || status.state === 'canceled') && (
         <button className="small" aria-label={`${status.state === 'failed' ? 'Retry' : 'Download'} ${status.name}`} onClick={onRetry}>
           {status.state === 'failed' ? 'Retry' : 'Download'}
         </button>

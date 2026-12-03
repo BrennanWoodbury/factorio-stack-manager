@@ -24,7 +24,7 @@ const MODES: { value: string; label: string; hint: string; legacy?: boolean }[] 
   {
     value: 'modded',
     label: 'Modded',
-    hint: 'Custom mods (via a modpack). Import an exchange string for modded resources.',
+    hint: 'Custom mods (via a Server Template). Import an exchange string for modded resources.',
     legacy: true,
   },
 ];

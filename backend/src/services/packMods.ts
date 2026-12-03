@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { ServerRow } from '../db/models.js';
 import type { ModpackRow, ModpacksRepo } from '../db/modpacksRepo.js';
-import { NotFoundError, ValidationError } from '../lib/errors.js';
+import { ConflictError, NotFoundError, ValidationError } from '../lib/errors.js';
 import { getLogger } from '../lib/logger.js';
 import { dependencyClosure, fallbackProfile, KNOWN_BUNDLED_MODS, modEnablementFor, type ImageProfile, type ImageProfileService } from './imageProfile.js';
 import { compareVersions, gameSeries, type InstalledMod } from './modCompat.js';
@@ -11,6 +11,7 @@ import type { DownloadLog } from '../db/downloadLog.js';
 import { DownloadCancelledError, type DownloadProgress } from './modDownload.js';
 import { runTag } from './factorioVersions.js';
 import type { ModService } from './modService.js';
+import { bundledModsFor, portalModsFor, readSaveHeader, type SaveHeader } from './saveInspect.js';
 import { serverFiles, type ModEntry } from './serverFiles.js';
 
 const log = getLogger('packMods');
@@ -50,6 +51,9 @@ interface Job {
   active: Map<string, { stop: AbortController; progress?: DownloadProgress }>;
 }
 
+/** `uploaded`: the hash of a file that was uploaded, so it never comes from the mod portal. */
+type PackEntry = ModEntry & { uploaded?: string };
+
 const AT_ONCE = 3;
 
 /**
@@ -84,14 +88,14 @@ export class PackModsService {
 
   private pack(packId: string): ModpackRow {
     const row = this.packs.getById(packId);
-    if (!row) throw new NotFoundError('Modpack');
+    if (!row) throw new NotFoundError('Server Template');
     return row;
   }
 
-  entries(packId: string): ModEntry[] {
+  entries(packId: string): PackEntry[] {
     return this.packs
       .listMods(packId)
-      .map((m) => ({ name: m.name, enabled: m.enabled === 1, version: m.version ?? undefined }));
+      .map((m) => ({ name: m.name, enabled: m.enabled === 1, version: m.version ?? undefined, uploaded: m.uploaded ?? undefined }));
   }
 
   installed(packId: string): InstalledMod[] {
@@ -136,6 +140,7 @@ export class PackModsService {
       if (active) return { name: e.name, state: 'downloading', version, progress: active.progress };
       if (usable) return { name: e.name, state: 'downloaded', version, size, needs: needs(e.name) };
       if (!e.enabled) return { name: e.name, state: 'disabled', version, size, needs: needs(e.name) };
+      if (e.uploaded !== undefined) return { name: e.name, state: 'failed', version, error: 'Upload its file again' };
       const error = errors?.get(e.name);
       if (error) return { name: e.name, state: 'failed', version, error };
       if (this.canceled.get(packId)?.has(e.name)) return { name: e.name, state: 'canceled', version };
@@ -181,7 +186,8 @@ export class PackModsService {
     const have = new Map(this.mods.installedMods(id).map((m) => [m.name, m.version]));
     const mods: Record<string, string> = {};
     for (const e of this.entries(packId)) {
-      if (e.enabled) mods[e.name] = have.get(e.name) ?? e.version ?? (KNOWN_BUNDLED_MODS.has(e.name) ? 'included' : 'not downloaded');
+      if (e.enabled && e.uploaded) mods[e.name] = `${have.get(e.name)} (${e.uploaded.slice(0, 8)})`;
+      else if (e.enabled) mods[e.name] = have.get(e.name) ?? e.version ?? (KNOWN_BUNDLED_MODS.has(e.name) ? 'included' : 'not downloaded');
     }
     return {
       factorioVersion: this.gameVersions.get(runTag(pack)) ?? pack.factorio_tag,
@@ -255,7 +261,7 @@ export class PackModsService {
     const failed = now.mods.filter((m) => m.state === 'failed' || m.state === 'missing' || m.state === 'canceled');
     if (failed.length > 0) {
       throw new ValidationError(
-        `Could not download ${failed.length} mod(s) for this modpack:\n` +
+        `Could not download ${failed.length} mod(s) for this Server Template:\n` +
           failed.map((f) => `  • ${f.name}: ${f.error ?? 'not downloaded'}`).join('\n'),
       );
     }
@@ -270,6 +276,74 @@ export class PackModsService {
     set.add(name);
     this.canceled.set(packId, set);
     this.jobs.get(packId)?.active.get(name)?.stop.abort();
+  }
+
+  /** Add a mod from an uploaded file, or with `replace`, give that uploaded mod a new file. */
+  upload(packId: string, data: Buffer, replace?: string): { name: string; version: string } {
+    this.pack(packId);
+    const info = this.mods.readUpload(data);
+    const rows = this.packs.listMods(packId);
+    const row = rows.find((m) => m.name === info.name);
+    if (KNOWN_BUNDLED_MODS.has(info.name)) throw new ConflictError(`${info.name} comes with Factorio.`);
+    if (replace !== undefined) {
+      if (info.name !== replace) throw new ValidationError(`This file is for ${info.name}, not ${replace}.`);
+      if (row?.uploaded == null) throw new ConflictError(`${replace} is not an uploaded mod of this template.`);
+    } else if (row) {
+      throw new ConflictError(`${info.name} is already in this template. Remove it first to upload your own.`);
+    }
+    this.mods.uploadModZip(this.storageId(packId), data);
+    const uploaded = createHash('sha1').update(data).digest('hex');
+    this.packs.replaceMods(packId, [
+      ...rows.filter((m) => m !== row).map((m) => ({ ...m, enabled: m.enabled === 1 })),
+      { name: info.name, enabled: row ? row.enabled === 1 : true, version: null, uploaded },
+    ]);
+    return info;
+  }
+
+  /** The file behind an uploaded mod, so players can be given it. */
+  uploadedFile(packId: string, name: string): string {
+    this.pack(packId);
+    const row = this.packs.listMods(packId).find((m) => m.name === name && m.uploaded != null);
+    const have = row && this.installed(packId).find((m) => m.name === name);
+    const file = have && path.join(serverFiles.modsDir(this.storageId(packId)), `${name}_${have.version}.zip`);
+    if (!file || !fs.existsSync(file)) throw new NotFoundError('Uploaded mod');
+    return file;
+  }
+
+  /** The mods a save uses, and whether the mod portal has them for this Factorio version. */
+  async modsFromSave(factorioTag: string, savePath: string) {
+    let header: SaveHeader;
+    try {
+      header = readSaveHeader(savePath);
+    } catch (err) {
+      throw new ValidationError(`Not a Factorio save: ${(err as Error).message}`);
+    }
+    const profile = await this.profiles.peekServer({ factorio_tag: factorioTag } as ServerRow).catch(() => null);
+    const series = profile ? gameSeries(profile.gameVersion) || null : null;
+    const bundled = new Set([...KNOWN_BUNDLED_MODS, ...(profile?.mods.keys() ?? [])]);
+    const found: { name: string; title: string }[] = [];
+    const missing: string[] = [];
+    const incompatible: string[] = [];
+    const unchecked: string[] = [];
+    const left = portalModsFor(header, bundled);
+    const worker = async () => {
+      for (let m = left.shift(); m; m = left.shift()) {
+        try {
+          const d = await this.mods.details(m.name, { series });
+          if (d.newest) found.push({ name: m.name, title: d.title });
+          else incompatible.push(m.name);
+        } catch (err) {
+          (err instanceof NotFoundError ? missing : unchecked).push(m.name);
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: 4 }, worker));
+    return {
+      gameVersion: header.gameVersion, series,
+      found: found.sort((a, b) => a.name.localeCompare(b.name)),
+      missing: missing.sort(), incompatible: incompatible.sort(), unchecked: unchecked.sort(),
+      builtin: bundledModsFor(header, bundled),
+    };
   }
 
   downloadHistory(packId: string) {
@@ -294,7 +368,7 @@ export class PackModsService {
     const updates: { name: string; from: string; to: string }[] = [];
     const unchecked: string[] = [];
     const notDownloaded: string[] = [];
-    const left = this.entries(packId).filter((e) => !KNOWN_BUNDLED_MODS.has(e.name));
+    const left = this.entries(packId).filter((e) => !KNOWN_BUNDLED_MODS.has(e.name) && e.uploaded === undefined);
     const worker = async () => {
       for (let e = left.shift(); e; e = left.shift()) {
         const from = e.version ?? have.get(e.name);
@@ -361,7 +435,7 @@ export class PackModsService {
     const entries = this.entries(packId);
     fs.mkdirSync(serverFiles.modsDir(row.id), { recursive: true });
     const installed = new Map(this.mods.installedMods(row.id).map((m) => [m.name, m]));
-    const waiting = entries.filter((e) => e.enabled && !KNOWN_BUNDLED_MODS.has(e.name));
+    const waiting = entries.filter((e) => e.enabled && !KNOWN_BUNDLED_MODS.has(e.name) && e.uploaded === undefined);
     const worker = async () => {
       // A changed list starts over with the new one.
       for (let e = waiting.shift(); e && !job.again; e = waiting.shift()) {
@@ -433,7 +507,7 @@ export class PackModsService {
     const on = entries.filter((e) => e.enabled && profile.mods.has(e.name)).map((e) => e.name);
     const needed = dependencyClosure(on, profile);
     for (const e of entries) if (needed.has(e.name)) e.enabled = true;
-    serverFiles.writeModList(this.storageId(packId), entries);
+    serverFiles.writeModList(this.storageId(packId), entries.map(({ uploaded: _, ...e }) => e));
   }
 
   /** The mods that come with a Factorio version, and which of them each base game turns on. */
@@ -479,7 +553,8 @@ export class PackModsService {
   }
 }
 
-function needsDownload(entry: ModEntry, have: InstalledMod, series: string | null): boolean {
+function needsDownload(entry: PackEntry, have: InstalledMod, series: string | null): boolean {
+  if (entry.uploaded !== undefined) return false;
   if (entry.version) return have.version !== entry.version;
   return !!(series && have.factorioVersion && have.factorioVersion !== series);
 }

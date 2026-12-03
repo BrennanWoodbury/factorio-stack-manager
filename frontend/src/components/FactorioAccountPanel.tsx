@@ -3,6 +3,7 @@ import { ResultMessage, type ResultMessageValue } from './ResultMessage';
 import { api } from '../api';
 import type { FactorioAccount } from '../types';
 import { run, toastError } from '../ui';
+import { askConfirm } from './ConfirmHost';
 
 /**
  * The single global Factorio.com account (username + token) applied to every
@@ -65,8 +66,10 @@ export function FactorioAccountPanel() {
   };
 
   const clearToken = async () => {
-    if (!confirm('Remove the Factorio.com token? Mods can’t be downloaded until it’s set again.'))
-      return;
+    const yes = await askConfirm({
+      title: 'Remove the Factorio.com token?', body: 'Mods can’t be downloaded until it’s set again.', confirmLabel: 'Remove token',
+    });
+    if (!yes) return;
     setAction('clear');
     setTestResult(null);
     await run(() => api.setFactorioAccount({ token: '' }), 'Token cleared');

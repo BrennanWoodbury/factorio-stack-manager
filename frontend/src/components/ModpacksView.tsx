@@ -5,6 +5,7 @@ import type { Modpack } from '../types';
 import { run, toastError, toastSuccess } from '../ui';
 import { CloneDialog } from './CloneDialog';
 import { ConfirmDialog } from './ConfirmDialog';
+import { DeleteTemplateDialog } from './DeleteTemplateDialog';
 
 /** The shared modpack registry: list, create, import. */
 export function ModpacksView({
@@ -52,7 +53,7 @@ export function ModpacksView({
           <div>
             <h2 style={{ margin: 0 }}>Server Templates</h2>
             <div className="small muted" style={{ marginTop: 4 }}>
-              Each template holds a mod pack and the world gen presets made for it. Servers change only when you publish.
+              Each template holds mods and the World Gen Presets made for them. Servers change only when you publish.
             </div>
           </div>
           <input
@@ -68,7 +69,7 @@ export function ModpacksView({
           />
           <div className="row">
             <button className="ghost" onClick={() => fileRef.current?.click()}>
-              Import…
+              Import
             </button>
             <button className="primary" onClick={onNew}>
               <AddIcon fontSize="inherit" /> New template
@@ -91,7 +92,10 @@ export function ModpacksView({
               {p.description ? ` · ${p.description}` : ''}
             </div>
           </div>
-          <div className="row" style={{ alignItems: 'center' }}>
+          <div className="row template-buttons">
+            <button className="small" onClick={(e) => { e.stopPropagation(); onOpen(p.id); }}>
+              {p.published ? 'View' : 'Edit'}
+            </button>
             <button className="ghost small" onClick={(e) => { e.stopPropagation(); setCloning(p); }}>
               Clone
             </button>
@@ -113,9 +117,10 @@ export function ModpacksView({
         {p.draftId && (
           <div className="server-card template-draft" onClick={() => onOpen(p.draftId!)}>
             <div>
-              <strong>Draft</strong> <span className="small muted">Not live yet</span>
+              <strong>Draft</strong>
+              <div className="small muted info-note">Not live yet</div>
             </div>
-            <div className="row">
+            <div className="row template-buttons">
               <button className="small" onClick={(e) => { e.stopPropagation(); onOpen(p.draftId!); }}>
                 Resume
               </button>
@@ -143,19 +148,12 @@ export function ModpacksView({
         />
       )}
       {removing && (
-        <ConfirmDialog
-          title={`Delete "${removing.name}"?`}
-          body={
-            (removing.templateCount > 0
-              ? `Its ${removing.templateCount} preset(s) will be deleted too. `
-              : '') + 'Servers using it keep their current mods and worlds.'
-          }
-          confirmLabel="Delete template"
+        <DeleteTemplateDialog
+          template={removing}
           onCancel={() => setRemoving(null)}
-          onConfirm={() => {
-            const { id } = removing;
+          onDeleted={() => {
             setRemoving(null);
-            void run(() => api.deleteModpack(id), 'Template deleted').then(load);
+            void load();
           }}
         />
       )}

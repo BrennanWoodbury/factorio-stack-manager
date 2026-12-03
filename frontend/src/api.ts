@@ -1,4 +1,5 @@
 import type {
+  SaveMods,
   ApiKey,
   ApplyResult,
   BackupInfo,
@@ -89,6 +90,18 @@ async function postForImage(url: string, body: unknown, signal?: AbortSignal): P
     throw new ApiError(err?.error?.message ?? `HTTP ${res.status}`, err?.error?.code ?? 'ERROR', res.status);
   }
   return res.blob();
+}
+
+async function sendFile<T>(path: string, file: File): Promise<T> {
+  const form = new FormData();
+  form.append('file', file);
+  const res = await fetch(`/api${path}`, { method: 'POST', credentials: 'include', body: form });
+  const json = await res.json().catch(() => null);
+  if (!res.ok) {
+    const err = (json as { error?: { code: string; message: string } })?.error;
+    throw new ApiError(err?.message ?? `HTTP ${res.status}`, err?.code ?? 'ERROR', res.status);
+  }
+  return json as T;
 }
 
 export const api = {
@@ -387,6 +400,10 @@ export const api = {
       updated: { name: string; version: string }[];
       errors: { name: string; error: string }[];
     }>('POST', `/servers/${id}/mods/update`),
+  uploadTemplateMod: (id: string, file: File, replace?: string) =>
+    sendFile<{ name: string; version: string }>(`/modpacks/${id}/mods/upload${replace ? `?replace=${encodeURIComponent(replace)}` : ''}`, file),
+  uploadedModUrl: (id: string, name: string) => `/api/modpacks/${id}/mods/${encodeURIComponent(name)}/file`,
+  modsFromSave: (file: File, tag: string) => sendFile<SaveMods>(`/modpacks/save-mods?tag=${encodeURIComponent(tag)}`, file),
   uploadMod: async (id: string, file: File) => {
     const form = new FormData();
     form.append('file', file);

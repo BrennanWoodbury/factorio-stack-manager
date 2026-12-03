@@ -145,7 +145,7 @@ export function MapPreview({
       {isModdedMode(mode) && (
         <ExperimentalNote style={{ marginTop: 8 }}>
           {render
-            ? "Previews render with the modpack's mods loaded"
+            ? "Previews render with the template's mods loaded"
             : "Previews render with this server's mods loaded"}{' '}
           — some mod sets won't render.
         </ExperimentalNote>

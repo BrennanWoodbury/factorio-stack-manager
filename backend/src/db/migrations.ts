@@ -480,6 +480,16 @@ const MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    version: 29,
+    backwardCompatible: true,
+    up: (db) => {
+      const have = db.prepare<{ name: string }>('PRAGMA table_info(modpack_mods)').all();
+      if (have.length > 0 && !have.some((c) => c.name === 'uploaded')) {
+        db.exec('ALTER TABLE modpack_mods ADD COLUMN uploaded TEXT');
+      }
+    },
+  },
 ];
 
 /** Highest migration this build knows how to apply. */

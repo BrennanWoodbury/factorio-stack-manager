@@ -5,6 +5,7 @@ import type { BackupInfo, SaveList, Server } from '../types';
 import { manualSaveNameError, manualSaveNames, normalizeSaveName, saveTimestamp } from '../manualSaveName';
 import { SaveRestoreDialog } from './CheckpointDialog';
 import { run, toastSuccess } from '../ui';
+import { askConfirm } from './ConfirmHost';
 
 function fmtSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -82,9 +83,12 @@ export function SaveLibrary({ server, catalog, backups, stopped, running, onChan
       const loadsNext = latest.selected === name && !server.generateNewSave;
       const exists = latest.saves.some(save => save.name === name);
       if (loadsNext || exists) {
-        const question = exists ? `Replace “${name}” with this upload?` : `Upload “${name}”?`;
-        const impact = loadsNext ? ' The next start will load the uploaded file.' : '';
-        if (!confirm(question + impact)) return;
+        const yes = await askConfirm({
+          title: exists ? `Replace “${name}” with this upload?` : `Upload “${name}”?`,
+          body: loadsNext ? 'The next start will load the uploaded file.' : undefined,
+          confirmLabel: exists ? 'Replace save' : 'Upload save',
+        });
+        if (!yes) return;
       }
       await api.uploadSave(server.id, file, file.name);
       toastSuccess('Save uploaded');
@@ -133,7 +137,8 @@ export function SaveLibrary({ server, catalog, backups, stopped, running, onChan
 
   const remove = async (entry: LibraryEntry) => {
     const date = new Date(entry.date).toLocaleString();
-    if (!confirm(`Delete the ${entry.type.toLowerCase()} “${entry.label}” from ${date}?`)) return;
+    const yes = await askConfirm({ title: `Delete “${entry.label}”?`, body: `This ${entry.type.toLowerCase()} is from ${date}.`, confirmLabel: entry.archive ? 'Delete backup' : 'Delete save' });
+    if (!yes) return;
     const ok = await run(() => entry.archive
       ? api.deleteBackup(server.id, entry.name)
       : api.deleteSave(server.id, entry.name), 'Deleted');

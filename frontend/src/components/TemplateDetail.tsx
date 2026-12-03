@@ -181,7 +181,7 @@ export function TemplateDetail({ packId, id, onBack, onOpenPreset, unsavedPack =
         <div className="spread">
           <h2 style={{ margin: 0 }}>{locked ? 'Preset' : id ? 'Edit preset' : 'New preset'}</h2>
         </div>
-        {builtin && <div className="small muted">Built-in preset. To change it, clone it and edit the copy.</div>}
+        {builtin && <div className="small muted info-note">Built-in preset. To change it, clone it and edit the copy.</div>}
         <fieldset className="plain template-fields" disabled={locked}>
           <div>
             <label htmlFor="template-name">Name *</label>
@@ -212,7 +212,7 @@ export function TemplateDetail({ packId, id, onBack, onOpenPreset, unsavedPack =
       <PreviewWarning unsaved={unsavedPack} downloads={downloads} onRetry={() => void download()} />
 
       <div className="panel">
-        <h3 style={{ marginTop: 0 }}>World settings</h3>
+        <h2>World settings</h2>
         {worldError ? (
           <>
             <div className="small" style={{ color: 'var(--red)', whiteSpace: 'pre-wrap', marginBottom: 10 }}>

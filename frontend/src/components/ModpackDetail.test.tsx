@@ -29,6 +29,9 @@ const api = vi.hoisted(() => ({
   publishTemplate: vi.fn(),
   openDraft: vi.fn(),
   resolveModDependencies: vi.fn(),
+  uploadTemplateMod: vi.fn(),
+  modsFromSave: vi.fn(),
+  uploadedModUrl: () => '/file',
   exportModpackUrl: () => '/export',
   exportMapGenTemplateUrl: () => '/export',
 }));
@@ -144,7 +147,7 @@ test('removing a mod another needs warns first, and can be saved anyway', async 
   save();
   await screen.findByText(/needs beta/);
   expect(api.setModpackMods).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: 'Save anyway' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Update anyway' }));
   await waitFor(() => expect(api.setModpackMods).toHaveBeenCalledOnce());
 });
 
@@ -155,7 +158,7 @@ test('a failed check says so and never blocks saving', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Queue removal (1)' }));
   save();
   await screen.findByText(/Couldn't check what these need: alpha, gamma/);
-  fireEvent.click(screen.getByRole('button', { name: 'Save anyway' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Update anyway' }));
   await waitFor(() => expect(api.setModpackMods).toHaveBeenCalledOnce());
 });
 
@@ -185,7 +188,7 @@ test('opening templates with unsaved mods asks, keeps the queue, and keeps warni
   await queueRail();
   await queue().findByText('Rail Tools');
   fireEvent.click(screen.getByRole('button', { name: 'World Gen Presets' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Continue without saving' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Continue without updating' }));
   expect(screen.getByRole('alert').textContent).toMatch(/unsaved changes/);
   expect(screen.getByRole('alert').textContent).toMatch(/Couldn't download: beta/);
   expect(api.setModpackMods).not.toHaveBeenCalled();
@@ -197,8 +200,8 @@ test('save and continue saves first, then opens templates', async () => {
   await queueRail();
   await queue().findByText('Rail Tools');
   fireEvent.click(screen.getByRole('button', { name: 'World Gen Presets' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Save and continue' }));
-  await screen.findByText(/World Gen Presets \(0\)/);
+  fireEvent.click(await screen.findByRole('button', { name: 'Update draft and continue' }));
+  await screen.findByRole('heading', { name: 'World Gen Presets' });
   expect(api.setModpackMods).toHaveBeenCalledOnce();
 });
 
@@ -225,7 +228,7 @@ test('a live template is view-only and opens its draft', async () => {
   api.openDraft.mockResolvedValue({ pack: { id: 'd' } });
   const go = vi.fn();
   render(<ModpackDetail id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} onOpenTemplatePage={go} />);
-  await screen.findByText('Live version.');
+  await screen.findByText('Live version');
   expect(screen.queryByRole('button', { name: /^Update draft/ })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Edit in a draft' }));
   await waitFor(() => expect(go).toHaveBeenCalledWith('d'));
@@ -548,4 +551,75 @@ test.each([
   expect(api.setModpackMods).toHaveBeenCalledWith('d', [
     { name: 'alpha', enabled: true, version: '1.1.0' }, { name: 'gamma', enabled: true, version: '2.0.0' },
   ]);
+});
+
+test('publishing comes after the mod test', async () => {
+  api.getModpack.mockResolvedValue({ pack: { ...pack, published: false }, mods: [], usedBy: [], templates: [] });
+  await open();
+  const testPanel = screen.getByRole('region', { name: 'Mod test' });
+  const publish = screen.getByRole('button', { name: 'Publish' });
+  expect(testPanel.compareDocumentPosition(publish) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test('a draft with no changes cannot be updated, so its test is kept', async () => {
+  await open();
+  const update = () => screen.getByRole('button', { name: /^Update draft/ }) as HTMLButtonElement;
+  expect(update().disabled).toBe(true);
+  fireEvent.click(screen.getByRole('checkbox', { name: 'gamma enabled' }));
+  expect(update().disabled).toBe(false);
+  fireEvent.click(screen.getByRole('checkbox', { name: 'gamma enabled' }));
+  expect(update().disabled).toBe(true);
+});
+
+const pick = (label: string, ...names: string[]) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { files: names.map((n) => new File(['x'], n)) } });
+
+test('custom mods are uploaded one by one, and a refused one says why', async () => {
+  api.uploadTemplateMod.mockImplementation(async (_id: string, f: File) => {
+    if (f.name === 'bad.zip') throw new Error('alpha is already in this template.');
+  });
+  await open();
+  modTab(/^Custom Mods/);
+  expect(screen.getByText(/Only for mods that aren.t published/)).toBeTruthy();
+  pick('Mod files', 'good.zip', 'bad.zip');
+  expect((await screen.findByRole('alert')).textContent).toBe('bad.zip: alpha is already in this template.');
+  expect(api.uploadTemplateMod).toHaveBeenCalledTimes(2);
+});
+
+test('a custom mod blocks the store mod of the same name, is never looked up, and offers what it needs', async () => {
+  api.getModpack.mockResolvedValue({
+    pack, mods: [{ name: 'rail', enabled: true, version: null, uploaded: true }], usedBy: [], templates: [],
+  });
+  api.packDownloads.mockResolvedValue({
+    ready: true, working: false, done: 1, total: 1, error: null, revision: 'r',
+    mods: [{ name: 'rail', state: 'downloaded', version: '0.1.0', needs: ['corelib', 'quality'] }],
+  });
+  await open();
+  modTab(/^Custom Mods/);
+  const tab = within(screen.getByRole('region', { name: 'Custom mods' }));
+  expect(await tab.findByRole('button', { name: 'Add corelib' })).toBeTruthy();
+  expect(tab.queryByRole('button', { name: 'Add quality' })).toBeNull();
+  modTab(/^Add Mods/);
+  fireEvent.change(screen.getByLabelText('Search the mod portal'), { target: { value: 'rail' } });
+  expect(await screen.findByText(/You uploaded a mod with this name/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Queue Rail Tools' })).toBeNull();
+  expect(api.modDetails).not.toHaveBeenCalledWith('rail', expect.anything(), expect.anything());
+});
+
+test('mods from a save join the queue, and the ones that cannot are flagged', async () => {
+  api.modsFromSave.mockResolvedValue({
+    gameVersion: '2.1.20', series: '2.1', found: [{ name: 'alpha', title: 'Alpha' }, { name: 'rail', title: 'Rail Tools' }],
+    missing: ['private-mod'], incompatible: ['old-mod'], unchecked: [], builtin: ['quality'],
+  });
+  await open();
+  fireEvent.click(screen.getByLabelText('Select alpha'));
+  fireEvent.click(screen.getByRole('button', { name: 'Queue removal (1)' }));
+  pick('Save file', 'save.zip');
+  await screen.findByText('Mods in this save');
+  expect(screen.getByText(/Not in the mod portal, so not added: private-mod/)).toBeTruthy();
+  expect(screen.getByText(/No version for Factorio 2.1, so not added: old-mod/)).toBeTruthy();
+  expect(screen.getByText(/Turn these on in Built-in Mods: Quality/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Add 2 mods' }));
+  expect(queue().getByText('Rail Tools')).toBeTruthy();
+  expect(screen.getByText('Queued to remove (0)')).toBeTruthy();
 });

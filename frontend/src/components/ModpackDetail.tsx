@@ -5,12 +5,15 @@ import type { PickedMod } from '../useModSearch';
 import { checkRemovals, type RemovalProblems } from '../modRemovalCheck';
 import { builtinChanges, builtinStates, builtinTitle, dependents, isBuiltin, setBuiltin } from '../builtinMods';
 import { BuiltinMods } from './BuiltinMods';
+import { CustomMods } from './CustomMods';
+import { SaveModsButton } from './SaveModsButton';
 import { DownloadsPanel } from './DownloadsPanel';
 import { ModListBuilder, type ModTab } from './ModListBuilder';
 import { toastError, toastSuccess } from '../ui';
 import { ModUpdates } from './ModUpdates';
 import { isLive, TemplateState } from './TemplateState';
 import { TemplateVersion } from './TemplateVersion';
+import { DeleteTemplateDialog } from './DeleteTemplateDialog';
 import { CloneDialog } from './CloneDialog';
 import { DraftBar, TemplateHistory } from './DraftBar';
 import { PackTemplates } from './PackTemplates';
@@ -69,6 +72,7 @@ export function ModpackDetail({
   const [cloning, setCloning] = useState(false);
   const [liveServers, setLiveServers] = useState<string[]>([]);
   const [leaving, setLeaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const show = useCallback((d: Detail | null) => {
     setName(d?.pack.name ?? '');
@@ -211,7 +215,12 @@ export function ModpackDetail({
   // Ask before saving a pack whose remaining mods need something being removed.
   const trySave = async () => {
     setSaving(true);
-    const found = await checkRemovals(finalMods.filter((m) => !isBuiltin(m.name)), removed);
+    const found = await checkRemovals(finalMods.filter((m) => !isBuiltin(m.name) && !m.uploaded), removed);
+    // The mod portal doesn't know uploaded mods; their files say what they need.
+    for (const m of kept.filter((k) => k.uploaded && k.enabled)) {
+      const lost = (needs.get(m.name) ?? []).filter((n) => removed.has(n));
+      if (lost.length > 0) found.broken.push({ mod: m.name, needs: lost });
+    }
     setSaving(false);
     if (found.broken.length > 0 || found.unchecked.length > 0) setProblems(found);
     else await save();
@@ -260,6 +269,40 @@ export function ModpackDetail({
 
   const history = id && <DownloadHistory packId={id} working={!!downloads?.working} />;
 
+  const saveMods = !live && !builtin && (
+    <SaveModsButton
+      tag={factorioTag}
+      hasMod={(n) => finalMods.some((m) => m.name === n)}
+      builtinOn={(n) => !builtins || !!builtinStates(builtins, baseGame, mods).get(n)}
+      onAdd={(picked) => {
+        const back = picked.filter((p) => removed.has(p.name)).map((p) => p.name);
+        setRemoved(new Set([...removed].filter((n) => !back.includes(n))));
+        setQueued([...queued, ...picked.filter((p) => !mods.some((m) => m.name === p.name))]);
+        setModTab('add');
+      }}
+    />
+  );
+  const modActions = id && detail ? (
+    builtin ? (
+      history
+    ) : (
+      <ModUpdates
+        id={id}
+        key={live ? 'live' : 'draft'}
+        disabled={!live && dirty}
+        prompt={live ? (detail.pack.draftId ? 'resume' : 'create') : undefined}
+        onPick={(updates) => {
+          if (live) return void updateInDraft(updates.map((u) => u.name));
+          const to = new Map(updates.map((u) => [u.name, u.to]));
+          setMods(mods.map((m) => ({ ...m, version: to.get(m.name) ?? m.version })));
+        }}
+      >
+        {saveMods}
+        {history}
+      </ModUpdates>
+    )
+  ) : saveMods;
+
   return (
     <>
       <div className="save-bar">
@@ -274,6 +317,11 @@ export function ModpackDetail({
               ? 'Unsaved changes'
               : ''}
         </span>
+        {id && detail && !builtin && !detail.pack.draftOf && (
+          <button className="danger ghost" onClick={() => setDeleting(true)}>
+            Delete
+          </button>
+        )}
         {id && (
           <a href={api.exportModpackUrl(id)}>
             <button className="ghost">Export</button>
@@ -293,7 +341,12 @@ export function ModpackDetail({
             <button disabled={!dirty || saving} onClick={() => show(detail)}>
               Undo unsaved changes
             </button>
-            <button className="primary" disabled={saving || !name.trim()} onClick={() => startSave()}>
+            <button
+              className="primary"
+              disabled={saving || !name.trim() || (!!id && !dirty)}
+              title={id && !dirty ? 'Nothing has changed' : undefined}
+              onClick={() => startSave()}
+            >
               {saving ? 'Updating…' : saveText}
             </button>
           </>
@@ -320,7 +373,10 @@ export function ModpackDetail({
         />
       )}
       {builtin && (
-        <div className="panel small">Built-in template. You can change its presets. To change its name, mods or version, clone it.</div>
+        <div className="panel">
+          <strong>Built-in template</strong>
+          <div className="small muted info-note">You can change its presets{live ? ' in a draft' : ''}. To change its name, mods or version, clone it.</div>
+        </div>
       )}
       {detail?.pack.held && (
         <div className="pack-warning">
@@ -332,9 +388,10 @@ export function ModpackDetail({
           </div>
         </div>
       )}
-      {live && (
-        <div className="panel small">
-          <strong>Live version.</strong> To change it, edit it in a draft. Servers don&apos;t change until you publish.
+      {live && !builtin && (
+        <div className="panel">
+          <strong>Live version</strong>
+          <div className="small muted info-note">To change it, edit it in a draft. Servers don&apos;t change until you publish.</div>
         </div>
       )}
 
@@ -391,7 +448,7 @@ export function ModpackDetail({
           className={`tab ${tab === 'templates' ? 'active' : ''}`}
           aria-current={tab === 'templates' ? 'page' : undefined}
           disabled={!id}
-          title={id ? undefined : 'Save the template first'}
+          title={id ? undefined : 'Create the draft first'}
           onClick={() => (tab === 'mods' && worldDirty ? setAskTemplates(true) : setTab('templates'))}
         >
           World Gen Presets
@@ -408,31 +465,10 @@ export function ModpackDetail({
         )}
       </nav>
 
-      {tab === 'mods' && id && detail && (
-        <div className="panel">
-          {builtin ? (
-            history
-          ) : (
-            <ModUpdates
-              id={id}
-              key={live ? 'live' : 'draft'}
-              disabled={!live && dirty}
-              prompt={live ? (detail.pack.draftId ? 'resume' : 'create') : undefined}
-              onPick={(updates) => {
-                if (live) return void updateInDraft(updates.map((u) => u.name));
-                const to = new Map(updates.map((u) => [u.name, u.to]));
-                setMods(mods.map((m) => ({ ...m, version: to.get(m.name) ?? m.version })));
-              }}
-            >
-              {' '}
-              {history}
-            </ModUpdates>
-          )}
-        </div>
-      )}
       {tab === 'mods' && id && (
         <DownloadsPanel
           downloads={downloads}
+          uploaded={new Set(mods.filter((m) => m.uploaded).map((m) => m.name))}
           tag={factorioTag}
           onDownload={(update, mod) => void download(update, mod)}
           onCancel={(mod) => void cancel(mod)}
@@ -440,6 +476,8 @@ export function ModpackDetail({
       )}
       <div hidden={tab !== 'mods'}>
         <ModListBuilder
+          actions={modActions}
+          isNew={!id}
           readOnly={live || builtin}
           tab={modTab}
           changed={changedMods}
@@ -452,6 +490,25 @@ export function ModpackDetail({
               downloads={downloads}
               readOnly={live || builtin}
               onToggle={toggle}
+            />
+          }
+          custom={
+            <CustomMods
+              id={id}
+              mods={kept}
+              downloads={downloads}
+              tag={factorioTag}
+              readOnly={live || builtin}
+              blocked={!id ? 'Create the draft first.' : dirty ? 'Update the draft first.' : null}
+              hasMod={(n) => finalMods.some((m) => m.name === n)}
+              onAddMod={(n) => {
+                setModTab('add');
+                void addMod.current?.(n);
+              }}
+              onUploaded={async () => {
+                await load();
+                refresh();
+              }}
             />
           }
           onTab={setModTab}
@@ -501,8 +558,8 @@ export function ModpackDetail({
       {askTemplates && (
         <ConfirmDialog
           title="You have unsaved mod changes"
-          body="Mods can change how worlds look. Previews use the saved mods, so they may not match your changes."
-          confirmLabel="Save and continue"
+          body="Mods can change how worlds look. Previews use the mods from the last update, so they may not match your changes."
+          confirmLabel="Update draft and continue"
           danger={false}
           extra={
             <button
@@ -511,7 +568,7 @@ export function ModpackDetail({
                 setTab('templates');
               }}
             >
-              Continue without saving
+              Continue without updating
             </button>
           }
           cancelLabel="Stay here"
@@ -538,7 +595,7 @@ export function ModpackDetail({
               )}
             </>
           }
-          confirmLabel="Save anyway"
+          confirmLabel={id ? 'Update anyway' : 'Create anyway'}
           onCancel={() => setProblems(null)}
           onConfirm={() => {
             setProblems(null);
@@ -547,10 +604,17 @@ export function ModpackDetail({
         />
       )}
 
+      {deleting && id && detail && (
+        <DeleteTemplateDialog
+          template={detail.pack}
+          onCancel={() => setDeleting(false)}
+          onDeleted={onBack}
+        />
+      )}
       {leaving && (
         <ConfirmDialog
-          title="Leave without saving?"
-          body="Your unsaved changes will be lost. The saved draft stays."
+          title="Leave and lose your changes?"
+          body={id ? 'The draft stays as it was when you last updated it.' : 'The template is not created.'}
           confirmLabel="Leave"
           onCancel={() => setLeaving(false)}
           onConfirm={onBack}

@@ -163,7 +163,7 @@ export class PackWorldGenService {
   /** The pack's mods are downloaded and form a set Factorio will load. */
   private async ready(packId: string) {
     const row = this.packs.getById(packId);
-    if (!row) throw new NotFoundError('Modpack');
+    if (!row) throw new NotFoundError('Server Template');
     await this.packMods.ensure(packId);
     const id = this.packMods.storageId(packId);
     const problems = validateModSet(

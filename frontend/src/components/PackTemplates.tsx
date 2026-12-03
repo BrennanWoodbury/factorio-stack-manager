@@ -38,20 +38,20 @@ export function PackTemplates({
         onChanged();
       }
     } catch {
-      toastError('Not a valid template JSON file');
+      toastError('Not a valid preset file');
     }
   };
 
   return (
     <div className="panel">
-      <div className="spread" style={{ marginBottom: 12 }}>
-        <div>
-          <h2 style={{ margin: 0 }}>World Gen Presets ({templates.length})</h2>
-          <div className="small muted" style={{ marginTop: 4 }}>
+      <div className="mod-header">
+        <div className="mod-header-title">
+          <h2>World Gen Presets</h2>
+          <div className="small muted info-note">
             World settings for this template. Its mods decide which planets and settings appear.
           </div>
         </div>
-        <div className="row">
+        <div className="mod-header-buttons">
           <input
             ref={fileRef}
             type="file"
@@ -64,7 +64,7 @@ export function PackTemplates({
             }}
           />
           {!readOnly && <button className="ghost" onClick={() => fileRef.current?.click()}>
-            Import JSON
+            Import
           </button>}
           {!readOnly && <button className="primary" onClick={() => {
             setTab('custom');
@@ -107,7 +107,7 @@ export function PackTemplates({
             <button className="small" onClick={() => onOpen(t.id)}>
               {readOnly || t.builtin ? 'View' : 'Edit'}
             </button>
-            <button className="small" onClick={() => setCloning(t)}>
+            <button className="ghost small" onClick={() => setCloning(t)}>
               Clone
             </button>
             <a href={api.exportMapGenTemplateUrl(t.id)}>

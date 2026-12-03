@@ -5,6 +5,7 @@ import { run, toastError, toastSuccess } from '../ui';
 import { ModSearchBox } from './ModSearchBox';
 import { ApplyModpack } from './ApplyModpack';
 import { ConfirmDialog } from './ConfirmDialog';
+import { askConfirm } from './ConfirmHost';
 
 export function ModsPanel({ server, onChanged }: { server: Server; onChanged: () => void }) {
   if (server.modpackMounted) return <SharedMods server={server} onChanged={onChanged} />;
@@ -35,7 +36,7 @@ function SharedMods({ server, onChanged }: { server: Server; onChanged: () => vo
         </div>
       </div>
       <div className="small muted" style={{ marginBottom: 10 }}>
-        This server shares the mods of <strong>{packName}</strong>. Changes to the modpack load at the next restart.
+        This server shares the mods of <strong>{packName}</strong>. Changes to the Server Template load at the next restart.
       </div>
       {problems.map((p, i) => (
         <div key={i} className="small mod-failed">{p.mod}: {p.detail}</div>
@@ -53,8 +54,8 @@ function SharedMods({ server, onChanged }: { server: Server; onChanged: () => vo
       <ApplyModpack serverId={server.id} appliedModpackId={packId} shared onApplied={onChanged} />
       {asking && (
         <ConfirmDialog
-          title="Stop sharing this modpack?"
-          body="The server gets its own copy of these mods. Later changes to the modpack won't reach it."
+          title="Stop sharing this Server Template?"
+          body="The server gets its own copy of these mods. Later changes to the Server Template won't reach it."
           confirmLabel="Use its own mods"
           danger={false}
           onCancel={() => setAsking(false)}
@@ -161,7 +162,8 @@ function OwnMods({ server, onChanged }: { server: Server; onChanged: () => void 
           <button
             className="danger"
             onClick={async () => {
-              if (!confirm('Remove ALL mods (reset to base only)?')) return;
+              const yes = await askConfirm({ title: 'Remove all mods?', body: 'Only the base game is left.', confirmLabel: 'Remove all mods' });
+              if (!yes) return;
               const r = await api.deleteAllMods(server.id).catch((err) => {
                 toastError((err as Error).message);
                 return null;

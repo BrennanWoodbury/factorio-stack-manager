@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import History from '@mui/icons-material/History';
 import { api } from '../api';
 import type { DownloadRecord, PackDownloads, PackModStatus } from '../types';
 
@@ -82,7 +83,9 @@ export function DownloadHistory({ packId, working }: { packId: string; working: 
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button onClick={() => setOpen(true)}>Download history</button>
+      <button className="ghost icon-text" onClick={() => setOpen(true)}>
+        <History fontSize="inherit" /> Download history
+      </button>
       {open && <HistoryDialog packId={packId} working={working} onClose={() => setOpen(false)} />}
     </>
   );

@@ -403,10 +403,24 @@ export interface TempContainer {
   stopsAt: string | null;
 }
 
+export interface SaveMods {
+  gameVersion: string;
+  series: string | null;
+  found: { name: string; title: string }[];
+  /** Not in the mod portal. */
+  missing: string[];
+  /** In the mod portal, but not for this Factorio version. */
+  incompatible: string[];
+  unchecked: string[];
+  builtin: string[];
+}
+
 export interface ModpackMod {
   name: string;
   enabled: boolean;
   version: string | null;
+  /** Its file was uploaded, not downloaded from the mod portal. */
+  uploaded?: boolean;
 }
 
 export interface DraftSummary {

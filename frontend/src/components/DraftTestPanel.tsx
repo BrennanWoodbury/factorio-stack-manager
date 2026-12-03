@@ -112,7 +112,11 @@ export function DraftTestPanel({ id, blocked, revision, reloadKey, onTest, hasMo
             {!running && test.factorioVersion ? ` (Factorio ${test.factorioVersion})` : ''}
           </span>
         )}
-        {!test && <span className="small muted">Starts a temporary server to catch crashes. Needed to publish.</span>}
+      </div>
+      <div className="small muted info-note" style={{ marginBottom: 8 }}>
+        <div>Starts a temporary server to find crashes and missing mods.</div>
+        <div>Check the log for any other problems, then click Looks good.</div>
+        <div>You must pass this test before you can publish.</div>
       </div>
       {test && !running && !test.current && <div className="small mod-waiting">The draft changed after this test. Run it again.</div>}
       {serious.length > 0 && (

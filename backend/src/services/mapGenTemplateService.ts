@@ -185,7 +185,7 @@ export class MapGenTemplateService {
 
   get(id: string): MapGenTemplateDetail {
     const row = this.repo.getById(id);
-    if (!row) throw new NotFoundError('Map template');
+    if (!row) throw new NotFoundError('Preset');
     return this.toDetail(row);
   }
 
@@ -203,7 +203,7 @@ export class MapGenTemplateService {
     const name = input.name.trim();
     if (!name) throw new ValidationError('Template name is required');
     if (!isPlainObject(input.settings)) throw new ValidationError('Template settings must be an object');
-    if (input.modpackId && !this.packs.getById(input.modpackId)) throw new NotFoundError('Modpack');
+    if (input.modpackId && !this.packs.getById(input.modpackId)) throw new NotFoundError('Server Template');
     const packId = input.modpackId ?? this.homePack(input.gameMode);
     let finalName = name;
     if (this.repo.getByName(finalName, packId)) {
@@ -270,7 +270,7 @@ export class MapGenTemplateService {
     },
   ): MapGenTemplateDetail {
     const row = this.repo.getById(id);
-    if (!row) throw new NotFoundError('Map template');
+    if (!row) throw new NotFoundError('Preset');
     if (row.builtin) throw new ConflictError('Built-in presets can\'t be edited. Clone it and edit the copy.');
     const patch: Partial<Pick<MapGenTemplateRow, 'name' | 'description' | 'settings_json' | 'seed_context' | 'map_settings_json'>> = {};
     if (fields.name !== undefined) {
@@ -302,7 +302,7 @@ export class MapGenTemplateService {
   /** An editable copy of a preset, in the given template. A locked seed comes along. */
   clone(id: string, name: string, packId: string): MapGenTemplateDetail {
     const from = this.repo.getById(id);
-    if (!from) throw new NotFoundError('Map template');
+    if (!from) throw new NotFoundError('Preset');
     const wanted = name.trim();
     if (!wanted) throw new ValidationError('Template name is required');
     if (this.repo.getByName(wanted, packId)) throw new DuplicateMapGenTemplateError(wanted);
@@ -316,7 +316,7 @@ export class MapGenTemplateService {
 
   delete(id: string): void {
     const row = this.repo.getById(id);
-    if (!row) throw new NotFoundError('Map template');
+    if (!row) throw new NotFoundError('Preset');
     if (row.builtin) throw new ConflictError("Built-in presets can't be deleted.");
     this.repo.delete(id);
   }
@@ -343,7 +343,7 @@ export class MapGenTemplateService {
   /** Create a template from an exported manifest (name auto-deduped on clash). */
   importManifest(manifest: MapGenTemplateManifest, modpackId?: string): MapGenTemplateDetail {
     if (!manifest?.name || !isPlainObject(manifest.settings)) {
-      throw new ValidationError('Invalid map template manifest');
+      throw new ValidationError('Not a valid preset file');
     }
     return this.create(
       {

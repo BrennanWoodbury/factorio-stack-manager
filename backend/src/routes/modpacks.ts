@@ -1,4 +1,8 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { Router } from 'express';
+import multer from 'multer';
 import { z } from 'zod';
 import { MAX_NOTE } from '../services/templateDrafts.js';
 import type { AppContext } from '../context.js';
@@ -25,11 +29,42 @@ function parse<T>(schema: z.ZodType<T>, body: unknown): T {
 
 export function modpacksRouter(ctx: AppContext): Router {
   const r = Router();
+  const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 1024 * 1024 * 1024 } });
   const { modpacks, packMods } = ctx;
   /** Saving a pack starts its downloads; the page follows them through /downloads. */
   const download = (id: string, opts: { update?: boolean; retry?: boolean; mod?: string } = {}) => void packMods.sync(id, opts).catch(() => {});
 
   r.get('/', asyncHandler(async (_req, res) => res.json({ modpacks: modpacks.list() })));
+
+  // ---- Uploaded mods, and mods listed by a save ----
+
+  r.post('/save-mods', upload.single('file'), asyncHandler(async (req, res) => {
+    if (!req.file) throw new ValidationError('Expected a multipart file field named "file"');
+    const { tag } = parse(z.object({ tag: baseFields.factorioTag }), req.query);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fsm-save-'));
+    try {
+      const file = path.join(dir, 'save.zip');
+      fs.writeFileSync(file, req.file.buffer);
+      res.json(await packMods.modsFromSave(tag ?? 'stable', file));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }));
+
+  r.post('/:id/mods/upload', upload.single('file'), asyncHandler(async (req, res) => {
+    ctx.drafts.requireEditable(req.params.id);
+    ctx.drafts.requireUnlocked(req.params.id);
+    if (!req.file) throw new ValidationError('Expected a multipart file field named "file"');
+    const { replace } = parse(z.object({ replace: z.string().optional() }), req.query);
+    const result = packMods.upload(req.params.id, req.file.buffer, replace);
+    ctx.draftTests.clear(req.params.id);
+    download(req.params.id);
+    res.status(201).json(result);
+  }));
+
+  r.get('/:id/mods/:name/file', (req, res) => {
+    res.download(packMods.uploadedFile(req.params.id, req.params.name));
+  });
 
   // ---- Drafts: a live template only changes when its draft is published ----
 

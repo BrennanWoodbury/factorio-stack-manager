@@ -81,41 +81,9 @@ export function DraftBar({ id, draftOf, unsaved, downloads, servers, reloadKey, 
     <section className="panel draft-bar" aria-label="Draft">
       <div className="draft-summary">
         <strong>{draftOf ? 'Draft' : 'Not published yet'}</strong>
-        <span className="small muted">
-          {' '}
+        <div className="small muted info-note">
           {draftOf ? 'Servers keep using the live version until you publish.' : 'Servers can use this after you publish it.'}
-        </span>
-        {summary?.warning && <div className="small mod-failed">{summary.warning}</div>}
-        {failed && <div className="small mod-failed" style={{ whiteSpace: 'pre-wrap' }} role="alert">{failed}</div>}
-        {servers.length > 0 && <div className="small">Publishing affects: {servers.join(', ')}</div>}
-      </div>
-      <div className="draft-publish">
-      <div className="draft-actions">
-        <textarea aria-label="Publish note" placeholder="What changed? (required)" required rows={2} maxLength={4000} value={note} onChange={(e) => setTyped(e.target.value)} />
-        <button
-          className="primary"
-          disabled={busy || !!blocked}
-          onClick={() =>
-            void act(async () => {
-              setFailed(null);
-              const r = await api.publishTemplate(id, note).catch((err: Error) => {
-                setFailed(err.message);
-                throw new Error('Not published');
-              });
-              toastSuccess('Published');
-              onPublished(r.id);
-            })
-          }
-        >
-          {busy ? 'Publishing…' : 'Publish'}
-        </button>
-        {draftOf && (
-          <button className="danger ghost" disabled={busy} onClick={() => setDiscarding(true)}>
-            Discard draft
-          </button>
-        )}
-      </div>
-      <div className="small muted draft-blocked">{blocked}</div>
+        </div>
       </div>
       <DraftTestPanel
         id={id}
@@ -126,6 +94,37 @@ export function DraftBar({ id, draftOf, unsaved, downloads, servers, reloadKey, 
         onAddMod={onAddMod}
         blocked={unsaved ? 'Update the draft first.' : !downloads?.ready ? 'Wait for every mod to download.' : null}
       />
+      <div className="draft-publish">
+        {summary?.warning && <div className="small mod-failed">{summary.warning}</div>}
+        {failed && <div className="small mod-failed" style={{ whiteSpace: 'pre-wrap' }} role="alert">{failed}</div>}
+        {servers.length > 0 && <div className="small">Publishing affects: {servers.join(', ')}</div>}
+        <textarea aria-label="Publish note" placeholder="What changed? (required)" required rows={2} maxLength={4000} value={note} onChange={(e) => setTyped(e.target.value)} />
+        <div className="draft-actions">
+          <button
+            className="primary"
+            disabled={busy || !!blocked}
+            onClick={() =>
+              void act(async () => {
+                setFailed(null);
+                const r = await api.publishTemplate(id, note).catch((err: Error) => {
+                  setFailed(err.message);
+                  throw new Error('Not published');
+                });
+                toastSuccess('Published');
+                onPublished(r.id);
+              })
+            }
+          >
+            {busy ? 'Publishing…' : 'Publish'}
+          </button>
+          {draftOf && (
+            <button className="danger ghost" disabled={busy} onClick={() => setDiscarding(true)}>
+              Discard draft
+            </button>
+          )}
+        </div>
+        <div className="small muted draft-blocked">{blocked}</div>
+      </div>
       {discarding && draftOf && (
         <ConfirmDialog
           title="Discard this draft?"

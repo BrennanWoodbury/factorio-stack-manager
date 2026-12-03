@@ -532,7 +532,7 @@ fieldset.plain { border: 0; margin: 0; padding: 0; min-width: 0; }
 .draft-summary { flex: 1 1 360px; }
 .draft-summary ul { margin: 6px 0; padding-left: 18px; max-height: 180px; overflow: auto; }
 .draft-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; align-content: flex-start; }
-.draft-actions textarea { width: 320px; }
+.draft-publish textarea { width: 100%; max-width: 640px; }
 .template-draft { margin-left: 28px; border-color: var(--accent); }
 
 [hidden] { display: none !important; }
@@ -569,9 +569,25 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-a
 
 .preview-starting { margin: 6px 0; color: var(--accent); }
 
-.mod-update-note { margin-top: 8px; }
+.mod-header { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; margin-bottom: 12px; }
+.mod-header-title { flex: 1 1 260px; }
+/* Two columns. The title and the buttons are one height, so the text under each is level. */
+.mod-header h2, .mod-header-buttons button, .mod-header-actions button { min-height: 36px; margin: 0; }
+.mod-header h2 { display: flex; align-items: center; }
+.mod-header-actions { display: flex; flex-direction: column; align-items: flex-end; max-width: 100%; }
+.mod-header-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.mod-update-note { margin-top: 4px; text-align: right; }
+.mod-update-list { margin-top: 4px; }
 .mod-update-check { min-width: 180px; }
 
-/* Right-aligned, with room kept for the message, so nothing moves when it changes. */
-.draft-publish { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: 100%; }
-.draft-blocked { min-height: 1.4em; text-align: right; }
+/* Room is kept for the message, so nothing moves when it changes. */
+.draft-publish { display: flex; flex: 1 0 100%; flex-direction: column; gap: 6px; border-top: 1px solid var(--border); padding-top: 12px; }
+.draft-blocked { min-height: 1.4em; }
+
+/* A short explanation under a title or button. */
+.info-note { margin-top: 4px; }
+
+.icon-text { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+
+.custom-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.template-buttons { flex: none; flex-wrap: nowrap; align-items: center; margin-left: 16px; }

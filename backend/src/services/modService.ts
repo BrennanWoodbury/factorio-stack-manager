@@ -741,6 +741,19 @@ export class ModService {
     return serverFiles.readModList(serverId);
   }
 
+  /** What mod a file is. Its name becomes a file name, so it must be a plain one. */
+  readUpload(data: Buffer): { name: string; version: string } {
+    try {
+      const info = readModZipInfo(data);
+      if (!info) throw new Error('info.json missing name/version');
+      if (!/^[A-Za-z0-9_][A-Za-z0-9_\-. ]{0,99}$/.test(info.name)) throw new Error('its name has unusual characters');
+      if (!/^\d+(\.\d+){1,3}$/.test(info.version)) throw new Error('its version is not a number like 1.0.0');
+      return { name: info.name, version: info.version };
+    } catch (err) {
+      throw new ValidationError(`Not a valid Factorio mod zip: ${(err as Error).message}`);
+    }
+  }
+
   /**
    * Install a mod from an uploaded .zip. Reads the real name+version from the
    * zip's info.json (rather than trusting the filename), stores it as
@@ -748,16 +761,7 @@ export class ModService {
    * to mod-list.json enabled.
    */
   uploadModZip(serverId: string, data: Buffer): { name: string; version: string } {
-    let name: string;
-    let version: string;
-    try {
-      const info = readModZipInfo(data);
-      if (!info) throw new Error('info.json missing name/version');
-      name = info.name;
-      version = info.version;
-    } catch (err) {
-      throw new ValidationError(`Not a valid Factorio mod zip: ${(err as Error).message}`);
-    }
+    const { name, version } = this.readUpload(data);
 
     const modsDir = serverFiles.modsDir(serverId);
     fs.mkdirSync(modsDir, { recursive: true });

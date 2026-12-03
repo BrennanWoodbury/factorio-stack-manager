@@ -396,7 +396,7 @@ export function CreateServerForm({
   return (
     <>
       <button className="ghost" onClick={close} style={{ marginBottom: 14 }}>
-        ← Back to servers
+        ← Back to Servers
       </button>
       <div className="panel">
         {phase === 'mode' ? (

@@ -26,7 +26,7 @@ function Harness({ initial = {} as MapGenSettings }: { initial?: MapGenSettings 
   );
 }
 
-const picker = () => screen.getByRole('combobox', { name: 'World generation template' });
+const picker = () => screen.getByRole('combobox', { name: 'World Gen Preset' });
 
 beforeEach(() => {
   apiMocks.listMapGenTemplates.mockResolvedValue({

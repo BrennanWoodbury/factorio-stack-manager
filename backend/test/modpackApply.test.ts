@@ -122,6 +122,6 @@ test('plan reports which of a pack\'s mods are not downloaded yet', () => {
 test('plan refuses an unknown pack or server rather than reporting nothing missing', () => {
   const h = harness();
   insertRow(h.db, 'srv1', 'active');
-  assert.throws(() => h.service.plan('nope', 'srv1'), /Modpack/);
+  assert.throws(() => h.service.plan('nope', 'srv1'), /Server Template/);
   assert.throws(() => h.service.plan('pack1', 'nope'), /Server/);
 });

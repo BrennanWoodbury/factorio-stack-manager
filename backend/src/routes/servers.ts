@@ -295,11 +295,11 @@ export function serversRouter(ctx: AppContext): Router {
         // Never for an uploaded save — its header owns its mod set (see finalize).
         const defaults = getGlobalDefaults(ctx.db);
         if (source !== 'save' && !mods?.length && defaults.modpackId) {
-          send('status', { message: 'Downloading default modpack…' });
+          send('status', { message: 'Downloading the default Server Template…' });
           try {
             await ctx.modpacks.apply(defaults.modpackId, id);
           } catch (err) {
-            send('log', { line: `Default modpack apply failed: ${(err as Error).message}` });
+            send('log', { line: `The default Server Template could not be applied: ${(err as Error).message}` });
           }
         }
 
@@ -844,7 +844,7 @@ export function serversRouter(ctx: AppContext): Router {
   /** A shared modpack folder is only changed on the modpack itself. */
   const ownMods = (row: { modpack_mounted?: number }) => {
     if (row.modpack_mounted === 1) {
-      throw new ValidationError('This server uses a shared modpack. Change its mods on the modpack’s page.');
+      throw new ValidationError('This server uses a Server Template. Change its mods on the template’s page.');
     }
   };
 

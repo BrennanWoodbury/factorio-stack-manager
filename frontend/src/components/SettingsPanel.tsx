@@ -8,6 +8,7 @@ import { FactorioTagSelect } from './FactorioTagSelect';
 import { ImageUpdateSchedulePanel } from './ImageUpdateSchedulePanel';
 import { DnsNamePreview } from './DnsNamePreview';
 import { OverridableField } from './OverridableField';
+import { askConfirm } from './ConfirmHost';
 
 export function SettingsPanel({
   server,
@@ -68,8 +69,10 @@ export function SettingsPanel({
   };
 
   const remove = async () => {
-    if (!confirm(`Delete server "${server.name}"? This removes the container, DNS record, ports and all data.`))
-      return;
+    const yes = await askConfirm({
+      title: `Delete server "${server.name}"?`, body: 'This removes the container, DNS record, ports and all data.', confirmLabel: 'Delete server',
+    });
+    if (!yes) return;
     const ok = await run(() => api.deleteServer(server.id), 'Server deleted');
     if (ok) onDeleted();
   };

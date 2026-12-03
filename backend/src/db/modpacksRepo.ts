@@ -34,6 +34,8 @@ export interface ModpackModRow {
   name: string;
   enabled: number; // 0 | 1
   version: string | null; // null = latest
+  /** Set when its file was uploaded rather than downloaded: the file's hash. */
+  uploaded?: string | null;
 }
 
 /** Data access for the shared modpack registry (`modpacks` + `modpack_mods`). */
@@ -119,15 +121,17 @@ export class ModpacksRepo {
   /** Replace all mods in a pack atomically. */
   replaceMods(
     modpackId: string,
-    mods: { name: string; enabled: boolean; version?: string | null }[],
+    mods: { name: string; enabled: boolean; version?: string | null; uploaded?: string | null }[],
   ): void {
     this.db.transaction(() => {
+      // Saving the list doesn't say where files came from, so keep what is known.
+      const before = new Map(this.listMods(modpackId).map((m) => [m.name, m.uploaded ?? null]));
       this.db.prepare('DELETE FROM modpack_mods WHERE modpack_id = ?').run(modpackId);
       const stmt = this.db.prepare(
-        'INSERT INTO modpack_mods (modpack_id, name, enabled, version) VALUES (?, ?, ?, ?)',
+        'INSERT INTO modpack_mods (modpack_id, name, enabled, version, uploaded) VALUES (?, ?, ?, ?, ?)',
       );
       for (const m of mods) {
-        stmt.run(modpackId, m.name, m.enabled ? 1 : 0, m.version ?? null);
+        stmt.run(modpackId, m.name, m.enabled ? 1 : 0, m.version ?? null, m.uploaded !== undefined ? m.uploaded : (before.get(m.name) ?? null));
       }
       this.db
         .prepare("UPDATE modpacks SET updated_at = datetime('now') WHERE id = ?")

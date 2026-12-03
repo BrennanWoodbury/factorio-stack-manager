@@ -405,3 +405,62 @@ test('an update check says which mods it could not check and which are not downl
   }) as never;
   assert.deepEqual(await h.packMods.modUpdates(PACK), { updates: [], unchecked: ['bar'], notDownloaded: ['new'] });
 });
+
+test('an uploaded mod is kept, never fetched or updated, and refuses a name already there', async () => {
+  const h = harness();
+  await h.packMods.sync(PACK);
+  assert.throws(() => h.packMods.upload(PACK, zip('foo', '9.0.0')), /already in this template/);
+  assert.throws(() => h.packMods.upload(PACK, zip('quality', '9.0.0')), /comes with Factorio/);
+  assert.throws(() => h.packMods.upload(PACK, zip('../../evil', '1.0.0')), /unusual characters/);
+  assert.throws(() => h.packMods.upload(PACK, Buffer.from('nope')), /Not a valid Factorio mod/);
+  h.packMods.upload(PACK, zip('mine', '0.1.0'));
+  const saved = h.modpacks.setMods(PACK, h.modpacks.get(PACK).mods.map((m) => ({ ...m })));
+  assert.equal(saved.find((m) => m.name === 'mine')!.uploaded, true);
+  await h.packMods.sync(PACK, { update: true });
+  assert.ok(!h.fetched.includes('mine'));
+  assert.equal((await h.packMods.status(PACK)).mods.find((m) => m.name === 'mine')!.state, 'downloaded');
+  assert.ok(h.packMods.uploadedFile(PACK, 'mine').endsWith('mine_0.1.0.zip'));
+  assert.throws(() => h.packMods.uploadedFile(PACK, 'foo'), /not found/i);
+  const asked: string[] = [];
+  h.mods.latestRelease = (async (n: string) => (asked.push(n), { version: '1.0.0' })) as never;
+  await h.packMods.modUpdates(PACK);
+  assert.deepEqual(asked.sort(), ['bar', 'foo']);
+  // Removing it drops its file.
+  h.modpacks.setMods(PACK, saved.filter((m) => m.name !== 'mine'));
+  await h.packMods.sync(PACK);
+  assert.ok(!fs.readdirSync(modsDir()).some((f) => f.startsWith('mine_')));
+});
+
+test('replacing an uploaded file counts as a change and leaves the live file alone', async () => {
+  const h = harness();
+  h.packMods.upload(PACK, zip('mine', '0.1.0'));
+  await h.packMods.sync(PACK);
+  const draft = h.drafts.open(PACK);
+  const live = fs.readFileSync(h.packMods.uploadedFile(PACK, 'mine'));
+  assert.equal(h.drafts.summary(draft.id).changed, false);
+  const before = h.packMods.revision(draft.id);
+  const other = new AdmZip(zip('mine', '0.1.0'));
+  other.addFile('mine_0.1.0/control.lua', Buffer.from('-- new'));
+  assert.throws(() => h.packMods.upload(draft.id, zip('else', '1.0.0'), 'mine'), /not mine/);
+  h.packMods.upload(draft.id, other.toBuffer(), 'mine');
+  await h.packMods.sync(draft.id);
+  assert.notEqual(h.packMods.revision(draft.id), before);
+  assert.equal(h.drafts.summary(draft.id).changed, true);
+  assert.deepEqual(fs.readFileSync(h.packMods.uploadedFile(PACK, 'mine')), live);
+  await h.drafts.publish(draft.id, 'new file');
+  assert.equal(h.modpacks.get(PACK).mods.find((m) => m.name === 'mine')!.uploaded, true);
+  assert.notDeepEqual(fs.readFileSync(h.packMods.uploadedFile(PACK, 'mine')), live);
+  const copy = h.drafts.clone(PACK, 'Copy');
+  assert.ok(fs.existsSync(h.packMods.uploadedFile(copy.id, 'mine')));
+});
+
+test('an imported list says which mods need their file uploaded', async () => {
+  const h = harness();
+  h.packMods.upload(PACK, zip('mine', '0.1.0'));
+  const made = h.modpacks.importManifest({ ...h.modpacks.exportManifest(PACK), name: 'Imported' });
+  await h.packMods.sync(made.id);
+  assert.ok(!h.fetched.includes('mine'));
+  assert.match((await h.packMods.status(made.id)).mods.find((m) => m.name === 'mine')!.error!, /Upload/);
+  h.packMods.upload(made.id, zip('mine', '0.2.0'), 'mine');
+  assert.equal((await h.packMods.status(made.id)).mods.find((m) => m.name === 'mine')!.state, 'downloaded');
+});
