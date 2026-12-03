@@ -3,6 +3,7 @@ import { MemoryRouter, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { ServerDetail } from './ServerDetail';
 import type { BackupInfo } from '../types';
+import { ConfirmHost } from './ConfirmHost';
 
 const date = (day: number) => `2026-08-0${day}T12:00:00Z`;
 const fixture = () => ({
@@ -214,7 +215,7 @@ describe('server history', () => {
       { name: 'rail-world', source: 'rail-world', kind: 'auto', sizeBytes: 12, createdAt: date(4) },
       { name: 'old-manual', source: 'world', kind: 'manual', sizeBytes: 12, createdAt: date(2) },
     ];
-    vi.stubGlobal('confirm', vi.fn().mockReturnValue(true));
+    render(<ConfirmHost />);
     openTab('saves');
     const library = within(await screen.findByRole('region', { name: 'Save library' }));
     const rows = library.getAllByRole('row').slice(1);
@@ -235,6 +236,7 @@ describe('server history', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Restore' }));
     await waitFor(() => expect(writes[0]).toEqual({ method: 'POST', url: '/api/servers/nauvis/backups/rail-world/restore' }));
     fireEvent.click(backup.getByRole('button', { name: 'Delete' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete backup' }));
     await waitFor(() => expect(library.queryByText('Scheduled backup')).toBeNull());
     expect(uploaded.getByText('rail-world')).toBeTruthy();
     expect(writes[1]).toEqual({ method: 'DELETE', url: '/api/servers/nauvis/backups/rail-world' });
@@ -242,6 +244,7 @@ describe('server history', () => {
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Restore' }));
     await waitFor(() => expect(writes[2]?.url).toBe('/api/servers/nauvis/saves/rail-world/restore'));
     fireEvent.click(uploaded.getByRole('button', { name: 'Delete' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete save' }));
     await waitFor(() => expect(library.queryByText('rail-world')).toBeNull());
     expect(writes[3]).toEqual({ method: 'DELETE', url: '/api/servers/nauvis/saves/rail-world' });
   });
@@ -407,12 +410,13 @@ describe('server history', () => {
 
   test('cancelling replacement of the configured startup save preserves it', async () => {
     selected = 'world';
-    const confirm = vi.fn().mockReturnValue(false);
-    vi.stubGlobal('confirm', confirm);
+    render(<ConfirmHost />);
     openTab('saves');
     const input = await screen.findByLabelText('Upload save ZIP');
     fireEvent.change(input, { target: { files: [new File(['upload'], ' world.ZIP ')] } });
-    await waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/world.*next start/is)));
+    expect(await screen.findByText('Replace “world” with this upload?')).toBeTruthy();
+    expect(screen.getByText(/next start/i, { selector: '.small.muted' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(writes).toEqual([]);
   });
 

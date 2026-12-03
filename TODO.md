@@ -1,0 +1,30 @@
+# To do
+
+Small jobs left for a later session.
+
+## Icons
+
+- Some icons are typed symbols and some are MUI icons. Use MUI icons everywhere
+  (see "Frontend icons" in README.md). Typed symbols to replace:
+  - `←` back buttons: CreateServerForm, ServerDetail, ModpackDetail, TemplateDetail
+  - `+ New server`: Dashboard
+  - `✕` remove buttons: Dashboard, ModsPanel, WhitelistPanel, WizardMods
+  - `×` close button: ui.tsx
+  - `🔔` notifications: NotificationsCenter
+  - `✓` results: CreateServerForm, ResultMessage, DnsSettingsPanel
+  - `⚠` warnings: PackPreviews
+- Some icons sit slightly above their text, such as New template, New preset,
+  Refresh and the running flag. The `icon-text` class in styles.css lines them up.
+
+## Pop-ups
+
+- Two places still use the browser's plain text prompt: naming a manual save
+  (SaveLibrary) and saving a preset while creating a server (MapGenEditor).
+
+## Bigger work
+
+- Rework global settings and configuration.
+- Rework creating a new server so it uses the new systems better (Server
+  Templates, presets and Config).
+- Update the color scheme to be less monochrome.
+- Make better use of the space at the edges of the screen.

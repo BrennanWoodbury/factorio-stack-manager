@@ -125,11 +125,11 @@ export function MapGenPanel({ server }: { server: Server }) {
         These apply to the <strong>next new map generated</strong>, such as the first start with no
         save. Current selected
         save: <span className="mono">{server.saveName}</span>. Manage reusable presets under{' '}
-        <strong>Settings → Server presets → World generation templates</strong>.
+        <strong>Server Templates</strong>.
         {mapSettings && (
           <>
             {' '}
-            Imported map settings (pollution / evolution / expansion) are attached and will be used.
+            Enemy, pollution and research settings from a preset or map string will be used too.
           </>
         )}
       </div>
@@ -181,7 +181,7 @@ export function MapGenPanel({ server }: { server: Server }) {
           </div>
         )}
       </div>
-      <ServerMapGenEditor serverId={server.id} value={mapGen} onChange={setMapGen} mode={mode} />
+      <ServerMapGenEditor mapSettings={mapSettings} onMapSettings={setMapSettings} serverId={server.id} value={mapGen} onChange={setMapGen} mode={mode} />
 
       {/* Advanced raw-JSON escape hatch */}
       <Collapsible

@@ -3,8 +3,9 @@ import path from 'node:path';
 import AdmZip from 'adm-zip';
 import type { ServerRow } from '../db/models.js';
 import type { DB } from '../db/index.js';
-import { AppError, ValidationError } from '../lib/errors.js';
+import { AppError, NotFoundError, ValidationError } from '../lib/errors.js';
 import { getFactorioAccount } from './factorioAccount.js';
+import { downloadFile, type DownloadOptions } from './modDownload.js';
 import { serverFiles, type ModEntry } from './serverFiles.js';
 import {
   KNOWN_BUNDLED_MODS,
@@ -31,10 +32,16 @@ function readModZipInfo(data: Buffer): InstalledMod | undefined {
   return installedFromInfo(JSON.parse(infoEntry.getData().toString('utf8')));
 }
 
+/** Whether a file is some version of exactly this mod ("foo" must not match "foo_bar_1.0.0.zip"). */
+function isZipOf(name: string, file: string): boolean {
+  return file.startsWith(`${name}_`) && /^\d+(\.\d+)*\.zip$/.test(file.slice(name.length + 1));
+}
+
 interface ModRelease {
   version: string;
   download_url: string;
   file_name: string;
+  sha1?: string;
   /** `factorio_version` is the game series the release was built for, e.g. "2.0". */
   info_json?: { factorio_version?: string };
 }
@@ -67,13 +74,58 @@ interface PortalListEntry {
 }
 
 /** Shape of the portal's `/api/mods/<name>/full` response (the parts we read). */
+interface PortalRelease {
+  version: string;
+  released_at?: string;
+  info_json?: { dependencies?: unknown; factorio_version?: string };
+}
 interface PortalFullEntry {
   name: string;
   title?: string;
-  releases?: {
-    version: string;
-    info_json?: { dependencies?: unknown; factorio_version?: string };
-  }[];
+  owner?: string;
+  summary?: string;
+  description?: string;
+  downloads_count?: number;
+  thumbnail?: string;
+  homepage?: string;
+  source_url?: string;
+  releases?: PortalRelease[];
+}
+
+/** Keep only what is used: entries also carry changelogs, pictures and more. */
+function trimEntry(e: PortalFullEntry): PortalFullEntry {
+  return {
+    name: e.name, title: e.title, owner: e.owner, summary: e.summary, description: e.description,
+    downloads_count: e.downloads_count, thumbnail: e.thumbnail, homepage: e.homepage, source_url: e.source_url,
+    releases: e.releases?.map((r) => ({
+      version: r.version,
+      released_at: r.released_at,
+      info_json: { dependencies: r.info_json?.dependencies, factorio_version: r.info_json?.factorio_version },
+    })),
+  };
+}
+
+/** Authors type these by hand: only real web addresses become links. */
+function webLink(url: string | undefined): string | null {
+  return url && /^https?:\/\//i.test(url) ? url : null;
+}
+
+export interface ModDetails {
+  name: string;
+  title: string;
+  owner: string;
+  summary: string;
+  description: string;
+  downloadsCount: number;
+  thumbnail: string | null;
+  homepage: string | null;
+  source: string | null;
+  portal: string;
+  series: string | null;
+  /** The newest release for that Factorio series, if there is one. */
+  newest: { version: string; releasedAt: string | null } | null;
+  dependenciesFor: string | null;
+  dependencies: { name: string; kind: ModDependency['kind']; constraint: string | null }[];
 }
 
 /** A dependency the user is being asked to add, with catalog metadata for display. */
@@ -114,6 +166,8 @@ export interface DependencyResolution {
 
 const CATALOG_TTL_MS = 6 * 60 * 60 * 1000; // 6h
 const MOD_DETAIL_TTL_MS = 60 * 60 * 1000; // 1h
+const MAX_DETAIL_REQUESTS = 6;
+const MAX_DETAILS = 500;
 
 /**
  * Safety valve on the transitive walk: one `/full` request per node, so a
@@ -182,9 +236,51 @@ export class ModService {
   private catalogFetchedAt = 0;
   private catalogInFlight?: Promise<CatalogEntry[]>;
 
-  // Per-mod dependency lists from the `/full` endpoint. `deps: undefined` caches a
-  // 404 so a missing dependency isn't re-requested on every resolve.
-  private depsCache = new Map<string, { at: number; deps: ModDependency[] | undefined }>();
+  // Per-mod `/full` entries. `entry: undefined` caches a 404 so a missing mod isn't
+  // asked for again. A whole list of mods asks at once, so few go out at a time.
+  private readonly fullCache = new Map<string, { at: number; entry: PortalFullEntry | undefined }>();
+  private readonly fullLoading = new Map<string, Promise<PortalFullEntry | undefined>>();
+  private readonly fullQueue: (() => void)[] = [];
+  private fullActive = 0;
+
+  /** Manifests already read, so polling a big pack doesn't reopen every zip. */
+  private readonly zipCache = new Map<string, { mtimeMs: number; size: number; info?: InstalledMod }>();
+
+  /** Mods with at least one release for a Factorio series, per series. */
+  private readonly compatible = new Map<string, { at: number; names: Promise<Set<string>> }>();
+
+  private compatibleNames(series: string): Promise<Set<string>> {
+    const hit = this.compatible.get(series);
+    if (hit && Date.now() - hit.at < CATALOG_TTL_MS) return hit.names;
+    const names = (async () => {
+      const res = await fetch(`${MOD_PORTAL_BASE}/api/mods?page_size=max&version=${encodeURIComponent(series)}`, {
+        signal: AbortSignal.timeout(30_000),
+      });
+      if (!res.ok) throw new AppError(`Mod portal HTTP ${res.status}`, 502, 'MOD_PORTAL');
+      const body = (await res.json()) as { results?: { name: string }[] };
+      return new Set((body.results ?? []).map((m) => m.name));
+    })();
+    this.compatible.set(series, { at: Date.now(), names });
+    names.catch(() => this.compatible.delete(series)); // retry next time
+    return names;
+  }
+
+  /**
+   * Search for a Factorio series. Mods with no release for it are left out unless
+   * `all`; when that can't be worked out (`checked` false), nothing is left out.
+   */
+  async searchFor(
+    query: string,
+    opts: { limit: number; series: string | null; all: boolean },
+  ): Promise<{ results: (CatalogEntry & { compatible: boolean })[]; hidden: number; checked: boolean }> {
+    const names = opts.series ? await this.compatibleNames(opts.series).catch(() => null) : null;
+    const found = (await this.search(query, Number.MAX_SAFE_INTEGER)).map((e) => ({
+      ...e,
+      compatible: !names || names.has(e.name),
+    }));
+    const shown = opts.all ? found : found.filter((e) => e.compatible);
+    return { results: shown.slice(0, opts.limit), hidden: found.length - shown.length, checked: !!names };
+  }
 
   private async ensureCatalog(force = false): Promise<CatalogEntry[]> {
     const fresh = Date.now() - this.catalogFetchedAt < CATALOG_TTL_MS;
@@ -265,37 +361,78 @@ export class ModService {
    * Dependency resolution
    * ---------------------------------------------------------------- */
 
-  /**
-   * Dependencies declared by a mod's newest release, or undefined when the portal
-   * has no such mod. Cached per name — a single resolve visits each node once,
-   * but overhaul packs share dependencies heavily across resolves.
-   *
-   * The listing endpoint's `info_json` carries only `factorio_version`, so this
-   * has to be the per-mod `/full` endpoint.
-   */
-  private async dependenciesOf(name: string): Promise<ModDependency[] | undefined> {
-    const hit = this.depsCache.get(name);
-    if (hit && Date.now() - hit.at < MOD_DETAIL_TTL_MS) return hit.deps;
+  /** A mod's whole portal entry, or undefined when the portal has no such mod. */
+  private async portalEntry(name: string): Promise<PortalFullEntry | undefined> {
+    const hit = this.fullCache.get(name);
+    if (hit && Date.now() - hit.at < MOD_DETAIL_TTL_MS) return hit.entry;
+    const loading = this.fullLoading.get(name);
+    if (loading) return loading;
+    const load = this.fetchEntry(name).finally(() => this.fullLoading.delete(name));
+    this.fullLoading.set(name, load);
+    return load;
+  }
 
-    let res: Response;
+  private async fetchEntry(name: string): Promise<PortalFullEntry | undefined> {
+    while (this.fullActive >= MAX_DETAIL_REQUESTS) await new Promise<void>((go) => this.fullQueue.push(go));
+    this.fullActive++;
     try {
-      res = await fetch(`${MOD_PORTAL_BASE}/api/mods/${encodeURIComponent(name)}/full`, {
-        signal: AbortSignal.timeout(15_000),
-      });
-    } catch (err) {
-      throw new AppError(`Mod portal unreachable: ${(err as Error).message}`, 502, 'MOD_PORTAL');
+      let res: Response;
+      try {
+        res = await fetch(`${MOD_PORTAL_BASE}/api/mods/${encodeURIComponent(name)}/full`, {
+          signal: AbortSignal.timeout(15_000),
+        });
+      } catch (err) {
+        throw new AppError(`Mod portal unreachable: ${(err as Error).message}`, 502, 'MOD_PORTAL');
+      }
+      if (!res.ok && res.status !== 404) throw new AppError(`Mod portal HTTP ${res.status}`, 502, 'MOD_PORTAL');
+      const entry = res.ok ? trimEntry((await res.json()) as PortalFullEntry) : undefined;
+      this.fullCache.delete(name); // so it counts as the newest
+      this.fullCache.set(name, { at: Date.now(), entry });
+      if (this.fullCache.size > MAX_DETAILS) this.fullCache.delete(this.fullCache.keys().next().value!);
+      return entry;
+    } finally {
+      this.fullActive--;
+      this.fullQueue.shift()?.();
     }
-    if (res.status === 404) {
-      this.depsCache.set(name, { at: Date.now(), deps: undefined });
-      return undefined;
-    }
-    if (!res.ok) throw new AppError(`Mod portal HTTP ${res.status}`, 502, 'MOD_PORTAL');
-    const info = (await res.json()) as PortalFullEntry;
+  }
+
+  /** Dependencies declared by a mod's newest release, or undefined when the portal has no such mod. */
+  private async dependenciesOf(name: string): Promise<ModDependency[] | undefined> {
+    const entry = await this.portalEntry(name);
     // Releases come oldest-first, same as the download path assumes.
-    const latest = info.releases?.[info.releases.length - 1];
-    const deps = parseDependencies(latest?.info_json?.dependencies);
-    this.depsCache.set(name, { at: Date.now(), deps });
-    return deps;
+    return entry && parseDependencies(entry.releases?.at(-1)?.info_json?.dependencies);
+  }
+
+  /** What to show about a mod. Dependencies are `version`'s, or the newest usable release's. */
+  async details(name: string, opts: { series?: string | null; version?: string } = {}): Promise<ModDetails> {
+    const entry = await this.portalEntry(name);
+    if (!entry) throw new NotFoundError('Mod on the mod portal');
+    const fits = (r: PortalRelease) =>
+      !opts.series || !r.info_json?.factorio_version || r.info_json.factorio_version === opts.series;
+    const releases = entry.releases ?? [];
+    const newest = releases.filter(fits).at(-1);
+    const about = releases.find((r) => r.version === opts.version) ?? newest ?? releases.at(-1);
+    return {
+      name,
+      title: entry.title ?? name,
+      owner: entry.owner ?? '',
+      summary: entry.summary ?? '',
+      description: entry.description ?? '',
+      downloadsCount: entry.downloads_count ?? 0,
+      thumbnail:
+        entry.thumbnail && /^\/assets\/[\w.-]+$/.test(entry.thumbnail) && !entry.thumbnail.includes('.thumb.default')
+          ? `https://assets-mod.factorio.com${entry.thumbnail}`
+          : null,
+      homepage: webLink(entry.homepage),
+      source: webLink(entry.source_url),
+      portal: `${MOD_PORTAL_BASE}/mod/${encodeURIComponent(name)}`,
+      series: opts.series ?? null,
+      newest: newest ? { version: newest.version, releasedAt: newest.released_at ?? null } : null,
+      dependenciesFor: about?.version ?? null,
+      dependencies: parseDependencies(about?.info_json?.dependencies).map((d) => ({
+        name: d.name, kind: d.kind, constraint: d.constraint ?? null,
+      })),
+    };
   }
 
   /**
@@ -473,7 +610,12 @@ export class ModService {
    * Download a mod release into the server's mods dir. `version` pins a specific
    * release; omit for latest. Returns the downloaded version.
    */
-  async downloadMod(server: ServerRow, name: string, version?: string): Promise<string> {
+  async downloadMod(
+    server: ServerRow,
+    name: string,
+    version?: string,
+    opts: Pick<DownloadOptions, 'signal' | 'onProgress'> & { onResult?: (r: { version: string; attempts: number; bytes: number }) => void } = {},
+  ): Promise<string> {
     const account = getFactorioAccount(this.db);
     if (!account.username || !account.token) {
       throw new ValidationError(
@@ -485,26 +627,16 @@ export class ModService {
       `${MOD_PORTAL_BASE}${release.download_url}` +
       `?username=${encodeURIComponent(account.username)}` +
       `&token=${encodeURIComponent(account.token)}`;
-
-    let res: Response;
-    try {
-      res = await fetch(url, { signal: AbortSignal.timeout(120_000) });
-    } catch (err) {
-      throw new AppError(`Mod download failed: ${(err as Error).message}`, 502, 'MOD_PORTAL');
-    }
-    if (res.status === 403) {
-      throw new ValidationError('Mod portal rejected credentials (check username/token)');
-    }
-    if (!res.ok) throw new AppError(`Mod download HTTP ${res.status}`, 502, 'MOD_PORTAL');
+    if (path.basename(release.file_name) !== release.file_name) throw new ValidationError('The mod store sent an unsafe file name');
 
     const modsDir = serverFiles.modsDir(server.id);
     fs.mkdirSync(modsDir, { recursive: true });
+    const result = await downloadFile(url, path.join(modsDir, release.file_name), { ...opts, sha1: release.sha1 });
+    opts.onResult?.({ version: release.version, ...result });
     // Remove any previously-downloaded versions of this mod to avoid conflicts.
-    for (const f of fs.existsSync(modsDir) ? fs.readdirSync(modsDir) : []) {
-      if (f.endsWith('.zip') && f.startsWith(`${name}_`)) fs.rmSync(path.join(modsDir, f));
+    for (const f of fs.readdirSync(modsDir)) {
+      if (isZipOf(name, f) && f !== release.file_name) fs.rmSync(path.join(modsDir, f));
     }
-    const buf = Buffer.from(await res.arrayBuffer());
-    fs.writeFileSync(path.join(modsDir, release.file_name), buf);
     return release.version;
   }
 
@@ -545,11 +677,29 @@ export class ModService {
     for (const file of fs.readdirSync(dir)) {
       if (!file.endsWith('.zip')) continue;
       try {
-        const info = readModZipInfo(fs.readFileSync(path.join(dir, file)));
+        const full = path.join(dir, file);
+        const { mtimeMs, size } = fs.statSync(full);
+        const hit = this.zipCache.get(full);
+        const info =
+          hit && hit.mtimeMs === mtimeMs && hit.size === size
+            ? hit.info
+            : readModZipInfo(fs.readFileSync(full));
+        this.zipCache.set(full, { mtimeMs, size, info });
         if (info) out.push(info);
       } catch {
         /* not a readable mod zip — treated as absent */
       }
+    }
+    return out;
+  }
+
+  /** File size of each installed mod. */
+  modSizes(serverId: string): Map<string, number> {
+    const dir = serverFiles.modsDir(serverId) + path.sep;
+    this.installedMods(serverId); // reads what changed
+    const out = new Map<string, number>();
+    for (const [file, { info, size }] of this.zipCache) {
+      if (info && file.startsWith(dir) && fs.existsSync(file)) out.set(info.name, size);
     }
     return out;
   }
@@ -591,6 +741,19 @@ export class ModService {
     return serverFiles.readModList(serverId);
   }
 
+  /** What mod a file is. Its name becomes a file name, so it must be a plain one. */
+  readUpload(data: Buffer): { name: string; version: string } {
+    try {
+      const info = readModZipInfo(data);
+      if (!info) throw new Error('info.json missing name/version');
+      if (!/^[A-Za-z0-9_][A-Za-z0-9_\-. ]{0,99}$/.test(info.name)) throw new Error('its name has unusual characters');
+      if (!/^\d+(\.\d+){1,3}$/.test(info.version)) throw new Error('its version is not a number like 1.0.0');
+      return { name: info.name, version: info.version };
+    } catch (err) {
+      throw new ValidationError(`Not a valid Factorio mod zip: ${(err as Error).message}`);
+    }
+  }
+
   /**
    * Install a mod from an uploaded .zip. Reads the real name+version from the
    * zip's info.json (rather than trusting the filename), stores it as
@@ -598,21 +761,12 @@ export class ModService {
    * to mod-list.json enabled.
    */
   uploadModZip(serverId: string, data: Buffer): { name: string; version: string } {
-    let name: string;
-    let version: string;
-    try {
-      const info = readModZipInfo(data);
-      if (!info) throw new Error('info.json missing name/version');
-      name = info.name;
-      version = info.version;
-    } catch (err) {
-      throw new ValidationError(`Not a valid Factorio mod zip: ${(err as Error).message}`);
-    }
+    const { name, version } = this.readUpload(data);
 
     const modsDir = serverFiles.modsDir(serverId);
     fs.mkdirSync(modsDir, { recursive: true });
     for (const f of fs.readdirSync(modsDir)) {
-      if (f.endsWith('.zip') && f.startsWith(`${name}_`)) fs.rmSync(path.join(modsDir, f));
+      if (isZipOf(name, f)) fs.rmSync(path.join(modsDir, f));
     }
     fs.writeFileSync(path.join(modsDir, `${name}_${version}.zip`), data);
 

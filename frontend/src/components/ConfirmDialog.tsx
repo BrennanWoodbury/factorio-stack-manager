@@ -11,6 +11,7 @@ export function ConfirmDialog({
   confirmLabel = 'Confirm',
   cancelLabel = 'Cancel',
   danger = true,
+  extra,
   onConfirm,
   onCancel,
 }: {
@@ -19,6 +20,8 @@ export function ConfirmDialog({
   confirmLabel?: string;
   cancelLabel?: string;
   danger?: boolean;
+  /** A third choice, between cancel and confirm. */
+  extra?: ReactNode;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -35,17 +38,18 @@ export function ConfirmDialog({
       }}
       onClick={onCancel}
     >
-      <div className="panel" style={{ width: 400, margin: 16 }} onClick={(e) => e.stopPropagation()}>
+      <div className="panel" style={{ width: extra ? 560 : 400, margin: 16 }} onClick={(e) => e.stopPropagation()}>
         <h3 style={{ marginTop: 0 }}>{title}</h3>
         {body != null && (
           <div className="small muted" style={{ marginBottom: 16 }}>
             {body}
           </div>
         )}
-        <div className="row" style={{ justifyContent: 'flex-end' }}>
+        <div className="row" style={{ justifyContent: 'flex-end', flexWrap: 'wrap' }}>
           <button className="ghost" onClick={onCancel}>
             {cancelLabel}
           </button>
+          {extra}
           <button className={danger ? 'danger' : 'primary'} onClick={onConfirm} autoFocus>
             {confirmLabel}
           </button>

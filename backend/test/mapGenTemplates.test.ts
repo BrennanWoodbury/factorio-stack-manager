@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb } from '../src/db/index.js';
 import { MapGenTemplatesRepo } from '../src/db/mapGenTemplatesRepo.js';
+import { ModpacksRepo } from '../src/db/modpacksRepo.js';
 import { ServersRepo } from '../src/db/serversRepo.js';
 
 // The service reaches serverFiles for the built-in defaults, which loads the
@@ -18,7 +19,7 @@ const { MapGenTemplateService } = await import('../src/services/mapGenTemplateSe
  */
 function service() {
   const db = openDb(':memory:');
-  return new MapGenTemplateService(new MapGenTemplatesRepo(db), new ServersRepo(db));
+  return new MapGenTemplateService(new MapGenTemplatesRepo(db), new ServersRepo(db), new ModpacksRepo(db));
 }
 
 test('listed templates carry the settings that identify them', () => {
@@ -62,7 +63,7 @@ test('a template with unreadable settings lists as empty rather than breaking th
   // place that throws, or a single bad row would empty the picker.
   const db = openDb(':memory:');
   const repo = new MapGenTemplatesRepo(db);
-  const svc = new MapGenTemplateService(repo, new ServersRepo(db));
+  const svc = new MapGenTemplateService(repo, new ServersRepo(db), new ModpacksRepo(db));
   svc.create({ name: 'Good', settings: { water: 1 } });
   db.prepare("UPDATE map_gen_templates SET settings_json = 'not json' WHERE name = 'Good'").run();
 
@@ -70,4 +71,56 @@ test('a template with unreadable settings lists as empty rather than breaking th
 
   assert.equal(listed.length, 1);
   assert.deepEqual(listed[0].settings, {});
+});
+
+test('a template belongs to a pack and is deleted with it', async () => {
+  const { ModpackService } = await import('../src/services/modpackService.js');
+  const db = openDb(':memory:');
+  const repo = new MapGenTemplatesRepo(db);
+  const packsRepo = new ModpacksRepo(db);
+  const packs = new ModpackService(packsRepo, new ServersRepo(db), {} as never, repo);
+  const svc = new MapGenTemplateService(repo, new ServersRepo(db), packsRepo);
+  const pack = packs.create({ name: 'Ores', baseGame: 'vanilla' });
+
+  svc.create({ name: 'Rich', settings: { water: 1 }, modpackId: pack.id });
+  const other = svc.create({ name: 'Plain', settings: {}, gameMode: 'vanilla' });
+  assert.deepEqual(svc.listFor(pack.id).map((t) => t.name), ['Rich']);
+  assert.equal(packsRepo.getById(other.modpackId!)?.name, 'Vanilla');
+  assert.throws(() => svc.create({ name: 'X', settings: {}, modpackId: 'nope' }), /not found/i);
+
+  packs.delete(pack.id);
+  assert.deepEqual(svc.list().map((t) => t.name), ['Plain']);
+});
+
+test('templates without a pack are re-homed, keeping their settings', () => {
+  const db = openDb(':memory:');
+  const packs = new ModpacksRepo(db);
+  const svc = new MapGenTemplateService(new MapGenTemplatesRepo(db), new ServersRepo(db), packs);
+  const t = svc.create({ name: 'Old', settings: { water: 3 } });
+  db.prepare("UPDATE map_gen_templates SET modpack_id = 'gone'").run();
+  svc.adoptOrphans();
+  assert.equal(packs.getById(svc.get(t.id).modpackId!)?.name, 'Space Age');
+  assert.deepEqual(svc.get(t.id).settings, { water: 3 });
+});
+
+test('a pack report is grouped by planet, and unknown controls are dropped', async () => {
+  const { groupWorldGen, keepKnownControls } = await import('../src/services/packWorldGen.js');
+  const schema = groupWorldGen({
+    controls: [
+      { key: 'tin', richness: true, category: 'resource', order: 'b' },
+      { key: 'iron-ore', richness: true, category: 'resource', order: 'a' },
+    ],
+    planets: [
+      { key: 'moon', order: 'b', controls: {} as never },
+      { key: 'nauvis', order: 'a', controls: ['tin', 'iron-ore'] },
+    ],
+  });
+  assert.deepEqual(schema.planets.map((p) => [p.key, p.controls.map((c) => c.key)]), [
+    ['nauvis', ['iron-ore', 'tin']],
+    ['moon', []],
+  ]);
+  assert.deepEqual(keepKnownControls({ water: 1, autoplace_controls: { tin: {}, gone: {} } }, schema), {
+    water: 1,
+    autoplace_controls: { tin: {} },
+  });
 });

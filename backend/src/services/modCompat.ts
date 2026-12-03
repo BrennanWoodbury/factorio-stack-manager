@@ -55,6 +55,8 @@ export interface ModProblem {
   mod: string;
   /** One sentence, phrased as the game phrases it where there's an equivalent. */
   detail: string;
+  /** The mod that would have to be added. */
+  missing?: string;
 }
 
 /**
@@ -186,6 +188,7 @@ export function validateModSet(
         problems.push({
           kind: 'missing-dependency',
           mod: entry.name,
+          missing: dep.name,
           detail: `Missing required dependency ${named}.`,
         });
       } else if (!isEnabled(dep.name)) {

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { api } from '../api';
 import { copyText } from '../clipboard';
 import type { MapGenSettings } from '../types';
@@ -27,17 +28,24 @@ export function randomSeed(): number {
  */
 export function MapPreview({
   serverId,
+  render,
   mapGen,
   onChange,
   mode = 'vanilla',
+  planets: packPlanets,
 }: {
-  serverId: string;
+  /** The server to render with; its mods are used. */
+  serverId?: string;
+  /** Renders without a server (world-generation presets). Takes precedence. */
+  render?: (opts: { mapGen: MapGenSettings; planet: string; seed: number; size: number }) => Promise<Blob>;
   mapGen: MapGenSettings;
   onChange: (v: MapGenSettings) => void;
   mode?: string;
+  /** Planets reported by a modpack; replaces the built-in list. */
+  planets?: { key: string; label: string }[];
 }) {
-  const planets = previewPlanetsForMode(mode);
-  const [planet, setPlanet] = useState('nauvis');
+  const planets = packPlanets ?? previewPlanetsForMode(mode);
+  const [planet, setPlanet] = useState(planets.some((p) => p.key === 'nauvis') ? 'nauvis' : (planets[0]?.key ?? 'nauvis'));
   const [url, setUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -65,7 +73,8 @@ export function MapPreview({
     const effective = opts?.reroll || current === undefined ? randomSeed() : current;
     if (effective !== current) setSeed(effective);
     try {
-      const blob = await api.previewMap(serverId, { mapGen, planet: which, seed: effective, size: 1024 });
+      const opts = { mapGen, planet: which, seed: effective, size: 1024 };
+      const blob = render ? await render(opts) : await api.previewMap(serverId!, opts);
       setUrl(URL.createObjectURL(blob));
       setPlanet(which);
     } catch (err) {
@@ -135,7 +144,10 @@ export function MapPreview({
 
       {isModdedMode(mode) && (
         <ExperimentalNote style={{ marginTop: 8 }}>
-          Previews render with this server's mods loaded — some mod sets won't render.
+          {render
+            ? "Previews render with the template's mods loaded"
+            : "Previews render with this server's mods loaded"}{' '}
+          — some mod sets won't render.
         </ExperimentalNote>
       )}
 
@@ -160,7 +172,7 @@ export function MapPreview({
         </div>
       )}
 
-      {expanded && url && (
+      {expanded && url && createPortal(
         <div
           onClick={() => setExpanded(false)}
           style={{
@@ -180,7 +192,8 @@ export function MapPreview({
             alt="Map preview (expanded)"
             style={{ maxWidth: '95vw', maxHeight: '95vh', imageRendering: 'pixelated', borderRadius: 8 }}
           />
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

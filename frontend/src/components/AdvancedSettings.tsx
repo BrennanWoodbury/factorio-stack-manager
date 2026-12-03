@@ -14,6 +14,7 @@ type Settings = Record<string, unknown>;
 export function AdvancedSettings({ serverId, focusAutosaves }: { serverId: string; focusAutosaves?: boolean }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [globalDefaults, setGlobalDefaults] = useState<Settings>({});
+  const [fromTemplate, setFromTemplate] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [rawOpen, setRawOpen] = useState(false);
   const [rawText, setRawText] = useState('');
@@ -24,6 +25,7 @@ export function AdvancedSettings({ serverId, focusAutosaves }: { serverId: strin
       const r = await api.getSettings(serverId);
       setSettings(r.settings);
       setGlobalDefaults(r.globalDefaults);
+      setFromTemplate(r.fromTemplate ?? []);
     } catch (err) {
       toastError((err as Error).message);
     }
@@ -54,14 +56,15 @@ export function AdvancedSettings({ serverId, focusAutosaves }: { serverId: strin
   const isOverridden = (key: string) => JSON.stringify(settings[key]) !== JSON.stringify(globalDefaults[key]);
   const fmt = (v: unknown) =>
     typeof v === 'boolean' ? (v ? 'on' : 'off') : v == null ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v);
+  const source = (k: string) => (fromTemplate.includes(k) ? 'template' : 'global');
   /** Inherit indicator / reset-to-global control for a field. */
   const State = ({ k }: { k: string }) =>
     isOverridden(k) ? (
-      <button type="button" className="ghost small" onClick={() => set(k, globalDefaults[k])} title="Reset to the global default">
-        ↺ global: {fmt(globalDefaults[k])}
+      <button type="button" className="ghost small" onClick={() => set(k, globalDefaults[k])} title={`Reset to the ${source(k)}`}>
+        ↺ {source(k)}: {fmt(globalDefaults[k])}
       </button>
     ) : (
-      <span className="small muted">inherited</span>
+      <span className="small muted">inherited ({source(k)})</span>
     );
 
   const save = async () => {
@@ -116,8 +119,8 @@ export function AdvancedSettings({ serverId, focusAutosaves }: { serverId: strin
         </button>
       </div>
       <div className="small muted" style={{ marginTop: 4 }}>
-        Each field inherits the global default (set under <strong>Settings → Server defaults → Advanced defaults</strong>) until you
-        change it. Written to <span className="mono">server-settings.json</span>; applies on next start.
+        Each field is inherited from the Server Template or the global default (set under <strong>Settings → Server defaults → Advanced defaults</strong>) until you
+        change it. Template changes arrive at the next start. Written to <span className="mono">server-settings.json</span>; applies on next start.
       </div>
 
       <div className="row" style={{ marginTop: 12, gap: 20, flexWrap: 'wrap' }}>

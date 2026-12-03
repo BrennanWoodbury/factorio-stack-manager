@@ -21,6 +21,10 @@ export interface ServerRow {
   settings_json: string | null;
   /** Modpack last applied to this server (for display / re-apply). Migration v2. */
   applied_modpack_id: string | null;
+  /** 1 when the applied pack's shared folder is mounted as this server's mods. */
+  modpack_mounted?: number;
+  /** The template version's folder the server was last started with. */
+  mods_folder?: string | null;
   /** Per-server player whitelist as a JSON string array. Migration v4. */
   whitelist_json: string | null;
   /** Per-server Factorio image tag; empty/null => global default. Migration v5. */
@@ -38,6 +42,15 @@ export interface ServerRow {
   /** Manual-backup retention (separate from auto). Migration v11. */
   backup_keep_manual: number;
   /** Per-setting override flags (0 = inherits global default). Migration v12. */
+  /** What the running game was started with (Applied). */
+  applied_json?: string | null;
+  auto_restart_templates?: number;
+  auto_restart_updates?: number;
+  auto_restart_templates_overridden?: number;
+  auto_restart_updates_overridden?: number;
+  max_players_overridden?: number;
+  /** Its template's settings as of its last start (TemplateConfig). */
+  template_config_json?: string | null;
   auto_restart_overridden: number;
   auto_backup_overridden: number;
   backup_interval_minutes_overridden: number;
@@ -79,7 +92,7 @@ export interface DraftState {
   factorioTag?: string;
   gameMode?: string;
   mapGen?: Record<string, unknown>;
-  mapSettings?: Record<string, unknown>;
+  mapSettings?: Record<string, unknown> | null;
   mods?: { name: string; enabled: boolean }[];
   /** Import flow: the pasted exchange string and the settings it decoded to. */
   exchangeString?: string;
@@ -144,9 +157,13 @@ export interface ServerDto {
   createdAt: string;
   updatedAt: string;
   appliedModpackId: string | null;
+  /** The server runs on the pack's shared folder rather than its own copy. */
+  modpackMounted: boolean;
   /** Per-server image tag ('' = global default). */
   factorioTag: string;
   autoRestart: boolean;
+  autoRestartTemplates: boolean;
+  autoRestartUpdates: boolean;
   /** Whether this server gets Cloudflare records at all. */
   dnsEnabled: boolean;
   autoBackup: boolean;
@@ -155,7 +172,10 @@ export interface ServerDto {
   backupKeepManual: number;
   /** Which cascading settings are overridden on this server (vs inheriting global). */
   overrides: {
+    maxPlayers: boolean;
     autoRestart: boolean;
+    autoRestartTemplates: boolean;
+    autoRestartUpdates: boolean;
     autoBackup: boolean;
     backupIntervalMinutes: boolean;
     backupKeep: boolean;
@@ -190,15 +210,21 @@ export function toDto(
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     appliedModpackId: row.applied_modpack_id ?? null,
+    modpackMounted: row.modpack_mounted === 1,
     factorioTag: row.factorio_tag ?? '',
     autoRestart: row.auto_restart === 1,
+    autoRestartTemplates: row.auto_restart_templates === 1,
+    autoRestartUpdates: row.auto_restart_updates === 1,
     dnsEnabled: row.dns_enabled !== 0,
     autoBackup: row.auto_backup === 1,
     backupIntervalMinutes: row.backup_interval_minutes,
     backupKeep: row.backup_keep,
     backupKeepManual: row.backup_keep_manual,
     overrides: {
+      maxPlayers: row.max_players_overridden === 1,
       autoRestart: row.auto_restart_overridden === 1,
+      autoRestartTemplates: row.auto_restart_templates_overridden === 1,
+      autoRestartUpdates: row.auto_restart_updates_overridden === 1,
       autoBackup: row.auto_backup_overridden === 1,
       backupIntervalMinutes: row.backup_interval_minutes_overridden === 1,
       backupKeep: row.backup_keep_overridden === 1,

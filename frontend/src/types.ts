@@ -22,8 +22,12 @@ export interface Server {
   createdAt: string;
   updatedAt: string;
   appliedModpackId: string | null;
+  /** Runs on the modpack's shared mods folder. */
+  modpackMounted?: boolean;
   factorioTag: string;
   autoRestart: boolean;
+  autoRestartTemplates: boolean;
+  autoRestartUpdates: boolean;
   /** Whether this server gets Cloudflare DNS records at all. */
   dnsEnabled: boolean;
   autoBackup: boolean;
@@ -31,7 +35,10 @@ export interface Server {
   backupKeep: number;
   backupKeepManual: number;
   overrides: {
+    maxPlayers: boolean;
     autoRestart: boolean;
+    autoRestartTemplates: boolean;
+    autoRestartUpdates: boolean;
     autoBackup: boolean;
     backupIntervalMinutes: boolean;
     backupKeep: boolean;
@@ -92,7 +99,10 @@ export interface DraftResult {
 
 /** Global server defaults (cascading, per-server overridable). */
 export interface GlobalDefaults {
+  maxPlayers: number;
   autoRestart: boolean;
+  autoRestartTemplates: boolean;
+  autoRestartUpdates: boolean;
   autoBackup: boolean;
   backupIntervalMinutes: number;
   backupKeep: number;
@@ -105,6 +115,9 @@ export interface GlobalDefaults {
 
 /** Keys of the cascading scalar settings (match the backend). */
 export type CascadeKey =
+  | 'maxPlayers'
+  | 'autoRestartTemplates'
+  | 'autoRestartUpdates'
   | 'autoRestart'
   | 'autoBackup'
   | 'backupIntervalMinutes'
@@ -122,10 +135,21 @@ export interface MapGenTemplate {
   id: string;
   name: string;
   description: string;
+  /** The modpack this template belongs to. */
+  modpackId: string | null;
+  modpackName?: string | null;
+  /** Pre-made: it can be cloned, but not edited or deleted. */
+  builtin?: boolean;
   createdAt: string;
   updatedAt: string;
   /** Included in listings so a settings object can be traced back to its template. */
   settings: MapGenSettings;
+  /** Changed enemy, pollution and research settings. */
+  mapSettings?: MapGenSettings | null;
+  /** Every server made from this uses the seed in its settings. */
+  seedLocked?: boolean;
+  /** Locked seed: what changed since, so the world may differ. */
+  seedChanges?: string[];
 }
 export type MapGenTemplateDetail = MapGenTemplate;
 
@@ -253,6 +277,8 @@ export interface ModProblem {
 }
 
 export interface CatalogEntry {
+  /** Set when the search was for a Factorio version. */
+  compatible?: boolean;
   name: string;
   title: string;
   owner: string;
@@ -298,21 +324,193 @@ export interface Modpack {
   name: string;
   description: string;
   factorioVersion: string;
+  baseGame: 'vanilla' | 'space_age';
+  factorioTag: string;
+  published?: boolean;
+  builtin?: boolean;
+  /** Exact Factorio version its servers run. */
+  runsVersion?: string | null;
+  held?: { version: string; reason: string } | null;
+  /** Set on a draft: the live template it belongs to. */
+  draftOf?: string | null;
+  draftId?: string | null;
+  templateCount: number;
   modCount: number;
   createdAt: string;
   updatedAt: string;
+}
+
+/** Planets and map sliders a pack's mods define, as reported by Factorio. */
+export interface PackWorldGen {
+  planets: { key: string; controls: { key: string; richness: boolean; category: string }[] }[];
+}
+
+export interface PackModStatus {
+  name: string;
+  state: 'downloaded' | 'downloading' | 'waiting' | 'missing' | 'failed' | 'canceled' | 'included' | 'disabled';
+  version: string | null;
+  /** Size of the downloaded file. */
+  size?: number;
+  /** Mods this one can't run without, when its file is here to say. */
+  needs?: string[];
+  error?: string;
+  progress?: { received: number; total: number | null; bytesPerSecond: number; stalled: boolean; attempt: number };
+}
+
+export interface ModDetails {
+  name: string;
+  title: string;
+  owner: string;
+  summary: string;
+  description: string;
+  downloadsCount: number;
+  thumbnail: string | null;
+  homepage: string | null;
+  source: string | null;
+  portal: string;
+  series: string | null;
+  newest: { version: string; releasedAt: string | null } | null;
+  dependenciesFor: string | null;
+  dependencies: { name: string; kind: string; constraint: string | null }[];
+}
+
+export interface BuiltinMod {
+  name: string;
+  requires: string[];
+  /** On by default with each base game. */
+  vanilla: boolean;
+  space_age: boolean;
+}
+
+export interface DownloadRecord {
+  mod: string;
+  version: string | null;
+  startedAt: string;
+  finishedAt: string;
+  bytes: number;
+  attempts: number;
+  result: 'done' | 'failed' | 'canceled';
+  error: string | null;
+}
+
+export interface PackDownloads {
+  ready: boolean;
+  working: boolean;
+  done: number;
+  total: number;
+  error: string | null;
+  mods: PackModStatus[];
+  /** Changes whenever what Factorio would load changes. */
+  revision: string;
+}
+
+export interface TempContainer {
+  id: string;
+  what: string;
+  why: string;
+  loses?: string;
+  startedAt: string;
+  idle: boolean;
+  stopsAt: string | null;
+}
+
+export interface PendingRestart {
+  reasons: string[];
+  state: 'pending' | 'counting' | 'canceled' | 'failed' | 'restarting';
+  /** When a countdown ends. */
+  at: string | null;
+  error: string | null;
+}
+
+export interface RestartEvent {
+  id: number;
+  serverId: string;
+  server: string;
+  at: string;
+  kind: 'countdown' | 'delayed' | 'canceled' | 'restarted' | 'failed';
+  message: string;
+}
+
+export interface Restarts {
+  pending: Record<string, PendingRestart>;
+  events: RestartEvent[];
+}
+
+/** Settings a template's servers inherit. Anything left out comes from the global defaults. */
+export interface TemplateConfig {
+  settings?: Record<string, unknown>;
+  maxPlayers?: number;
+  autoBackup?: boolean;
+  backupIntervalMinutes?: number;
+  backupKeep?: number;
+  whitelist?: string[];
+  adminlist?: string[];
+}
+
+export interface TemplateConfigResult {
+  config: TemplateConfig;
+  globals: Required<TemplateConfig>;
+}
+
+export interface Inherited {
+  value: number;
+  from: 'template' | 'global';
+}
+
+export interface SaveMods {
+  gameVersion: string;
+  series: string | null;
+  found: { name: string; title: string }[];
+  /** Not in the mod portal. */
+  missing: string[];
+  /** In the mod portal, but not for this Factorio version. */
+  incompatible: string[];
+  unchecked: string[];
+  builtin: string[];
 }
 
 export interface ModpackMod {
   name: string;
   enabled: boolean;
   version: string | null;
+  /** Its file was uploaded, not downloaded from the mod portal. */
+  uploaded?: boolean;
+}
+
+export interface DraftSummary {
+  changed: boolean;
+  /** Filled in when the draft only updates mods or the game. */
+  suggestedNote: string;
+  warning: string | null;
+}
+
+export interface DraftTest {
+  state: 'running' | 'passed' | 'failed' | 'stopped';
+  step: string;
+  /** It ran long enough to be called good. */
+  ready?: boolean;
+  /** Seconds left until then. */
+  wait?: number;
+  startedAt: string;
+  finishedAt: string | null;
+  factorioVersion: string | null;
+  problems: { mod: string | null; text: string; serious: boolean; missing?: string }[];
+  log: string;
+  /** False when the draft changed after this test. */
+  current: boolean;
+}
+
+export interface TemplateEvent {
+  id: number;
+  at: string;
+  note: string;
 }
 
 export interface ModpackDetail {
   pack: Modpack;
   mods: ModpackMod[];
-  usedBy: { id: string; name: string }[];
+  usedBy: { id: string; name: string; mounted?: boolean }[];
+  templates: MapGenTemplate[];
 }
 
 export interface ApplyResult {

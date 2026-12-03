@@ -1,15 +1,14 @@
 import { FieldHelp, HelpLabel } from './FieldHelp';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
-import { ConfirmDialog } from './ConfirmDialog';
-import { run, toastError, toastSuccess } from '../ui';
+import { run, toastError } from '../ui';
 
 type Settings = Record<string, unknown>;
 
 /**
  * The global default advanced server-settings. Every server inherits these unless it
  * overrides a field on its own Advanced settings.
-          Running servers pick up these defaults on restart. After saving, you can choose whether to restart them now. Typed controls for the common
+ * Running servers pick up these defaults on restart. Typed controls for the common
  * fields plus a raw-JSON escape hatch.
  */
 export function GlobalAdvancedSettings() {
@@ -18,8 +17,6 @@ export function GlobalAdvancedSettings() {
   const [rawOpen, setRawOpen] = useState(false);
   const [rawText, setRawText] = useState('');
   const [rawError, setRawError] = useState<string | null>(null);
-  const [confirmRestart, setConfirmRestart] = useState(false);
-  const [restarting, setRestarting] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -45,33 +42,8 @@ export function GlobalAdvancedSettings() {
 
   const save = async () => {
     setSaving(true);
-    const ok = await run(async () => setS((await api.setGlobalAdvancedSettings(s)).settings), 'Global advanced settings saved');
+    await run(async () => setS((await api.setGlobalAdvancedSettings(s)).settings), 'Global advanced settings saved');
     setSaving(false);
-    if (!ok) return;
-    // These settings are baked into server-settings.json only at (re)start, so
-    // offer to restart already-running servers rather than leaving them stale
-    // until they happen to restart on their own.
-    try {
-      const { count } = await api.getRunningCount();
-      if (count > 0) setConfirmRestart(true);
-    } catch (err) {
-      toastError((err as Error).message);
-    }
-  };
-
-  const restartNow = async () => {
-    if (restarting) return;
-    setRestarting(true);
-    try {
-      const { restarted, failed } = await api.restartRunning();
-      if (restarted.length > 0) toastSuccess(`Restarted ${restarted.length} server(s)`);
-      if (failed.length > 0) toastError(`${failed.length} server(s) failed to restart`);
-    } catch (err) {
-      toastError((err as Error).message);
-    } finally {
-      setRestarting(false);
-      setConfirmRestart(false);
-    }
   };
 
   return (
@@ -85,7 +57,7 @@ export function GlobalAdvancedSettings() {
         </div>
         <div className="small muted" style={{ marginTop: 4, marginBottom: 12 }}>
           Every server inherits these unless it overrides the field on its own Advanced settings.
-          Running servers pick up these defaults on restart. After saving, you can choose whether to restart them now.
+          Running servers pick up these defaults on restart, and show Restart pending until then.
         </div>
 
         <div className="row" style={{ gap: 20, flexWrap: 'wrap' }}>
@@ -179,18 +151,6 @@ export function GlobalAdvancedSettings() {
           )}
         </div>
       </div>
-
-      {confirmRestart && (
-        <ConfirmDialog
-          title="Restart running servers?"
-          danger={false}
-          confirmLabel={restarting ? 'Restarting…' : 'Restart now'}
-          cancelLabel="Not now"
-          body="These settings only take effect the next time a server (re)starts. Restart every currently running server now to apply them?"
-          onConfirm={() => void restartNow()}
-          onCancel={() => setConfirmRestart(false)}
-        />
-      )}
     </>
   );
 }

@@ -12,6 +12,7 @@ const apiMocks = vi.hoisted(() => ({
   status: vi.fn(),
   getDns: vi.fn().mockResolvedValue({ dns: null }),
   getGlobalDefaults: vi.fn().mockResolvedValue({ defaults: null }),
+  restarts: vi.fn().mockResolvedValue({ pending: {}, events: [] }),
   getSettings: vi.fn().mockResolvedValue({ settings: null }),
   getAdminlist: vi.fn().mockResolvedValue({ adminlist: [] }),
   getWhitelist: vi.fn().mockResolvedValue({ whitelist: [] }),
@@ -27,9 +28,9 @@ const server = (containerId: string | null): Server => ({
   gamePort: 34197, rconPort: 27015, saveName: 'world.zip', generateNewSave: false,
   gameMode: 'vanilla', hasFactorioCredentials: false, containerId, status: 'running',
   createdAt: '2026-08-05T00:00:00Z', updatedAt: '2026-08-05T00:00:00Z', appliedModpackId: null,
-  factorioTag: 'stable', factorioImage: 'factoriotools/factorio:stable', autoRestart: false,
+  factorioTag: 'stable', factorioImage: 'factoriotools/factorio:stable', autoRestart: false, autoRestartTemplates: false, autoRestartUpdates: false,
   dnsEnabled: false, autoBackup: false, backupIntervalMinutes: 60, backupKeep: 7, backupKeepManual: 7,
-  overrides: { autoRestart: false, autoBackup: false, backupIntervalMinutes: false, backupKeep: false, backupKeepManual: false },
+  overrides: { maxPlayers: false, autoRestartTemplates: false, autoRestartUpdates: false, autoRestart: false, autoBackup: false, backupIntervalMinutes: false, backupKeep: false, backupKeepManual: false },
 });
 
 beforeEach(() => {
@@ -158,4 +159,13 @@ test('surfaces an image pull failure and allows another check', async () => {
   expect(await screen.findByText('Registry pull failed')).toBeTruthy();
   expect((screen.getByRole('button', { name: 'Check for update' }) as HTMLButtonElement).disabled).toBe(false);
   expect(screen.queryByRole('button', { name: 'Apply update' })).toBeNull();
+});
+
+test('the settings page shows the Factorio version without letting it be picked', async () => {
+  const { rerender } = render(<SettingsPanel server={{ ...server('container'), modpackMounted: true, factorioTag: '2.1.25' }} onChanged={vi.fn()} onDeleted={vi.fn()} />);
+  expect(await screen.findByText('2.1.25')).toBeTruthy();
+  expect(screen.getByText('Set by its Server Template.')).toBeTruthy();
+  expect(screen.queryByRole('option', { name: /stable/i })).toBeNull();
+  rerender(<SettingsPanel server={server('container')} onChanged={vi.fn()} onDeleted={vi.fn()} />);
+  expect(screen.getByText(/has no Server Template/)).toBeTruthy();
 });
