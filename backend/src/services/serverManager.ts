@@ -12,7 +12,7 @@ import { DockerService, containerStatusLabel, conflictingHostPorts, type Contain
 import { DnsService } from './dnsService.js';
 import { serverDnsEnabled } from './dnsSettings.js';
 import { RconService } from './rconService.js';
-import { DEFAULT_AUTOSAVE_SLOTS, serverFiles, sanitizeName, type ModEntry } from './serverFiles.js';
+import { DEFAULT_AUTOSAVE_SLOTS, serverFiles, sanitizeName, replaceSettingFields, type ModEntry } from './serverFiles.js';
 import { SaveHistory } from './saveHistory.js';
 import { getFactorioAccount } from './factorioAccount.js';
 import {
@@ -1020,9 +1020,9 @@ export class ServerManager {
    * overrides (managed keys stripped). Everything else inherits the global default.
    * Applies to the game on next start.
    */
-  async updateSettings(id: string, overrides: Record<string, unknown>) {
-    this.get(id); // 404 if unknown
-    const clean = { ...overrides };
+  async updateSettings(id: string, overrides: Record<string, unknown>, fields?: string[]) {
+    const row = this.get(id);
+    const clean = fields ? replaceSettingFields(serverFiles.getServerOverrides(row), overrides, fields) : { ...overrides };
     for (const k of ['name', 'description', 'max_players']) delete clean[k];
     this.repo.setSettingsJson(id, JSON.stringify(clean));
     await this.maybeAutoRestart(id, true);

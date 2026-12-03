@@ -129,12 +129,12 @@ export const api = {
   },
   getSettings: (id: string) =>
     req<AdvancedSettingsResult>('GET', `/servers/${id}/settings`),
-  updateSettings: (id: string, settings: Record<string, unknown>) =>
-    req<AdvancedSettingsResult>('PUT', `/servers/${id}/settings`, { settings }),
+  updateSettings: (id: string, settings: Record<string, unknown>, fields?: string[]) =>
+    req<AdvancedSettingsResult>(fields ? 'PATCH' : 'PUT', `/servers/${id}/settings`, { settings, fields }),
   getGlobalAdvancedSettings: () =>
     req<{ settings: Record<string, unknown> }>('GET', '/global/advanced-settings'),
-  setGlobalAdvancedSettings: (settings: Record<string, unknown>) =>
-    req<{ settings: Record<string, unknown> }>('PUT', '/global/advanced-settings', { settings }),
+  setGlobalAdvancedSettings: (settings: Record<string, unknown>, fields?: string[]) =>
+    req<{ settings: Record<string, unknown> }>(fields ? 'PATCH' : 'PUT', '/global/advanced-settings', { settings, fields }),
   getRunningCount: () => req<{ count: number }>('GET', '/global/running-count'),
   restartRunning: () =>
     req<{ restarted: string[]; failed: { id: string; error: string }[] }>('POST', '/global/restart-running'),

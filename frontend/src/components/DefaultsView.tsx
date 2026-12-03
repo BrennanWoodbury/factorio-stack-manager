@@ -1,8 +1,13 @@
-import { FieldHelp, HelpLabel } from './FieldHelp';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
 import type { GlobalDefaults, MapGenTemplate, Modpack } from '../types';
-import { run, toastError } from '../ui';
+import { run, toastError, toastSuccess } from '../ui';
+import { useFactorioSettings } from '../useFactorioSettings';
+import { FieldHelp, HelpLabel } from './FieldHelp';
+import { AutosaveFields } from './AutosaveFields';
+import { GlobalAdvancedSettings } from './GlobalAdvancedSettings';
+import { ConfirmDialog } from './ConfirmDialog';
+import { Collapsible } from './Collapsible';
 
 /**
  * Global server defaults — the "Server defaults" subsection of the Settings page.
@@ -10,11 +15,43 @@ import { run, toastError } from '../ui';
  * value to every server that hasn't overridden it. The default modpack / map template
  * are creation-time — applied to new servers only.
  */
-export function DefaultsView() {
-  const [d, setD] = useState<GlobalDefaults | null>(null);
+export function DefaultsView({ advancedOpen = false }: { advancedOpen?: boolean }) {
+  const [saved, setSaved] = useState<GlobalDefaults | null>(null);
+  const [changes, setChanges] = useState<Partial<GlobalDefaults>>({});
   const [modpacks, setModpacks] = useState<Modpack[]>([]);
   const [templates, setTemplates] = useState<MapGenTemplate[]>([]);
   const [busy, setBusy] = useState(false);
+
+  const factorio = useFactorioSettings();
+  const [confirmRestart, setConfirmRestart] = useState(false);
+  const [restarting, setRestarting] = useState(false);
+
+  const offerRestart = async () => {
+    // These settings are baked into server-settings.json only at (re)start, so
+    // offer to restart already-running servers rather than leaving them stale
+    // until they happen to restart on their own.
+    try {
+      const { count } = await api.getRunningCount();
+      if (count > 0) setConfirmRestart(true);
+    } catch (err) {
+      toastError((err as Error).message);
+    }
+  };
+
+  const restartNow = async () => {
+    if (restarting) return;
+    setRestarting(true);
+    try {
+      const { restarted, failed } = await api.restartRunning();
+      if (restarted.length > 0) toastSuccess(`Restarted ${restarted.length} server(s)`);
+      if (failed.length > 0) toastError(`${failed.length} server(s) failed to restart`);
+    } catch (err) {
+      toastError((err as Error).message);
+    } finally {
+      setRestarting(false);
+      setConfirmRestart(false);
+    }
+  };
 
   const load = useCallback(async () => {
     try {
@@ -23,7 +60,7 @@ export function DefaultsView() {
         api.listModpacks(),
         api.listMapGenTemplates(),
       ]);
-      setD(defaults);
+      setSaved(defaults);
       setModpacks(mp.modpacks);
       setTemplates(tp.templates);
     } catch (err) {
@@ -35,34 +72,42 @@ export function DefaultsView() {
     void load();
   }, [load]);
 
-  if (!d) return <div className="muted">Loading…</div>;
+  if (!saved) return <div className="muted">Loading…</div>;
 
-  const set = <K extends keyof GlobalDefaults>(k: K, v: GlobalDefaults[K]) => setD({ ...d, [k]: v });
+  const d = { ...saved, ...changes };
+  const set = <K extends keyof GlobalDefaults>(key: K, value: GlobalDefaults[K]) =>
+    setChanges(current => ({ ...current, [key]: value }));
 
   const save = async () => {
     setBusy(true);
-    await run(
-      () =>
-        api.setGlobalDefaults({
-          autoRestart: d.autoRestart,
-          autoBackup: d.autoBackup,
-          backupIntervalMinutes: d.backupIntervalMinutes,
-          backupKeep: d.backupKeep,
-          modpackId: d.modpackId,
-          mapTemplateId: d.mapTemplateId,
-        }),
+    const autosavesChanged = Object.keys(factorio.autosaves.edits).length > 0;
+    const ok = await run(
+      async () => {
+        if (Object.keys(changes).length) {
+          const { defaults } = await api.setGlobalDefaults(changes);
+          setSaved(defaults);
+          setChanges(current => {
+            const remaining = { ...current };
+            for (const key of Object.keys(changes) as (keyof GlobalDefaults)[]) {
+              if (current[key] === changes[key]) delete remaining[key];
+            }
+            return remaining;
+          });
+        }
+        if (autosavesChanged) await factorio.save(factorio.autosaves);
+      },
       'Defaults saved — pushed to inheriting servers',
     );
     setBusy(false);
-    await load();
+    if (ok && autosavesChanged) await offerRestart();
   };
 
   return (
     <>
-      <div className="panel">
+      <form className="panel" onSubmit={e => { e.preventDefault(); void save(); }}>
         <div className="spread" style={{ marginBottom: 6 }}>
           <h2 style={{ margin: 0 }}>Server defaults</h2>
-          <button className="primary" disabled={busy} onClick={() => void save()}>
+          <button type="submit" className="primary" disabled={busy || factorio.saving}>
             {busy ? 'Saving…' : 'Save defaults'}
           </button>
         </div>
@@ -120,7 +165,8 @@ export function DefaultsView() {
             />
           </div>
         </div>
-      </div>
+        {factorio.loaded && <AutosaveFields settings={factorio} />}
+      </form>
 
       <div className="panel">
         <h3 style={{ marginTop: 0 }}>New-server defaults</h3>
@@ -156,6 +202,20 @@ export function DefaultsView() {
           ))}
         </select>
       </div>
+      <Collapsible title="Advanced defaults" defaultOpen={advancedOpen}>
+        {factorio.loaded && <GlobalAdvancedSettings settings={factorio} onSaved={offerRestart} busy={busy} />}
+      </Collapsible>
+      {confirmRestart && (
+        <ConfirmDialog
+          title="Restart running servers?"
+          danger={false}
+          confirmLabel={restarting ? 'Restarting…' : 'Restart now'}
+          cancelLabel="Not now"
+          body="These settings only take effect the next time a server (re)starts. Restart every currently running server now to apply them?"
+          onConfirm={() => void restartNow()}
+          onCancel={() => setConfirmRestart(false)}
+        />
+      )}
     </>
   );
 }

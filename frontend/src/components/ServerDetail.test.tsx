@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, act, within } from '@testing-library/react';
 import type { Server } from '../types';
 import { Toaster } from '../ui';
 import { ServerDetail } from './ServerDetail';
@@ -12,6 +12,7 @@ const apiMocks = vi.hoisted(() => ({
   status: vi.fn(),
   getDns: vi.fn().mockResolvedValue({ dns: null }),
   getGlobalDefaults: vi.fn().mockResolvedValue({ defaults: null }),
+  updateSettings: vi.fn(),
   getSettings: vi.fn().mockResolvedValue({ settings: null }),
   getAdminlist: vi.fn().mockResolvedValue({ adminlist: [] }),
   getWhitelist: vi.fn().mockResolvedValue({ whitelist: [] }),
@@ -158,4 +159,20 @@ test('surfaces an image pull failure and allows another check', async () => {
   expect(await screen.findByText('Registry pull failed')).toBeTruthy();
   expect((screen.getByRole('button', { name: 'Check for update' }) as HTMLButtonElement).disabled).toBe(false);
   expect(screen.queryByRole('button', { name: 'Apply update' })).toBeNull();
+});
+
+test('Configure autosaves focuses the backup section and can restore inherited slots', async () => {
+  const instance = server('container');
+  const globalDefaults = { autosave_interval: 10, autosave_slots: 5, game_password: '' };
+  const saved = { ...globalDefaults, autosave_slots: 9, game_password: 'example' };
+  apiMocks.getGlobalDefaults.mockResolvedValueOnce({ defaults: instance });
+  apiMocks.getSettings.mockResolvedValueOnce({ settings: saved, globalDefaults, overridden: ['autosave_slots', 'game_password'] });
+  apiMocks.updateSettings.mockResolvedValue({ settings: { ...saved, autosave_slots: 5 }, globalDefaults, overridden: ['game_password'] });
+  render(<SettingsPanel section="autosaves" server={instance} onChanged={vi.fn()} onDeleted={vi.fn()} />);
+
+  const backup = within(await screen.findByRole('region', { name: /backup/i }));
+  expect(await backup.findByRole('spinbutton', { name: 'Autosave interval (min)' })).toBe(document.activeElement);
+  fireEvent.click(backup.getByRole('button', { name: /global.*5/i }));
+  await act(async () => { fireEvent.click(backup.getByRole('button', { name: 'Save autosaves' })); });
+  expect(apiMocks.updateSettings).toHaveBeenCalledWith(instance.id, {}, ['autosave_slots']);
 });

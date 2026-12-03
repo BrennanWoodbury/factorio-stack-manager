@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import type { DnsSettings, GlobalDefaults, Server } from '../types';
 import { run, toast } from '../ui';
+import { useFactorioSettings } from '../useFactorioSettings';
+import { AutosaveFields } from './AutosaveFields';
 import { AdvancedSettings } from './AdvancedSettings';
 import { WhitelistPanel } from './WhitelistPanel';
 import { FactorioTagSelect } from './FactorioTagSelect';
@@ -20,6 +22,7 @@ export function SettingsPanel({
   onDeleted: () => void;
   section?: string | null;
 }) {
+  const factorio = useFactorioSettings(server.id);
   const [name, setName] = useState(server.name);
   const [subdomain, setSubdomain] = useState(server.subdomain);
   const [maxPlayers, setMaxPlayers] = useState(server.maxPlayers);
@@ -168,10 +171,10 @@ export function SettingsPanel({
 
       <ImageUpdateSchedulePanel key={server.id} id={server.id} />
 
-      <AdvancedSettings serverId={server.id} focusAutosaves={section === 'autosaves'} />
+      {factorio.loaded && <AdvancedSettings factorio={factorio} />}
 
       {defaults && <section className="panel" aria-labelledby="backup-settings-title">
-        <h2 id="backup-settings-title" ref={backupHeading} tabIndex={-1}>Backup settings</h2>
+        <h2 id="backup-settings-title" ref={backupHeading} tabIndex={-1}>Backups and autosaves</h2>
         <div style={{ maxWidth: 480 }}>
           <OverridableField
             label="Scheduled backups"
@@ -203,6 +206,15 @@ export function SettingsPanel({
             onReset={() => void reset('backupKeep')}
           />
         </div>
+        {factorio.loaded && <form onSubmit={e => {
+          e.preventDefault();
+          void run(() => factorio.save(factorio.autosaves), 'Autosave settings saved');
+        }}>
+          <AutosaveFields settings={factorio} focusInterval={section === 'autosaves'} />
+          <button type="submit" className="primary" style={{ marginTop: 12 }} disabled={factorio.saving || !Object.keys(factorio.autosaves.edits).length}>
+            Save autosaves
+          </button>
+        </form>}
       </section>}
 
       <WhitelistPanel
