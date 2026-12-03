@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../api';
 import type { GlobalDefaults, MapGenTemplate, Modpack } from '../types';
 import { run, toastError, toastSuccess } from '../ui';
@@ -18,8 +18,8 @@ import { Collapsible } from './Collapsible';
 export function DefaultsView({ advancedOpen = false }: { advancedOpen?: boolean }) {
   const [saved, setSaved] = useState<GlobalDefaults | null>(null);
   const [changes, setChanges] = useState<Partial<GlobalDefaults>>({});
-  const [modpacks, setModpacks] = useState<Modpack[]>([]);
-  const [templates, setTemplates] = useState<MapGenTemplate[]>([]);
+  const [modpacks, setModpacks] = useState<Modpack[] | null>(null);
+  const [templates, setTemplates] = useState<MapGenTemplate[] | null>(null);
   const [busy, setBusy] = useState(false);
 
   const factorio = useFactorioSettings();
@@ -53,28 +53,14 @@ export function DefaultsView({ advancedOpen = false }: { advancedOpen?: boolean 
     }
   };
 
-  const load = useCallback(async () => {
-    try {
-      const [{ defaults }, mp, tp] = await Promise.all([
-        api.getGlobalDefaults(),
-        api.listModpacks(),
-        api.listMapGenTemplates(),
-      ]);
-      setSaved(defaults);
-      setModpacks(mp.modpacks);
-      setTemplates(tp.templates);
-    } catch (err) {
-      toastError((err as Error).message);
-    }
+  useEffect(() => {
+    const reportError = (err: Error) => toastError(err.message);
+    api.getGlobalDefaults().then(({ defaults }) => setSaved(defaults)).catch(reportError);
+    api.listModpacks().then(({ modpacks }) => setModpacks(modpacks)).catch(reportError);
+    api.listMapGenTemplates().then(({ templates }) => setTemplates(templates)).catch(reportError);
   }, []);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  if (!saved) return <div className="muted">Loading…</div>;
-
-  const d = { ...saved, ...changes };
+  const d = saved && { ...saved, ...changes };
   const set = <K extends keyof GlobalDefaults>(key: K, value: GlobalDefaults[K]) =>
     setChanges(current => ({ ...current, [key]: value }));
 
@@ -117,58 +103,60 @@ export function DefaultsView({ advancedOpen = false }: { advancedOpen?: boolean 
           value until reset). New servers start out inheriting all of these.
         </div>
 
-        <div className="help-label">
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '10px 0' }}>
-            <input
-              type="checkbox"
-              style={{ width: 'auto' }}
-              checked={d.autoRestart}
-              onChange={(e) => set('autoRestart', e.target.checked)}
-            />
-            Auto-restart on settings change
-          </label>
-          <FieldHelp topic="Auto-restart on settings change" />
-        </div>
-
-        <div className="help-label">
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '10px 0' }}>
-            <input
-              type="checkbox"
-              style={{ width: 'auto' }}
-              checked={d.autoBackup}
-              onChange={(e) => set('autoBackup', e.target.checked)}
-            />
-            Scheduled backups
-          </label>
-          <FieldHelp topic="Scheduled backups" />
-        </div>
-
-        <div className="row" style={{ gap: 14, flexWrap: 'wrap' }}>
-          <div>
-            <label>Backup every (minutes)</label>
-            <input
-              type="number"
-              min={5}
-              style={{ width: 120 }}
-              value={d.backupIntervalMinutes}
-              onChange={(e) => set('backupIntervalMinutes', Number(e.target.value))}
-            />
+        {d && <>
+          <div className="help-label">
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '10px 0' }}>
+              <input
+                type="checkbox"
+                style={{ width: 'auto' }}
+                checked={d.autoRestart}
+                onChange={(e) => set('autoRestart', e.target.checked)}
+              />
+              Auto-restart on settings change
+            </label>
+            <FieldHelp topic="Auto-restart on settings change" />
           </div>
-          <div>
-            <HelpLabel topic="Scheduled backups to keep" htmlFor="backup-keep" />
-            <input id="backup-keep"
-              type="number"
-              min={1}
-              style={{ width: 120 }}
-              value={d.backupKeep}
-              onChange={(e) => set('backupKeep', Number(e.target.value))}
-            />
+
+          <div className="help-label">
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '10px 0' }}>
+              <input
+                type="checkbox"
+                style={{ width: 'auto' }}
+                checked={d.autoBackup}
+                onChange={(e) => set('autoBackup', e.target.checked)}
+              />
+              Scheduled backups
+            </label>
+            <FieldHelp topic="Scheduled backups" />
           </div>
-        </div>
+
+          <div className="row" style={{ gap: 14, flexWrap: 'wrap' }}>
+            <div>
+              <label>Backup every (minutes)</label>
+              <input
+                type="number"
+                min={5}
+                style={{ width: 120 }}
+                value={d.backupIntervalMinutes}
+                onChange={(e) => set('backupIntervalMinutes', Number(e.target.value))}
+              />
+            </div>
+            <div>
+              <HelpLabel topic="Scheduled backups to keep" htmlFor="backup-keep" />
+              <input id="backup-keep"
+                type="number"
+                min={1}
+                style={{ width: 120 }}
+                value={d.backupKeep}
+                onChange={(e) => set('backupKeep', Number(e.target.value))}
+              />
+            </div>
+          </div>
+        </>}
         {factorio.loaded && <AutosaveFields settings={factorio} />}
       </form>
 
-      <div className="panel">
+      {d && <div className="panel">
         <h3 style={{ marginTop: 0 }}>New-server defaults</h3>
         <div className="small muted" style={{ marginBottom: 12 }}>
           Applied when a server is created (not retroactively). You can still change them per server
@@ -176,12 +164,13 @@ export function DefaultsView({ advancedOpen = false }: { advancedOpen?: boolean 
         </div>
         <label>Default modpack</label>
         <select
+          disabled={!modpacks}
           value={d.modpackId ?? ''}
           onChange={(e) => set('modpackId', e.target.value || null)}
           style={{ maxWidth: 320 }}
         >
           <option value="">None</option>
-          {modpacks.map((m) => (
+          {modpacks?.map((m) => (
             <option key={m.id} value={m.id}>
               {m.name}
             </option>
@@ -190,18 +179,19 @@ export function DefaultsView({ advancedOpen = false }: { advancedOpen?: boolean 
 
         <label style={{ marginTop: 12 }}>Default world generation template</label>
         <select
+          disabled={!templates}
           value={d.mapTemplateId ?? ''}
           onChange={(e) => set('mapTemplateId', e.target.value || null)}
           style={{ maxWidth: 320 }}
         >
           <option value="">None (game defaults)</option>
-          {templates.map((t) => (
+          {templates?.map((t) => (
             <option key={t.id} value={t.id}>
               {t.name}
             </option>
           ))}
         </select>
-      </div>
+      </div>}
       <Collapsible title="Advanced defaults" defaultOpen={advancedOpen}>
         {factorio.loaded && <GlobalAdvancedSettings settings={factorio} onSaved={offerRestart} busy={busy} />}
       </Collapsible>

@@ -167,12 +167,18 @@ test('Configure autosaves focuses the backup section and can restore inherited s
   const saved = { ...globalDefaults, autosave_slots: 9, game_password: 'example' };
   apiMocks.getGlobalDefaults.mockResolvedValueOnce({ defaults: instance });
   apiMocks.getSettings.mockResolvedValueOnce({ settings: saved, globalDefaults, overridden: ['autosave_slots', 'game_password'] });
-  apiMocks.updateSettings.mockResolvedValue({ settings: { ...saved, autosave_slots: 5 }, globalDefaults, overridden: ['game_password'] });
+  const refreshedDefaults = { ...globalDefaults, autosave_slots: 0 };
+  apiMocks.updateSettings
+    .mockResolvedValueOnce({ settings: { ...saved, visibility: { lan: false } }, globalDefaults: refreshedDefaults, overridden: ['autosave_slots', 'game_password', 'visibility'] })
+    .mockResolvedValueOnce({ settings: { ...saved, visibility: { lan: false }, autosave_slots: 0 }, globalDefaults: refreshedDefaults, overridden: ['game_password', 'visibility'] });
   render(<SettingsPanel section="autosaves" server={instance} onChanged={vi.fn()} onDeleted={vi.fn()} />);
 
   const backup = within(await screen.findByRole('region', { name: /backup/i }));
   expect(await backup.findByRole('spinbutton', { name: 'Autosave interval (min)' })).toBe(document.activeElement);
   fireEvent.click(backup.getByRole('button', { name: /global.*5/i }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Advertise on LAN' }));
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save advanced settings' })); });
+  expect((backup.getByRole('spinbutton', { name: 'Autosave slots' }) as HTMLInputElement).value).toBe('0');
   await act(async () => { fireEvent.click(backup.getByRole('button', { name: 'Save autosaves' })); });
   expect(apiMocks.updateSettings).toHaveBeenCalledWith(instance.id, {}, ['autosave_slots']);
 });

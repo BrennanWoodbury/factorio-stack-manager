@@ -590,7 +590,6 @@ export class ServerFilesService {
   }
 }
 
-/** Parse a JSON string into a plain object, or {} on null/invalid input. */
 /** A named field omitted from the replacement returns to its inherited value. */
 export function replaceSettingFields(
   current: Record<string, unknown>,
@@ -604,6 +603,7 @@ export function replaceSettingFields(
   ]);
 }
 
+/** Parse a JSON string into a plain object, or {} on null/invalid input. */
 export function parseJsonObject(json: string | null | undefined): Record<string, unknown> {
   if (!json) return {};
   try {

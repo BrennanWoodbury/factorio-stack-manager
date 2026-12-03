@@ -32,7 +32,7 @@ export function AdvancedSettings({ factorio }: { factorio: FactorioSettings }) {
   /** Inherit indicator / reset-to-global control for a field. */
   const State = ({ k }: { k: string }) =>
     factorio.isOverridden(factorio.advanced, k) ? (
-      <button type="button" className="ghost small" onClick={() => set(k, globalDefaults[k], true)} title="Reset to the global default">
+      <button type="button" className="ghost small" onClick={() => factorio.advanced.reset(k)} title="Reset to the global default">
         ↺ global: {fmt(globalDefaults[k])}
       </button>
     ) : (

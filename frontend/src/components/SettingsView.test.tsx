@@ -60,14 +60,14 @@ describe('SettingsView user lists', () => {
 
 test('saves autosave defaults beside scheduled backups and offers a restart', async () => {
   window.location.hash = '#settings/defaults';
-  const settings = { autosave_interval: 12, autosave_slots: 5, auto_pause: true };
+  const settings = { autosave_interval: 0, autosave_slots: 5, auto_pause: true };
   const defaults = { autoBackup: false, autoRestart: true, backupIntervalMinutes: 10, backupKeep: 50 };
   apiMocks.getGlobalDefaults.mockResolvedValue({ defaults });
   apiMocks.setGlobalDefaults.mockResolvedValue({ defaults });
   apiMocks.listModpacks.mockResolvedValue({ modpacks: [] });
   apiMocks.listMapGenTemplates.mockResolvedValue({ templates: [] });
   apiMocks.getGlobalAdvancedSettings.mockResolvedValue({ settings });
-  apiMocks.setGlobalAdvancedSettings.mockResolvedValue({ settings: { ...settings, autosave_slots: 7 } });
+  apiMocks.setGlobalAdvancedSettings.mockResolvedValue({ settings: { ...settings, autosave_slots: 0 } });
   apiMocks.getRunningCount.mockResolvedValue({ count: 1 });
   render(<BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><SettingsView /></BrowserRouter>);
 
@@ -79,10 +79,10 @@ test('saves autosave defaults beside scheduled backups and offers a restart', as
   fireEvent.click(screen.getByRole('button', { name: 'Edit as raw JSON…' }));
   const raw = screen.getByRole('textbox');
   fireEvent.change(raw, { target: { value: JSON.stringify({ ...settings, auto_pause: false }) } });
-  fireEvent.change(slots, { target: { value: '7' } });
+  fireEvent.change(slots, { target: { value: '0' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
   await screen.findByRole('heading', { name: 'Restart running servers?' });
-  expect(apiMocks.setGlobalAdvancedSettings).toHaveBeenCalledWith({ autosave_slots: 7 }, ['autosave_slots']);
+  expect(apiMocks.setGlobalAdvancedSettings).toHaveBeenCalledWith({ autosave_slots: 0 }, ['autosave_slots']);
   expect(apiMocks.setGlobalDefaults).not.toHaveBeenCalled();
 
   fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
@@ -90,4 +90,16 @@ test('saves autosave defaults beside scheduled backups and offers a restart', as
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await screen.findByRole('heading', { name: 'Restart running servers?' });
   expect(apiMocks.setGlobalAdvancedSettings).toHaveBeenLastCalledWith({ auto_pause: false }, ['auto_pause']);
+});
+
+test('a failed preset catalog does not hide the advanced defaults bookmark', async () => {
+  window.location.hash = '#settings/advanced';
+  apiMocks.getGlobalDefaults.mockResolvedValue({ defaults: { autoBackup: false, autoRestart: true } });
+  apiMocks.listModpacks.mockRejectedValueOnce(new Error('Cannot load modpacks'));
+  apiMocks.listMapGenTemplates.mockResolvedValue({ templates: [] });
+  apiMocks.getGlobalAdvancedSettings.mockResolvedValue({ settings: { autosave_slots: 0, autosave_interval: 10 } });
+  render(<BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><SettingsView /></BrowserRouter>);
+
+  expect(await screen.findByRole('heading', { name: 'Default advanced server settings' })).toBeTruthy();
+  expect(await screen.findByRole('checkbox', { name: 'Scheduled backups' })).toBeTruthy();
 });

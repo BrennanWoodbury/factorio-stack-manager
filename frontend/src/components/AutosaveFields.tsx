@@ -22,12 +22,12 @@ export function AutosaveFields({ settings, focusInterval }: { settings: Factorio
           <div key={key}>
             <HelpLabel topic={label} htmlFor={key} />
             <input id={key} ref={key === 'autosave_interval' ? interval : undefined}
-              type="number" min={1} required style={{ width: 120 }}
+              type="number" min={0} required style={{ width: 120 }}
               value={typeof value === 'number' ? value : ''}
-              onChange={e => autosaves.set(key, e.target.value === '' ? undefined : Number(e.target.value))} />
+              onChange={e => autosaves.set(key, e.target.value === '' ? '' : Number(e.target.value))} />
             {globalDefaults && <div className="small muted" style={{ marginTop: 4 }}>
               {!settings.isOverridden(autosaves, key) ? 'inherited' : (
-                <button type="button" className="ghost small" onClick={() => autosaves.set(key, globalDefaults[key], true)}>
+                <button type="button" className="ghost small" onClick={() => autosaves.reset(key)}>
                   ↺ Reset to global default: {String(globalDefaults[key])}
                 </button>
               )}

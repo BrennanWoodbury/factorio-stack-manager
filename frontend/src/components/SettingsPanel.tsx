@@ -173,9 +173,9 @@ export function SettingsPanel({
 
       {factorio.loaded && <AdvancedSettings factorio={factorio} />}
 
-      {defaults && <section className="panel" aria-labelledby="backup-settings-title">
+      {(defaults || factorio.loaded) && <section className="panel" aria-labelledby="backup-settings-title">
         <h2 id="backup-settings-title" ref={backupHeading} tabIndex={-1}>Backups and autosaves</h2>
-        <div style={{ maxWidth: 480 }}>
+        {defaults && <div style={{ maxWidth: 480 }}>
           <OverridableField
             label="Scheduled backups"
             kind="bool"
@@ -205,7 +205,7 @@ export function SettingsPanel({
             onCommit={(v) => void commit({ backupKeep: v })}
             onReset={() => void reset('backupKeep')}
           />
-        </div>
+        </div>}
         {factorio.loaded && <form onSubmit={e => {
           e.preventDefault();
           void run(() => factorio.save(factorio.autosaves), 'Autosave settings saved');
