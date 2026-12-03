@@ -1,14 +1,11 @@
 name: Governance approval
 
-# pull_request_target and pull_request_review load this workflow from the protected base branch.
-# Candidate files are fetched as inert data through the API; pull-request code is never checked out
-# or executed with the write-capable token.
+# Evaluate the policy at the protected base revision. Read candidate files through the API.
 on:
   pull_request_target:
-    branches: [main]
-    types: [opened, reopened, synchronize, ready_for_review]
+    branches: [main, development]
+    types: [opened, reopened, synchronize, ready_for_review, edited]
   pull_request_review:
-    branches: [main]
     types: [submitted, edited, dismissed]
 
 permissions:
@@ -23,13 +20,13 @@ concurrency:
 jobs:
   approval:
     name: Current maintainer approval
-    if: github.event.pull_request.base.ref == 'main'
+    if: github.event.pull_request.base.ref == 'main' || github.event.pull_request.base.ref == 'development'
+    env:
+      STATUS_CONTEXT: ${{ github.event.pull_request.base.ref == 'development' && 'governance/development-maintainer-approval' || 'governance/maintainer-approval' }}
     runs-on: ubuntu-latest
     steps:
       - name: Mark the head as pending
         uses: actions/github-script@v7
-        env:
-          STATUS_CONTEXT: governance/maintainer-approval
         with:
           script: |
             await github.rest.repos.createCommitStatus({
@@ -50,8 +47,6 @@ jobs:
       - name: Evaluate policy and publish head status
         if: always()
         uses: actions/github-script@v7
-        env:
-          STATUS_CONTEXT: governance/maintainer-approval
         with:
           script: |
             const sha = context.payload.pull_request.head.sha;
