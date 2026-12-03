@@ -506,9 +506,10 @@ tests/build, and Unraid template validation. Only then does it create an annotat
 exact merge SHA and publish `1.2.3` / `1.2` / `1` / `latest`, stamping version `1.2.3` into
 the image. GitHub generates the Release notes from pull requests merged since the prior tag.
 
-The coordinator is idempotent. A manual workflow dispatch can reconcile a run interrupted after
-tagging. If a newer release already exists, reconciliation publishes only the older immutable
-version alias and GitHub Release; it never moves `latest`, major, or minor aliases backward. If
+To reconcile an interrupted release, run the release workflow from `main` and enter the full
+SHA of the original main commit. The workflow verifies the commit against main's first-parent
+history before running the coordinator. If a newer release already exists, reconciliation publishes
+only the older immutable version alias and GitHub Release; it never moves `latest`, major, or minor aliases backward. If
 invalid policy somehow reaches `main`, the workflow emits a prominent summary and stops before
 creating a tag, Docker image, or GitHub Release.
 
@@ -572,18 +573,24 @@ as a breaking change.
 `.github/workflows/ci.yml` runs the backend (typecheck + `node:test`), frontend (typecheck +
 Vitest + Vite build), Unraid/template validation, version policy, impact validation, and policy
 unit tests. On `scratch-pad`, all six checks must pass on the proposed merge. BrennanWoodbury
-and OccamsChainsaw42 can then merge their own PRs. A successful CI build of the merged commit
-publishes `:scratch`. Pull requests into `development` follow the same review and CI policy as
-`main`, including code-owner review and a current non-author maintainer approval. A successful
-post-merge build of `development` publishes `:dev`. Community Applications serves
+and OccamsChainsaw42 can then merge their own PRs. Pull requests into `development` follow the
+same review and CI policy as `main`, including code-owner review and a current non-author
+maintainer approval. Community Applications serves
 `templates/*.xml` and `ca_profile.xml` straight from `main`'s raw URLs, so a malformed template
 is live the moment it merges. On pushes to `main`, CI additionally builds and publishes `edge` and
 `main-<short-sha>`.
 
-Image publishing is opt-in on ordinary `main` pushes: a fork without `DOCKERHUB_IMAGE` still gets
-green checks. A calculated release is different: the coordinator fails before tagging if
-`DOCKERHUB_IMAGE`, `DOCKERHUB_USERNAME`, or `DOCKERHUB_TOKEN` is missing, rather than silently
-skipping the image and GitHub Release.
+After a passing push build, each preview branch uploads the manager image as a seven-day CI
+artifact. The **Publish preview image** workflow on `main` checks the source run, image revision
+and current branch tip, then publishes `:scratch` from `scratch-pad` or `:dev` from `development`.
+For a transient publishing error, rerun the publisher while the artifact is available and the
+source commit is current. If the artifact expired, rerun all jobs in the current branch's CI run.
+
+Set the repository variable `DOCKERHUB_IMAGE` to the image repository. For registry access,
+configure the `dockerhub-publish` GitHub environment to allow only the branch named `main`.
+Store `PUBLISH_DOCKERHUB_USERNAME` and `PUBLISH_DOCKERHUB_TOKEN` as environment secrets.
+The token needs access to publish images and update the Hub overview. The preview builds use
+GitHub artifact storage. Forks can omit the image variable to skip the optional image jobs.
 
 When `DOCKERHUB.md` changes on `main`, `.github/workflows/dockerhub-description.yml` publishes its
 installation-focused documentation as the Docker Hub repository overview using that same image

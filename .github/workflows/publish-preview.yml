@@ -1,0 +1,64 @@
+name: Publish preview image
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [scratch-pad, development]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  publish:
+    if: >-
+      github.ref == 'refs/heads/main' && vars.DOCKERHUB_IMAGE != '' &&
+      github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow.path == '.github/workflows/ci.yml' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    environment: dockerhub-publish
+    concurrency:
+      group: publish-${{ github.event.workflow_run.head_branch == 'development' && 'dev' || 'scratch' }}-image
+      queue: max
+    steps:
+      - name: Check out trusted publisher from main
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify the triggering CI attempt and select its artifact
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/preview-publish.mjs select
+      - name: Download and validate the image as data
+        id: validate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.source.outputs.artifactId }}
+          ARTIFACT_DIGEST: ${{ steps.source.outputs.artifactDigest }}
+          REVISION: ${{ steps.source.outputs.sha }}
+        run: |
+          dir=$(mktemp -d "$RUNNER_TEMP/preview.XXXXXXXX")
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$dir/artifact.zip"
+          digest=$(python3 scripts/validate-preview-archive.py "$dir/artifact.zip" "$ARTIFACT_DIGEST" "$REVISION" "$dir/image.tar")
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "PREVIEW_DIR=$dir" >> "$GITHUB_ENV"
+          echo "REGISTRY_AUTH_FILE=$dir/auth.json" >> "$GITHUB_ENV"
+      - name: Log in to Docker Hub
+        env:
+          HUB_USERNAME: ${{ secrets.PUBLISH_DOCKERHUB_USERNAME }}
+          HUB_TOKEN: ${{ secrets.PUBLISH_DOCKERHUB_TOKEN }}
+        run: printf '%s' "$HUB_TOKEN" | skopeo login --authfile "$REGISTRY_AUTH_FILE" --username "$HUB_USERNAME" --password-stdin docker.io
+      - name: Publish the current branch revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ${{ vars.DOCKERHUB_IMAGE }}
+          BRANCH: ${{ steps.source.outputs.branch }}
+          REVISION: ${{ steps.source.outputs.sha }}
+          DIGEST: ${{ steps.validate.outputs.digest }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: node scripts/preview-publish.mjs publish

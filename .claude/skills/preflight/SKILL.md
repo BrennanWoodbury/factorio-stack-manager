@@ -13,6 +13,7 @@ at once rather than one failure per round-trip.
 
 1. **Governance and release-policy unit tests**
    - `node --test scripts/*.test.mjs` from the repo root.
+   - `python3 -B -m unittest discover -s scripts -p 'test_preview_archive.py'` checks the OCI archive handoff.
    - These cover `version-policy.mjs`'s and `governance-check.mjs`'s own logic — if
      these fail, the version-policy result in step 5 can't be trusted either.
 
