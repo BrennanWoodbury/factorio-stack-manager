@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { SettingsView } from './SettingsView';
 import * as clipboard from '../clipboard';
 import { Toaster } from '../ui';
+import { ConfirmHost } from './ConfirmHost';
 
 const endpoint = '/api/system/api-keys';
 const observer = { id: 'key-1', name: 'Monitor', access: 'read', createdAt: '2026-12-01T12:00:00.000Z' };
@@ -74,17 +75,20 @@ describe('manager API keys', () => {
       .mockResolvedValueOnce(Response.json({ keys: [observer] }))
       .mockResolvedValueOnce(Response.json({ error: { message: 'Could not revoke key' } }, { status: 503 }))
       .mockResolvedValueOnce(new Response(null, { status: 204 }));
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
+    render(<ConfirmHost />);
     openKeys();
 
     const revoke = await screen.findByRole('button', { name: 'Revoke Monitor' });
     fireEvent.click(revoke);
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Monitor'));
+    expect(await screen.findByText('Revoke “Monitor”?')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(fetch).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ method: 'DELETE' }));
     fireEvent.click(revoke);
+    fireEvent.click(await screen.findByRole('button', { name: 'Revoke key' }));
     expect(await screen.findByText('Could not revoke key')).toBeTruthy();
     expect(screen.getByText('Monitor')).toBeTruthy();
     fireEvent.click(revoke);
+    fireEvent.click(await screen.findByRole('button', { name: 'Revoke key' }));
     expect(await screen.findByText(/no api keys/i)).toBeTruthy();
     expect(fetch).toHaveBeenCalledWith(endpoint + '/key-1', expect.objectContaining({ method: 'DELETE' }));
   });

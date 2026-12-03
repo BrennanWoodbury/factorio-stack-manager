@@ -1,0 +1,544 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import AdmZip from 'adm-zip';
+import { openDb } from '../src/db/index.js';
+import { ModpacksRepo } from '../src/db/modpacksRepo.js';
+import { ServersRepo } from '../src/db/serversRepo.js';
+import { MapGenTemplatesRepo } from '../src/db/mapGenTemplatesRepo.js';
+import { StoppedByUserError, TempContainers } from '../src/services/tempContainers.js';
+
+process.env.ADMIN_PASSWORD ??= 'test-only';
+process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ftm-packmods-'));
+const { DraftTestService } = await import('../src/services/draftTest.js');
+const { ModService } = await import('../src/services/modService.js');
+const { PackModsService } = await import('../src/services/packMods.js');
+const { ensureBuiltins } = await import('../src/services/builtinTemplates.js');
+const { TemplateUpdateJob } = await import('../src/jobs/templateUpdates.js');
+const { TemplateDraftService } = await import('../src/services/templateDrafts.js');
+const { ModpackService } = await import('../src/services/modpackService.js');
+const { MapGenTemplateService } = await import('../src/services/mapGenTemplateService.js');
+const { serverFiles } = await import('../src/services/serverFiles.js');
+
+const PACK = 'aaaaaaaa';
+
+function zip(name: string, version: string): Buffer {
+  const z = new AdmZip();
+  z.addFile(`${name}_${version}/info.json`, Buffer.from(JSON.stringify({ name, version, factorio_version: '2.1', dependencies: [] })));
+  return z.toBuffer();
+}
+
+function harness() {
+  fs.rmSync(path.join(process.env.DATA_DIR!, 'ModPacks'), { recursive: true, force: true });
+  const db = openDb(':memory:');
+  const packs = new ModpacksRepo(db);
+  const servers = new ServersRepo(db);
+  serverFiles.linkedPack = (id) => servers.linkedPack(id);
+  const profile = { gameVersion: '2.1.25', mods: new Map(['base', 'space-age'].map((n) => [n, { name: n, dependencies: [] }])) };
+  const profiles = { peekServer: async () => profile, forServer: async () => profile } as never;
+  const mods = new ModService(db, profiles);
+  const failing = new Set<string>();
+  const fetched: string[] = [];
+  mods.downloadMod = async (row, name, version) => {
+    if (failing.has(name)) throw new Error('no account');
+    fetched.push(name);
+    mods.uploadModZip(row.id, zip(name, version ?? '1.0.0'));
+    return version ?? '1.0.0';
+  };
+  packs.insert({ id: PACK, name: 'Pack', description: '', factorio_version: '', base_game: 'vanilla' });
+  packs.replaceMods(PACK, [{ name: 'foo', enabled: true }, { name: 'bar', enabled: true }]);
+  const packMods = new PackModsService(packs, mods, profiles);
+  const modpacks = new ModpackService(packs, servers, mods, new MapGenTemplatesRepo(db), packMods);
+  const addServer = (id: string, lifecycle = 'active') =>
+    db.prepare(
+      `INSERT INTO servers (id, name, subdomain, game_port, rcon_port, rcon_password, lifecycle) VALUES (?, ?, ?, 0, 0, 'pw', ?)`,
+    ).run(id, id, id, lifecycle);
+  const presets = new MapGenTemplatesRepo(db);
+  serverFiles.packFolder = (id) => packs.getById(id)?.folder ?? id;
+  serverFiles.serverFolder = (id) => servers.modsFolder(id);
+  const drafts = new TemplateDraftService(db, packs, presets, servers, packMods);
+  drafts.testPassed = () => true;
+  return { presets, drafts, db, packs, servers, mods, packMods, modpacks, failing, fetched, addServer };
+}
+
+const modsDir = () => path.join(process.env.DATA_DIR!, 'ModPacks', PACK, 'mods');
+
+test('a pack downloads once into its own folder, and drops removed mods', async () => {
+  const h = harness();
+  assert.equal((await h.packMods.status(PACK)).ready, false);
+  await h.packMods.sync(PACK);
+  assert.equal((await h.packMods.status(PACK)).ready, true);
+  await h.packMods.ensure(PACK);
+  assert.deepEqual(h.fetched, ['bar', 'foo']);
+  const before = h.packMods.revision(PACK);
+  h.packs.replaceMods(PACK, [{ name: 'foo', enabled: true }]);
+  await h.packMods.sync(PACK);
+  assert.deepEqual(fs.readdirSync(modsDir()).filter((f) => f.endsWith('.zip')), ['foo_1.0.0.zip']);
+  assert.notEqual(h.packMods.revision(PACK), before);
+});
+
+test('a failed download keeps its reason, blocks use, and can be retried', async () => {
+  const h = harness();
+  h.failing.add('bar');
+  await h.packMods.sync(PACK);
+  const status = await h.packMods.status(PACK);
+  assert.equal(status.done, 1);
+  assert.equal(status.mods.find((m) => m.name === 'bar')?.error, 'no account');
+  await assert.rejects(() => h.packMods.ensure(PACK), /bar: no account/);
+  h.failing.clear();
+  await h.packMods.ensure(PACK);
+});
+
+test('servers share the pack folder, and the pack cannot be deleted under them', async () => {
+  const h = harness();
+  h.addServer('s1');
+  await h.modpacks.apply(PACK, 's1');
+  assert.equal(serverFiles.modsDir('s1'), modsDir());
+  assert.equal(h.servers.getById('s1')?.game_mode, 'modded_vanilla');
+  assert.throws(() => h.modpacks.delete(PACK), /in use by s1/);
+  const fallback = JSON.parse(fs.readFileSync(path.join(serverFiles.ownModsDir('s1'), 'mod-list.json'), 'utf8'));
+  assert.ok(fallback.mods.some((m: { name: string }) => m.name === 'foo'), 'an older build can still find the mods');
+  h.modpacks.detach('s1');
+  assert.equal(serverFiles.modsDir('s1'), serverFiles.ownModsDir('s1'));
+  assert.deepEqual(h.mods.installedMods('s1').map((m) => m.name).sort(), ['bar', 'foo']);
+  h.modpacks.delete(PACK);
+  assert.equal(fs.existsSync(modsDir()), false);
+});
+
+test('a draft gets a copy, and only shares the pack later if it is unchanged', async () => {
+  const h = harness();
+  for (const id of ['d1', 'd2']) {
+    h.addServer(id, 'draft');
+    await h.modpacks.apply(PACK, id);
+    assert.equal(serverFiles.modsDir(id), serverFiles.ownModsDir(id));
+  }
+  serverFiles.writeModList('d2', [{ name: 'foo', enabled: true }, { name: 'bar', enabled: false }]);
+  assert.equal(serverFiles.readModList(`pack-${PACK}`).find((m) => m.name === 'bar')?.enabled, true);
+  for (const id of ['d1', 'd2']) h.modpacks.linkIfUnchanged(id);
+  assert.equal(h.servers.linkedPack('d1'), PACK);
+  assert.equal(h.servers.linkedPack('d2'), null);
+});
+
+test('replacing a mod never removes another mod whose name starts the same', () => {
+  const h = harness();
+  h.mods.uploadModZip('own', zip('foo_bar', '1.0.0'));
+  h.mods.uploadModZip('own', zip('foo', '1.0.0'));
+  h.mods.uploadModZip('own', zip('foo', '2.0.0'));
+  assert.deepEqual(h.mods.installedMods('own').map((m) => `${m.name}@${m.version}`).sort(), ['foo@2.0.0', 'foo_bar@1.0.0']);
+});
+
+test('a locked seed is kept, reports what changed, and can be accepted or unlocked', async () => {
+  const h = harness();
+  await h.packMods.sync(PACK);
+  const svc = new MapGenTemplateService(new MapGenTemplatesRepo(h.db), h.servers, h.packs, (id) => h.packMods.describe(id));
+  const t = svc.create({ name: 'T', settings: { seed: 5, water: 1 }, modpackId: PACK, lockSeed: true });
+  assert.equal(svc.worldOf(t.id).mapGen.seed, 5);
+  assert.deepEqual(svc.get(t.id).seedChanges, []);
+  h.packs.replaceMods(PACK, [{ name: 'foo', enabled: true }]);
+  assert.match(svc.get(t.id).seedChanges.join(), /mods \(bar\)/);
+  svc.update(t.id, { settings: { water: 2 } });
+  assert.equal(svc.worldOf(t.id).mapGen.seed, 5, 'an edit that says nothing about the seed keeps it');
+  assert.match(svc.get(t.id).seedChanges.join(), /world settings/);
+  svc.update(t.id, { settings: { seed: 5, water: 2 }, lockSeed: true, acceptChanges: true });
+  assert.deepEqual(svc.get(t.id).seedChanges, []);
+  const copy = svc.importManifest(svc.exportManifest(t.id), PACK);
+  assert.equal(copy.settings.seed, 5);
+  assert.equal(svc.update(t.id, { settings: { seed: 5, water: 2 }, lockSeed: false }).seedLocked, false);
+  assert.equal('seed' in svc.worldOf(t.id).mapGen, false);
+  assert.throws(() => svc.create({ name: 'Bad', settings: { seed: -1 }, modpackId: PACK, lockSeed: true }), /seed/);
+});
+
+test('stopping idle containers leaves working ones alone', async () => {
+  const temp = new TempContainers();
+  const stopped: string[] = [];
+  const idle = temp.add({ what: 'idle', why: '' }, async () => void stopped.push('idle'));
+  const busy = temp.add({ what: 'busy', why: '' }, async () => void stopped.push('busy'));
+  idle.update({ idle: true });
+  await temp.stopIdle();
+  assert.deepEqual(stopped, ['idle']);
+  await temp.stop(busy.id);
+  assert.equal(busy.stopped, true);
+  busy.done();
+  await assert.rejects(() => temp.stop(busy.id));
+  assert.equal(new StoppedByUserError().code, 'STOPPED_BY_USER');
+});
+
+const folderFiles = (folder: string) =>
+  fs.readdirSync(path.join(process.env.DATA_DIR!, 'ModPacks', folder, 'mods')).filter((f) => f.endsWith('.zip')).sort();
+
+test('a draft changes nothing until published, and a running server keeps its files until its next start', async () => {
+  const h = harness();
+  await h.packMods.sync(PACK);
+  h.addServer('srv');
+  await h.modpacks.apply(PACK, 'srv');
+  h.presets.insert({ id: 'p1', name: 'Rich', description: '', settings_json: '{"a":1}', modpack_id: PACK });
+
+  assert.throws(() => h.drafts.requireEditable(PACK), /live/);
+  const draft = h.drafts.open(PACK);
+  assert.equal(h.drafts.open(PACK).id, draft.id, 'one draft at a time');
+  h.drafts.requireEditable(draft.id);
+  assert.equal(h.modpacks.list().length, 1, 'drafts are not listed as templates');
+  await assert.rejects(() => h.modpacks.apply(draft.id, 'srv'), /Publish/);
+
+  h.packs.replaceMods(draft.id, [{ name: 'foo', enabled: true }, { name: 'new', enabled: true }]);
+  h.packs.update(draft.id, { name: 'Renamed' });
+  const copy = h.presets.listByModpack(draft.id)[0];
+  h.presets.update(copy.id, { settings_json: '{"a":2}' });
+  await assert.rejects(() => h.drafts.publish(draft.id, 'note'), /downloaded/);
+  await h.packMods.sync(draft.id);
+  assert.deepEqual(folderFiles(PACK), ['bar_1.0.0.zip', 'foo_1.0.0.zip'], 'live files untouched');
+  assert.equal(h.packs.getById(PACK)!.name, 'Pack');
+  assert.equal(h.presets.getById('p1')!.settings_json, '{"a":1}');
+  assert.deepEqual(h.drafts.changes(draft.id).map((c) => c.what).sort(), ['Mod bar', 'Mod new', 'Name', 'Preset Rich']);
+
+  const result = await h.drafts.publish(draft.id, 'Trains!');
+  assert.deepEqual(result, { id: PACK, servers: ['srv'] });
+  assert.equal(h.packs.getById(PACK)!.name, 'Renamed');
+  assert.equal(h.presets.getById('p1')!.settings_json, '{"a":2}', 'the preset keeps its id');
+  assert.equal(h.packs.draftOf(PACK), undefined);
+  assert.deepEqual(h.packs.listMods(PACK).map((m) => `${m.name}@${m.version}`), ['foo@1.0.0', 'new@1.0.0'], 'versions are pinned');
+  assert.deepEqual(folderFiles(PACK), ['bar_1.0.0.zip', 'foo_1.0.0.zip'], 'the running server still has its mods');
+  assert.equal(serverFiles.modsDir('srv'), path.join(process.env.DATA_DIR!, 'ModPacks', PACK, 'mods'));
+
+  h.drafts.useNewest('srv');
+  assert.deepEqual(fs.readdirSync(serverFiles.modsDir('srv')).filter((f) => f.endsWith('.zip')).sort(), ['foo_1.0.0.zip', 'new_1.0.0.zip']);
+  assert.equal(fs.existsSync(path.join(process.env.DATA_DIR!, 'ModPacks', PACK)), false, 'the old version is deleted');
+  assert.equal(h.drafts.events.list(PACK).map((e) => e.note).join(), 'Trains!');
+  assert.equal((await h.packMods.status(PACK)).ready, true);
+});
+
+test('discarding a draft leaves the live template exactly as it was', async () => {
+  const h = harness();
+  await h.packMods.sync(PACK);
+  h.presets.insert({ id: 'p1', name: 'Rich', description: '', settings_json: '{}', modpack_id: PACK });
+  const draft = h.drafts.open(PACK);
+  h.packs.replaceMods(draft.id, []);
+  h.presets.deleteByModpack(draft.id);
+  await h.packMods.sync(draft.id);
+  h.drafts.discard(PACK);
+  assert.equal(h.packs.draftOf(PACK), undefined);
+  assert.equal(fs.existsSync(path.join(process.env.DATA_DIR!, 'ModPacks', draft.id)), false);
+  assert.deepEqual(folderFiles(PACK), ['bar_1.0.0.zip', 'foo_1.0.0.zip']);
+  assert.equal(h.presets.listByModpack(PACK).length, 1);
+});
+
+test('a clone is independent, unpublished, and reuses downloaded files', async () => {
+  const h = harness();
+  await h.packMods.sync(PACK);
+  h.presets.insert({ id: 'p1', name: 'Rich', description: '', settings_json: '{}', modpack_id: PACK });
+  const before = h.fetched.length;
+  const clone = h.drafts.clone(PACK, 'Copy');
+  await h.packMods.sync(clone.id);
+  assert.equal(h.fetched.length, before, 'nothing downloaded again');
+  assert.equal(clone.published, 0);
+  assert.equal(h.presets.listByModpack(clone.id)[0].name, 'Rich', 'the same preset name is fine in another template');
+  h.packs.replaceMods(clone.id, []);
+  await h.packMods.sync(clone.id);
+  assert.deepEqual(folderFiles(PACK), ['bar_1.0.0.zip', 'foo_1.0.0.zip']);
+  await h.drafts.publish(clone.id, 'note');
+  assert.equal(h.packs.getById(clone.id)!.published, 1);
+});
+
+test('publishing needs a note and a passed test of the draft as it is now', async () => {
+  const h = harness();
+  await h.packMods.sync(PACK);
+  const draft = h.drafts.open(PACK);
+  const tests = new DraftTestService(h.packs, h.packMods, h.mods, {} as never);
+  h.drafts.testPassed = (id) => tests.passed(id);
+  const result = (state: string, revision = h.packMods.revision(draft.id)) => h.packs.setTest(draft.id, JSON.stringify({ state, revision, problems: [] }));
+  await h.packMods.learnVersion(draft.id);
+  await assert.rejects(() => h.drafts.publish(draft.id, '  '), /note/);
+  await assert.rejects(() => h.drafts.publish(draft.id, 'x'), /Test the mods/);
+  result('failed');
+  await assert.rejects(() => h.drafts.publish(draft.id, 'x'), /Test the mods/);
+  result('passed', 'older');
+  await assert.rejects(() => h.drafts.publish(draft.id, 'x'), /Test the mods/);
+  result('passed');
+  tests.clear(draft.id);
+  assert.equal(tests.get(draft.id), null);
+  await assert.rejects(() => h.drafts.publish(draft.id, 'x'), /Test the mods/);
+  assert.ok(h.packs.draftOf(PACK), 'the draft is kept');
+  result('passed');
+  await h.drafts.publish(draft.id, 'x');
+  assert.equal(h.packs.draftOf(PACK), undefined);
+});
+
+test('a note is suggested only when every change is a mod or game update', async () => {
+  const h = harness();
+  await h.packMods.sync(PACK);
+  h.packs.replaceMods(PACK, [{ name: 'foo', enabled: true, version: '1.0.0' }, { name: 'bar', enabled: true, version: '1.0.0' }]);
+  const draft = h.drafts.open(PACK);
+  assert.deepEqual(h.drafts.summary(draft.id), { changed: false, suggestedNote: '', warning: null });
+  h.packs.replaceMods(draft.id, [{ name: 'foo', enabled: true, version: '1.1.0' }, { name: 'bar', enabled: true, version: '1.0.0' }]);
+  h.packs.update(draft.id, { factorio_tag: '2.1.26' });
+  assert.equal(h.drafts.summary(draft.id).suggestedNote, 'Factorio stable → 2.1.26, foo 1.0.0 → 1.1.0');
+  h.packs.update(draft.id, { description: 'new' });
+  assert.equal(h.drafts.summary(draft.id).suggestedNote, '');
+});
+
+test('the four built-in templates take over the plain packs and leave changed ones alone', async () => {
+  const h = harness();
+  const svc = new MapGenTemplateService(h.presets, h.servers, h.packs);
+  h.packs.insert({ id: 'bbbbbbbb', name: 'Vanilla', description: '', factorio_version: '', base_game: 'vanilla' });
+  h.packs.insert({ id: 'cccccccc', name: 'Space Age', description: '', factorio_version: '' });
+  h.packs.replaceMods('cccccccc', [{ name: 'foo', enabled: true }]);
+  ensureBuiltins(h.packs, svc, h.drafts);
+  ensureBuiltins(h.packs, svc, h.drafts);
+  assert.equal(h.packs.getBuiltin('base-stable')!.id, 'bbbbbbbb');
+  assert.equal(h.packs.getById('cccccccc')!.name, 'Space Age (yours)');
+  assert.equal(h.packs.list().filter((p) => p.builtin).length, 4);
+  for (const p of h.packs.list().filter((x) => x.builtin)) assert.equal(h.presets.listByModpack(p.id).length, 10);
+  assert.throws(() => h.modpacks.delete('bbbbbbbb'), /Built-in/);
+  assert.throws(() => h.drafts.requireUnlocked(h.drafts.open('bbbbbbbb').id), /Clone it/);
+  h.drafts.requireUnlocked(h.drafts.clone('bbbbbbbb', 'Mine').id);
+});
+
+test('a new Factorio release is used only once the mods pass, and held updates say why once', async () => {
+  const h = harness();
+  await h.packMods.sync(PACK);
+  h.addServer('srv');
+  h.packs.update(PACK, { resolved_tag: '2.1.25' });
+  await h.modpacks.apply(PACK, 'srv');
+  assert.equal(h.servers.getById('srv')!.factorio_tag, '2.1.25');
+  let version = '2.1.26';
+  let answer: string | null = 'Error: foo broke';
+  const job = new TemplateUpdateJob(h.packs, h.servers, h.drafts.events, {
+    image: (t: string) => t, pull: async () => {}, nameImage: async () => {},
+    peek: async () => ({ imageId: 'i', gameVersion: version, mods: new Map([['base', { name: 'base', version, requires: [] }]]), derived: true }),
+    mods: () => ({ list: serverFiles.readModList(h.packMods.storageId(PACK)), installed: h.packMods.installed(PACK) }),
+    testLoad: async () => answer,
+  });
+  await job.run();
+  await job.run();
+  assert.equal(h.packs.getById(PACK)!.resolved_tag, '2.1.25');
+  assert.match(h.packs.getById(PACK)!.held_json!, /foo broke/);
+  assert.equal(h.drafts.events.list(PACK).length, 0, 'only published changes are recorded');
+  version = '2.2.0';
+  answer = null;
+  await job.run();
+  assert.match(h.packs.getById(PACK)!.held_json!, /Incompatible Factorio version/);
+  version = '2.1.27';
+  await job.run();
+  assert.equal(h.packs.getById(PACK)!.resolved_tag, '2.1.27');
+  assert.equal(h.packs.getById(PACK)!.held_json, null);
+  assert.deepEqual(h.drafts.events.list(PACK).map((e) => e.note), ['Factorio 2.1.25 → 2.1.27']);
+  assert.equal(h.servers.getById('srv')!.factorio_tag, '2.1.27');
+});
+
+test('a template can turn a built-in mod off, but not one that another needs', async () => {
+  const h = harness();
+  const bundled = { base: [], recycler: ['base'], 'elevated-rails': ['base'], quality: ['base', 'recycler'], 'space-age': ['base', 'elevated-rails', 'recycler'] };
+  const profile = { gameVersion: '2.1.25', mods: new Map(Object.entries(bundled).map(([name, requires]) => [name, { name, version: '2.1.25', requires }])) };
+  const packMods = new PackModsService(h.packs, h.mods, { peekServer: async () => profile, forServer: async () => profile } as never);
+  h.packs.update(PACK, { base_game: 'space_age' } as never);
+  h.packs.replaceMods(PACK, [{ name: 'foo', enabled: true }, { name: 'quality', enabled: false }, { name: 'recycler', enabled: false }]);
+  await packMods.sync(PACK);
+  const on = Object.fromEntries(serverFiles.readModList(packMods.storageId(PACK)).map((m) => [m.name, m.enabled]));
+  assert.equal(on.quality, false);
+  assert.equal(on.recycler, true, 'Space Age needs it');
+  assert.equal(on['space-age'], true);
+  const { mods } = await packMods.builtinMods('stable');
+  assert.deepEqual(mods.find((m) => m.name === 'quality'), { name: 'quality', requires: ['recycler'], vanilla: false, space_age: true });
+});
+
+test('older templates and their drafts get the game presets once, and publishing keeps them', () => {
+  const h = harness();
+  const svc = new MapGenTemplateService(h.presets, h.servers, h.packs);
+  const mine = svc.create({ name: 'Death world', settings: { water: 9 }, modpackId: PACK });
+  const draft = h.drafts.open(PACK).id;
+  svc.addGamePresetsEverywhere();
+  assert.deepEqual(svc.get(mine.id).settings, { water: 9 }, 'a preset of that name is left alone');
+  assert.equal(h.presets.listByModpack(PACK).length, 9);
+  assert.equal(h.drafts.changes(draft).length, 0, 'the draft has no changes to publish because of it');
+  const marathon = svc.listFor(draft).find((p) => p.name === 'Marathon')!;
+  assert.deepEqual(svc.worldOf(marathon.id).mapSettings, { difficulty_settings: { technology_price_multiplier: 4 } });
+  assert.throws(() => svc.update(marathon.id, { name: 'Mine' }), /Clone it/);
+  assert.throws(() => svc.delete(marathon.id), /can't be deleted/);
+  const copy = svc.clone(marathon.id, 'Mine', draft);
+  assert.equal(copy.builtin, false);
+  assert.deepEqual([copy.settings, copy.mapSettings], [marathon.settings, marathon.mapSettings]);
+  assert.throws(() => svc.clone(marathon.id, 'Mine', draft), /already/i);
+  svc.update(copy.id, { mapSettings: null });
+  assert.equal(h.drafts.changes(draft).length, 1);
+  assert.equal(svc.listFor(h.drafts.clone(PACK, 'Other').id).filter((p) => p.builtin).length, 8);
+});
+
+test('a preset only keeps the enemy settings it may hold, and an export carries them', () => {
+  const h = harness();
+  const svc = new MapGenTemplateService(h.presets, h.servers, h.packs);
+  const p = svc.create({
+    name: 'x', settings: {}, modpackId: PACK,
+    mapSettings: { path_finder: { a: 1 }, enemy_evolution: { time_factor: 1, odd: 2 }, enemy_expansion: { enabled: 'no' } },
+  });
+  assert.deepEqual(p.mapSettings, { enemy_evolution: { time_factor: 1 } });
+  const back = svc.importManifest(svc.exportManifest(p.id), PACK);
+  assert.deepEqual(back.mapSettings, p.mapSettings);
+});
+
+test('only pre-made presets nobody edited become locked, and a clone keeps its seed', () => {
+  const h = harness();
+  const svc = new MapGenTemplateService(h.presets, h.servers, h.packs);
+  svc.addGamePresets(PACK);
+  assert.deepEqual(svc.listFor(PACK).slice(0, 3).map((p) => p.name), ['Default', 'Death world', 'Death world marathon']);
+  assert.equal(svc.list()[0].name, 'Default');
+  for (const p of h.presets.listByModpack(PACK)) h.presets.update(p.id, { builtin: 0 });
+  const lakes = svc.listFor(PACK).find((p) => p.name === 'Lakes')!;
+  svc.update(lakes.id, { settings: { ...lakes.settings, starting_area: 2 } });
+  svc.lockPremade();
+  assert.deepEqual(svc.listFor(PACK).filter((p) => !p.builtin).map((p) => p.name), ['Lakes']);
+  const seeded = svc.create({ name: 's', settings: { seed: 7 }, modpackId: PACK, lockSeed: true });
+  const copy = svc.clone(seeded.id, 's copy', PACK);
+  assert.equal(copy.seedLocked, true);
+  assert.equal(copy.settings.seed, 7);
+});
+
+test('an update check says which mods it could not check and which are not downloaded', async () => {
+  const h = harness();
+  h.packs.replaceMods(PACK, ['foo', 'bar', 'new'].map((name) => ({ name, enabled: true })));
+  h.failing.add('new');
+  await h.packMods.sync(PACK).catch(() => {});
+  h.mods.latestRelease = (async (name: string) => {
+    if (name === 'bar') throw new Error('no answer');
+    return { version: '1.0.0' };
+  }) as never;
+  assert.deepEqual(await h.packMods.modUpdates(PACK), { updates: [], unchecked: ['bar'], notDownloaded: ['new'] });
+});
+
+test('an uploaded mod is kept, never fetched or updated, and refuses a name already there', async () => {
+  const h = harness();
+  await h.packMods.sync(PACK);
+  assert.throws(() => h.packMods.upload(PACK, zip('foo', '9.0.0')), /already in this template/);
+  assert.throws(() => h.packMods.upload(PACK, zip('quality', '9.0.0')), /comes with Factorio/);
+  assert.throws(() => h.packMods.upload(PACK, zip('../../evil', '1.0.0')), /unusual characters/);
+  assert.throws(() => h.packMods.upload(PACK, Buffer.from('nope')), /Not a valid Factorio mod/);
+  h.packMods.upload(PACK, zip('mine', '0.1.0'));
+  const saved = h.modpacks.setMods(PACK, h.modpacks.get(PACK).mods.map((m) => ({ ...m })));
+  assert.equal(saved.find((m) => m.name === 'mine')!.uploaded, true);
+  await h.packMods.sync(PACK, { update: true });
+  assert.ok(!h.fetched.includes('mine'));
+  assert.equal((await h.packMods.status(PACK)).mods.find((m) => m.name === 'mine')!.state, 'downloaded');
+  assert.ok(h.packMods.uploadedFile(PACK, 'mine').endsWith('mine_0.1.0.zip'));
+  assert.throws(() => h.packMods.uploadedFile(PACK, 'foo'), /not found/i);
+  const asked: string[] = [];
+  h.mods.latestRelease = (async (n: string) => (asked.push(n), { version: '1.0.0' })) as never;
+  await h.packMods.modUpdates(PACK);
+  assert.deepEqual(asked.sort(), ['bar', 'foo']);
+  // Removing it drops its file.
+  h.modpacks.setMods(PACK, saved.filter((m) => m.name !== 'mine'));
+  await h.packMods.sync(PACK);
+  assert.ok(!fs.readdirSync(modsDir()).some((f) => f.startsWith('mine_')));
+});
+
+test('replacing an uploaded file counts as a change and leaves the live file alone', async () => {
+  const h = harness();
+  h.packMods.upload(PACK, zip('mine', '0.1.0'));
+  await h.packMods.sync(PACK);
+  const draft = h.drafts.open(PACK);
+  const live = fs.readFileSync(h.packMods.uploadedFile(PACK, 'mine'));
+  assert.equal(h.drafts.summary(draft.id).changed, false);
+  const before = h.packMods.revision(draft.id);
+  const other = new AdmZip(zip('mine', '0.1.0'));
+  other.addFile('mine_0.1.0/control.lua', Buffer.from('-- new'));
+  assert.throws(() => h.packMods.upload(draft.id, zip('else', '1.0.0'), 'mine'), /not mine/);
+  h.packMods.upload(draft.id, other.toBuffer(), 'mine');
+  await h.packMods.sync(draft.id);
+  assert.notEqual(h.packMods.revision(draft.id), before);
+  assert.equal(h.drafts.summary(draft.id).changed, true);
+  assert.deepEqual(fs.readFileSync(h.packMods.uploadedFile(PACK, 'mine')), live);
+  await h.drafts.publish(draft.id, 'new file');
+  assert.equal(h.modpacks.get(PACK).mods.find((m) => m.name === 'mine')!.uploaded, true);
+  assert.notDeepEqual(fs.readFileSync(h.packMods.uploadedFile(PACK, 'mine')), live);
+  const copy = h.drafts.clone(PACK, 'Copy');
+  assert.ok(fs.existsSync(h.packMods.uploadedFile(copy.id, 'mine')));
+});
+
+test('an imported list says which mods need their file uploaded', async () => {
+  const h = harness();
+  h.packMods.upload(PACK, zip('mine', '0.1.0'));
+  const made = h.modpacks.importManifest({ ...h.modpacks.exportManifest(PACK), name: 'Imported' });
+  await h.packMods.sync(made.id);
+  assert.ok(!h.fetched.includes('mine'));
+  assert.match((await h.packMods.status(made.id)).mods.find((m) => m.name === 'mine')!.error!, /Upload/);
+  h.packMods.upload(made.id, zip('mine', '0.2.0'), 'mine');
+  assert.equal((await h.packMods.status(made.id)).mods.find((m) => m.name === 'mine')!.state, 'downloaded');
+});
+
+const globals = await import('../src/services/globalDefaults.js');
+const { parseConfig, storeConfig, templateConfigSchema } = await import('../src/services/templateConfig.js');
+
+function configHarness() {
+  const h = harness();
+  h.modpacks.refreshConfig = (id) => globals.refreshInherited(h.db, id);
+  h.addServer('srv');
+  return h;
+}
+
+test('a template sets what its servers use, between the global defaults and their own settings', async () => {
+  const h = configHarness();
+  globals.setGlobalDefaults(h.db, { maxPlayers: 5, backupKeep: 4 });
+  globals.setGlobalAdvancedSettings(h.db, { autosave_interval: 7, auto_pause: false });
+  assert.equal(h.servers.getById('srv')!.max_players, 5);
+  const draft = h.drafts.open(PACK);
+  assert.throws(() => h.drafts.setConfig(PACK, {}), /live/);
+  h.drafts.setConfig(draft.id, { maxPlayers: 9, settings: { autosave_interval: 3 }, whitelist: ['ann', 'ann'] });
+  assert.equal(h.drafts.summary(draft.id).changed, true);
+  await h.packMods.sync(draft.id);
+  await h.drafts.publish(draft.id, 'config');
+  await h.modpacks.apply(PACK, 'srv');
+  let srv = h.servers.getById('srv')!;
+  assert.equal(srv.max_players, 9);
+  assert.equal(srv.backup_keep, 4);
+  const settings = globals.inheritedSettings(h.db, srv);
+  assert.deepEqual([settings.autosave_interval, settings.auto_pause], [3, false]);
+  assert.deepEqual(parseConfig(srv.template_config_json).whitelist, ['ann']);
+  // A global change reaches only what the template doesn't set.
+  globals.setGlobalDefaults(h.db, { maxPlayers: 20, backupKeep: 6 });
+  srv = h.servers.getById('srv')!;
+  assert.deepEqual([srv.max_players, srv.backup_keep], [9, 6]);
+  // What the server sets itself stays, until it is reset.
+  h.servers.update('srv', { max_players: 2, max_players_overridden: 1 } as never);
+  globals.refreshInherited(h.db);
+  assert.equal(h.servers.getById('srv')!.max_players, 2);
+  globals.resetServerSetting(h.db, 'srv', 'maxPlayers');
+  assert.equal(h.servers.getById('srv')!.max_players, 9);
+});
+
+test('published settings reach a server at its next start', async () => {
+  const h = configHarness();
+  await h.modpacks.apply(PACK, 'srv');
+  const draft = h.drafts.open(PACK);
+  h.drafts.setConfig(draft.id, { maxPlayers: 3 });
+  await h.packMods.sync(draft.id);
+  await h.drafts.publish(draft.id, 'limit');
+  assert.equal(h.servers.getById('srv')!.max_players, 0);
+  h.drafts.useNewest('srv');
+  assert.equal(h.servers.getById('srv')!.max_players, 3);
+});
+
+test('a server that leaves its template keeps the settings it had', async () => {
+  const h = configHarness();
+  h.packs.update(PACK, { config_json: storeConfig({ maxPlayers: 3, whitelist: ['ann'], settings: { autosave_interval: 3, auto_pause: false } }) });
+  await h.modpacks.apply(PACK, 'srv');
+  h.servers.setWhitelistJson('srv', '["bob"]');
+  h.servers.setSettingsJson('srv', '{"auto_pause":true}');
+  h.modpacks.detach('srv');
+  globals.refreshInherited(h.db);
+  const srv = h.servers.getById('srv')!;
+  assert.equal(srv.max_players, 3);
+  assert.deepEqual(JSON.parse(srv.whitelist_json!), ['bob', 'ann']);
+  assert.deepEqual(JSON.parse(srv.settings_json!), { autosave_interval: 3, auto_pause: true });
+  assert.equal(srv.template_config_json, null);
+});
+
+test('clones keep settings; exported files leave out player names and passwords are refused', () => {
+  const h = configHarness();
+  h.packs.update(PACK, { config_json: storeConfig({ maxPlayers: 3, whitelist: ['ann'], adminlist: ['bob'] }) });
+  assert.deepEqual(h.drafts.config(h.drafts.clone(PACK, 'Copy').id).whitelist, ['ann']);
+  const file = h.modpacks.exportManifest(PACK);
+  assert.deepEqual(file.config, { maxPlayers: 3 });
+  assert.deepEqual(h.drafts.config(h.modpacks.importManifest({ ...file, name: 'In' }).id), { maxPlayers: 3 });
+  assert.equal(templateConfigSchema.safeParse({ settings: { game_password: 'x' } }).success, false);
+  assert.equal(templateConfigSchema.safeParse({ settings: { autosave_interval: 0 } }).success, false);
+});

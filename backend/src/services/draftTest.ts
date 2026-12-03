@@ -1,0 +1,286 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { getHostServersDir, serversDir } from '../config.js';
+import type { ModpacksRepo } from '../db/modpacksRepo.js';
+import { ConflictError, NotFoundError } from '../lib/errors.js';
+import type { DockerService } from './dockerService.js';
+import { runTag } from './factorioVersions.js';
+import { validateModSet } from './modCompat.js';
+import type { ModService } from './modService.js';
+import type { PackModsService } from './packMods.js';
+import { serverFiles } from './serverFiles.js';
+import type { TempHandle } from './tempContainers.js';
+
+/** Long enough for quick crashes; after this it can be called good. */
+const READY_SECONDS = 5;
+/** A test nobody answers stops by itself. */
+const RUN_SECONDS = 600;
+const LOAD_SECONDS = 300;
+const LOG_BYTES = 60_000;
+
+export interface TestProblem {
+  /** The mod at fault, when Factorio says. */
+  mod: string | null;
+  text: string;
+  serious: boolean;
+  /** A mod that isn't in the draft but is needed. */
+  missing?: string;
+}
+
+export interface DraftTest {
+  state: 'running' | 'passed' | 'failed' | 'stopped';
+  /** What it is doing, while running. */
+  step: string;
+  /** It ran long enough to be called good. */
+  ready: boolean;
+  /** Seconds left until `ready`; full while the server is still starting. */
+  wait?: number;
+  startedAt: string;
+  finishedAt: string | null;
+  factorioVersion: string | null;
+  problems: TestProblem[];
+  log: string;
+  /** What was tested; a later change to the draft makes the result out of date. */
+  revision: string;
+}
+
+/** Errors about a container with no network or keyboard, not about the mods. */
+const NOISE = /Got EOF on stdin|UDPSocket|NetworkInput|HttpSharedState|MatchingServer|AuthServer|pingpong|ServerRouter|Couldn't (?:resolve|connect)/i;
+
+/** Pick the problems out of a Factorio log. */
+export function readProblems(log: string): TestProblem[] {
+  const out: TestProblem[] = [];
+  const seen = new Set<string>();
+  const lines = log.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].replace(/^\s*\d+\.\d+\s+/, '').trim();
+    const error = /^Error\b|\bcaused a non-recoverable error/.test(line);
+    const warning = /^Warning\b/.test(line);
+    if ((!error && !warning) || NOISE.test(line)) continue;
+    const parts = [line.replace(/^(?:Error|Warning)(?: [\w./-]+:\d+)?:?\s*/, '')];
+    if (error) {
+      // The lines after it say what went wrong, up to the next log line.
+      for (let j = i + 1; j < lines.length && !/^\s*\d+\.\d+ /.test(lines[j]); j++) {
+        if (lines[j].trim() && parts.length < 8) parts.push(lines[j].trim());
+        i = j; // part of this problem, not another one
+      }
+    }
+    const text = parts.join('\n');
+    const mod = /[Tt]he mod (.+?) \(\d/.exec(text)?.[1] ?? /Failed to load mods?:? "([^"]+)"/.exec(text)?.[1] ?? /__([\w-]+)__/.exec(text)?.[1] ?? null;
+    if (seen.has(text)) continue;
+    seen.add(text);
+    out.push({ mod, text, serious: error });
+    if (out.length >= 30) break;
+  }
+  return out.sort((a, b) => Number(b.serious) - Number(a.serious));
+}
+
+const UNANSWERED = 20;
+
+const FAILED: Record<number, string> = {
+  10: "Factorio couldn't make a test world with these mods.",
+  11: 'The server stopped while loading.',
+  12: 'The server took too long to load.',
+  13: 'The server crashed while running.',
+};
+
+interface Run {
+  test: DraftTest;
+  /** Its result isn't wanted any more. */
+  dropped?: boolean;
+  /** Someone looked at it and called it good. */
+  approved?: boolean;
+  stop: () => void;
+}
+
+/** Boots a throwaway Factorio server with a draft's mods and reports what goes wrong. */
+export class DraftTestService {
+  private readonly running = new Map<string, Run>();
+
+  constructor(
+    private readonly packs: ModpacksRepo,
+    private readonly packMods: PackModsService,
+    private readonly mods: ModService,
+    private readonly docker: DockerService,
+  ) {}
+
+  get(id: string): (DraftTest & { current: boolean }) | null {
+    const row = this.packs.getById(id);
+    if (!row) throw new NotFoundError('Server Template');
+    const test = this.running.get(id)?.test ?? (row.test_json ? (JSON.parse(row.test_json) as DraftTest) : null);
+    return test && { ...test, current: test.revision === this.packMods.revision(id) };
+  }
+
+  stop(id: string): void {
+    const run = this.running.get(id);
+    run?.stop();
+  }
+
+  /** Looks good: the test passes and its server stops. */
+  approve(id: string): void {
+    const run = this.running.get(id);
+    if (!run?.test.ready) throw new ConflictError("The test server hasn't run long enough yet.");
+    run.approved = true;
+    run.stop();
+  }
+
+  /** The draft was updated: stop its test server and drop the result and log. */
+  clear(id: string): void {
+    const run = this.running.get(id);
+    if (run) {
+      run.dropped = true;
+      this.running.delete(id);
+      run.stop();
+    }
+    this.packs.setTest(id, null);
+  }
+
+  passed(id: string): boolean {
+    const test = this.get(id);
+    return test?.state === 'passed' && test.current;
+  }
+
+  async start(id: string): Promise<DraftTest> {
+    const row = this.packs.getById(id);
+    if (!row) throw new NotFoundError('Server Template');
+    if (row.published && !row.draft_of) throw new ConflictError('This template is live. Test its draft.');
+    if (this.running.has(id)) throw new ConflictError('A test is already running.');
+    const test: DraftTest = {
+      state: 'running', step: 'Starting the container', ready: false, wait: READY_SECONDS, startedAt: new Date().toISOString(), finishedAt: null,
+      factorioVersion: null, problems: [], log: '', revision: '',
+    };
+    let early = false;
+    const run: Run = { test, stop: () => void (early = true) };
+    this.running.set(id, run);
+    try {
+      if (!(await this.packMods.status(id)).ready) throw new ConflictError('Every mod has to be downloaded before they can be tested.');
+      await this.packMods.ensure(id);
+      test.revision = this.packMods.revision(id);
+    } catch (err) {
+      this.running.delete(id);
+      throw err;
+    }
+    if (early) {
+      if (this.running.get(id) === run) this.running.delete(id);
+      throw new ConflictError('The test was stopped.');
+    }
+    void this.run(id, run)
+      .catch((err: Error) => {
+        test.state = 'failed';
+        test.problems = [{ mod: null, text: `The test couldn't run: ${err.message}`, serious: true }];
+      })
+      .finally(() => {
+        test.finishedAt = new Date().toISOString();
+        if (this.running.get(id) === run) this.running.delete(id);
+        // The draft may be gone by now.
+        if (!run.dropped && this.packs.getById(id)) this.packs.setTest(id, JSON.stringify(test));
+      });
+    return test;
+  }
+
+  private async run(id: string, run: Run): Promise<void> {
+    const { test } = run;
+    let stopped = false;
+    run.stop = () => void (stopped = true);
+    const row = this.packs.getById(id)!;
+    const storage = this.packMods.storageId(id);
+    const profile = await this.packMods.profile(row);
+    test.factorioVersion = profile.gameVersion;
+    if (run.dropped) return;
+    const wrong = validateModSet(serverFiles.readModList(storage), this.mods.installedMods(storage), profile);
+    if (wrong.length > 0) {
+      test.state = 'failed';
+      test.problems = wrong.map((p) => ({ mod: p.mod, text: p.detail, serious: true, missing: p.missing }));
+      return;
+    }
+
+    const scratch = `preview-${id}-test-${randomUUID().slice(0, 8)}`;
+    const dir = path.join(serversDir, scratch);
+    let remove = async () => {};
+    let temp: TempHandle | undefined;
+    const read = (name: string) => {
+      try {
+        return fs.readFileSync(path.join(dir, name), 'utf8');
+      } catch {
+        return '';
+      }
+    };
+    const halt = async () => {
+      stopped = true;
+      await remove();
+    };
+    run.stop = () => void halt();
+    const watch = setInterval(() => {
+      test.step = read('step').trim() || test.step;
+      test.log = read('log').slice(-LOG_BYTES);
+      test.ready = fs.existsSync(path.join(dir, 'ready'));
+      test.wait = Math.max(0, READY_SECONDS - (Number(read('up')) || 0));
+    }, 1000);
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'server-settings.json'), JSON.stringify({
+        ...serverFiles.defaultAdvancedSettings(),
+        name: 'test', description: '', max_players: 0, visibility: { public: false, lan: false }, require_user_verification: false,
+        auto_pause: false, // the mods have to run with nobody online
+      }));
+      const container = await this.docker.startIdle(this.docker.imageFor({ factorio_tag: runTag(row) }), [
+        `${serverFiles.hostPackModsDir(id)}:/packmods:ro`,
+        `${path.join(getHostServersDir(), scratch)}:/work`,
+      ]);
+      remove = container.remove;
+      if (stopped) await remove();
+      temp = this.docker.temp.add({ what: 'Testing a draft', why: `Template: ${row.name}`, loses: 'The test will stop.' }, halt);
+      const { exitCode } = stopped ? { exitCode: -1 } : await this.docker.execIn(container.id, SCRIPT).catch((err: unknown) => {
+        if (stopped) return { exitCode: -1 };
+        throw err;
+      });
+      test.log = read('log').slice(-LOG_BYTES);
+      test.problems = readProblems(read('log'));
+      if (run.approved) test.state = 'passed';
+      else if (stopped || exitCode === UNANSWERED) test.state = 'stopped';
+      else {
+        test.state = 'failed';
+        test.problems.unshift({ mod: null, text: FAILED[exitCode] ?? `The test stopped with code ${exitCode}.`, serious: true });
+      }
+    } finally {
+      clearInterval(watch);
+      temp?.done();
+      await remove();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+}
+
+const SCRIPT = `
+d=/tmp/test; mkdir -p $d/mods $d/data; log=/work/log; : > $log
+for f in /packmods/*.zip; do [ -e "$f" ] && ln -s "$f" $d/mods/; done
+cp /packmods/mod-list.json /packmods/mod-settings.dat $d/mods/ 2>/dev/null
+printf '[path]\\nread-data=/opt/factorio/data\\nwrite-data=%s\\n' $d/data > $d/config.ini
+fac="/opt/factorio/bin/x64/factorio -c $d/config.ini --mod-directory $d/mods"
+echo 'Loading mods and making a test world' > /work/step
+timeout ${LOAD_SECONDS} $fac --create $d/world.zip >> $log 2>&1
+code=$?
+[ $code -eq 124 ] && exit 12
+[ $code -eq 0 ] && [ -f $d/world.zip ] || exit 10
+echo 'Starting the server' > /work/step
+start=$(wc -c < $log)
+$fac --start-server $d/world.zip --server-settings /work/server-settings.json >> $log 2>&1 &
+pid=$!
+n=0
+until tail -c +$((start + 1)) $log | grep -q 'to(InGame)'; do
+  kill -0 $pid 2>/dev/null || exit 11
+  n=$((n + 1)); [ $n -ge ${LOAD_SECONDS} ] && exit 12
+  sleep 1
+done
+echo 'The server is running' > /work/step
+n=0
+while [ $n -lt ${RUN_SECONDS} ]; do
+  sleep 1
+  kill -0 $pid 2>/dev/null || exit 13
+  n=$((n + 1))
+  [ $n -le ${READY_SECONDS} ] && echo $n > /work/up
+  [ $n -eq ${READY_SECONDS} ] && touch /work/ready
+done
+exit ${UNANSWERED}
+`;

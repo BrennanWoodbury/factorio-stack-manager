@@ -56,6 +56,8 @@ const updateSchema = z.object({
   generateNewSave: z.boolean().optional(),
   factorioTag: z.string().max(128).optional(),
   autoRestart: z.boolean().optional(),
+  autoRestartTemplates: z.boolean().optional(),
+  autoRestartUpdates: z.boolean().optional(),
   dnsEnabled: z.boolean().optional(),
   gameMode: GAME_MODE_VALUES.optional(),
   autoBackup: z.boolean().optional(),
@@ -87,7 +89,7 @@ const draftPatchSchema = z.object({
   factorioTag: z.string().max(128).optional(),
   gameMode: GAME_MODE_VALUES.optional(),
   mapGen: z.record(z.string(), z.unknown()).optional(),
-  mapSettings: z.record(z.string(), z.unknown()).optional(),
+  mapSettings: z.record(z.string(), z.unknown()).nullable().optional(),
   mods: z.array(modEntrySchema).optional(),
   exchangeString: z.string().max(200000).optional(),
   saveStaged: z.boolean().optional(),
@@ -146,10 +148,10 @@ export function serversRouter(ctx: AppContext): Router {
       const defaults = getGlobalDefaults(ctx.db);
       // Map generation: an explicit template/settings wins; otherwise fall back to the
       // global default map template (creation-time snapshot).
-      if (mapGenTemplateId) input.mapGen = ctx.mapGenTemplates.settingsOf(mapGenTemplateId);
+      if (mapGenTemplateId) Object.assign(input, ctx.mapGenTemplates.worldOf(mapGenTemplateId));
       else if (!input.mapGen && defaults.mapTemplateId) {
         try {
-          input.mapGen = ctx.mapGenTemplates.settingsOf(defaults.mapTemplateId);
+          Object.assign(input, ctx.mapGenTemplates.worldOf(defaults.mapTemplateId));
         } catch {
           /* template was deleted — ignore */
         }
@@ -227,6 +229,7 @@ export function serversRouter(ctx: AppContext): Router {
         downloadMod: async (name, version) =>
           void (await ctx.mods.downloadMod(manager.getDraft(req.params.id), name, version)),
       });
+      ctx.modpacks.linkIfUnchanged(row.id);
       // Default modpack (creation-time) when the draft chose no mods — mirrors POST /.
       // Never for an uploaded save: its own header decides its mod set, and a pack
       // layered on top is how a world comes up with mods it was never built with.
@@ -294,11 +297,11 @@ export function serversRouter(ctx: AppContext): Router {
         // Never for an uploaded save — its header owns its mod set (see finalize).
         const defaults = getGlobalDefaults(ctx.db);
         if (source !== 'save' && !mods?.length && defaults.modpackId) {
-          send('status', { message: 'Downloading default modpack…' });
+          send('status', { message: 'Downloading the default Server Template…' });
           try {
             await ctx.modpacks.apply(defaults.modpackId, id);
           } catch (err) {
-            send('log', { line: `Default modpack apply failed: ${(err as Error).message}` });
+            send('log', { line: `The default Server Template could not be applied: ${(err as Error).message}` });
           }
         }
 
@@ -331,6 +334,7 @@ export function serversRouter(ctx: AppContext): Router {
           downloadMod: async (name, version) =>
             void (await ctx.mods.downloadMod(manager.getDraft(id), name, version)),
         });
+        ctx.modpacks.linkIfUnchanged(row.id);
         let started = false;
         if (start) {
           send('status', { message: 'Starting server…' });
@@ -635,7 +639,7 @@ export function serversRouter(ctx: AppContext): Router {
   r.get(
     '/:id/whitelist',
     asyncHandler(async (req, res) => {
-      res.json({ whitelist: manager.getServerWhitelist(req.params.id) });
+      res.json({ whitelist: manager.getServerWhitelist(req.params.id), inherited: manager.inheritedNames(req.params.id, 'whitelist') });
     }),
   );
 
@@ -652,7 +656,7 @@ export function serversRouter(ctx: AppContext): Router {
   r.get(
     '/:id/adminlist',
     asyncHandler(async (req, res) => {
-      res.json({ adminlist: manager.getServerAdminlist(req.params.id) });
+      res.json({ adminlist: manager.getServerAdminlist(req.params.id), inherited: manager.inheritedNames(req.params.id, 'adminlist') });
     }),
   );
 
@@ -839,10 +843,27 @@ export function serversRouter(ctx: AppContext): Router {
     }),
   );
 
+  /** A shared modpack folder is only changed on the modpack itself. */
+  const ownMods = (row: { modpack_mounted?: number }) => {
+    if (row.modpack_mounted === 1) {
+      throw new ValidationError('This server uses a Server Template. Change its mods on the template’s page.');
+    }
+  };
+
+  r.post(
+    '/:id/mods/detach',
+    asyncHandler(async (req, res) => {
+      const row = manager.get(req.params.id);
+      ctx.modpacks.detach(row.id);
+      res.json({ server: dtoOf(manager.get(row.id)) });
+    }),
+  );
+
   r.put(
     '/:id/mods',
     asyncHandler(async (req, res) => {
       const row = manager.get(req.params.id);
+      ownMods(row);
       const body = parse(z.object({ mods: z.array(modEntrySchema) }), req.body);
       const result = await mods.applyModList(row, body.mods);
       await manager.maybeAutoRestart(row.id, true);
@@ -877,6 +898,7 @@ export function serversRouter(ctx: AppContext): Router {
     upload.single('file'),
     asyncHandler(async (req, res) => {
       const row = manager.get(req.params.id);
+      ownMods(row);
       if (!req.file) throw new ValidationError('Expected a multipart file field named "file"');
       const result = mods.uploadModZip(row.id, req.file.buffer);
       await manager.maybeAutoRestart(row.id, true);
@@ -888,6 +910,7 @@ export function serversRouter(ctx: AppContext): Router {
     '/:id/mods/deleteAll',
     asyncHandler(async (req, res) => {
       const row = manager.get(req.params.id);
+      ownMods(row);
       mods.deleteAllMods(row.id);
       await manager.maybeAutoRestart(row.id, true);
       res.json({ mods: mods.getModList(row.id) });
@@ -898,6 +921,7 @@ export function serversRouter(ctx: AppContext): Router {
     '/:id/mods/update',
     asyncHandler(async (req, res) => {
       const row = manager.get(req.params.id);
+      ownMods(row);
       const result = await mods.updateAll(row);
       await manager.maybeAutoRestart(row.id, true);
       res.json({ mods: mods.getModList(row.id), ...result });

@@ -13,6 +13,7 @@ export function OverridableField({
   value,
   globalValue,
   overridden,
+  from = 'global',
   min,
   onCommit,
   onReset,
@@ -22,6 +23,8 @@ export function OverridableField({
   value: number | boolean;
   globalValue: number | boolean;
   overridden: boolean;
+  /** Where the inherited value comes from. */
+  from?: 'template' | 'global';
   min?: number;
   onCommit: (v: number | boolean) => void;
   onReset: () => void;
@@ -71,10 +74,10 @@ export function OverridableField({
         </div>
         {overridden ? (
           <button className="ghost small" onClick={onReset}>
-            ↺ Reset to global default: {fmt(globalValue)}
+            ↺ Reset to {from === 'template' ? 'template' : 'global default'}: {fmt(globalValue)}
           </button>
         ) : (
-          <span className="small muted">inherited (global: {fmt(globalValue)})</span>
+          <span className="small muted">inherited ({from}: {fmt(globalValue)})</span>
         )}
       </div>
     </div>

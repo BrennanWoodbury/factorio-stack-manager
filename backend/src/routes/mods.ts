@@ -17,8 +17,13 @@ export function modsRouter(ctx: AppContext): Router {
     asyncHandler(async (req, res) => {
       const q = String(req.query.q ?? '');
       const limit = Math.min(Math.max(Number(req.query.limit) || 25, 1), 50);
-      const results = await ctx.mods.search(q, limit);
-      res.json({ results });
+      const tag = typeof req.query.tag === 'string' ? req.query.tag : '';
+      if (!tag) {
+        res.json({ results: await ctx.mods.search(q, limit) });
+        return;
+      }
+      const series = await ctx.packMods.seriesOf(tag);
+      res.json({ series, ...(await ctx.mods.searchFor(q, { limit, series, all: req.query.all === '1' })) });
     }),
   );
 
@@ -39,6 +44,16 @@ export function modsRouter(ctx: AppContext): Router {
         );
       }
       res.json(await ctx.mods.resolveDependencies(parsed.data.name, parsed.data.installed ?? []));
+    }),
+  );
+
+  r.get(
+    '/:name/details',
+    asyncHandler(async (req, res) => {
+      const tag = typeof req.query.tag === 'string' ? req.query.tag : '';
+      const version = typeof req.query.version === 'string' ? req.query.version : undefined;
+      const series = tag ? await ctx.packMods.seriesOf(tag) : null;
+      res.json(await ctx.mods.details(req.params.name, { series, version }));
     }),
   );
 

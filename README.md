@@ -262,7 +262,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
   used by **every** server for mod-portal downloads and the public server listing. There are no
   per-server credentials.
 - **Settings page:** the **Settings** tab groups shared server defaults and access lists,
-  server presets, and manager configuration. Find the Factorio.com account, DNS / Cloudflare,
+  and manager configuration. Find the Factorio.com account, DNS / Cloudflare,
   API keys, and manager logs under **Manager config**. Each section has a direct link using
   `#settings/<key>`.
 - **Server defaults (cascade):** the **Defaults** section sets global defaults for auto-restart and backup
@@ -339,11 +339,15 @@ It applies the `unraid` label automatically so reports remain searchable in this
   mods), which populates the sliders and attaches version-correct map settings — or **export** the
   current settings as a shareable string on demand. An **Advanced** section edits the raw
   map-gen-settings JSON directly.
-- **World Generation Templates:** save a map-gen configuration as a named, reusable **template**
-  (e.g. "all ores at 300%") and pick it when creating a server. A template is just a JSON manifest +
-  DB record — no server link — that's **exportable/importable** for sharing. Managed under
-  **Settings → Server presets → World generation templates**; a couple ("Rich resources", "Peaceful") are seeded by default. "Save as
-  template" is available from any map-gen editor.
+- **World generation templates:** each modpack owns a list of named, reusable world settings
+  (e.g. "all ores at 300%"), managed under **Modpacks & Templates**. The editor asks Factorio which
+  planets and sliders the pack's mods define, including planets added by mods, and previews load
+  those mods without needing a server. All planets preview at once on
+  a large screen and refresh as settings change. A template can **lock a seed**, so every server made
+  from it starts with that seed; it notes when mods, version or settings changed since. Templates are
+  **exportable/importable** as JSON. "Rich
+  resources" and "Peaceful" are seeded by default. "Save as template" in a server's map-gen editor
+  saves to the plain-game pack matching its game mode.
 - **Server settings:** edit the full `server-settings.json` (visibility, game password, autosave,
   `allow_commands`, AFK kick, pause rules, non-blocking saving, …) via a structured form plus a
   raw-JSON escape hatch. Each field **inherits the global default** (set in the
@@ -378,11 +382,12 @@ It applies the `unraid` label automatically so reports remain searchable in this
   `.zip` manually; enable/disable; update all to latest; delete all; export a shareable manifest.
   With the global Factorio.com account set, enabled mods are downloaded on save. Changes apply on
   next start.
-- **Modpacks (Settings → Server presets):** build named, reusable mod collections once and **apply them to
-  any server** (packs are manifests only — no binaries or credentials; mods are downloaded with the
-  global Factorio.com account). Create a pack from scratch, snapshot one from a server, or
-  **import/export** a pack as a JSON manifest to share it. Editing a pack doesn't auto-change
-  servers; re-apply is explicit ("re-apply to all N servers using this pack"). A built-in
+- **Modpacks (Modpacks & Templates tab):** build named, reusable mod collections once and **apply them to
+  any server**. Saving a pack downloads its mods once, into `ModPacks/<id>/mods` in the data
+  directory, with the global Factorio.com account; each mod shows its download status. Create a pack from scratch, snapshot one from a server, or
+  **import/export** a pack as a JSON manifest to share it. Every server using a
+  pack mounts that folder as its mods, so pack changes (and mod settings) are shared and load at each
+  server's next restart; a server can be switched back to its own copy. A built-in
   **"Space Age"** modpack (`space-age` / `quality` / `elevated-rails`) is seeded on first run;
   those official expansion mods ship with the game data (they need the Space Age DLC) and are
   never downloaded from the portal — the manager just enables them in `mod-list.json`.
@@ -714,6 +719,7 @@ operations listed above.
 | GET | `/mods/search?q=` | search the mod portal catalog |
 | GET/POST | `/modpacks` · `/modpacks/import` · `/modpacks/from-server` | list / create / import / snapshot |
 | GET/PATCH/DELETE | `/modpacks/:id` | detail / update / delete |
+| GET/POST | `/modpacks/:id/worldgen` · `/modpacks/:id/preview` | planets and map sliders the pack defines / preview with its mods |
 | PUT/POST/GET | `/modpacks/:id/{mods,apply,apply-all,export}` | edit / apply / re-apply / export |
 | POST | `/servers/:id/rcon` | run an RCON command |
 

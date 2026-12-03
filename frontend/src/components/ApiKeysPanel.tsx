@@ -3,6 +3,7 @@ import { api } from '../api';
 import { copyText } from '../clipboard';
 import type { ApiKey } from '../types';
 import { run } from '../ui';
+import { askConfirm } from './ConfirmHost';
 
 const accessLabels = { read: 'Read only', write: 'Read and write' };
 
@@ -44,7 +45,11 @@ export function ApiKeysPanel() {
   }
 
   async function revoke(key: ApiKey) {
-    if (!keys || busy || !window.confirm(`Revoke “${key.name}”? Clients using this key will lose access immediately.`)) return;
+    if (!keys || busy) return;
+    const yes = await askConfirm({
+      title: `Revoke “${key.name}”?`, body: 'Clients using this key will lose access immediately.', confirmLabel: 'Revoke key',
+    });
+    if (!yes) return;
     setBusy(true);
     setError('');
     try {

@@ -5,18 +5,21 @@ import { toastError, toastSuccess } from '../ui';
 import { ConfirmDialog } from './ConfirmDialog';
 
 /**
- * Apply a shared modpack to a server or to a new-server wizard draft — both are
+ * Apply a Server Template to a server or to a new-server wizard draft — both are
  * server rows as far as the API is concerned, so this takes an id rather than a
  * whole Server, which a draft doesn't have.
  */
 export function ApplyModpack({
   serverId,
   appliedModpackId,
+  shared = false,
   onApplied,
 }: {
   serverId: string;
   /** Shown as "currently applied" when known; a draft doesn't track it. */
   appliedModpackId?: string | null;
+  /** A real server shares the pack's folder; a draft gets a copy. */
+  shared?: boolean;
   onApplied: () => void;
 }) {
   const [packs, setPacks] = useState<Modpack[]>([]);
@@ -27,7 +30,7 @@ export function ApplyModpack({
   useEffect(() => {
     void api
       .listModpacks()
-      .then((r) => setPacks(r.modpacks))
+      .then((r) => setPacks(r.modpacks.filter((p) => p.published !== false)))
       .catch(() => {});
   }, []);
 
@@ -67,7 +70,7 @@ export function ApplyModpack({
             r.errors.map((e) => `${e.name}: ${e.error}`).join('; '),
         );
       } else {
-        toastSuccess(`Applied modpack (${r.downloaded.length} mods downloaded)`);
+        toastSuccess(`Applied Server Template (${r.downloaded.length} mods downloaded)`);
       }
       onApplied();
     } catch (err) {
@@ -83,7 +86,7 @@ export function ApplyModpack({
     <div style={{ marginTop: 16, borderTop: '1px solid var(--border)', paddingTop: 14 }}>
       <div className="spread">
         <div>
-          <strong>Apply a shared modpack</strong>
+          <strong>Apply a Server Template</strong>
           {applied && (
             <span className="small muted" style={{ marginLeft: 8 }}>
               currently applied: <span className="badge running">{applied.name}</span>
@@ -93,7 +96,7 @@ export function ApplyModpack({
       </div>
       <div className="row" style={{ marginTop: 10 }}>
         <select className="grow" value={selected} onChange={(e) => setSelected(e.target.value)}>
-          <option value="">Choose a modpack…</option>
+          <option value="">Choose a Server Template…</option>
           {packs.map((p) => (
             <option key={p.id} value={p.id}>
               {p.name} ({p.modCount} mods)
@@ -105,8 +108,9 @@ export function ApplyModpack({
         </button>
       </div>
       <div className="small muted" style={{ marginTop: 6 }}>
-        Applying replaces the mod list with the pack's, then downloads the mods. Takes effect on
-        next start.
+        {shared
+          ? "The server will share this template's mods and its base game, from the next start. Its current mod list is no longer used."
+          : "Applying replaces the mod list with the template's, then downloads the mods. Takes effect on next start."}
       </div>
 
       {confirmMissing && (
@@ -116,7 +120,7 @@ export function ApplyModpack({
           confirmLabel="Download & apply"
           body={
             <>
-              {confirmMissing.length} mod(s) in this pack aren&apos;t downloaded yet:{' '}
+              {confirmMissing.length} mod(s) in this template aren&apos;t downloaded yet:{' '}
               <span className="mono">{confirmMissing.join(', ')}</span>. They&apos;ll be fetched
               from the mod portal now.
             </>
@@ -124,7 +128,7 @@ export function ApplyModpack({
           onCancel={() => {
             setConfirmMissing(null);
             toastError(
-              `Modpack not applied — ${confirmMissing.length} mod(s) still need downloading.`,
+              `Server Template not applied. ${confirmMissing.length} mod(s) still need downloading.`,
             );
           }}
           onConfirm={() => {

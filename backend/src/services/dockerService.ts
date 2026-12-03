@@ -8,6 +8,8 @@ import type { AppConfig } from '../config.js';
 import type { ServerRow } from '../db/models.js';
 import { DockerError, NotFoundError } from '../lib/errors.js';
 import { getLogger } from '../lib/logger.js';
+import { getHostServersDir } from '../config.js';
+import { StoppedByUserError, TempContainers, type TempHandle, type TempPurpose } from './tempContainers.js';
 
 const log = getLogger('docker');
 
@@ -36,6 +38,8 @@ export const SERVER_ID_LABEL = 'factorio-stack-manager.server-id';
 export const LEGACY_MANAGED_LABEL = 'factorio-manager.managed';
 export const LEGACY_SERVER_ID_LABEL = 'factorio-manager.server-id';
 
+/** Throwaway containers, marked with the install that made them (several can share a host). */
+const TEMP_LABEL = 'factorio-stack-manager.temp';
 const IMAGE_UPDATE_LABEL = 'factorio-stack-manager.image-update';
 
 export interface ContainerStatus {
@@ -134,6 +138,32 @@ export class DockerService {
   /** Image IDs are immutable, so their Factorio-version labels are safe to retain. */
   private readonly factorioVersions = new Map<string, Promise<string | undefined>>();
 
+  /** Short-lived containers, for the dashboard's list. */
+  readonly temp = new TempContainers();
+  /** Host folder to mount as a server's mods, when it uses a modpack. Set at startup. */
+  modsMount: (serverId: string) => string | null = () => null;
+  /** Official expansion mods a modpack server runs, or null to go by its game mode. */
+  packExpansions: (serverId: string) => string[] | null = () => null;
+
+  private binds(serverId: string, hostDataDir: string): string[] {
+    const mods = this.modsMount(serverId);
+    return [`${hostDataDir}:/factorio`, ...(mods ? [`${mods}:/factorio/mods`] : [])];
+  }
+
+  private tempLabel(): Record<string, string> {
+    return { [TEMP_LABEL]: getHostServersDir() };
+  }
+
+  /** Remove throwaway containers left over from an earlier run of this install. */
+  async removeLeftoverTemp(): Promise<number> {
+    const list = await this.docker.listContainers({
+      all: true,
+      filters: { label: [`${TEMP_LABEL}=${getHostServersDir()}`] },
+    });
+    await Promise.all(list.map((c) => this.docker.getContainer(c.Id).remove({ force: true, v: false }).catch(() => {})));
+    return list.length;
+  }
+
   constructor(private readonly config: AppConfig) {
     this.docker = new Docker({ socketPath: config.dockerSocket });
   }
@@ -184,6 +214,12 @@ export class DockerService {
     }
   }
 
+  /** Name an image that is already here by its exact version. */
+  async nameImage(from: string, version: string): Promise<void> {
+    const repo = from.replace(/:[^/:]*$/, '');
+    await this.docker.getImage(from).tag({ repo, tag: version });
+  }
+
   pullImage(image: string, signal?: AbortSignal): Promise<void> {
     return new Promise<void>((resolve, reject) => {
       this.docker.pull(image, { abortSignal: signal }, (err, stream) => {
@@ -204,9 +240,7 @@ export class DockerService {
    * stop timeout. Used on manager shutdown. Returns how many were stopped.
    */
   async stopAllManaged(timeoutSecs = 30): Promise<number> {
-    const list = await this.docker.listContainers({
-      filters: { label: [`${MANAGED_LABEL}=true`, `${LEGACY_MANAGED_LABEL}=true`] },
-    });
+    const list = await this.managedContainers();
     await Promise.all(
       list.map(async (c) => {
         try {
@@ -222,11 +256,16 @@ export class DockerService {
     return list.length;
   }
 
+  /** Docker wants every label it is asked for, and a container has only one generation's. */
+  private async managedContainers() {
+    return (await this.docker.listContainers()).filter(
+      (c) => c.Labels?.[MANAGED_LABEL] === 'true' || c.Labels?.[LEGACY_MANAGED_LABEL] === 'true',
+    );
+  }
+
   /** IDs of servers with a currently-running (managed) container. */
   async runningServerIds(): Promise<string[]> {
-    const list = await this.docker.listContainers({
-      filters: { label: [`${MANAGED_LABEL}=true`, `${LEGACY_MANAGED_LABEL}=true`] },
-    });
+    const list = await this.managedContainers();
     return list
       .map((c) => c.Labels?.[SERVER_ID_LABEL] ?? c.Labels?.[LEGACY_SERVER_ID_LABEL])
       .filter((id): id is string => !!id);
@@ -391,7 +430,9 @@ export class DockerService {
       SAVE_NAME: server.save_name,
       GENERATE_NEW_SAVE: server.generate_new_save === 1 ? 'true' : 'false',
       LOAD_LATEST_SAVE: 'false',
-      DLC_SPACE_AGE: dlcSpaceAgeFor(server.game_mode),
+      // The image's startup script rewrites mod-list.json from this; with a shared
+      // list it must say exactly what the modpack says.
+      DLC_SPACE_AGE: this.packExpansions(server.id)?.join(' ') ?? dlcSpaceAgeFor(server.game_mode),
       // Bind Factorio inside the container to the server's own allocated game port
       // so it matches the host/external/SRV port 1:1 (no translation). RCON stays on
       // the fixed internal port (loopback/Docker-network only, never forwarded).
@@ -435,7 +476,7 @@ export class DockerService {
           ...(imageUpdateId && { [IMAGE_UPDATE_LABEL]: imageUpdateId }),
         },
         HostConfig: {
-          Binds: [`${hostDataDir}:/factorio`],
+          Binds: this.binds(server.id, hostDataDir),
           PortBindings: {
             // 1:1 — container game port == host game port == external/SRV port.
             [`${gamePort}/udp`]: [{ HostIp: '0.0.0.0', HostPort: gamePort }],
@@ -498,23 +539,29 @@ export class DockerService {
   async runImageShell(image: string, script: string, timeoutMs = 30_000): Promise<string> {
     const name = `ftm-imageprobe-${randomBytes(4).toString('hex')}`;
     let container: Docker.Container | undefined;
+    let temp: TempHandle | undefined;
     try {
       container = await this.docker.createContainer({
         name,
         Image: image,
         Entrypoint: ['/bin/sh', '-c'],
         Cmd: [script],
-        Labels: { [MANAGED_LABEL]: 'true' },
+        Labels: { [MANAGED_LABEL]: 'true', ...this.tempLabel() },
         HostConfig: { AutoRemove: false, NetworkMode: 'none' },
       });
       await container.start();
+      const started = container;
+      temp = this.temp.add({ what: 'Reading Factorio version details', why: image }, () => started.kill());
       const timer = setTimeout(() => void container?.stop({ t: 2 }).catch(() => {}), timeoutMs);
       await container.wait();
       clearTimeout(timer);
+      if (temp.stopped) throw new StoppedByUserError();
       return await this.readContainerLogs(container);
     } catch (err) {
+      if (err instanceof StoppedByUserError) throw err;
       throw new DockerError(`image inspection failed: ${(err as Error).message}`);
     } finally {
+      temp?.done();
       if (container) await container.remove({ force: true, v: false }).catch(() => {});
     }
   }
@@ -524,32 +571,39 @@ export class DockerService {
     hostDataDir: string,
     args: string[],
     timeoutMs = 120_000,
+    purpose: TempPurpose = { what: 'Background job', why: server.name ?? server.id },
   ): Promise<{ exitCode: number; logs: string }> {
     const name = `${this.containerName(server.id)}-job-${randomBytes(4).toString('hex')}`;
     const image = this.imageFor(server);
     await this.ensureImage(image);
     let container: Docker.Container | undefined;
+    let temp: TempHandle | undefined;
     try {
       container = await this.docker.createContainer({
         name,
         Image: image,
         Entrypoint: ['/opt/factorio/bin/x64/factorio'],
         Cmd: args,
-        Labels: { [MANAGED_LABEL]: 'true', [SERVER_ID_LABEL]: server.id },
+        Labels: { [MANAGED_LABEL]: 'true', [SERVER_ID_LABEL]: server.id, ...this.tempLabel() },
         HostConfig: {
-          Binds: [`${hostDataDir}:/factorio`],
+          Binds: this.binds(server.id, hostDataDir),
           AutoRemove: false,
         },
       });
       await container.start();
+      const started = container;
+      temp = this.temp.add(purpose, () => started.kill());
       const timer = setTimeout(() => void container?.stop({ t: 5 }).catch(() => {}), timeoutMs);
       const result = (await container.wait()) as { StatusCode: number };
       clearTimeout(timer);
       const logs = await this.readContainerLogs(container);
+      if (temp.stopped) throw new StoppedByUserError();
       return { exitCode: result.StatusCode, logs };
     } catch (err) {
+      if (err instanceof StoppedByUserError) throw err;
       throw new DockerError(`one-shot job failed: ${(err as Error).message}`);
     } finally {
+      temp?.done();
       if (container) await container.remove({ force: true, v: false }).catch(() => {});
     }
   }
@@ -565,13 +619,14 @@ export class DockerService {
     server: ServerRow,
     hostDataDir: string,
     args: string[],
-    opts: { readyPatterns?: RegExp[]; timeoutMs?: number; onLine?: (line: string) => void } = {},
+    opts: { readyPatterns?: RegExp[]; timeoutMs?: number; onLine?: (line: string) => void; purpose?: TempPurpose } = {},
   ): Promise<{ matched: boolean; exitCode: number | null; timedOut: boolean; logs: string }> {
     const { readyPatterns = [], timeoutMs = 180_000, onLine } = opts;
     const name = `${this.containerName(server.id)}-probe-${randomBytes(4).toString('hex')}`;
     const image = this.imageFor(server);
     await this.ensureImage(image);
     let container: Docker.Container | undefined;
+    let temp: TempHandle | undefined;
     const lines: string[] = [];
     try {
       container = await this.docker.createContainer({
@@ -579,10 +634,15 @@ export class DockerService {
         Image: image,
         Entrypoint: ['/opt/factorio/bin/x64/factorio'],
         Cmd: args,
-        Labels: { [MANAGED_LABEL]: 'true', [SERVER_ID_LABEL]: server.id },
-        HostConfig: { Binds: [`${hostDataDir}:/factorio`], AutoRemove: false },
+        Labels: { [MANAGED_LABEL]: 'true', [SERVER_ID_LABEL]: server.id, ...this.tempLabel() },
+        HostConfig: { Binds: this.binds(server.id, hostDataDir), AutoRemove: false },
       });
       await container.start();
+      const started = container;
+      temp = this.temp.add(
+        opts.purpose ?? { what: 'Testing a server', why: server.name ?? server.id, loses: 'This test will fail and have to be run again.' },
+        () => started.kill(),
+      );
       const stream = (await container.logs({
         follow: true,
         stdout: true,
@@ -632,10 +692,13 @@ export class DockerService {
 
       // Matched or timed out => the process may still be running; stop it.
       if (outcome.exitCode === null) await container.stop({ t: 5 }).catch(() => {});
+      if (temp.stopped) throw new StoppedByUserError();
       return { ...outcome, logs: lines.join('\n') };
     } catch (err) {
+      if (err instanceof StoppedByUserError) throw err;
       throw new DockerError(`probe failed: ${(err as Error).message}`);
     } finally {
+      temp?.done();
       if (container) await container.remove({ force: true, v: false }).catch(() => {});
     }
   }
@@ -681,6 +744,55 @@ export class DockerService {
         /* already gone */
       }
     };
+  }
+
+  /** Start a container that just waits, for running several commands in. */
+  async startIdle(image: string, binds: string[]): Promise<{ id: string; remove: () => Promise<void> }> {
+    await this.ensureImage(image);
+    let container: Docker.Container | undefined;
+    try {
+      container = await this.docker.createContainer({
+        name: `ftm-preview-${randomBytes(4).toString('hex')}`,
+        Image: image,
+        Entrypoint: ['/bin/sh', '-c'],
+        Cmd: ['trap "exit 0" TERM; while :; do sleep 3600 & wait $!; done'],
+        Labels: this.tempLabel(),
+        HostConfig: { Binds: binds, AutoRemove: false, NetworkMode: 'none', Init: true },
+      });
+      await container.start();
+    } catch (err) {
+      await container?.remove({ force: true, v: false }).catch(() => {});
+      throw new DockerError(`could not start the preview container: ${(err as Error).message}`);
+    }
+    const running = container;
+    return { id: running.id, remove: () => running.remove({ force: true, v: false }).catch(() => {}) as Promise<void> };
+  }
+
+  /** Run a shell script inside a running container and wait for it. */
+  async execIn(containerId: string, script: string): Promise<{ exitCode: number; logs: string }> {
+    try {
+      const exec = await this.docker
+        .getContainer(containerId)
+        .exec({ Cmd: ['/bin/sh', '-c', script], AttachStdout: true, AttachStderr: true });
+      const stream = await exec.start({ hijack: true, stdin: false });
+      const chunks: Buffer[] = [];
+      const sink = new Writable({
+        write: (chunk: Buffer, _enc, cb) => {
+          chunks.push(chunk);
+          cb();
+        },
+      });
+      this.docker.modem.demuxStream(stream, sink, sink);
+      await new Promise<void>((resolve, reject) => {
+        stream.on('end', resolve);
+        stream.on('close', resolve);
+        stream.on('error', reject);
+      });
+      const { ExitCode } = await exec.inspect();
+      return { exitCode: ExitCode ?? -1, logs: Buffer.concat(chunks).toString('utf8') };
+    } catch (err) {
+      throw new DockerError(`preview command failed: ${(err as Error).message}`);
+    }
   }
 
   private async readContainerLogs(container: Docker.Container): Promise<string> {

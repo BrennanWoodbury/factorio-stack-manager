@@ -2,6 +2,8 @@ import { FieldHelp, type HelpTopic } from './FieldHelp';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 import type { MapGenSettings, MapGenTemplate } from '../types';
+import { EnemySettings } from './EnemySettings';
+import { PresetOptions } from './PresetOptions';
 import { run, toastError } from '../ui';
 import { Collapsible } from './Collapsible';
 import { ExperimentalNote } from './ExperimentalNote';
@@ -31,7 +33,7 @@ export function levelLabel(v: number): string {
   return 'Very high';
 }
 
-function Slider({
+export function Slider({
   label,
   value,
   onChange,
@@ -76,7 +78,7 @@ function Slider({
 }
 
 /** A titled, bordered, tinted box grouping one thing's sliders (e.g. one ore). */
-function Group({ title, help, children }: { title: string; help?: HelpTopic; children: React.ReactNode }) {
+export function Group({ title, help, children }: { title: string; help?: HelpTopic; children: React.ReactNode }) {
   return (
     <fieldset className="mapgen-card" aria-label={title}>
       <legend>{title} {help && <FieldHelp topic={help} />}</legend>
@@ -113,7 +115,7 @@ const globalSettings: Setting[] = [
 ];
 
 type Ctrl = { key: string; label: string; richness?: boolean };
-type Planet = { key: string; label: string; controls: Ctrl[] };
+export type Planet = { key: string; label: string; controls: Ctrl[] };
 
 // Curated Space Age control schema (from --dump-data): each planet's autoplace
 // controls, keyed by their globally-unique names. Vanilla shows only Nauvis.
@@ -195,7 +197,7 @@ export function previewPlanetsForMode(mode: string): { key: string; label: strin
 }
 
 /** Turn an autoplace-control name into a readable label (e.g. tungsten_ore → Tungsten ore). */
-function prettify(key: string): string {
+export function prettify(key: string): string {
   const s = key.replace(/[-_]/g, ' ').trim();
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
@@ -238,19 +240,29 @@ function canonical(v: unknown): string {
   return `{${entries.map(([k, val]) => `${JSON.stringify(k)}:${canonical(val)}`).join(',')}}`;
 }
 
-// The seed is deliberately absent here: it belongs to an individual server, not to a
-// reusable template or the slider set, so it's owned by <MapPreview> (which renders the
-// seed box in the server contexts) and never stored on a template.
+// The seed is deliberately absent here: it is not one of the sliders. <MapPreview> owns
+// the seed box for servers and <PackPreviews> the one for templates, which can lock it.
 export function MapGenEditor({
   value,
   onChange,
   showTemplates = true,
   mode = 'space_age',
+  planets: packPlanets,
+  mapSettings,
+  onMapSettings,
+  editMapSettings = false,
 }: {
   value: MapGenSettings;
   onChange: (v: MapGenSettings) => void;
   showTemplates?: boolean;
   mode?: string;
+  /** Planets and sliders reported by a modpack; replaces the built-in list. */
+  planets?: Planet[];
+  /** Enemy and research settings loaded along with a preset. */
+  mapSettings?: MapGenSettings | null;
+  onMapSettings?: (v: MapGenSettings | null) => void;
+  /** Show those settings here. Only for presets: a server may hold a whole file of them. */
+  editMapSettings?: boolean;
 }) {
   const [templates, setTemplates] = useState<MapGenTemplate[]>([]);
   const [bulk, setBulk] = useState(false);
@@ -262,9 +274,11 @@ export function MapGenEditor({
   // means the picker names the template instead of claiming none is loaded.
   const derived = useMemo(() => {
     if (loaded) return null;
-    const match = templates.find((t) => sameSettings(t.settings, value));
+    const match = templates.find(
+      (t) => sameSettings(t.settings, value) && (!onMapSettings || sameSettings(t.mapSettings ?? null, mapSettings ?? null)),
+    );
     return match ? { id: match.id, snapshot: JSON.stringify(match.settings) } : null;
-  }, [loaded, templates, value]);
+  }, [loaded, templates, value, mapSettings, onMapSettings]);
   const current = loaded ?? derived;
 
   const loadTemplates = useCallback(async () => {
@@ -280,10 +294,10 @@ export function MapGenEditor({
     void loadTemplates();
   }, [loadTemplates]);
 
-  const modded = mode === 'modded';
-  const planets = modded
+  const modded = !packPlanets && mode === 'modded';
+  const planets = packPlanets ?? (modded
     ? [{ key: 'mods', label: 'Resources & terrain', controls: dynamicControls(value) }]
-    : planetsForMode(mode);
+    : planetsForMode(mode));
   const groups = planets.map((planet) => {
     const settings = planet.controls.flatMap((c) =>
       (c.richness ? ['frequency', 'size', 'richness'] : ['frequency', 'size']).map((field) => ({
@@ -304,6 +318,9 @@ export function MapGenEditor({
     setBulk(false);
     onChange(next);
   };
+
+  const enemiesChanged = editMapSettings && !!mapSettings;
+  const resetEnemies = () => enemiesChanged && onMapSettings?.(null);
 
   const g = (path: (string | number)[], dflt = 1): number => {
     const v = getPath(value, path);
@@ -352,6 +369,7 @@ export function MapGenEditor({
     try {
       const t = await api.getMapGenTemplate(id);
       onChange(t.settings);
+      onMapSettings?.(t.mapSettings ?? null);
       setLoaded({ id, snapshot: JSON.stringify(t.settings) });
     } catch (err) {
       // Leave the picker showing whatever is really loaded, not the failed pick.
@@ -359,11 +377,11 @@ export function MapGenEditor({
     }
   };
   const saveAsTemplate = async () => {
-    const name = prompt('Save current settings as a template named:');
+    const name = prompt('Save current settings as a preset named:');
     if (!name?.trim()) return;
     const ok = await run(
-      () => api.createMapGenTemplate({ name: name.trim(), settings: value }),
-      `Saved template "${name.trim()}"`,
+      () => api.createMapGenTemplate({ name: name.trim(), settings: value, mapSettings, gameMode: mode }),
+      `Saved preset "${name.trim()}"`,
     );
     if (ok) await loadTemplates();
   };
@@ -374,7 +392,7 @@ export function MapGenEditor({
 
   const controlSliders = (c: Ctrl) => (
     <Group key={c.key} title={c.label} help={
-      c.richness ? 'Resources' : c.key.includes('water') ? 'Water coverage' : c.label === 'Enemy bases' ? 'Enemy bases' : undefined
+      c.richness ? 'Resources' : c.key.includes('water') ? 'Water coverage' : c.label.startsWith('Enemy base') ? 'Enemy bases' : undefined
     }>
       <Slider
         label="Frequency"
@@ -404,17 +422,13 @@ export function MapGenEditor({
       {showTemplates && (
         <div className="row" style={{ marginBottom: 14, flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
           <select
-            aria-label="World generation template"
+            aria-label="World Gen Preset"
             value={current?.id ?? ''}
             onChange={(e) => void applyTemplate(e.target.value)}
             style={{ maxWidth: 220 }}
           >
-            <option value="">Load a template…</option>
-            {templates.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
+            <option value="">Load a preset…</option>
+            <PresetOptions presets={templates} />
           </select>
           {/* Re-selecting the same option fires no change event, so an explicit
               reload is the only way back to the template once sliders have moved. */}
@@ -434,11 +448,11 @@ export function MapGenEditor({
 
       <div className="mapgen-sections">
         <div className="mapgen-actions">
-          <button type="button" disabled={!allSettings.some(changed)} onClick={() => reset(allSettings)}>
+          <button type="button" disabled={!allSettings.some(changed) && !enemiesChanged} onClick={() => { reset(allSettings); resetEnemies(); }}>
             Reset all settings
           </button>
         </div>
-        <Section title="Global" customized={globalSettings.some(changed)} onReset={() => reset(globalSettings)}>
+        <Section title="Global" customized={globalSettings.some(changed) || enemiesChanged} onReset={() => { reset(globalSettings); resetEnemies(); }}>
           <Group title="Cliffs" help="Cliffs">
             <label className="mapgen-check">
               <input type="checkbox" checked={cliffRichness > 0} onChange={(e) => toggleCliffs(e.target.checked)} />
@@ -457,6 +471,7 @@ export function MapGenEditor({
               Peaceful mode (enemies don't attack unless provoked)
             </label>
           </Group>
+          {editMapSettings && onMapSettings && <EnemySettings value={mapSettings ?? null} onChange={onMapSettings} />}
           {/* Master control: when checked, every resource inherits these values. */}
           <Group title="All resources" help="Resources">
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: bulk ? 12 : 0 }}>

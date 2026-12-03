@@ -18,7 +18,7 @@ export class ServersRepo {
            lifecycle, expires_at, draft_state_json,
            auto_restart, auto_backup, backup_interval_minutes, backup_keep, backup_keep_manual,
            auto_restart_overridden, auto_backup_overridden, backup_interval_minutes_overridden,
-           backup_keep_overridden, backup_keep_manual_overridden)
+           backup_keep_overridden, backup_keep_manual_overridden, max_players_overridden)
          VALUES
           (@id, @name, @subdomain, @description, @max_players, @game_port, @rcon_port,
            @rcon_password, @save_name, @generate_new_save, @factorio_username,
@@ -27,10 +27,11 @@ export class ServersRepo {
            @lifecycle, @expires_at, @draft_state_json,
            @auto_restart, @auto_backup, @backup_interval_minutes, @backup_keep, @backup_keep_manual,
            @auto_restart_overridden, @auto_backup_overridden, @backup_interval_minutes_overridden,
-           @backup_keep_overridden, @backup_keep_manual_overridden)`,
+           @backup_keep_overridden, @backup_keep_manual_overridden, @max_players_overridden)`,
       )
       // node:sqlite supports named params via an object argument
-      .run(row as unknown as NamedParams);
+      // No limit given means it follows the defaults.
+      .run({ ...row, max_players_overridden: row.max_players > 0 ? 1 : 0 } as unknown as NamedParams);
   }
 
   getById(id: string): ServerRow | undefined {
@@ -179,6 +180,33 @@ export class ServersRepo {
     this.db
       .prepare("UPDATE servers SET applied_modpack_id = ?, updated_at = datetime('now') WHERE id = ?")
       .run(modpackId, id);
+  }
+
+  /** Point a server at a pack's shared mods folder, or back at its own. */
+  setModpackLink(id: string, packId: string | null): void {
+    this.db
+      .prepare("UPDATE servers SET applied_modpack_id = ?, modpack_mounted = ?, updated_at = datetime('now') WHERE id = ?")
+      .run(packId, packId ? 1 : 0, id);
+  }
+
+  modsFolder(id: string): string | null {
+    return (
+      this.db
+        .prepare<{ f: string | null }>('SELECT mods_folder AS f FROM servers WHERE id = ? AND modpack_mounted = 1')
+        .get(id)?.f ?? null
+    );
+  }
+
+  modsFolderInUse(folder: string): boolean {
+    return !!this.db.prepare('SELECT 1 FROM servers WHERE mods_folder = ? AND modpack_mounted = 1 LIMIT 1').get(folder);
+  }
+
+  linkedPack(id: string): string | null {
+    return (
+      this.db
+        .prepare<{ pack: string }>('SELECT applied_modpack_id AS pack FROM servers WHERE id = ? AND modpack_mounted = 1')
+        .get(id)?.pack ?? null
+    );
   }
 
   /** Servers currently marked as using a given modpack (for re-apply UI). */

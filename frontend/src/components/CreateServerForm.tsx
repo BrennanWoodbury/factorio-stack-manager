@@ -161,7 +161,7 @@ export function CreateServerForm({
       description,
       factorioTag,
       gameMode,
-      ...(source === 'generate' && mapGen ? { mapGen } : {}),
+      ...(source === 'generate' && mapGen ? { mapGen, mapSettings } : {}),
       ...(source === 'import'
         ? {
             exchangeString,
@@ -396,7 +396,7 @@ export function CreateServerForm({
   return (
     <>
       <button className="ghost" onClick={close} style={{ marginBottom: 14 }}>
-        ← Back to servers
+        ← Back to Servers
       </button>
       <div className="panel">
         {phase === 'mode' ? (
@@ -455,7 +455,7 @@ export function CreateServerForm({
             />
             <DnsNamePreview subdomain={subdomain} baseDomain={baseDomain} enabled={dnsEnabled} />
 
-            <label>Max players (0 = unlimited)</label>
+            <label>Max players (0 = template or global default)</label>
             <input
               type="number"
               min={0}
@@ -497,6 +497,8 @@ export function CreateServerForm({
                         setMapGenEdited(true);
                       }}
                       mode={gameMode}
+                      mapSettings={mapSettings}
+                      onMapSettings={setMapSettings}
                     />
                   ) : (
                     <div className="muted small">Loading defaults…</div>
@@ -573,6 +575,8 @@ export function CreateServerForm({
                           setMapGenEdited(true);
                         }}
                         mode={gameMode}
+                        mapSettings={mapSettings}
+                        onMapSettings={setMapSettings}
                       />
                     </div>
                   </div>

@@ -2,7 +2,7 @@ import { isCompleteZip, withLiveSave } from './liveCapture.js';
 import { knownSaveOrigins, recordSaveOrigin, saveRevision, type SaveReference } from './saveOrigins.js';
 import fs from 'node:fs';
 import { setImmediate } from 'node:timers/promises';
-import { randomUUID, randomBytes } from 'node:crypto';
+import { createHash, randomUUID, randomBytes } from 'node:crypto';
 import type { AppConfig } from '../config.js';
 import { kvGet, kvSet, type DB } from '../db/index.js';
 import type { ServerRow, DraftState } from '../db/models.js';
@@ -12,7 +12,7 @@ import { DockerService, containerStatusLabel, conflictingHostPorts, type Contain
 import { DnsService } from './dnsService.js';
 import { serverDnsEnabled } from './dnsSettings.js';
 import { RconService } from './rconService.js';
-import { DEFAULT_AUTOSAVE_SLOTS, serverFiles, sanitizeName, type ModEntry } from './serverFiles.js';
+import { deepMerge, DEFAULT_AUTOSAVE_SLOTS, serverFiles, sanitizeName, type ModEntry } from './serverFiles.js';
 import { SaveHistory } from './saveHistory.js';
 import { getFactorioAccount } from './factorioAccount.js';
 import {
@@ -34,12 +34,42 @@ import type { ModService } from './modService.js';
 import {
   CASCADE,
   getGlobalDefaults,
-  getGlobalAdvancedSettings,
+  inheritedSettings,
+  inheritedValue,
+  refreshInherited,
   resetServerSetting,
   type CascadeDef,
 } from './globalDefaults.js';
 import { AppError, DockerError, DuplicateSubdomainError, NotFoundError, ValidationError } from '../lib/errors.js';
 import { getLogger, logStage } from '../lib/logger.js';
+import { serverConfig } from './templateConfig.js';
+
+type Inherited = ReturnType<typeof inheritedValue>;
+
+/** What a server was started with. */
+interface Applied {
+  at: string;
+  template: string | null;
+  folder: string | null;
+  tag: string;
+  config: string | null;
+  parts: { settings: string; whitelist: string; admins: string; mods: string };
+}
+
+/** What a template gives a server's next start. */
+export interface NextStart {
+  template: string | null;
+  name: string;
+  folder: string | null;
+  tag: string;
+  config: string | null;
+}
+
+export interface RestartReason {
+  /** Which automatic restart switch it belongs to. */
+  kind: 'template' | 'settings' | 'update';
+  text: string;
+}
 
 const draftLog = getLogger('draft');
 const finalizeLog = getLogger('finalize');
@@ -92,6 +122,7 @@ export interface CreateServerInput {
   mods?: ModEntry[];
   /** Initial map-gen-settings for the server's first generated map (optional). */
   mapGen?: Record<string, unknown>;
+  mapSettings?: Record<string, unknown> | null;
 }
 
 export interface UpdateServerInput {
@@ -102,6 +133,8 @@ export interface UpdateServerInput {
   generateNewSave?: boolean;
   factorioTag?: string;
   autoRestart?: boolean;
+  autoRestartTemplates?: boolean;
+  autoRestartUpdates?: boolean;
   dnsEnabled?: boolean;
   gameMode?: string;
   autoBackup?: boolean;
@@ -199,6 +232,13 @@ export class ServerManager {
   private readonly recoveryStarts = new Set<Promise<void>>();
   private backgroundHistoryCapture?: Promise<void>;
 
+  /** Shared modpack folders. Set at startup. */
+  packMods?: { ensure(packId: string): Promise<void> };
+  templates?: {
+    nextStart(serverId: string): NextStart | null;
+    publishNote(templateId: string | null, since: string): string;
+    useNewest(serverId: string): void; nextVersion(serverId: string): string | null; releaseFolder(folder?: string | null): void };
+
   constructor(
     private readonly db: DB,
     private readonly repo: ServersRepo,
@@ -237,6 +277,8 @@ export class ServerManager {
    * buried in the container log.
    */
   private async applyGameModeMods(row: ServerRow, profile?: ImageProfile): Promise<void> {
+    // A mounted modpack owns its list, which other servers may share.
+    if (serverFiles.linkedPack(row.id)) return;
     profile ??= await this.imageProfiles.forServer(row);
     const issue = gameModeIssue(row.game_mode, profile);
     if (issue) throw new ValidationError(issue);
@@ -336,7 +378,7 @@ export class ServerManager {
       backup_keep_manual_overridden: 0,
       map_gen_settings_json:
         input.mapGen && Object.keys(input.mapGen).length > 0 ? JSON.stringify(input.mapGen) : null,
-      map_settings_json: null,
+      map_settings_json: input.mapSettings ? JSON.stringify(input.mapSettings) : null,
       game_mode: cleanGameMode(input.gameMode),
       lifecycle: 'active',
       expires_at: null,
@@ -351,6 +393,7 @@ export class ServerManager {
     // is never claimed without a server, nor a server left without ports.
     const persist = this.db.transaction((): ServerRow => {
       this.repo.insert(baseRow);
+        refreshInherited(this.db, id);
       const { gamePort, rconPort } = this.allocator.allocatePair(id, inUse);
       this.db
         .prepare('UPDATE servers SET game_port = ?, rcon_port = ? WHERE id = ?')
@@ -362,7 +405,7 @@ export class ServerManager {
     // Phase 2: filesystem (idempotent, safe to leave behind if later steps fail).
     try {
       serverFiles.ensureDirs(id);
-      serverFiles.writeServerSettings(row, getGlobalAdvancedSettings(this.db), getFactorioAccount(this.db));
+      serverFiles.writeServerSettings(row, inheritedSettings(this.db, row), getFactorioAccount(this.db));
       if (input.mods && input.mods.length > 0) {
         serverFiles.writeModList(id, input.mods);
       }
@@ -462,10 +505,11 @@ export class ServerManager {
       draft_state_json: JSON.stringify(state),
     };
     this.repo.insert(row);
+        refreshInherited(this.db, id);
     // Filesystem is best-effort/idempotent; a draft with no dir is still resumable.
     try {
       serverFiles.ensureDirs(id);
-      serverFiles.writeServerSettings(row, getGlobalAdvancedSettings(this.db), getFactorioAccount(this.db));
+      serverFiles.writeServerSettings(row, inheritedSettings(this.db, row), getFactorioAccount(this.db));
       if (input.mods && input.mods.length > 0) serverFiles.writeModList(id, input.mods);
     } catch (err) {
       draftLog.warn(`file init failed for ${id}`, { error: err });
@@ -513,10 +557,14 @@ export class ServerManager {
     const cols: Record<string, string | number> = {};
     if (patch.name !== undefined) cols.name = patch.name.trim();
     if (patch.description !== undefined) cols.description = patch.description.trim();
-    if (patch.maxPlayers !== undefined) cols.max_players = patch.maxPlayers;
+    if (patch.maxPlayers !== undefined) {
+      cols.max_players = patch.maxPlayers;
+      cols.max_players_overridden = patch.maxPlayers > 0 ? 1 : 0;
+    }
     if (patch.factorioTag !== undefined) cols.factorio_tag = this.cleanTag(patch.factorioTag);
     if (patch.gameMode !== undefined) cols.game_mode = cleanGameMode(patch.gameMode);
     if (Object.keys(cols).length > 0) this.repo.update(id, cols as never);
+    refreshInherited(this.db, id);
     if (patch.mapGen !== undefined) this.repo.setMapGenSettingsJson(id, JSON.stringify(patch.mapGen));
     if (patch.mapSettings !== undefined)
       this.repo.setMapSettingsJson(id, patch.mapSettings ? JSON.stringify(patch.mapSettings) : null);
@@ -642,7 +690,7 @@ export class ServerManager {
 
     try {
       serverFiles.ensureDirs(id);
-      serverFiles.writeServerSettings(row, getGlobalAdvancedSettings(this.db), getFactorioAccount(this.db));
+      serverFiles.writeServerSettings(row, inheritedSettings(this.db, row), getFactorioAccount(this.db));
     } catch (err) {
       // Non-fatal: settings are rewritten on start too.
       finalizeLog.warn(`settings write failed for ${id}`, { error: err });
@@ -679,7 +727,7 @@ export class ServerManager {
       /* default generate */
     }
     serverFiles.ensureDirs(id);
-    serverFiles.writeServerSettings(row, getGlobalAdvancedSettings(this.db), getFactorioAccount(this.db));
+    serverFiles.writeServerSettings(row, inheritedSettings(this.db, row), getFactorioAccount(this.db));
     // Apply the game mode's bundled-mod enablement to the mod list (as start() does).
     // An impossible mode is reported here rather than thrown: the caller is streaming
     // this to the wizard, where it belongs in the result list like any other failure.
@@ -688,7 +736,7 @@ export class ServerManager {
     } catch (err) {
       return { ok: false, errors: [(err as Error).message] };
     }
-    serverFiles.writeMapGenSettings(row);
+    serverFiles.writeMapGenSettings(row, await this.fullMapSettings(row));
 
     const saveName = sanitizeName(row.save_name || 'default');
     const savePath = `/factorio/saves/${saveName}.zip`;
@@ -712,7 +760,7 @@ export class ServerManager {
         genArgs.push('--map-gen-settings', '/factorio/config/map-gen-settings.json');
       if (row.map_settings_json)
         genArgs.push('--map-settings', '/factorio/config/map-settings.json');
-      const gen = await this.docker.runProbe(row, serverFiles.hostDir(id), genArgs, { onLine });
+      const gen = await this.docker.runProbe(row, serverFiles.hostDir(id), genArgs, { onLine, purpose: { what: 'Testing a server: making its map', why: row.name, loses: 'This test will have to be run again.' } });
       if (gen.exitCode !== 0 || !serverFiles.saveExists(id, saveName)) {
         const errs = extractProbeErrors(gen.logs);
         return {
@@ -728,7 +776,9 @@ export class ServerManager {
     emit.status?.('Booting server to test…');
     const bootArgs = ['--start-server', savePath, '--server-settings', probeSettings, '--mod-directory', '/factorio/mods'];
     const readyPatterns = [...hostingPatterns, /Starting RCON/i];
-    const boot = await this.docker.runProbe(row, serverFiles.hostDir(id), bootArgs, { readyPatterns, onLine });
+    const boot = await this.docker.runProbe(row, serverFiles.hostDir(id), bootArgs, {
+      readyPatterns, onLine, purpose: { what: 'Testing a server: starting it', why: row.name, loses: 'This test will have to be run again.' },
+    });
     if (!boot.matched) {
       if (boot.timedOut)
         return { ok: false, errors: ['Timed out waiting for the server to reach "hosting" — see the log above.'] };
@@ -865,18 +915,20 @@ export class ServerManager {
     if (input.name !== undefined && input.name.trim() !== current.name) set('name', input.name.trim(), true);
     if (input.description !== undefined && input.description.trim() !== current.description)
       set('description', input.description.trim(), true);
-    if (input.maxPlayers !== undefined && input.maxPlayers !== current.max_players)
-      set('max_players', input.maxPlayers, true);
     if (input.generateNewSave !== undefined) {
       const gen = input.generateNewSave ? 1 : 0;
       if (gen !== current.generate_new_save) set('generate_new_save', gen, true);
     }
     if (input.factorioTag !== undefined) {
       const tag = this.cleanTag(input.factorioTag);
+      if (tag !== (current.factorio_tag ?? '') && current.modpack_mounted === 1)
+        throw new ValidationError('This server’s Server Template decides its Factorio version. Change it there.');
       if (tag !== (current.factorio_tag ?? '')) set('factorio_tag', tag, true);
     }
     if (input.gameMode !== undefined) {
       const gm = cleanGameMode(input.gameMode);
+      if (gm !== current.game_mode && current.modpack_mounted === 1)
+        throw new ValidationError('This server’s Server Template decides its game mode. Change it there.');
       if (gm !== current.game_mode) set('game_mode', gm, true); // changes mods → restart-relevant
     }
     // DNS participation is a Cloudflare-only concern: the container is unaffected,
@@ -893,7 +945,10 @@ export class ServerManager {
     // it overridden, so it stops tracking the global default until reset. Never
     // restart-worthy (auto_restart toggling and backup config apply without a restart).
     const cascadeInput: Record<CascadeDef['key'], number | boolean | undefined> = {
+      maxPlayers: input.maxPlayers,
       autoRestart: input.autoRestart,
+      autoRestartTemplates: input.autoRestartTemplates,
+      autoRestartUpdates: input.autoRestartUpdates,
       autoBackup: input.autoBackup,
       backupIntervalMinutes: input.backupIntervalMinutes,
       backupKeep: input.backupKeep,
@@ -903,7 +958,8 @@ export class ServerManager {
       const v = cascadeInput[def.key];
       if (v === undefined) continue;
       const num = def.type === 'bool' ? (v ? 1 : 0) : Math.max(def.min ?? 0, Math.floor(Number(v)));
-      set(def.col, num, false);
+      // Max players is in the game's own settings file, which is read when it starts.
+      set(def.col, num, def.key === 'maxPlayers' && num !== current.max_players);
       set(def.ovr, 1, false); // an explicit edit overrides the global
     }
 
@@ -941,59 +997,80 @@ export class ServerManager {
   resetSetting(id: string, key: string): ServerRow {
     this.get(id); // 404 if unknown
     resetServerSetting(this.db, id, key);
+    if (key === 'maxPlayers') this.onRestartNeeded(id);
     return this.get(id);
   }
 
+  /** Something a running server only reads when it starts may have changed. Set at startup. */
+  onRestartNeeded: (id: string) => void = () => {};
+
+  async maybeAutoRestart(id: string, requiresRestart: boolean): Promise<void> {
+    if (requiresRestart) this.onRestartNeeded(id);
+  }
+
+  runningIds(): Promise<string[]> {
+    return this.docker.runningServerIds();
+  }
+
   /**
-   * If a restart-requiring change was made, the server has auto-restart enabled,
-   * and it's currently running, kick off a restart in the background to apply it.
-   * Returns whether a restart was triggered.
+   * What a server would start with, as hashes, so passwords and player names aren't kept
+   * twice. `config` is the template settings to work it out with.
    */
-  async maybeAutoRestart(id: string, requiresRestart: boolean): Promise<boolean> {
-    if (!requiresRestart) return false;
+  private startParts(row: ServerRow, config: string | null): Applied['parts'] {
+    const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 16);
+    const at = { ...row, template_config_json: config };
+    const limit = CASCADE.find((d) => d.key === 'maxPlayers')!;
+    if (row.max_players_overridden !== 1) at.max_players = inheritedValue(this.db, limit, at).value;
+    const names = (list: 'whitelist' | 'adminlist') => {
+      const global = list === 'whitelist' ? this.getGlobalWhitelist() : this.getGlobalAdminlist();
+      const own = list === 'whitelist' ? this.getServerWhitelist(row.id) : this.getServerAdminlist(row.id);
+      return this.sanitizeNames([...global, ...(serverConfig(at)[list] ?? []), ...own]).sort();
+    };
+    return {
+      settings: hash(serverFiles.effectiveSettings(at, inheritedSettings(this.db, at))),
+      whitelist: hash(names('whitelist')),
+      admins: hash(names('adminlist')),
+      mods: row.modpack_mounted === 1 ? 'template' : hash(this.ownMods(row)),
+    };
+  }
+
+  /** The game adds its own entries to the list, so only what someone chose counts. */
+  private ownMods(row: ServerRow): unknown {
+    const versions = new Map(this.mods.installedMods(row.id).map((m) => [m.name, m.version]));
+    const on = serverFiles.readModList(row.id).filter((m) => m.enabled && !KNOWN_BUNDLED_MODS.has(m.name));
+    return [row.game_mode, on.map((m) => `${m.name}@${versions.get(m.name) ?? ''}`).sort()];
+  }
+
+  /** What this start uses, kept until the start has worked. */
+  private readonly starting = new Map<string, Applied>();
+
+  /** What a running server has and what its next start would have, where they differ. */
+  restartReasons(id: string): RestartReason[] {
     const row = this.get(id);
-    if (row.auto_restart !== 1) return false;
-    // Don't let a Docker hiccup fail the settings save — just skip the restart.
-    let running = false;
-    try {
-      running = (await this.docker.status(id)).running;
-    } catch (err) {
-      managerLog.warn(`auto-restart status check failed for ${id}`, { error: err });
-      return false;
+    if (!row.applied_json) return [];
+    const was = JSON.parse(row.applied_json) as Applied;
+    const next = this.templates?.nextStart(id) ?? { template: null, name: '', folder: null, tag: row.factorio_tag ?? '', config: null };
+    const reasons: RestartReason[] = [];
+    if (was.template !== next.template || was.folder !== next.folder || was.config !== next.config) {
+      const note = this.templates?.publishNote(next.template, was.at) ?? '';
+      const text = was.template === next.template ? `New version of ${next.name ?? 'its template'}` : 'Server Template changed';
+      reasons.push({ kind: 'template', text: was.template === next.template && note ? `${text}: ${note}` : text });
+    } else if (was.tag !== next.tag) {
+      reasons.push(next.template ? { kind: 'update', text: `Factorio ${was.tag} → ${next.tag}` } : { kind: 'settings', text: 'Factorio version changed' });
     }
-    if (!running) return false;
-    managerLog.info(`auto-restarting ${id} to apply config change`);
-    // Fire-and-forget: don't make the settings request wait for the restart. The
-    // UI reflects it via status polling.
-    void this.restart(id).catch((err) =>
-      managerLog.error(`auto-restart of ${id} failed`, { error: err }),
-    );
-    return true;
+    const now = this.startParts(row, was.config);
+    if (now.settings !== was.parts.settings) reasons.push({ kind: 'settings', text: 'Settings changed' });
+    if (now.whitelist !== was.parts.whitelist) reasons.push({ kind: 'settings', text: 'Whitelist changed' });
+    if (now.admins !== was.parts.admins) reasons.push({ kind: 'settings', text: 'Admins changed' });
+    if (was.template === next.template && now.mods !== was.parts.mods) reasons.push({ kind: 'settings', text: 'Mods changed' });
+    return reasons;
   }
 
-  /** How many servers currently have a running container. */
-  async runningCount(): Promise<number> {
-    return (await this.docker.runningServerIds()).length;
-  }
-
-  /**
-   * Restart every currently-running server. Used when an admin explicitly opts in
-   * (after a global-settings save) to applying the change immediately, rather than
-   * waiting for each server's own next (re)start to pick it up.
-   */
-  async restartRunning(): Promise<{ restarted: string[]; failed: { id: string; error: string }[] }> {
-    const ids = await this.docker.runningServerIds();
-    const restarted: string[] = [];
-    const failed: { id: string; error: string }[] = [];
-    for (const id of ids) {
-      try {
-        await this.restart(id);
-        restarted.push(id);
-      } catch (err) {
-        failed.push({ id, error: (err as Error).message });
-      }
-    }
-    return { restarted, failed };
+  /** Identifies the next start, to tell one change from another. */
+  nextStartKey(id: string): string {
+    const row = this.get(id);
+    const next = this.templates?.nextStart(id) ?? { tag: row.factorio_tag, config: null };
+    return createHash('sha256').update(JSON.stringify([next, this.startParts(row, next.config)])).digest('hex').slice(0, 16);
   }
 
   /**
@@ -1005,13 +1082,18 @@ export class ServerManager {
     settings: Record<string, unknown>;
     overridden: string[];
     globalDefaults: Record<string, unknown>;
+    /** Which of those come from the server's template. */
+    fromTemplate: string[];
+    inherited: Record<CascadeDef['key'], Inherited>;
   } {
     const row = this.get(id);
-    const globalDefaults = getGlobalAdvancedSettings(this.db);
+    const globalDefaults = inheritedSettings(this.db, row);
     return {
       settings: serverFiles.getAdvancedSettings(row, globalDefaults),
       overridden: Object.keys(serverFiles.getServerOverrides(row)),
       globalDefaults,
+      fromTemplate: Object.keys(serverConfig(row).settings ?? {}),
+      inherited: Object.fromEntries(CASCADE.map((def) => [def.key, inheritedValue(this.db, def, row)])) as Record<CascadeDef['key'], Inherited>,
     };
   }
 
@@ -1030,6 +1112,30 @@ export class ServerManager {
   }
 
   // ---- Map generation (new-save settings) ----
+
+  private readonly exampleMapSettings = new Map<string, Record<string, unknown>>();
+
+  /**
+   * Factorio refuses a map-settings file with anything missing, and what it needs depends
+   * on the version. A preset's few changes are laid over the server image's own example.
+   */
+  private async fullMapSettings(row: ServerRow): Promise<Record<string, unknown> | null> {
+    const stored = serverFiles.storedMapSettings(row);
+    if (!stored || 'path_finder' in stored) return stored;
+    const image = this.docker.imageFor(row);
+    const key = (await this.docker.imageIdentity(image, { pullIfMissing: true }))?.id ?? image;
+    let example = this.exampleMapSettings.get(key);
+    if (!example) {
+      const raw = await this.docker.runImageShell(image, 'cat /opt/factorio/data/map-settings.example.json');
+      try {
+        example = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)) as Record<string, unknown>;
+      } catch {
+        throw new DockerError("could not read this Factorio version's default map settings");
+      }
+      this.exampleMapSettings.set(key, example);
+    }
+    return deepMerge(example, stored);
+  }
 
   /** Effective map-gen-settings for a server (defaults filled) + any imported map-settings. */
   getMapGen(id: string): { mapGen: Record<string, unknown>; mapSettings: Record<string, unknown> | null } {
@@ -1120,9 +1226,15 @@ export class ServerManager {
     return clean;
   }
 
-  /** Effective whitelist for a server = global ∪ per-server (deduped). */
+  /** Names a server gets from the global list and its template. */
+  inheritedNames(id: string, list: 'whitelist' | 'adminlist'): string[] {
+    const global = list === 'whitelist' ? this.getGlobalWhitelist() : this.getGlobalAdminlist();
+    return this.sanitizeNames([...global, ...(serverConfig(this.get(id))[list] ?? [])]);
+  }
+
+  /** Effective whitelist for a server = global ∪ template ∪ per-server (deduped). */
   effectiveWhitelist(id: string): string[] {
-    return this.sanitizeNames([...this.getGlobalWhitelist(), ...this.getServerWhitelist(id)]);
+    return this.sanitizeNames([...this.inheritedNames(id, 'whitelist'), ...this.getServerWhitelist(id)]);
   }
 
   // ---- Admin list (same shape as the whitelist) ----
@@ -1164,9 +1276,9 @@ export class ServerManager {
     return clean;
   }
 
-  /** Effective admin list for a server = global ∪ per-server (deduped). */
+  /** Effective admin list for a server = global ∪ template ∪ per-server (deduped). */
   effectiveAdminlist(id: string): string[] {
-    return this.sanitizeNames([...this.getGlobalAdminlist(), ...this.getServerAdminlist(id)]);
+    return this.sanitizeNames([...this.inheritedNames(id, 'adminlist'), ...this.getServerAdminlist(id)]);
   }
 
   private historyKeep(id: string): number {
@@ -1634,7 +1746,28 @@ export class ServerManager {
     }
   }
 
+  /** Keep a copy of the world before a template moves this server to another Factorio version. */
+  private async backupBeforeGameUpdate(id: string): Promise<void> {
+    const next = this.templates?.nextVersion(id);
+    if (!next) return;
+    const ran = (await this.docker.status(id)).factorioVersion;
+    if (!ran || ran === next || !serverFiles.latestSaveName(id)) return;
+    try {
+      await this.withCurrentWorld(id, (file, source) => ({ name: serverFiles.backupSave(id, source, 'manual', file), source }));
+    } catch (err) {
+      throw new AppError(
+        `The world couldn't be backed up before moving from Factorio ${ran} to ${next}, so the server wasn't started: ${(err as Error).message}`,
+        409, 'BACKUP_FAILED',
+      );
+    }
+  }
+
   private async startServer(id: string, restore?: RestoreTarget, preRestoreSaveName?: string): Promise<void> {
+    // An image update or restore keeps the version the server already runs.
+    if (!restore) {
+      await this.backupBeforeGameUpdate(id);
+      this.templates?.useNewest(id);
+    }
     const row = this.get(id);
     return logStage(managerLog, row.id, 'server start', () => this.bootServer(row, restore, preRestoreSaveName));
   }
@@ -1707,7 +1840,7 @@ export class ServerManager {
     const id = row.id;
     // Recreate the container each start so it always reflects current config
     // (env vars, ports). Data lives in the bind mount, so this is cheap.
-    serverFiles.writeServerSettings(row, getGlobalAdvancedSettings(this.db), getFactorioAccount(this.db));
+    serverFiles.writeServerSettings(row, inheritedSettings(this.db, row), getFactorioAccount(this.db));
     // Enforce the game mode's bundled-mod enablement in the mod list, preserving any
     // other mods. Modded leaves the mod list to the applied modpack.
     await this.applyGameModeMods(row, profile);
@@ -1715,7 +1848,14 @@ export class ServerManager {
     // downloads run, so a failure part-way leaves mods enabled with no zips —
     // recoverable only by re-saving the list by hand. Healing here makes the
     // download happen when it is actually needed.
-    const failed = await this.mods.downloadMissing(row);
+    const pack = serverFiles.linkedPack(id);
+    if (pack) {
+      // A server still on an older version already has its files.
+      const current = serverFiles.packFolder(pack) === (serverFiles.serverFolder(id) ?? pack);
+      if (current) await this.packMods?.ensure(pack);
+      serverFiles.writeFallbackList(id);
+    }
+    const failed = pack ? [] : await this.mods.downloadMissing(row);
     if (failed.length > 0) {
       throw new ValidationError(
         `Could not download ${failed.length} mod(s) this server needs:\n` +
@@ -1731,13 +1871,22 @@ export class ServerManager {
     // Custom map-gen settings (if any) written to config/ so the image's `--create`
     // (GENERATE_NEW_SAVE=true, or first start with no saves) honours them; also heals
     // any stale incomplete map-settings.json left by an earlier build.
-    serverFiles.writeMapGenSettings(row);
+    serverFiles.writeMapGenSettings(row, await this.fullMapSettings(row));
     // The image reads its RCON password from config/rconpw (ignoring the env var),
     // so write our stored password there so the manager can authenticate.
     serverFiles.writeRconPassword(id, row.rcon_password);
     // Effective whitelist / admin list = global ∪ per-server. Written each start.
     serverFiles.writeWhitelist(id, this.effectiveWhitelist(id));
     serverFiles.writeAdminlist(id, this.effectiveAdminlist(id));
+    const follows = row.modpack_mounted === 1;
+    this.starting.set(id, {
+      at: new Date().toISOString(),
+      template: follows ? (row.applied_modpack_id ?? null) : null,
+      folder: follows ? (row.mods_folder ?? row.applied_modpack_id ?? null) : null,
+      tag: row.factorio_tag ?? '',
+      config: follows ? (row.template_config_json ?? null) : null,
+      parts: this.startParts(row, follows ? (row.template_config_json ?? null) : null),
+    });
   }
 
   private finishStart(id: string, containerId: string, restore: RestoreTarget | undefined, running: boolean): void {
@@ -1759,6 +1908,12 @@ export class ServerManager {
       this.db.prepare('DELETE FROM kv WHERE key IN (?, ?)').run('replaced-active:' + id, 'pending-stopped-image:' + id);
       this.repo.setStatus(id, running ? 'running' : 'stopped', containerId);
       this.repo.setDesiredState(id, 'running');
+      const applied = this.starting.get(id);
+      if (applied) {
+        this.repo.update(id, { applied_json: JSON.stringify(applied) } as never);
+        this.db.prepare('DELETE FROM server_restarts WHERE server_id = ?').run(id);
+      }
+      this.starting.delete(id);
     })();
     if (previous) {
       const prior = JSON.parse(previous) as SaveReference;
@@ -1911,7 +2066,7 @@ export class ServerManager {
     // our custom map-gen file (if the server has one) and pass it explicitly. We don't
     // pass --map-settings: omitting it uses Factorio's built-in, version-correct
     // defaults (a hand-written file risks the strict-schema crash).
-    serverFiles.writeMapGenSettings(row);
+    serverFiles.writeMapGenSettings(row, await this.fullMapSettings(row));
     const args = ['--create', `/factorio/saves/${name}.zip`];
     if (row.map_gen_settings_json) {
       args.push('--map-gen-settings', '/factorio/config/map-gen-settings.json');
@@ -1919,7 +2074,9 @@ export class ServerManager {
     if (row.map_settings_json) {
       args.push('--map-settings', '/factorio/config/map-settings.json');
     }
-    const { exitCode, logs } = await this.docker.runOneShot(row, serverFiles.hostDir(id), args);
+    const { exitCode, logs } = await this.docker.runOneShot(row, serverFiles.hostDir(id), args, 120_000, {
+      what: 'Creating a new save', why: row.name, loses: 'The unfinished save will be lost.',
+    });
     if (exitCode !== 0 || !serverFiles.saveExists(id, name)) {
       throw new DockerError(`save generation failed (exit ${exitCode}): ${logs.slice(-500)}`);
     }
@@ -1975,7 +2132,7 @@ export class ServerManager {
     }
     if (planet) args.push('--map-preview-planet', planet);
     if (opts.seed !== undefined && Number.isFinite(opts.seed)) args.push('--map-gen-seed', String(Math.floor(opts.seed)));
-    const { exitCode, logs } = await this.docker.runOneShot(row, serverFiles.hostDir(id), args, 90_000);
+    const { exitCode, logs } = await this.docker.runOneShot(row, serverFiles.hostDir(id), args, 90_000, { what: 'Drawing a map preview', why: row.name });
     if (exitCode !== 0) {
       throw new DockerError(`map preview failed (exit ${exitCode}): ${logs.slice(-500)}`);
     }
@@ -2003,6 +2160,7 @@ export class ServerManager {
       serverFiles.hostDir(id),
       ['--start-server-load-scenario', 'ftm-decode', '--server-settings', '/factorio/.import/server-settings.json'],
       60_000,
+      { what: 'Reading a map string', why: row.name },
     );
     const json = extractMarker(logs);
     if (!json) {
@@ -2042,6 +2200,7 @@ export class ServerManager {
         '/factorio/mods',
       ],
       90_000,
+      { what: 'Reading map settings', why: row.name },
     );
     const json = extractMarker(logs);
     if (!json) throw new DockerError(`map-gen baseline failed: ${logs.slice(-400)}`);
@@ -2072,6 +2231,7 @@ export class ServerManager {
         mgsPath,
       ],
       60_000,
+      { what: 'Making a map string', why: row.name },
     );
     const str = extractMarker(logs);
     if (!str || !str.startsWith('>>>')) throw new DockerError(`exchange encode failed: ${logs.slice(-400)}`);
@@ -2573,7 +2733,7 @@ export class ServerManager {
       managerLog.warn('SRV delete during delete failed', { error: err });
     }
     this.hardDelete(id);
-    void row;
+    this.templates?.releaseFolder(row.mods_folder);
   }
 
   /** DB + filesystem teardown. Ports/dns rows cascade from the servers delete. */

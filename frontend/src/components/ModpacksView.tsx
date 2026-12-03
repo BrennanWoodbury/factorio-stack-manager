@@ -1,12 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import AddIcon from '@mui/icons-material/Add';
 import { api } from '../api';
 import type { Modpack } from '../types';
 import { run, toastError, toastSuccess } from '../ui';
+import { CloneDialog } from './CloneDialog';
+import { ConfirmDialog } from './ConfirmDialog';
+import { DeleteTemplateDialog } from './DeleteTemplateDialog';
 
 /** The shared modpack registry: list, create, import. */
-export function ModpacksView({ onOpen }: { onOpen: (id: string) => void }) {
+export function ModpacksView({
+  onOpen,
+  onNew,
+}: {
+  onOpen: (id: string) => void;
+  onNew: () => void;
+}) {
   const [packs, setPacks] = useState<Modpack[]>([]);
-  const [newName, setNewName] = useState('');
+  const [cloning, setCloning] = useState<Modpack | null>(null);
+  const [discarding, setDiscarding] = useState<Modpack | null>(null);
+  const [removing, setRemoving] = useState<Modpack | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
@@ -21,19 +33,6 @@ export function ModpacksView({ onOpen }: { onOpen: (id: string) => void }) {
   useEffect(() => {
     void load();
   }, [load]);
-
-  const create = async () => {
-    const name = newName.trim();
-    if (!name) return;
-    try {
-      const r = await api.createModpack(name);
-      setNewName('');
-      await load();
-      onOpen(r.pack.id);
-    } catch (err) {
-      toastError((err as Error).message);
-    }
-  };
 
   const importFile = async (file: File) => {
     try {
@@ -52,10 +51,9 @@ export function ModpacksView({ onOpen }: { onOpen: (id: string) => void }) {
       <div className="panel">
         <div className="spread">
           <div>
-            <h2 style={{ margin: 0 }}>Modpacks</h2>
+            <h2 style={{ margin: 0 }}>Server Templates</h2>
             <div className="small muted" style={{ marginTop: 4 }}>
-              Reusable mod collections you can apply to any server. Manifests only — servers download
-              the mods themselves.
+              Each template holds mods, World Gen Presets and settings. Servers change only when you publish.
             </div>
           </div>
           <input
@@ -69,51 +67,96 @@ export function ModpacksView({ onOpen }: { onOpen: (id: string) => void }) {
               if (f) void importFile(f);
             }}
           />
-          <button onClick={() => fileRef.current?.click()}>Import…</button>
-        </div>
-        <div className="row" style={{ marginTop: 14 }}>
-          <input
-            className="grow"
-            placeholder="New modpack name…"
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && void create()}
-          />
-          <button className="primary" onClick={() => void create()}>
-            Create
-          </button>
+          <div className="row">
+            <button className="ghost" onClick={() => fileRef.current?.click()}>
+              Import
+            </button>
+            <button className="primary" onClick={onNew}>
+              <AddIcon fontSize="inherit" /> New template
+            </button>
+          </div>
         </div>
       </div>
 
-      {packs.length === 0 && <div className="panel muted">No modpacks yet.</div>}
+      {packs.length === 0 && <div className="panel muted">No templates yet.</div>}
 
       {packs.map((p) => (
-        <div key={p.id} className="server-card" onClick={() => onOpen(p.id)}>
+        <div key={p.id} className="template-group">
+        <div className="server-card" onClick={() => onOpen(p.id)}>
           <div>
-            <div style={{ fontWeight: 600, fontSize: 15 }}>{p.name}</div>
+            <div style={{ fontWeight: 600, fontSize: 15 }}>{p.name} <span className={`small ${p.published ? 'muted' : 'mod-waiting'}`}>{p.builtin ? 'Built-in' : p.published ? 'Live' : 'Not published'}{p.runsVersion ? ` · Factorio ${p.runsVersion}` : ''}</span>{p.held && <span className="small mod-waiting"> {p.runsVersion ? `Factorio ${p.held.version} on hold` : 'Mods need attention'}</span>}</div>
             <div className="small muted">
               {p.modCount} mod{p.modCount === 1 ? '' : 's'}
+              {' · '}
+              {p.templateCount} preset{p.templateCount === 1 ? '' : 's'}
               {p.description ? ` · ${p.description}` : ''}
             </div>
           </div>
-          <div className="row" style={{ alignItems: 'center' }}>
+          <div className="row template-buttons">
+            <button className="small" onClick={(e) => { e.stopPropagation(); onOpen(p.id); }}>
+              {p.published ? 'View' : 'Edit'}
+            </button>
+            <button className="ghost small" onClick={(e) => { e.stopPropagation(); setCloning(p); }}>
+              Clone
+            </button>
             <a href={api.exportModpackUrl(p.id)} onClick={(e) => e.stopPropagation()}>
               <button className="ghost small">Export</button>
             </a>
             <button
+              hidden={p.builtin}
               className="danger ghost small"
-              onClick={async (e) => {
+              onClick={(e) => {
                 e.stopPropagation();
-                if (!confirm(`Delete modpack "${p.name}"?`)) return;
-                await run(() => api.deleteModpack(p.id), 'Modpack deleted');
-                await load();
+                setRemoving(p);
               }}
             >
               Delete
             </button>
           </div>
         </div>
+        {p.draftId && (
+          <div className="server-card template-draft" onClick={() => onOpen(p.draftId!)}>
+            <div>
+              <strong>Draft</strong>
+              <div className="small muted info-note">Not live yet</div>
+            </div>
+            <div className="row template-buttons">
+              <button className="small" onClick={(e) => { e.stopPropagation(); onOpen(p.draftId!); }}>
+                Resume
+              </button>
+              <button className="danger ghost small" onClick={(e) => { e.stopPropagation(); setDiscarding(p); }}>
+                Discard
+              </button>
+            </div>
+          </div>
+        )}
+        </div>
       ))}
+
+      {cloning && <CloneDialog id={cloning.id} name={cloning.name} onCancel={() => setCloning(null)} onCloned={onOpen} />}
+      {discarding && (
+        <ConfirmDialog
+          title={`Discard the draft of "${discarding.name}"?`}
+          body="Its downloads stop and all of its changes are deleted. The live version stays as it is."
+          confirmLabel="Discard draft"
+          onCancel={() => setDiscarding(null)}
+          onConfirm={() => {
+            const { id } = discarding;
+            setDiscarding(null);
+            void run(() => api.discardTemplateDraft(id), 'Draft discarded').then(load);
+          }}
+        />
+      )}
+      {removing && (
+        <DeleteTemplateDialog
+          template={removing}
+          onCancel={() => setRemoving(null)}
+          onDeleted={() => {
+            setRemoving(null);
+            void load();
+          }}
+        />
+      )}
     </>
   );
 }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { run, toastError } from '../ui';
+import { NameRows } from './NameRows';
 
 /**
  * Reusable Factorio user-list editor: one text input per username, a button to add
@@ -10,6 +11,7 @@ export function WhitelistPanel({
   title,
   description,
   load,
+  loadInherited,
   save,
   addLabel = 'Add user to whitelist',
   saveLabel = 'Save whitelist',
@@ -18,6 +20,8 @@ export function WhitelistPanel({
   title: string;
   description?: string;
   load: () => Promise<string[]>;
+  /** Names from the global list and the server's template. */
+  loadInherited?: () => Promise<string[]>;
   save: (names: string[]) => Promise<string[]>;
   addLabel?: string;
   saveLabel?: string;
@@ -26,12 +30,14 @@ export function WhitelistPanel({
 }) {
   // Keep at least one (empty) row so there's always something to type into.
   const [rows, setRows] = useState<string[]>(['']);
+  const [inherited, setInherited] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
 
   const hydrate = useCallback(async () => {
     try {
       const names = await load();
       setRows(names.length > 0 ? names : ['']);
+      if (loadInherited) setInherited(await loadInherited());
     } catch (err) {
       toastError((err as Error).message);
     }
@@ -42,15 +48,6 @@ export function WhitelistPanel({
   useEffect(() => {
     void hydrate();
   }, [hydrate]);
-
-  const setAt = (i: number, v: string) =>
-    setRows((r) => r.map((x, j) => (j === i ? v : x)));
-  const removeAt = (i: number) =>
-    setRows((r) => {
-      const next = r.filter((_, j) => j !== i);
-      return next.length > 0 ? next : [''];
-    });
-  const add = () => setRows((r) => [...r, '']);
 
   const onSave = async () => {
     setSaving(true);
@@ -78,40 +75,19 @@ export function WhitelistPanel({
         </div>
       )}
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {rows.map((name, i) => (
-          <div key={i} className="row" style={{ alignItems: 'center' }}>
-            <input
-              className="grow mono"
-              placeholder="Factorio username"
-              value={name}
-              onChange={(e) => setAt(i, e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') add();
-              }}
-            />
-            <button
-              className="danger ghost"
-              title="Remove"
-              onClick={() => removeAt(i)}
-              style={{ flex: '0 0 auto' }}
-            >
-              ✕
-            </button>
-          </div>
-        ))}
-      </div>
-
-      <div className="row" style={{ marginTop: 10, alignItems: 'center' }}>
-        <button onClick={add}>{addLabel}</button>
-        <span className="small muted">
-          {hint
-            ? hint(count)
-            : count === 0
-              ? 'Empty = whitelist off (everyone may join).'
-              : `${count} player${count === 1 ? '' : 's'} whitelisted.`}
-        </span>
-      </div>
+      <NameRows
+        rows={rows}
+        onChange={setRows}
+        addLabel={addLabel}
+        note={hint
+          ? hint(count)
+          : count > 0
+            ? `${count} player${count === 1 ? '' : 's'} whitelisted.`
+            : inherited.length > 0
+              ? 'Only the inherited players may join.'
+              : 'Empty = whitelist off (everyone may join).'}
+      />
+      {inherited.length > 0 && <div className="small muted info-note">Inherited: {inherited.join(', ')}</div>}
     </div>
   );
 }

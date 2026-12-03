@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError } from '../api';
 import type { DnsReconcileResult, DnsSettings } from '../types';
 import { run, toastError, toastSuccess } from '../ui';
+import { askConfirm } from './ConfirmHost';
 
 /**
  * Cloudflare / DNS settings, edited entirely here (nothing in env). Configuring
@@ -96,7 +97,8 @@ export function DnsSettingsPanel() {
   };
 
   const clearToken = async () => {
-    if (!confirm('Remove the Cloudflare API token? This disables DNS automation.')) return;
+    const yes = await askConfirm({ title: 'Remove the Cloudflare API token?', body: 'This disables DNS automation.', confirmLabel: 'Remove token' });
+    if (!yes) return;
     await run(
       () => api.setDns({ cloudflareToken: '', expectedRevision: dns.revision }),
       'Token cleared',

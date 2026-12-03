@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { DefaultsView } from './DefaultsView';
 import { GlobalAdvancedSettings } from './GlobalAdvancedSettings';
@@ -8,17 +8,7 @@ import { ManagerLogsPanel } from './ManagerLogsPanel';
 import { FactorioAccountPanel } from './FactorioAccountPanel';
 import { DnsSettingsPanel } from './DnsSettingsPanel';
 import { WhitelistPanel } from './WhitelistPanel';
-import { MapGenTemplatesView } from './MapGenTemplatesView';
-import { ModpacksView } from './ModpacksView';
-import { ModpackDetail } from './ModpackDetail';
 import { Collapsible } from './Collapsible';
-
-function ModpacksSection() {
-  const { id } = useParams();
-  const navigate = useNavigate();
-  if (id) return <ModpackDetail id={id} onBack={() => navigate('/settings#settings/modpacks')} />;
-  return <ModpacksView onOpen={(id) => navigate(`/modpacks/${id}`)} />;
-}
 
 function ServerDefaults() {
   const { hash } = useLocation();
@@ -32,7 +22,7 @@ function ServerDefaults() {
   );
 }
 
-type Group = 'shared' | 'presets' | 'manager';
+type Group = 'shared' | 'manager';
 
 interface Subsection {
   key: string;
@@ -43,7 +33,6 @@ interface Subsection {
 
 const GROUPS: { id: Group; label: string; hint: string }[] = [
   { id: 'shared', label: 'Shared across instances', hint: 'Applied to every Factorio server.' },
-  { id: 'presets', label: 'Server presets', hint: 'Reusable choices for setting up servers.' },
   { id: 'manager', label: 'Manager config', hint: 'The manager itself.' },
 ];
 
@@ -83,13 +72,6 @@ const SECTIONS: Subsection[] = [
       />
     ),
   },
-  { key: 'modpacks', label: 'Modpacks', group: 'presets', render: () => <ModpacksSection /> },
-  {
-    key: 'world-generation-templates',
-    label: 'World generation templates',
-    group: 'presets',
-    render: () => <MapGenTemplatesView />,
-  },
   { key: 'account', label: 'Factorio.com account', group: 'manager', render: () => <FactorioAccountPanel /> },
   { key: 'api-keys', label: 'API keys', group: 'manager', render: () => <ApiKeysPanel /> },
   { key: 'manager-logs', label: 'Manager logs', group: 'manager', render: () => <ManagerLogsPanel /> },
@@ -97,10 +79,11 @@ const SECTIONS: Subsection[] = [
 ];
 
 export function SettingsView() {
-  const { id } = useParams();
   const { hash } = useLocation();
   const navigate = useNavigate();
-  const key = id ? 'modpacks' : hash.replace(/^#settings\//, '');
+  const key = hash.replace(/^#settings\//, '');
+  // Bookmarks from when these lived in Settings.
+  if (key === 'modpacks' || key === 'world-generation-templates') return <Navigate to="/modpacks" replace />;
   const current = SECTIONS.find((s) => s.key === (key === 'advanced' ? 'defaults' : key));
   if (!current) return <Navigate to="/settings#settings/defaults" replace />;
 
@@ -117,7 +100,7 @@ export function SettingsView() {
                 key={s.key}
                 className={`settings-nav-item${s.key === current.key ? ' active' : ''}`}
                 aria-current={s.key === current.key ? 'page' : undefined}
-                onClick={() => navigate(`/settings#settings/${s.key}`, { replace: !id })}
+                onClick={() => navigate(`/settings#settings/${s.key}`, { replace: true })}
               >
                 {s.label}
               </button>

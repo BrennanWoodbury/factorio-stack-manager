@@ -3,7 +3,9 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 const descriptions = {
-  'Auto-restart on settings change': 'If a running server needs a restart to apply a change, the manager restarts it automatically. Players will briefly disconnect.',
+  'Auto-restart on settings change': 'Restart the server by itself when its settings, whitelist, admins or own mods change. Players get a 5-minute countdown.',
+  'Auto-restart for new template versions': 'Restart the server by itself when a new version of its Server Template is published. Players get a 5-minute countdown.',
+  'Auto-restart for game updates': 'Restart the server by itself when its Server Template moves to a new Factorio version. Players get a 5-minute countdown.',
   'Scheduled backups': 'The manager makes scheduled copies of the server’s world. You can restore them from the Save library.',
   'Scheduled backups to keep': 'After each scheduled backup, the manager deletes the oldest scheduled backups over this limit.',
   'List in public server browser': 'Players can find this server in Factorio’s public game list. Public listing uses the account under Manager config.',
@@ -21,7 +23,8 @@ const descriptions = {
   'Starting area': 'Increase the size to push the nearest enemy bases farther from spawn.',
   'Water coverage': 'Increase coverage to cover more of the map with water.',
   'Enemy bases': 'Frequency changes how many bases appear. Size changes how much ground each base covers.',
-  'Enabled': 'Keep this mod in the pack and choose whether it’s enabled when the pack is applied.',
+  'Preview size': 'How much of the map each preview shows, in tiles. Larger previews take substantially longer to generate, especially with many planets.',
+  'Enabled': 'Keep this mod in the template and choose whether it’s enabled when the template is applied.',
 };
 
 export type HelpTopic = keyof typeof descriptions;

@@ -116,7 +116,7 @@ describe('WizardMods', () => {
     expect(apiMocks.applyModpack).not.toHaveBeenCalled();
     expect(screen.queryByText('Download missing mods?')).toBeNull();
     expect(toasts.toastError).toHaveBeenCalledWith(
-      expect.stringMatching(/not applied — 1 mod\(s\) still need downloading/),
+      expect.stringMatching(/not applied. 1 mod\(s\) still need downloading/),
     );
   });
 
