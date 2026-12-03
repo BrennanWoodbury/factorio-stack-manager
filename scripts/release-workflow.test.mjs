@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -64,4 +65,42 @@ test('deployment links follow successful publication of latest and identify the 
   assert.ok(step.includes('inputs.commit_sha || github.sha'));
   assert.ok(step.includes('https://hub.docker.com/r/'));
   assert.ok(step.includes('https://ca.unraid.net/apps/factorio-stack-manager-1hsrhtm1yyirfi'));
+});
+
+test('scratch PRs run branch CI and only a tested scratch push can publish scratch', () => {
+  for (const event of ['push', 'pull_request']) {
+    assert.match(ci, new RegExp(event + ':\\n    branches: \\[main, scratch-pad\\]'));
+  }
+  const [edge, scratch] = ci.slice(ci.indexOf('\n  image:')).split('\n  scratch-image:');
+  assert.match(edge, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(scratch, /github\.event_name == 'push' && github\.ref == 'refs\/heads\/scratch-pad'/);
+  assert.match(scratch, /needs: \[governance-tests, backend, frontend, template\]/);
+  assert.ok(scratch.includes('APP_VERSION=scratch-${{ github.sha }}'));
+  assert.match(scratch, /push-by-digest=true/);
+  assert.match(scratch, /imagetools create --tag "\$IMAGE:scratch" "\$IMAGE@\$DIGEST"/);
+  assert.doesNotMatch(scratch, /:latest|:edge/);
+});
+
+test('the serialized scratch tag update publishes only a verified current revision', () => {
+  const job = ci.split('\n  scratch-image:')[1];
+  assert.match(job, /concurrency:\s+group: publish-scratch-image\s+queue: max/);
+  const run = job.match(/- name: Tag the current scratch revision\n[\s\S]*?run: \|\n((?: {10}[^\n]*\n?)+)/)[1];
+  const commands = `
+    git() {
+      [[ "$*" == "ls-remote --exit-code origin refs/heads/scratch-pad" ]] || return 1
+      [[ -n "$TIP" ]] || return 2
+      printf '%s\\trefs/heads/scratch-pad\\n' "$TIP"
+    }
+    docker() { echo "docker $*"; }
+    ${run}
+  `;
+  for (const [tip, status, publish] of [['current', 0, true], ['newer', 0, false], ['', 2, false]]) {
+    const result = spawnSync('bash', ['-e', '-c', commands], {
+      encoding: 'utf8',
+      env: { ...process.env, TIP: tip, GITHUB_SHA: 'current', IMAGE: 'example/manager', DIGEST: 'sha256:test' },
+    });
+    assert.equal(result.status, status, result.stderr);
+    const calls = result.stdout.split('\n').filter(line => line.startsWith('docker '));
+    assert.deepEqual(calls, publish ? ['docker buildx imagetools create --tag example/manager:scratch example/manager@sha256:test'] : []);
+  }
 });
