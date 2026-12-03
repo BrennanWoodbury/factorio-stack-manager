@@ -1429,19 +1429,43 @@ export class ServerManager {
     return this.history(id);
   }
 
-  private validateRestore(id: string, serial: number, selection: RestoreSelection): void {
-    const view = this.saveHistory.view(id, this.historyKeep(id));
+  private validateRestore(
+    id: string, serial: number, selection: RestoreSelection, phase: 'review' | 'after-stop' | 'retry' = 'review',
+  ): number | null {
+    // Each final save stays in the outgoing history even if review fails. Keep
+    // reviewed ZIPs available until a successful restore records its holds.
+    const view = this.saveHistory.view(id, this.historyKeep(id), { deferPruning: phase !== 'review' });
     const holdsChanged = selection.expectedEndpointHolds?.some(expected => {
       const checkpoint = view.checkpoints.find(c => c.serial === expected.serial);
       return !checkpoint || !sameHolds(checkpoint.holds, expected.holds);
     });
+    const latest = view.checkpoints[0]?.serial ?? null;
     if (view.runs[0]?.id !== selection.expectedRunId || holdsChanged ||
         (selection.expectedKeep !== undefined && view.keep !== selection.expectedKeep) ||
-        (view.checkpoints[0]?.serial ?? null) !== selection.expectedLatest) {
+        (phase !== 'after-stop' && latest !== selection.expectedLatest)) {
       throw new AppError('Save history changed. Review the current checkpoints before restoring.', 409, 'HISTORY_CHANGED');
     }
     this.saveHistory.pathFor(id, serial);
     for (const retained of selection.retain) this.saveHistory.pathFor(id, retained);
+    return latest;
+  }
+
+  private async stopForCheckpointRestore(id: string, serial: number, selection: RestoreSelection): Promise<RestoreSelection> {
+    const previous = await this.docker.status(id);
+    this.validateRestore(id, serial, selection);
+    if (!previous.running) return selection;
+
+    await this.docker.stop(id);
+    try {
+      // A final autosave advances the snapshot used for any port retries.
+      const latest = this.validateRestore(id, serial, selection, 'after-stop');
+      return { ...selection, expectedLatest: latest };
+    } catch (err) {
+      this.repo.setStatus(id, 'stopped');
+      await this.docker.start(id);
+      this.repo.setStatus(id, 'running', previous.containerId);
+      throw err;
+    }
   }
 
   private copyWorkingSave(id: string, source: string, prefix: string): string {
@@ -1765,6 +1789,7 @@ export class ServerManager {
    */
   private async startWithFreePorts(id: string, restore?: RestoreTarget, outgoingContainerId?: string): Promise<string> {
     const blocked = new Set(await this.docker.hostPortsInUse(id));
+    let retrySelection: RestoreSelection | undefined;
     for (let attempt = 1; ; attempt++) {
       let row = this.get(id);
       // Ports another container already publishes are known-bad before we try.
@@ -1778,19 +1803,10 @@ export class ServerManager {
 
       if (restore?.selection) {
         const serial = restore.sourceSerial!;
-        this.validateRestore(id, serial, restore.selection);
-        const previous = await this.docker.status(id);
-        if (previous.running) await this.docker.stop(id);
-        try {
-          // Check the final slot state while the old container still exists.
-          this.validateRestore(id, serial, restore.selection);
-        } catch (err) {
-          if (previous.running) {
-            this.repo.setStatus(id, 'stopped');
-            await this.docker.start(id);
-            this.repo.setStatus(id, 'running', previous.containerId);
-          }
-          throw err;
+        if (retrySelection) {
+          this.validateRestore(id, serial, retrySelection, 'retry');
+        } else {
+          retrySelection = await this.stopForCheckpointRestore(id, serial, restore.selection);
         }
       }
       // An archive-copy failure must surface while the outgoing game can still run.
