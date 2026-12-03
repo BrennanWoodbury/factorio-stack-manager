@@ -6,6 +6,15 @@ import { MapGenTemplatesRepo } from './db/mapGenTemplatesRepo.js';
 import { PortAllocator } from './services/portAllocator.js';
 import { ModpackService } from './services/modpackService.js';
 import { MapGenTemplateService } from './services/mapGenTemplateService.js';
+import { DownloadLog } from './db/downloadLog.js';
+import { TemplateUpdateJob } from './jobs/templateUpdates.js';
+import { DraftTestService } from './services/draftTest.js';
+import { TemplateDraftService } from './services/templateDrafts.js';
+import { PackModsService } from './services/packMods.js';
+import { PreviewPool } from './services/previewPool.js';
+import { serverFiles } from './services/serverFiles.js';
+import { KNOWN_BUNDLED_MODS } from './services/imageProfile.js';
+import { PackWorldGenService } from './services/packWorldGen.js';
 import { DockerService } from './services/dockerService.js';
 import { DnsService } from './services/dnsService.js';
 import { RconService } from './services/rconService.js';
@@ -31,6 +40,13 @@ export interface AppContext {
   mods: ModService;
   modpacks: ModpackService;
   mapGenTemplates: MapGenTemplateService;
+  packMods: PackModsService;
+  drafts: TemplateDraftService;
+  draftTests: DraftTestService;
+  modpacksRepo: ModpacksRepo;
+  templateUpdates: TemplateUpdateJob;
+  previews: PreviewPool;
+  packWorldGen: PackWorldGenService;
   manager: ServerManager;
   ddns: DdnsJob;
   backups: BackupJob;
@@ -51,9 +67,42 @@ export function buildContext(config: AppConfig): AppContext {
   const imageProfiles = new ImageProfileService(docker);
   const mods = new ModService(db, imageProfiles);
   const modpacksRepo = new ModpacksRepo(db);
-  const modpacks = new ModpackService(modpacksRepo, repo, mods);
-  const mapGenTemplates = new MapGenTemplateService(new MapGenTemplatesRepo(db), repo);
+  const mapGenTemplatesRepo = new MapGenTemplatesRepo(db);
+  const packMods = new PackModsService(modpacksRepo, mods, imageProfiles, new DownloadLog(db));
+  // A server using a modpack reads, writes and mounts the pack's folder, everywhere.
+  serverFiles.linkedPack = (id) => repo.linkedPack(id);
+  serverFiles.packFolder = (id) => modpacksRepo.getById(id)?.folder ?? id;
+  serverFiles.serverFolder = (id) => repo.modsFolder(id);
+  docker.modsMount = (id) => {
+    const pack = serverFiles.linkedPack(id);
+    return pack && serverFiles.hostServerModsDir(id, pack);
+  };
+  docker.packExpansions = (id) =>
+    serverFiles.linkedPack(id)
+      ? serverFiles.readModList(id).filter((m) => m.enabled && m.name !== 'base' && KNOWN_BUNDLED_MODS.has(m.name)).map((m) => m.name)
+      : null;
+  const previews = new PreviewPool(docker);
+  packMods.onChange = (id) => void previews.stop(id);
+  const modpacks = new ModpackService(modpacksRepo, repo, mods, mapGenTemplatesRepo, packMods);
+  const mapGenTemplates = new MapGenTemplateService(mapGenTemplatesRepo, repo, modpacksRepo, (id) => packMods.describe(id));
+  const packWorldGen = new PackWorldGenService(docker, mods, modpacksRepo, packMods, previews);
   const manager = new ServerManager(db, repo, allocator, docker, dns, rcon, config, mods, imageProfiles);
+  const drafts = new TemplateDraftService(db, modpacksRepo, mapGenTemplatesRepo, repo, packMods);
+  manager.packMods = packMods;
+  manager.templates = drafts;
+  packMods.nameImage = (tag, version) => docker.nameImage(docker.imageFor({ factorio_tag: tag }), version);
+  const templateUpdates = new TemplateUpdateJob(modpacksRepo, repo, drafts.events, {
+    image: (tag) => docker.imageFor({ factorio_tag: tag }),
+    pull: (image) => docker.pullImage(image),
+    peek: (image) => imageProfiles.peekImage(image),
+    nameImage: (image, version) => docker.nameImage(image, version),
+    mods: (id) => ({ list: serverFiles.readModList(packMods.storageId(id)), installed: packMods.installed(id) }),
+    testLoad: (id, image) => packWorldGen.testLoad(id, image),
+  });
+  const draftTests = new DraftTestService(modpacksRepo, packMods, mods, docker);
+  drafts.testPassed = (id) => draftTests.passed(id);
+  drafts.onClosing = (id) => draftTests.stop(id);
+  drafts.onPublished = () => void templateUpdates.run();
   const ddns = new DdnsJob(dns);
   const backups = new BackupJob(manager);
   const serverUpdates = new ServerUpdateJob(db, manager, {
@@ -65,5 +114,5 @@ export function buildContext(config: AppConfig): AppContext {
   const draftPrune = new DraftPruneJob(manager);
   const updateCheck = new UpdateCheckJob(config);
   const telemetry = new TelemetryJob(config, db, repo);
-  return { config, db, repo, allocator, docker, dns, rcon, mods, modpacks, mapGenTemplates, manager, ddns, backups, serverUpdates, draftPrune, updateCheck, telemetry };
+  return { config, db, repo, allocator, docker, dns, rcon, mods, modpacks, modpacksRepo, templateUpdates, draftTests, drafts, mapGenTemplates, packMods, previews, packWorldGen, manager, ddns, backups, serverUpdates, draftPrune, updateCheck, telemetry };
 }

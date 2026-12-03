@@ -1,3 +1,4 @@
+import './env.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb } from '../src/db/index.js';

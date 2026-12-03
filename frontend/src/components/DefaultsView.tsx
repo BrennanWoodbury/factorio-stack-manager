@@ -1,5 +1,6 @@
 import { FieldHelp, HelpLabel } from './FieldHelp';
 import { useCallback, useEffect, useState } from 'react';
+import { PresetOptions } from './PresetOptions';
 import { api } from '../api';
 import type { GlobalDefaults, MapGenTemplate, Modpack } from '../types';
 import { run, toastError } from '../ui';
@@ -24,7 +25,7 @@ export function DefaultsView() {
         api.listMapGenTemplates(),
       ]);
       setD(defaults);
-      setModpacks(mp.modpacks);
+      setModpacks(mp.modpacks.filter((p) => p.published !== false));
       setTemplates(tp.templates);
     } catch (err) {
       toastError((err as Error).message);
@@ -149,11 +150,7 @@ export function DefaultsView() {
           style={{ maxWidth: 320 }}
         >
           <option value="">None (game defaults)</option>
-          {templates.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name}
-            </option>
-          ))}
+          <PresetOptions presets={templates} />
         </select>
       </div>
     </>

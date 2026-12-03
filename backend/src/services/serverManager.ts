@@ -12,7 +12,7 @@ import { DockerService, containerStatusLabel, conflictingHostPorts, type Contain
 import { DnsService } from './dnsService.js';
 import { serverDnsEnabled } from './dnsSettings.js';
 import { RconService } from './rconService.js';
-import { DEFAULT_AUTOSAVE_SLOTS, serverFiles, sanitizeName, type ModEntry } from './serverFiles.js';
+import { deepMerge, DEFAULT_AUTOSAVE_SLOTS, serverFiles, sanitizeName, type ModEntry } from './serverFiles.js';
 import { SaveHistory } from './saveHistory.js';
 import { getFactorioAccount } from './factorioAccount.js';
 import {
@@ -92,6 +92,7 @@ export interface CreateServerInput {
   mods?: ModEntry[];
   /** Initial map-gen-settings for the server's first generated map (optional). */
   mapGen?: Record<string, unknown>;
+  mapSettings?: Record<string, unknown> | null;
 }
 
 export interface UpdateServerInput {
@@ -199,6 +200,10 @@ export class ServerManager {
   private readonly recoveryStarts = new Set<Promise<void>>();
   private backgroundHistoryCapture?: Promise<void>;
 
+  /** Shared modpack folders. Set at startup. */
+  packMods?: { ensure(packId: string): Promise<void> };
+  templates?: { useNewest(serverId: string): void; nextVersion(serverId: string): string | null; releaseFolder(folder?: string | null): void };
+
   constructor(
     private readonly db: DB,
     private readonly repo: ServersRepo,
@@ -237,6 +242,8 @@ export class ServerManager {
    * buried in the container log.
    */
   private async applyGameModeMods(row: ServerRow, profile?: ImageProfile): Promise<void> {
+    // A mounted modpack owns its list, which other servers may share.
+    if (serverFiles.linkedPack(row.id)) return;
     profile ??= await this.imageProfiles.forServer(row);
     const issue = gameModeIssue(row.game_mode, profile);
     if (issue) throw new ValidationError(issue);
@@ -336,7 +343,7 @@ export class ServerManager {
       backup_keep_manual_overridden: 0,
       map_gen_settings_json:
         input.mapGen && Object.keys(input.mapGen).length > 0 ? JSON.stringify(input.mapGen) : null,
-      map_settings_json: null,
+      map_settings_json: input.mapSettings ? JSON.stringify(input.mapSettings) : null,
       game_mode: cleanGameMode(input.gameMode),
       lifecycle: 'active',
       expires_at: null,
@@ -688,7 +695,7 @@ export class ServerManager {
     } catch (err) {
       return { ok: false, errors: [(err as Error).message] };
     }
-    serverFiles.writeMapGenSettings(row);
+    serverFiles.writeMapGenSettings(row, await this.fullMapSettings(row));
 
     const saveName = sanitizeName(row.save_name || 'default');
     const savePath = `/factorio/saves/${saveName}.zip`;
@@ -712,7 +719,7 @@ export class ServerManager {
         genArgs.push('--map-gen-settings', '/factorio/config/map-gen-settings.json');
       if (row.map_settings_json)
         genArgs.push('--map-settings', '/factorio/config/map-settings.json');
-      const gen = await this.docker.runProbe(row, serverFiles.hostDir(id), genArgs, { onLine });
+      const gen = await this.docker.runProbe(row, serverFiles.hostDir(id), genArgs, { onLine, purpose: { what: 'Testing a server: making its map', why: row.name, loses: 'This test will have to be run again.' } });
       if (gen.exitCode !== 0 || !serverFiles.saveExists(id, saveName)) {
         const errs = extractProbeErrors(gen.logs);
         return {
@@ -728,7 +735,9 @@ export class ServerManager {
     emit.status?.('Booting server to test…');
     const bootArgs = ['--start-server', savePath, '--server-settings', probeSettings, '--mod-directory', '/factorio/mods'];
     const readyPatterns = [...hostingPatterns, /Starting RCON/i];
-    const boot = await this.docker.runProbe(row, serverFiles.hostDir(id), bootArgs, { readyPatterns, onLine });
+    const boot = await this.docker.runProbe(row, serverFiles.hostDir(id), bootArgs, {
+      readyPatterns, onLine, purpose: { what: 'Testing a server: starting it', why: row.name, loses: 'This test will have to be run again.' },
+    });
     if (!boot.matched) {
       if (boot.timedOut)
         return { ok: false, errors: ['Timed out waiting for the server to reach "hosting" — see the log above.'] };
@@ -877,6 +886,8 @@ export class ServerManager {
     }
     if (input.gameMode !== undefined) {
       const gm = cleanGameMode(input.gameMode);
+      if (gm !== current.game_mode && current.modpack_mounted === 1)
+        throw new ValidationError('This server’s modpack decides its game mode. Change it on the modpack.');
       if (gm !== current.game_mode) set('game_mode', gm, true); // changes mods → restart-relevant
     }
     // DNS participation is a Cloudflare-only concern: the container is unaffected,
@@ -1030,6 +1041,30 @@ export class ServerManager {
   }
 
   // ---- Map generation (new-save settings) ----
+
+  private readonly exampleMapSettings = new Map<string, Record<string, unknown>>();
+
+  /**
+   * Factorio refuses a map-settings file with anything missing, and what it needs depends
+   * on the version. A preset's few changes are laid over the server image's own example.
+   */
+  private async fullMapSettings(row: ServerRow): Promise<Record<string, unknown> | null> {
+    const stored = serverFiles.storedMapSettings(row);
+    if (!stored || 'path_finder' in stored) return stored;
+    const image = this.docker.imageFor(row);
+    const key = (await this.docker.imageIdentity(image, { pullIfMissing: true }))?.id ?? image;
+    let example = this.exampleMapSettings.get(key);
+    if (!example) {
+      const raw = await this.docker.runImageShell(image, 'cat /opt/factorio/data/map-settings.example.json');
+      try {
+        example = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)) as Record<string, unknown>;
+      } catch {
+        throw new DockerError("could not read this Factorio version's default map settings");
+      }
+      this.exampleMapSettings.set(key, example);
+    }
+    return deepMerge(example, stored);
+  }
 
   /** Effective map-gen-settings for a server (defaults filled) + any imported map-settings. */
   getMapGen(id: string): { mapGen: Record<string, unknown>; mapSettings: Record<string, unknown> | null } {
@@ -1634,7 +1669,28 @@ export class ServerManager {
     }
   }
 
+  /** Keep a copy of the world before a template moves this server to another Factorio version. */
+  private async backupBeforeGameUpdate(id: string): Promise<void> {
+    const next = this.templates?.nextVersion(id);
+    if (!next) return;
+    const ran = (await this.docker.status(id)).factorioVersion;
+    if (!ran || ran === next || !serverFiles.latestSaveName(id)) return;
+    try {
+      await this.withCurrentWorld(id, (file, source) => ({ name: serverFiles.backupSave(id, source, 'manual', file), source }));
+    } catch (err) {
+      throw new AppError(
+        `The world couldn't be backed up before moving from Factorio ${ran} to ${next}, so the server wasn't started: ${(err as Error).message}`,
+        409, 'BACKUP_FAILED',
+      );
+    }
+  }
+
   private async startServer(id: string, restore?: RestoreTarget, preRestoreSaveName?: string): Promise<void> {
+    // An image update or restore keeps the version the server already runs.
+    if (!restore) {
+      await this.backupBeforeGameUpdate(id);
+      this.templates?.useNewest(id);
+    }
     const row = this.get(id);
     return logStage(managerLog, row.id, 'server start', () => this.bootServer(row, restore, preRestoreSaveName));
   }
@@ -1715,7 +1771,14 @@ export class ServerManager {
     // downloads run, so a failure part-way leaves mods enabled with no zips —
     // recoverable only by re-saving the list by hand. Healing here makes the
     // download happen when it is actually needed.
-    const failed = await this.mods.downloadMissing(row);
+    const pack = serverFiles.linkedPack(id);
+    if (pack) {
+      // A server still on an older version already has its files.
+      const current = serverFiles.packFolder(pack) === (serverFiles.serverFolder(id) ?? pack);
+      if (current) await this.packMods?.ensure(pack);
+      serverFiles.writeFallbackList(id);
+    }
+    const failed = pack ? [] : await this.mods.downloadMissing(row);
     if (failed.length > 0) {
       throw new ValidationError(
         `Could not download ${failed.length} mod(s) this server needs:\n` +
@@ -1731,7 +1794,7 @@ export class ServerManager {
     // Custom map-gen settings (if any) written to config/ so the image's `--create`
     // (GENERATE_NEW_SAVE=true, or first start with no saves) honours them; also heals
     // any stale incomplete map-settings.json left by an earlier build.
-    serverFiles.writeMapGenSettings(row);
+    serverFiles.writeMapGenSettings(row, await this.fullMapSettings(row));
     // The image reads its RCON password from config/rconpw (ignoring the env var),
     // so write our stored password there so the manager can authenticate.
     serverFiles.writeRconPassword(id, row.rcon_password);
@@ -1911,7 +1974,7 @@ export class ServerManager {
     // our custom map-gen file (if the server has one) and pass it explicitly. We don't
     // pass --map-settings: omitting it uses Factorio's built-in, version-correct
     // defaults (a hand-written file risks the strict-schema crash).
-    serverFiles.writeMapGenSettings(row);
+    serverFiles.writeMapGenSettings(row, await this.fullMapSettings(row));
     const args = ['--create', `/factorio/saves/${name}.zip`];
     if (row.map_gen_settings_json) {
       args.push('--map-gen-settings', '/factorio/config/map-gen-settings.json');
@@ -1919,7 +1982,9 @@ export class ServerManager {
     if (row.map_settings_json) {
       args.push('--map-settings', '/factorio/config/map-settings.json');
     }
-    const { exitCode, logs } = await this.docker.runOneShot(row, serverFiles.hostDir(id), args);
+    const { exitCode, logs } = await this.docker.runOneShot(row, serverFiles.hostDir(id), args, 120_000, {
+      what: 'Creating a new save', why: row.name, loses: 'The unfinished save will be lost.',
+    });
     if (exitCode !== 0 || !serverFiles.saveExists(id, name)) {
       throw new DockerError(`save generation failed (exit ${exitCode}): ${logs.slice(-500)}`);
     }
@@ -1975,7 +2040,7 @@ export class ServerManager {
     }
     if (planet) args.push('--map-preview-planet', planet);
     if (opts.seed !== undefined && Number.isFinite(opts.seed)) args.push('--map-gen-seed', String(Math.floor(opts.seed)));
-    const { exitCode, logs } = await this.docker.runOneShot(row, serverFiles.hostDir(id), args, 90_000);
+    const { exitCode, logs } = await this.docker.runOneShot(row, serverFiles.hostDir(id), args, 90_000, { what: 'Drawing a map preview', why: row.name });
     if (exitCode !== 0) {
       throw new DockerError(`map preview failed (exit ${exitCode}): ${logs.slice(-500)}`);
     }
@@ -2003,6 +2068,7 @@ export class ServerManager {
       serverFiles.hostDir(id),
       ['--start-server-load-scenario', 'ftm-decode', '--server-settings', '/factorio/.import/server-settings.json'],
       60_000,
+      { what: 'Reading a map string', why: row.name },
     );
     const json = extractMarker(logs);
     if (!json) {
@@ -2042,6 +2108,7 @@ export class ServerManager {
         '/factorio/mods',
       ],
       90_000,
+      { what: 'Reading map settings', why: row.name },
     );
     const json = extractMarker(logs);
     if (!json) throw new DockerError(`map-gen baseline failed: ${logs.slice(-400)}`);
@@ -2072,6 +2139,7 @@ export class ServerManager {
         mgsPath,
       ],
       60_000,
+      { what: 'Making a map string', why: row.name },
     );
     const str = extractMarker(logs);
     if (!str || !str.startsWith('>>>')) throw new DockerError(`exchange encode failed: ${logs.slice(-400)}`);
@@ -2573,7 +2641,7 @@ export class ServerManager {
       managerLog.warn('SRV delete during delete failed', { error: err });
     }
     this.hardDelete(id);
-    void row;
+    this.templates?.releaseFolder(row.mods_folder);
   }
 
   /** DB + filesystem teardown. Ports/dns rows cascade from the servers delete. */

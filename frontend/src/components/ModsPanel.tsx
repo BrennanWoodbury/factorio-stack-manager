@@ -4,8 +4,71 @@ import type { ModEntry, ModProblem, Server } from '../types';
 import { run, toastError, toastSuccess } from '../ui';
 import { ModSearchBox } from './ModSearchBox';
 import { ApplyModpack } from './ApplyModpack';
+import { ConfirmDialog } from './ConfirmDialog';
 
-export function ModsPanel({ server }: { server: Server }) {
+export function ModsPanel({ server, onChanged }: { server: Server; onChanged: () => void }) {
+  if (server.modpackMounted) return <SharedMods server={server} onChanged={onChanged} />;
+  return <OwnMods server={server} onChanged={onChanged} />;
+}
+
+/** The server runs on its modpack's folder: shown here, changed on the modpack. */
+function SharedMods({ server, onChanged }: { server: Server; onChanged: () => void }) {
+  const [mods, setMods] = useState<ModEntry[]>([]);
+  const [problems, setProblems] = useState<ModProblem[]>([]);
+  const [packName, setPackName] = useState('its modpack');
+  const [asking, setAsking] = useState(false);
+  const packId = server.appliedModpackId;
+
+  useEffect(() => {
+    void api.getMods(server.id).then((r) => setMods(r.mods)).catch((err) => toastError((err as Error).message));
+    void api.getModProblems(server.id).then((r) => setProblems(r.problems)).catch(() => {});
+    if (packId) void api.getModpack(packId).then((d) => setPackName(d.pack.name)).catch(() => {});
+  }, [server.id, packId]);
+
+  return (
+    <div className="panel">
+      <div className="spread" style={{ marginBottom: 12 }}>
+        <h2 style={{ margin: 0 }}>Mods</h2>
+        <div className="row">
+          <button onClick={() => setAsking(true)}>Use its own mods instead</button>
+          <a href={`/modpacks/${packId}`}><button className="primary">Open {packName}</button></a>
+        </div>
+      </div>
+      <div className="small muted" style={{ marginBottom: 10 }}>
+        This server shares the mods of <strong>{packName}</strong>. Changes to the modpack load at the next restart.
+      </div>
+      {problems.map((p, i) => (
+        <div key={i} className="small mod-failed">{p.mod}: {p.detail}</div>
+      ))}
+      <table>
+        <tbody>
+          {mods.map((m) => (
+            <tr key={m.name}>
+              <td className="mono">{m.name}</td>
+              <td style={{ width: 90 }} className="small muted">{m.enabled ? 'On' : 'Off'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <ApplyModpack serverId={server.id} appliedModpackId={packId} shared onApplied={onChanged} />
+      {asking && (
+        <ConfirmDialog
+          title="Stop sharing this modpack?"
+          body="The server gets its own copy of these mods. Later changes to the modpack won't reach it."
+          confirmLabel="Use its own mods"
+          danger={false}
+          onCancel={() => setAsking(false)}
+          onConfirm={() => {
+            setAsking(false);
+            void run(() => api.detachModpack(server.id), 'This server now has its own mods').then(onChanged);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function OwnMods({ server, onChanged }: { server: Server; onChanged: () => void }) {
   const [mods, setMods] = useState<ModEntry[]>([]);
   const [problems, setProblems] = useState<ModProblem[]>([]);
   const [saving, setSaving] = useState(false);
@@ -200,7 +263,11 @@ export function ModsPanel({ server }: { server: Server }) {
       <ApplyModpack
         serverId={server.id}
         appliedModpackId={server.appliedModpackId}
-        onApplied={load}
+        shared
+        onApplied={() => {
+          void load();
+          onChanged();
+        }}
       />
     </div>
   );

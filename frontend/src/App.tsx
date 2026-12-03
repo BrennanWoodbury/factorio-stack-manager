@@ -15,7 +15,11 @@ import { Login } from './components/Login';
 import { Dashboard } from './components/Dashboard';
 import { CreateServerForm } from './components/CreateServerForm';
 import { ServerDetail } from './components/ServerDetail';
+import { TemplateDetail } from './components/TemplateDetail';
+import { ModpacksView } from './components/ModpacksView';
+import { ModpackDetail } from './components/ModpackDetail';
 import { SettingsView } from './components/SettingsView';
+import { TempContainersFlag } from './components/TempContainersFlag';
 import { NotificationsCenter } from './components/NotificationsCenter';
 import { BrandMark } from './components/BrandMark';
 import { Footer } from './components/Footer';
@@ -83,10 +87,57 @@ function CreateServerRoute() {
   );
 }
 
+function ModpacksRoute() {
+  const navigate = useNavigate();
+  return <ModpacksView onOpen={(id) => navigate(`/modpacks/${id}`)} onNew={() => navigate('/modpacks/new')} />;
+}
+
+/** A pack stays loaded behind its open template, so unsaved pack changes survive. */
+function ModpackRoute() {
+  const { id, templateId } = useParams();
+  const navigate = useNavigate();
+  const [dirty, setDirty] = useState(false);
+  if (!id) return <Navigate to="/modpacks" replace />;
+  if (id === 'new' && templateId) return <Navigate to="/modpacks/new" replace />;
+  return (
+    <>
+      <div hidden={!!templateId}>
+        <ModpackDetail
+          key={id}
+          id={id === 'new' ? undefined : id}
+          startOnTemplates={!!templateId}
+          refreshKey={templateId ? 'template' : 'list'}
+          onDirty={setDirty}
+          onOpenTemplatePage={(next) => navigate(`/modpacks/${next}`)}
+          onBack={() => navigate('/modpacks')}
+          onCreated={(made) => navigate(`/modpacks/${made}`, { replace: true })}
+          onOpenPreset={(pack, preset) => navigate(`/modpacks/${pack}/templates/${preset}`)}
+          onOpenTemplate={(next) => navigate(`/modpacks/${id}/templates/${next}`)}
+        />
+      </div>
+      {templateId && (
+        <TemplateDetail
+          key={`${id}/${templateId}`}
+          packId={id}
+          id={templateId === 'new' ? undefined : templateId}
+          unsavedPack={dirty}
+          onOpenPreset={(pack, preset) => navigate(`/modpacks/${pack}/templates/${preset}`)}
+          onBack={() => navigate(`/modpacks/${id}`)}
+        />
+      )}
+    </>
+  );
+}
+
+const TABS = [
+  { path: '/servers', label: 'Servers' },
+  { path: '/modpacks', label: 'Server Templates' },
+  { path: '/settings', label: 'Settings' },
+];
+
 function Shell({ version, onLoggedOut }: { version?: string; onLoggedOut: () => void }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const activeTab = location.pathname.startsWith('/servers') ? 'servers' : 'settings';
 
   return (
     <>
@@ -97,12 +148,16 @@ function Shell({ version, onLoggedOut }: { version?: string; onLoggedOut: () => 
             <h1>Factorio Stack Manager</h1>
           </div>
           <div className="row" style={{ alignItems: 'center' }}>
-            <button className={activeTab === 'servers' ? 'primary' : 'ghost'} onClick={() => navigate('/servers')}>
-              Servers
-            </button>
-            <button className={activeTab === 'settings' ? 'primary' : 'ghost'} onClick={() => navigate('/settings')}>
-              Settings
-            </button>
+            {TABS.map((t) => (
+              <button
+                key={t.path}
+                className={location.pathname.startsWith(t.path) ? 'primary' : 'ghost'}
+                onClick={() => navigate(t.path)}
+              >
+                {t.label}
+              </button>
+            ))}
+            <TempContainersFlag />
             <NotificationsCenter />
             <button
               className="ghost"
@@ -115,15 +170,17 @@ function Shell({ version, onLoggedOut }: { version?: string; onLoggedOut: () => 
             </button>
           </div>
         </header>
-        <div className="container">
+        <div className={location.pathname.startsWith('/modpacks') ? 'container wide' : 'container'}>
           <Routes>
             <Route path="/" element={<Navigate to="/servers" replace />} />
             <Route path="/servers" element={<Dashboard onOpen={(id) => navigate(`/servers/${id}`)} />} />
             <Route path="/servers/new" element={<CreateServerRoute />} />
             <Route path="/servers/:id" element={<ServerDetailRoute />} />
-            <Route path="/modpacks" element={<Navigate to="/settings#settings/modpacks" replace />} />
-            <Route path="/modpacks/:id" element={<SettingsView />} />
-            <Route path="/templates" element={<Navigate to="/settings#settings/world-generation-templates" replace />} />
+            <Route path="/modpacks" element={<ModpacksRoute />} />
+            <Route path="/modpacks/:id" element={<ModpackRoute />}>
+              <Route path="templates/:templateId" />
+            </Route>
+            <Route path="/templates" element={<Navigate to="/modpacks" replace />} />
             <Route path="/settings" element={<SettingsView />} />
             <Route path="*" element={<Navigate to="/servers" replace />} />
           </Routes>

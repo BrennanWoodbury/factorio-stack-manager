@@ -1,9 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { ModpacksRepo, type ModpackRow } from '../db/modpacksRepo.js';
+import { ModpacksRepo, type BaseGame, type ModpackRow } from '../db/modpacksRepo.js';
+import type { MapGenTemplatesRepo } from '../db/mapGenTemplatesRepo.js';
+import type { ServerRow } from '../db/models.js';
 import { ServersRepo } from '../db/serversRepo.js';
 import { ModService } from './modService.js';
-import type { ModEntry } from './serverFiles.js';
-import { DuplicateModpackError, NotFoundError, ValidationError } from '../lib/errors.js';
+import type { PackModsService } from './packMods.js';
+import { runTag } from './factorioVersions.js';
+import { serverFiles, type ModEntry } from './serverFiles.js';
+import { KNOWN_BUNDLED_MODS } from './imageProfile.js';
+import { ConflictError, DuplicateModpackError, NotFoundError, ValidationError } from '../lib/errors.js';
 
 export interface ModpackModDto {
   name: string;
@@ -24,9 +29,22 @@ export const SPACE_AGE_PACK = {
 };
 export interface ModpackDto {
   id: string;
+  builtin: boolean;
+  /** The exact Factorio version its servers run, when known. */
+  runsVersion: string | null;
+  /** A Factorio update its mods don't support. */
+  held: { version: string; reason: string } | null;
+  published: boolean;
+  /** Set on a draft: the live template it belongs to. */
+  draftOf: string | null;
+  /** This template's draft, when it has one. */
+  draftId: string | null;
   name: string;
   description: string;
   factorioVersion: string;
+  baseGame: BaseGame;
+  factorioTag: string;
+  templateCount: number;
   modCount: number;
   createdAt: string;
   updatedAt: string;
@@ -35,7 +53,17 @@ export interface ModpackManifest {
   name: string;
   description?: string;
   factorioVersion?: string;
+  baseGame?: BaseGame;
+  factorioTag?: string;
   mods: ModpackModDto[];
+}
+
+export interface ModpackInput {
+  name?: string;
+  description?: string;
+  factorioVersion?: string;
+  baseGame?: BaseGame;
+  factorioTag?: string;
 }
 
 /** Apply/download result for one server. */
@@ -57,14 +85,25 @@ export class ModpackService {
     private readonly repo: ModpacksRepo,
     private readonly servers: ServersRepo,
     private readonly mods: ModService,
+    private readonly templates?: MapGenTemplatesRepo,
+    private readonly packMods?: PackModsService,
   ) {}
 
   private toDto(row: ModpackRow): ModpackDto {
     return {
       id: row.id,
+      builtin: !!(row.draft_of ? this.repo.getById(row.draft_of) : row)?.builtin,
+      runsVersion: row.resolved_tag ?? null,
+      held: row.held_json ? (JSON.parse(row.held_json) as { version: string; reason: string }) : null,
+      published: row.published === 1,
+      draftOf: row.draft_of,
+      draftId: this.repo.draftOf(row.id)?.id ?? null,
       name: row.name,
       description: row.description,
       factorioVersion: row.factorio_version,
+      baseGame: row.base_game,
+      factorioTag: row.factorio_tag,
+      templateCount: this.templates?.listByModpack(row.id).length ?? 0,
       modCount: this.repo.countMods(row.id),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
@@ -83,18 +122,18 @@ export class ModpackService {
     return this.repo.list().map((r) => this.toDto(r));
   }
 
-  get(id: string): { pack: ModpackDto; mods: ModpackModDto[]; usedBy: { id: string; name: string }[] } {
+  get(id: string): { pack: ModpackDto; mods: ModpackModDto[]; usedBy: { id: string; name: string; mounted: boolean }[] } {
     const row = this.repo.getById(id);
     if (!row) throw new NotFoundError('Modpack');
     return {
       pack: this.toDto(row),
       mods: this.modsDto(id),
-      usedBy: this.servers.listByModpack(id).map((s) => ({ id: s.id, name: s.name })),
+      usedBy: this.servers.listByModpack(id).map((s) => ({ id: s.id, name: s.name, mounted: s.modpack_mounted === 1 })),
     };
   }
 
   /** Create a pack, auto-deduping the name so imports never fail on a clash. */
-  create(input: { name: string; description?: string; factorioVersion?: string }, dedupe = false): ModpackRow {
+  create(input: ModpackInput & { name: string }, dedupe = false, published = true): ModpackRow {
     const name = input.name.trim();
     if (!name) throw new ValidationError('Modpack name is required');
     let finalName = name;
@@ -110,31 +149,53 @@ export class ModpackService {
       name: finalName,
       description: input.description?.trim() ?? '',
       factorio_version: input.factorioVersion ?? '',
+      base_game: input.baseGame ?? 'space_age',
+      factorio_tag: input.factorioTag ?? 'stable',
+      published: published ? 1 : 0,
     });
     return this.repo.getById(id)!;
   }
 
-  update(id: string, fields: { name?: string; description?: string; factorioVersion?: string }): ModpackDto {
+  update(id: string, fields: ModpackInput): ModpackDto {
     const row = this.repo.getById(id);
     if (!row) throw new NotFoundError('Modpack');
-    const patch: Partial<Pick<ModpackRow, 'name' | 'description' | 'factorio_version'>> = {};
+    const patch: Partial<Omit<ModpackRow, 'id' | 'created_at' | 'updated_at'>> = {};
     if (fields.name !== undefined) {
       const name = fields.name.trim();
       const existing = this.repo.getByName(name);
-      if (existing && existing.id !== id) throw new DuplicateModpackError(name);
+      if (existing && existing.id !== id && existing.id !== row.draft_of) throw new DuplicateModpackError(name);
       patch.name = name;
     }
     if (fields.description !== undefined) patch.description = fields.description.trim();
     if (fields.factorioVersion !== undefined) patch.factorio_version = fields.factorioVersion;
+    if (fields.baseGame !== undefined) patch.base_game = fields.baseGame;
+    if (fields.factorioTag !== undefined) patch.factorio_tag = fields.factorioTag;
     this.repo.update(id, patch);
     return this.toDto(this.repo.getById(id)!);
   }
 
   delete(id: string): void {
-    if (!this.repo.getById(id)) throw new NotFoundError('Modpack');
+    const row = this.repo.getById(id);
+    if (!row) throw new NotFoundError('Modpack');
+    const using = this.servers.listByModpack(id).filter((s) => s.modpack_mounted === 1);
+    if (using.length > 0) {
+      throw new ConflictError(
+        `This modpack is in use by ${using.map((s) => s.name).join(', ')}. Switch them to their own mods first.`,
+      );
+    }
+    if (row.builtin) throw new ConflictError('Built-in templates can’t be deleted.');
+    const draft = this.repo.draftOf(id);
+    if (draft) {
+      this.templates?.deleteByModpack(draft.id);
+      this.repo.delete(draft.id);
+      this.packMods?.forget(draft.id);
+    }
     // Clear the applied-pack pointer on any servers referencing it (no FK).
     for (const s of this.servers.listByModpack(id)) this.servers.setAppliedModpack(s.id, null);
+    this.templates?.deleteByModpack(id);
     this.repo.delete(id);
+    this.packMods?.forget(id);
+    if (row.folder) serverFiles.removePackFolder(row.folder);
   }
 
   setMods(id: string, mods: ModpackModDto[]): ModpackModDto[] {
@@ -147,12 +208,19 @@ export class ModpackService {
   createFromServer(serverId: string, name: string): ModpackRow {
     const server = this.servers.getById(serverId);
     if (!server) throw new NotFoundError('Server');
-    const pack = this.create({ name }, false);
+    const spaceAge = !['vanilla', 'modded_vanilla'].includes(server.game_mode);
+    const pack = this.create(
+      { name, baseGame: spaceAge ? 'space_age' : 'vanilla', factorioTag: server.factorio_tag || 'stable' },
+      false,
+      false,
+    );
     const entries: ModpackModDto[] = this.mods
       .getModList(serverId)
       .filter((m) => m.name !== 'base')
       .map((m) => ({ name: m.name, enabled: m.enabled, version: null }));
     this.repo.replaceMods(pack.id, entries);
+    // Hand-uploaded mods aren't on the portal, so start from the files the server has.
+    this.packMods?.copyFrom(pack.id, serverFiles.modsDir(serverId));
     return pack;
   }
 
@@ -181,6 +249,7 @@ export class ModpackService {
   async apply(id: string, serverId: string): Promise<ApplyResult> {
     const pack = this.repo.getById(id);
     if (!pack) throw new NotFoundError('Modpack');
+    if (pack.draft_of || !pack.published) throw new ConflictError('Publish this template before a server uses it.');
     const server = this.servers.getById(serverId);
     if (!server) throw new NotFoundError('Server');
 
@@ -189,9 +258,73 @@ export class ModpackService {
       enabled: m.enabled === 1,
       version: m.version ?? undefined,
     }));
+    if (this.packMods) return this.applyShared(id, server, entries);
     const result = await this.mods.applyModList(server, entries);
     this.servers.setAppliedModpack(serverId, id);
     return { serverId, downloaded: result.downloaded, errors: result.errors };
+  }
+
+  /**
+   * A real server mounts the pack's folder. A wizard draft gets a copy, so editing the
+   * draft can't change the pack; `linkIfUnchanged` mounts it once the server is made.
+   */
+  private async applyShared(id: string, server: ServerRow, entries: ModEntry[]): Promise<ApplyResult> {
+    const packMods = this.packMods!;
+    await packMods.sync(id);
+    const status = await packMods.status(id);
+    const errors = status.mods
+      .filter((m) => m.state === 'failed' || m.state === 'missing' || m.state === 'canceled')
+      .map((m) => ({ name: m.name, error: m.error ?? 'not downloaded' }));
+    if (status.error) errors.push({ name: 'modpack', error: status.error });
+    const downloaded = status.mods
+      .filter((m) => m.state === 'downloaded')
+      .map((m) => ({ name: m.name, version: m.version ?? '' }));
+    if (server.lifecycle === 'active') this.link(id, server.id);
+    else {
+      packMods.copyTo(id, serverFiles.ownModsDir(server.id));
+      if (errors.length > 0) serverFiles.writeModList(server.id, entries);
+      this.servers.setAppliedModpack(server.id, id);
+    }
+    return { serverId: server.id, downloaded, errors };
+  }
+
+
+  private link(id: string, serverId: string): void {
+    const pack = this.repo.getById(id)!;
+    const before = this.servers.getById(serverId);
+    this.servers.setModpackLink(serverId, id);
+    this.servers.update(serverId, {
+      factorio_tag: runTag(pack),
+      mods_folder: pack.folder ?? id,
+      game_mode: pack.base_game === 'vanilla' ? 'modded_vanilla' : 'modded_space_age',
+    } as never);
+    serverFiles.writeFallbackList(serverId);
+  }
+
+  /** Mount the pack on a newly created server whose mods are still exactly the pack's. */
+  linkIfUnchanged(serverId: string): void {
+    const server = this.servers.getById(serverId);
+    const id = server?.applied_modpack_id;
+    if (!this.packMods || !server || !id || server.modpack_mounted === 1 || !this.repo.getById(id)) return;
+    const shape = (storage: string) => {
+      const versions = new Map(this.mods.installedMods(storage).map((m) => [m.name, m.version]));
+      return serverFiles
+        .readModList(storage)
+        .filter((m) => m.enabled && m.name !== 'base')
+        .map((m) => (KNOWN_BUNDLED_MODS.has(m.name) ? m.name : `${m.name}@${versions.get(m.name) ?? ''}`))
+        .sort()
+        .join();
+    };
+    if (shape(serverId) === shape(this.packMods.storageId(id))) this.link(id, serverId);
+  }
+
+  /** Give a server its own copy of the mods it is running and stop following the pack. */
+  detach(serverId: string): void {
+    const server = this.servers.getById(serverId);
+    if (!server) throw new NotFoundError('Server');
+    if (!this.packMods || server.modpack_mounted !== 1) throw new ValidationError('This server does not use a shared modpack');
+    this.packMods.copyTo(server.applied_modpack_id!, serverFiles.ownModsDir(serverId));
+    this.servers.setModpackLink(serverId, null);
   }
 
   /** Re-apply a pack to every server currently marked as using it (explicit). */
@@ -211,6 +344,8 @@ export class ModpackService {
       name: row.name,
       description: row.description,
       factorioVersion: row.factorio_version,
+      baseGame: row.base_game,
+      factorioTag: row.factorio_tag,
       mods: this.modsDto(id),
     };
   }
@@ -232,8 +367,15 @@ export class ModpackService {
       throw new ValidationError('Invalid modpack manifest');
     }
     const pack = this.create(
-      { name: manifest.name, description: manifest.description, factorioVersion: manifest.factorioVersion },
+      {
+        name: manifest.name,
+        description: manifest.description,
+        factorioVersion: manifest.factorioVersion,
+        baseGame: manifest.baseGame,
+        factorioTag: manifest.factorioTag,
+      },
       true,
+      false,
     );
     this.repo.replaceMods(
       pack.id,

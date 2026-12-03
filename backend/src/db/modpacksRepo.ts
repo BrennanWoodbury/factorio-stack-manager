@@ -1,10 +1,30 @@
 import type { DB, SqlValue } from './index.js';
 
+export type BaseGame = 'vanilla' | 'space_age';
+
 export interface ModpackRow {
   id: string;
   name: string;
   description: string;
   factorio_version: string;
+  /** What the mods sit on, and the image tag they run with. Drive world generation. */
+  base_game: BaseGame;
+  factorio_tag: string;
+  /** Set on a draft: the live template it will replace. */
+  draft_of: string | null;
+  /** A draft's name; `name` itself must stay unique. Repo reads already swap it in. */
+  draft_name?: string | null;
+  published: number;
+  /** Folder of the published version's mods; null means the template's own id. */
+  folder: string | null;
+  /** Which built-in template this is, if it is one. */
+  builtin?: string | null;
+  /** Exact version behind a Stable/Experimental template. */
+  resolved_tag?: string | null;
+  /** A Factorio update its mods don't support (HeldUpdate). */
+  held_json?: string | null;
+  /** The last test of this draft's mods (DraftTest). */
+  test_json?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -20,28 +40,38 @@ export interface ModpackModRow {
 export class ModpacksRepo {
   constructor(private readonly db: DB) {}
 
-  insert(row: Pick<ModpackRow, 'id' | 'name' | 'description' | 'factorio_version'>): void {
+  insert(
+    row: Pick<ModpackRow, 'id' | 'name' | 'description' | 'factorio_version'> &
+      Partial<Pick<ModpackRow, 'base_game' | 'factorio_tag' | 'draft_of' | 'published'>>,
+  ): void {
     this.db
       .prepare(
-        `INSERT INTO modpacks (id, name, description, factorio_version)
-         VALUES (@id, @name, @description, @factorio_version)`,
+        `INSERT INTO modpacks (id, name, description, factorio_version, base_game, factorio_tag, draft_of, draft_name, published)
+         VALUES (@id, @name, @description, @factorio_version, @base_game, @factorio_tag, @draft_of, @draft_name, @published)`,
       )
-      .run(row as unknown as Record<string, SqlValue>);
+      .run({
+        base_game: 'space_age', factorio_tag: 'stable', draft_of: null, published: 1, ...row,
+        ...(row.draft_of ? { name: `draft:${row.id}`, draft_name: row.name } : { draft_name: null }),
+      } as unknown as Record<string, SqlValue>);
   }
 
   getById(id: string): ModpackRow | undefined {
-    return this.db.prepare<ModpackRow>('SELECT * FROM modpacks WHERE id = ?').get(id);
+    return named(this.db.prepare<ModpackRow>('SELECT * FROM modpacks WHERE id = ?').get(id));
   }
 
   getByName(name: string): ModpackRow | undefined {
-    return this.db.prepare<ModpackRow>('SELECT * FROM modpacks WHERE name = ?').get(name);
+    return this.db.prepare<ModpackRow>('SELECT * FROM modpacks WHERE name = ? AND draft_of IS NULL').get(name);
   }
 
   list(): ModpackRow[] {
-    return this.db.prepare<ModpackRow>('SELECT * FROM modpacks ORDER BY name ASC').all();
+    return this.db.prepare<ModpackRow>('SELECT * FROM modpacks WHERE draft_of IS NULL ORDER BY name ASC').all();
   }
 
-  update(id: string, fields: Partial<Pick<ModpackRow, 'name' | 'description' | 'factorio_version'>>): void {
+  update(id: string, fields: Partial<Omit<ModpackRow, 'id' | 'created_at' | 'updated_at'>>): void {
+    if (fields.name !== undefined && this.getById(id)?.draft_of) {
+      const { name, ...rest } = fields;
+      fields = { ...rest, draft_name: name };
+    }
     const keys = Object.keys(fields);
     if (keys.length === 0) return;
     const setClause = keys.map((k) => `${k} = @${k}`).join(', ');
@@ -52,6 +82,23 @@ export class ModpacksRepo {
 
   delete(id: string): void {
     this.db.prepare('DELETE FROM modpacks WHERE id = ?').run(id);
+  }
+
+  /** Not a change to the template, so `updated_at` stays. */
+  setTest(id: string, json: string | null): void {
+    this.db.prepare('UPDATE modpacks SET test_json = ? WHERE id = ?').run(json, id);
+  }
+
+  getBuiltin(key: string): ModpackRow | undefined {
+    return this.db.prepare<ModpackRow>('SELECT * FROM modpacks WHERE builtin = ?').get(key);
+  }
+
+  draftOf(id: string): ModpackRow | undefined {
+    return named(this.db.prepare<ModpackRow>('SELECT * FROM modpacks WHERE draft_of = ?').get(id));
+  }
+
+  folderInUse(folder: string): boolean {
+    return !!this.db.prepare('SELECT 1 FROM modpacks WHERE COALESCE(folder, id) = ? LIMIT 1').get(folder);
   }
 
   // ---- pack contents ----
@@ -87,4 +134,8 @@ export class ModpacksRepo {
         .run(modpackId);
     })();
   }
+}
+
+function named(row: ModpackRow | undefined): ModpackRow | undefined {
+  return row?.draft_of ? { ...row, name: row.draft_name ?? row.name } : row;
 }

@@ -161,7 +161,7 @@ export function CreateServerForm({
       description,
       factorioTag,
       gameMode,
-      ...(source === 'generate' && mapGen ? { mapGen } : {}),
+      ...(source === 'generate' && mapGen ? { mapGen, mapSettings } : {}),
       ...(source === 'import'
         ? {
             exchangeString,
@@ -497,6 +497,8 @@ export function CreateServerForm({
                         setMapGenEdited(true);
                       }}
                       mode={gameMode}
+                      mapSettings={mapSettings}
+                      onMapSettings={setMapSettings}
                     />
                   ) : (
                     <div className="muted small">Loading defaults…</div>
@@ -573,6 +575,8 @@ export function CreateServerForm({
                           setMapGenEdited(true);
                         }}
                         mode={gameMode}
+                        mapSettings={mapSettings}
+                        onMapSettings={setMapSettings}
                       />
                     </div>
                   </div>

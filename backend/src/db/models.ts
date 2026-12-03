@@ -21,6 +21,10 @@ export interface ServerRow {
   settings_json: string | null;
   /** Modpack last applied to this server (for display / re-apply). Migration v2. */
   applied_modpack_id: string | null;
+  /** 1 when the applied pack's shared folder is mounted as this server's mods. */
+  modpack_mounted?: number;
+  /** The template version's folder the server was last started with. */
+  mods_folder?: string | null;
   /** Per-server player whitelist as a JSON string array. Migration v4. */
   whitelist_json: string | null;
   /** Per-server Factorio image tag; empty/null => global default. Migration v5. */
@@ -79,7 +83,7 @@ export interface DraftState {
   factorioTag?: string;
   gameMode?: string;
   mapGen?: Record<string, unknown>;
-  mapSettings?: Record<string, unknown>;
+  mapSettings?: Record<string, unknown> | null;
   mods?: { name: string; enabled: boolean }[];
   /** Import flow: the pasted exchange string and the settings it decoded to. */
   exchangeString?: string;
@@ -144,6 +148,8 @@ export interface ServerDto {
   createdAt: string;
   updatedAt: string;
   appliedModpackId: string | null;
+  /** The server runs on the pack's shared folder rather than its own copy. */
+  modpackMounted: boolean;
   /** Per-server image tag ('' = global default). */
   factorioTag: string;
   autoRestart: boolean;
@@ -190,6 +196,7 @@ export function toDto(
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     appliedModpackId: row.applied_modpack_id ?? null,
+    modpackMounted: row.modpack_mounted === 1,
     factorioTag: row.factorio_tag ?? '',
     autoRestart: row.auto_restart === 1,
     dnsEnabled: row.dns_enabled !== 0,

@@ -21,6 +21,7 @@ const descriptions = {
   'Starting area': 'Increase the size to push the nearest enemy bases farther from spawn.',
   'Water coverage': 'Increase coverage to cover more of the map with water.',
   'Enemy bases': 'Frequency changes how many bases appear. Size changes how much ground each base covers.',
+  'Preview size': 'How much of the map each preview shows, in tiles. Larger previews take substantially longer to generate, especially with many planets.',
   'Enabled': 'Keep this mod in the pack and choose whether it’s enabled when the pack is applied.',
 };
 

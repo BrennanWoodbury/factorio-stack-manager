@@ -12,11 +12,14 @@ import { ConfirmDialog } from './ConfirmDialog';
 export function ApplyModpack({
   serverId,
   appliedModpackId,
+  shared = false,
   onApplied,
 }: {
   serverId: string;
   /** Shown as "currently applied" when known; a draft doesn't track it. */
   appliedModpackId?: string | null;
+  /** A real server shares the pack's folder; a draft gets a copy. */
+  shared?: boolean;
   onApplied: () => void;
 }) {
   const [packs, setPacks] = useState<Modpack[]>([]);
@@ -27,7 +30,7 @@ export function ApplyModpack({
   useEffect(() => {
     void api
       .listModpacks()
-      .then((r) => setPacks(r.modpacks))
+      .then((r) => setPacks(r.modpacks.filter((p) => p.published !== false)))
       .catch(() => {});
   }, []);
 
@@ -105,8 +108,9 @@ export function ApplyModpack({
         </button>
       </div>
       <div className="small muted" style={{ marginTop: 6 }}>
-        Applying replaces the mod list with the pack's, then downloads the mods. Takes effect on
-        next start.
+        {shared
+          ? "The server will share this pack's mods and its base game, from the next start. Its current mod list is no longer used."
+          : "Applying replaces the mod list with the pack's, then downloads the mods. Takes effect on next start."}
       </div>
 
       {confirmMissing && (

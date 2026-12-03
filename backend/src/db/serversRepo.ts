@@ -181,6 +181,33 @@ export class ServersRepo {
       .run(modpackId, id);
   }
 
+  /** Point a server at a pack's shared mods folder, or back at its own. */
+  setModpackLink(id: string, packId: string | null): void {
+    this.db
+      .prepare("UPDATE servers SET applied_modpack_id = ?, modpack_mounted = ?, updated_at = datetime('now') WHERE id = ?")
+      .run(packId, packId ? 1 : 0, id);
+  }
+
+  modsFolder(id: string): string | null {
+    return (
+      this.db
+        .prepare<{ f: string | null }>('SELECT mods_folder AS f FROM servers WHERE id = ? AND modpack_mounted = 1')
+        .get(id)?.f ?? null
+    );
+  }
+
+  modsFolderInUse(folder: string): boolean {
+    return !!this.db.prepare('SELECT 1 FROM servers WHERE mods_folder = ? AND modpack_mounted = 1 LIMIT 1').get(folder);
+  }
+
+  linkedPack(id: string): string | null {
+    return (
+      this.db
+        .prepare<{ pack: string }>('SELECT applied_modpack_id AS pack FROM servers WHERE id = ? AND modpack_mounted = 1')
+        .get(id)?.pack ?? null
+    );
+  }
+
   /** Servers currently marked as using a given modpack (for re-apply UI). */
   listByModpack(modpackId: string): ServerRow[] {
     return this.db

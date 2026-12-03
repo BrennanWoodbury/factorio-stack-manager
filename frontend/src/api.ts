@@ -27,6 +27,15 @@ import type {
   Modpack,
   ModpackDetail,
   ModpackMod,
+  DownloadRecord,
+  DraftSummary,
+  TemplateEvent,
+  ModDetails,
+  BuiltinMod,
+  DraftTest,
+  PackDownloads,
+  PackWorldGen,
+  TempContainer,
   SaveInfo,
   SaveList,
   Server,
@@ -65,6 +74,21 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
     throw new ApiError(err?.message ?? `HTTP ${res.status}`, err?.code ?? 'ERROR', res.status);
   }
   return json as T;
+}
+
+async function postForImage(url: string, body: unknown, signal?: AbortSignal): Promise<Blob> {
+  const res = await fetch(url, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!res.ok) {
+    const err = (await res.json().catch(() => null)) as { error?: { code: string; message: string } } | null;
+    throw new ApiError(err?.error?.message ?? `HTTP ${res.status}`, err?.error?.code ?? 'ERROR', res.status);
+  }
+  return res.blob();
 }
 
 export const api = {
@@ -205,22 +229,10 @@ export const api = {
       'POST',
       `/servers/${id}/mapgen/baseline`,
     ),
-  previewMap: async (
+  previewMap: (
     id: string,
     body: { mapGen?: Record<string, unknown>; planet?: string; seed?: number; size?: number },
-  ): Promise<Blob> => {
-    const res = await fetch(`/api/servers/${id}/mapgen/preview`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-    if (!res.ok) {
-      const err = (await res.json().catch(() => null)) as { error?: { code: string; message: string } } | null;
-      throw new ApiError(err?.error?.message ?? `HTTP ${res.status}`, err?.error?.code ?? 'ERROR', res.status);
-    }
-    return res.blob();
-  },
+  ) => postForImage(`/api/servers/${id}/mapgen/preview`, body),
   setMapGen: (
     id: string,
     patch: { mapGen: Record<string, unknown>; mapSettings?: Record<string, unknown> | null },
@@ -230,17 +242,34 @@ export const api = {
   mapGenDefaults: () => req<{ settings: Record<string, unknown> }>('GET', '/mapgen-templates/defaults'),
   listMapGenTemplates: () => req<{ templates: MapGenTemplate[] }>('GET', '/mapgen-templates'),
   getMapGenTemplate: (id: string) => req<MapGenTemplateDetail>('GET', `/mapgen-templates/${id}`),
-  createMapGenTemplate: (input: { name: string; description?: string; settings: Record<string, unknown> }) =>
+  createMapGenTemplate: (input: {
+    name: string;
+    description?: string;
+    settings: Record<string, unknown>;
+    mapSettings?: Record<string, unknown> | null;
+    modpackId?: string;
+    gameMode?: string;
+    lockSeed?: boolean;
+  }) =>
     req<MapGenTemplateDetail>('POST', '/mapgen-templates', input),
   createMapGenTemplateFromServer: (serverId: string, name: string) =>
     req<MapGenTemplateDetail>('POST', '/mapgen-templates/from-server', { serverId, name }),
   updateMapGenTemplate: (
     id: string,
-    fields: { name?: string; description?: string; settings?: Record<string, unknown> },
+    fields: {
+      name?: string;
+      description?: string;
+      settings?: Record<string, unknown>;
+      mapSettings?: Record<string, unknown> | null;
+      lockSeed?: boolean;
+      acceptChanges?: boolean;
+    },
   ) => req<MapGenTemplateDetail>('PATCH', `/mapgen-templates/${id}`, fields),
+  cloneMapGenTemplate: (id: string, name: string) =>
+    req<MapGenTemplateDetail>('POST', `/mapgen-templates/${id}/clone`, { name }),
   deleteMapGenTemplate: (id: string) => req<void>('DELETE', `/mapgen-templates/${id}`),
-  importMapGenTemplate: (manifest: unknown) =>
-    req<MapGenTemplateDetail>('POST', '/mapgen-templates/import', { manifest }),
+  importMapGenTemplate: (manifest: unknown, modpackId: string) =>
+    req<MapGenTemplateDetail>('POST', '/mapgen-templates/import', { manifest, modpackId }),
   exportMapGenTemplateUrl: (id: string) => `/api/mapgen-templates/${id}/export`,
 
   // backups
@@ -266,22 +295,50 @@ export const api = {
   getModProblems: (id: string) =>
     req<{ problems: ModProblem[] }>('GET', `/servers/${id}/mods/problems`),
 
+  searchModsFor: (q: string, tag: string, all: boolean) =>
+    req<{ results: CatalogEntry[]; series: string | null; hidden: number; checked: boolean }>(
+      'GET',
+      `/mods/search?q=${encodeURIComponent(q)}&limit=50&tag=${encodeURIComponent(tag)}${all ? '&all=1' : ''}`,
+    ),
   searchMods: (q: string, limit = 25) =>
     req<{ results: CatalogEntry[] }>('GET', `/mods/search?q=${encodeURIComponent(q)}&limit=${limit}`),
 
+  modDetails: (name: string, tag: string, version?: string | null) =>
+    req<ModDetails>(
+      'GET',
+      `/mods/${encodeURIComponent(name)}/details?tag=${encodeURIComponent(tag)}${version ? `&version=${encodeURIComponent(version)}` : ''}`,
+    ),
   resolveModDependencies: (name: string, installed: string[]) =>
     req<DependencyResolution>('POST', '/mods/dependencies', { name, installed }),
 
   // modpacks
   listModpacks: () => req<{ modpacks: Modpack[] }>('GET', '/modpacks'),
   getModpack: (id: string) => req<ModpackDetail>('GET', `/modpacks/${id}`),
-  createModpack: (name: string, description?: string) =>
-    req<ModpackDetail>('POST', '/modpacks', { name, description }),
+  createModpack: (
+    input: Partial<Pick<Modpack, 'description' | 'baseGame' | 'factorioTag'>> & { name: string; mods?: ModpackMod[] },
+  ) =>
+    req<ModpackDetail>('POST', '/modpacks', input),
   createModpackFromServer: (serverId: string, name: string) =>
     req<ModpackDetail>('POST', '/modpacks/from-server', { serverId, name }),
   importModpack: (manifest: unknown) => req<ModpackDetail>('POST', '/modpacks/import', { manifest }),
-  updateModpack: (id: string, fields: { name?: string; description?: string }) =>
+  updateModpack: (id: string, fields: Partial<Pick<Modpack, 'name' | 'description' | 'baseGame' | 'factorioTag'>>) =>
     req<{ pack: Modpack }>('PATCH', `/modpacks/${id}`, fields),
+  openDraft: (id: string) => req<ModpackDetail>('POST', `/modpacks/${id}/draft`),
+  draftChanges: (id: string) => req<DraftSummary>('GET', `/modpacks/${id}/draft/changes`),
+  discardTemplateDraft: (id: string) => req<void>('DELETE', `/modpacks/${id}/draft`),
+  publishTemplate: (id: string, note: string) =>
+    req<{ id: string; servers: string[] }>('POST', `/modpacks/${id}/publish`, { note }),
+  cloneTemplate: (id: string, name: string) => req<ModpackDetail>('POST', `/modpacks/${id}/clone`, { name }),
+  draftTest: (id: string) => req<{ test: DraftTest | null }>('GET', `/modpacks/${id}/test`),
+  startDraftTest: (id: string) => req<{ test: DraftTest }>('POST', `/modpacks/${id}/test`),
+  approveDraftTest: (id: string) => req<void>('POST', `/modpacks/${id}/test/approve`),
+  stopDraftTest: (id: string) => req<void>('DELETE', `/modpacks/${id}/test`),
+  builtinMods: (tag: string) =>
+    req<{ gameVersion: string; mods: BuiltinMod[] }>('GET', `/system/builtin-mods?tag=${encodeURIComponent(tag)}`),
+  factorioVersions: () => req<{ versions: string[] }>('GET', '/system/factorio-versions'),
+  modUpdates: (id: string) =>
+    req<{ updates: { name: string; from: string; to: string }[]; unchecked: string[]; notDownloaded: string[] }>('GET', `/modpacks/${id}/mod-updates`),
+  templateHistory: (id: string) => req<{ events: TemplateEvent[] }>('GET', `/modpacks/${id}/history`),
   deleteModpack: (id: string) => req<void>('DELETE', `/modpacks/${id}`),
   setModpackMods: (id: string, mods: ModpackMod[]) =>
     req<{ mods: ModpackMod[] }>('PUT', `/modpacks/${id}/mods`, { mods }),
@@ -295,6 +352,32 @@ export const api = {
     req<ApplyResult>('POST', `/modpacks/${id}/apply`, { serverId }),
   applyModpackToAll: (id: string) =>
     req<{ results: ApplyResult[] }>('POST', `/modpacks/${id}/apply-all`),
+  packWorldGen: (id: string) => req<PackWorldGen>('GET', `/modpacks/${id}/worldgen`),
+  previewPack: (
+    id: string,
+    body: { settings: Record<string, unknown>; planet?: string; seed?: number; size?: number },
+    signal?: AbortSignal,
+  ) => postForImage(`/api/modpacks/${id}/preview`, body, signal),
+  packDownloads: (id: string) => req<PackDownloads>('GET', `/modpacks/${id}/downloads`),
+  startPackDownloads: (id: string, update = false, mod?: string) =>
+    req<PackDownloads>('POST', `/modpacks/${id}/downloads`, { update, mod }),
+  cancelPackDownload: (id: string, mod: string) =>
+    req<void>('POST', `/modpacks/${id}/downloads/${encodeURIComponent(mod)}/cancel`),
+  packDownloadHistory: (id: string) => req<{ history: DownloadRecord[] }>('GET', `/modpacks/${id}/downloads/history`),
+  openPreviewSession: (id: string, viewer: string) => req<void>('POST', `/modpacks/${id}/preview-session`, { viewer }),
+  /** Survives the page being closed. */
+  closePreviewSession: (id: string, viewer: string) =>
+    void fetch(`/api/modpacks/${id}/preview-session/close`, {
+      method: 'POST',
+      credentials: 'include',
+      keepalive: true,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ viewer }),
+    }).catch(() => {}),
+  detachModpack: (serverId: string) => req<{ server: Server }>('POST', `/servers/${serverId}/mods/detach`),
+  tempContainers: () => req<{ containers: TempContainer[] }>('GET', '/system/temp-containers'),
+  stopTempContainer: (id: string) => req<void>('POST', `/system/temp-containers/${id}/stop`),
+  stopIdleTempContainers: () => req<{ stopped: number }>('POST', '/system/temp-containers/stop-idle'),
   exportModpackUrl: (id: string) => `/api/modpacks/${id}/export`,
 
   deleteAllMods: (id: string) => req<{ mods: ModEntry[] }>('POST', `/servers/${id}/mods/deleteAll`),
