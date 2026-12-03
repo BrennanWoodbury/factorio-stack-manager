@@ -515,6 +515,11 @@ creating a tag, Docker image, or GitHub Release.
 Every push to `main` may still publish `edge` and `main-<short-sha>` for testing. `latest` — which
 the Unraid template tracks — moves only after a calculated release passes the coordinator.
 
+For pre-merge testing on Unraid, set the manager's **Repository** to
+`brennanwoodbury/factorio-stack-manager:scratch`, apply, then use the normal container update
+action for subsequent builds. In Compose, set the `manager` service's `image` to the same value
+and run `docker compose up -d --pull always manager`. The manager version is `scratch-<commit SHA>`.
+
 #### Where the version number comes from
 
 `.version` holds only the manually controlled major:
@@ -564,10 +569,12 @@ as a breaking change.
 
 `.github/workflows/ci.yml` runs the backend (typecheck + `node:test`), frontend (typecheck +
 Vitest + Vite build), Unraid/template validation, version policy, impact validation, and policy
-unit tests. Branch rules also require the governance status and one current non-author maintainer
-approval. The template check is not optional politeness: Community Applications serves
+unit tests. On `scratch-pad`, all six checks must pass on the proposed merge. BrennanWoodbury
+and OccamsChainsaw42 can then merge their own PRs. A successful CI build of the merged commit
+publishes `:scratch`. On `main`, branch rules also require the governance status and one current
+non-author maintainer approval. The template check is not optional politeness: Community Applications serves
 `templates/*.xml` and `ca_profile.xml` straight from `main`'s raw URLs, so a malformed template
-is live the moment it merges. On pushes, CI additionally builds and publishes `edge` and
+is live the moment it merges. On pushes to `main`, CI additionally builds and publishes `edge` and
 `main-<short-sha>`.
 
 Image publishing is opt-in on ordinary `main` pushes: a fork without `DOCKERHUB_IMAGE` still gets
