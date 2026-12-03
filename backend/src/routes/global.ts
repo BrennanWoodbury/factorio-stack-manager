@@ -138,6 +138,7 @@ export function globalRouter(ctx: AppContext): Router {
     asyncHandler(async (req, res) => {
       const body = parse(
         z.object({
+          maxPlayers: z.number().int().min(0).max(500).optional(),
           autoRestart: z.boolean().optional(),
           autoBackup: z.boolean().optional(),
           backupIntervalMinutes: z.number().int().min(5).max(10080).optional(),

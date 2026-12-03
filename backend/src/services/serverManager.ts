@@ -34,12 +34,17 @@ import type { ModService } from './modService.js';
 import {
   CASCADE,
   getGlobalDefaults,
-  getGlobalAdvancedSettings,
+  inheritedSettings,
+  inheritedValue,
+  refreshInherited,
   resetServerSetting,
   type CascadeDef,
 } from './globalDefaults.js';
 import { AppError, DockerError, DuplicateSubdomainError, NotFoundError, ValidationError } from '../lib/errors.js';
 import { getLogger, logStage } from '../lib/logger.js';
+import { serverConfig } from './templateConfig.js';
+
+type Inherited = ReturnType<typeof inheritedValue>;
 
 const draftLog = getLogger('draft');
 const finalizeLog = getLogger('finalize');
@@ -358,6 +363,7 @@ export class ServerManager {
     // is never claimed without a server, nor a server left without ports.
     const persist = this.db.transaction((): ServerRow => {
       this.repo.insert(baseRow);
+        refreshInherited(this.db, id);
       const { gamePort, rconPort } = this.allocator.allocatePair(id, inUse);
       this.db
         .prepare('UPDATE servers SET game_port = ?, rcon_port = ? WHERE id = ?')
@@ -369,7 +375,7 @@ export class ServerManager {
     // Phase 2: filesystem (idempotent, safe to leave behind if later steps fail).
     try {
       serverFiles.ensureDirs(id);
-      serverFiles.writeServerSettings(row, getGlobalAdvancedSettings(this.db), getFactorioAccount(this.db));
+      serverFiles.writeServerSettings(row, inheritedSettings(this.db, row), getFactorioAccount(this.db));
       if (input.mods && input.mods.length > 0) {
         serverFiles.writeModList(id, input.mods);
       }
@@ -469,10 +475,11 @@ export class ServerManager {
       draft_state_json: JSON.stringify(state),
     };
     this.repo.insert(row);
+        refreshInherited(this.db, id);
     // Filesystem is best-effort/idempotent; a draft with no dir is still resumable.
     try {
       serverFiles.ensureDirs(id);
-      serverFiles.writeServerSettings(row, getGlobalAdvancedSettings(this.db), getFactorioAccount(this.db));
+      serverFiles.writeServerSettings(row, inheritedSettings(this.db, row), getFactorioAccount(this.db));
       if (input.mods && input.mods.length > 0) serverFiles.writeModList(id, input.mods);
     } catch (err) {
       draftLog.warn(`file init failed for ${id}`, { error: err });
@@ -520,10 +527,14 @@ export class ServerManager {
     const cols: Record<string, string | number> = {};
     if (patch.name !== undefined) cols.name = patch.name.trim();
     if (patch.description !== undefined) cols.description = patch.description.trim();
-    if (patch.maxPlayers !== undefined) cols.max_players = patch.maxPlayers;
+    if (patch.maxPlayers !== undefined) {
+      cols.max_players = patch.maxPlayers;
+      cols.max_players_overridden = patch.maxPlayers > 0 ? 1 : 0;
+    }
     if (patch.factorioTag !== undefined) cols.factorio_tag = this.cleanTag(patch.factorioTag);
     if (patch.gameMode !== undefined) cols.game_mode = cleanGameMode(patch.gameMode);
     if (Object.keys(cols).length > 0) this.repo.update(id, cols as never);
+    refreshInherited(this.db, id);
     if (patch.mapGen !== undefined) this.repo.setMapGenSettingsJson(id, JSON.stringify(patch.mapGen));
     if (patch.mapSettings !== undefined)
       this.repo.setMapSettingsJson(id, patch.mapSettings ? JSON.stringify(patch.mapSettings) : null);
@@ -649,7 +660,7 @@ export class ServerManager {
 
     try {
       serverFiles.ensureDirs(id);
-      serverFiles.writeServerSettings(row, getGlobalAdvancedSettings(this.db), getFactorioAccount(this.db));
+      serverFiles.writeServerSettings(row, inheritedSettings(this.db, row), getFactorioAccount(this.db));
     } catch (err) {
       // Non-fatal: settings are rewritten on start too.
       finalizeLog.warn(`settings write failed for ${id}`, { error: err });
@@ -686,7 +697,7 @@ export class ServerManager {
       /* default generate */
     }
     serverFiles.ensureDirs(id);
-    serverFiles.writeServerSettings(row, getGlobalAdvancedSettings(this.db), getFactorioAccount(this.db));
+    serverFiles.writeServerSettings(row, inheritedSettings(this.db, row), getFactorioAccount(this.db));
     // Apply the game mode's bundled-mod enablement to the mod list (as start() does).
     // An impossible mode is reported here rather than thrown: the caller is streaming
     // this to the wizard, where it belongs in the result list like any other failure.
@@ -874,14 +885,14 @@ export class ServerManager {
     if (input.name !== undefined && input.name.trim() !== current.name) set('name', input.name.trim(), true);
     if (input.description !== undefined && input.description.trim() !== current.description)
       set('description', input.description.trim(), true);
-    if (input.maxPlayers !== undefined && input.maxPlayers !== current.max_players)
-      set('max_players', input.maxPlayers, true);
     if (input.generateNewSave !== undefined) {
       const gen = input.generateNewSave ? 1 : 0;
       if (gen !== current.generate_new_save) set('generate_new_save', gen, true);
     }
     if (input.factorioTag !== undefined) {
       const tag = this.cleanTag(input.factorioTag);
+      if (tag !== (current.factorio_tag ?? '') && current.modpack_mounted === 1)
+        throw new ValidationError('This server’s Server Template decides its Factorio version. Change it there.');
       if (tag !== (current.factorio_tag ?? '')) set('factorio_tag', tag, true);
     }
     if (input.gameMode !== undefined) {
@@ -904,6 +915,7 @@ export class ServerManager {
     // it overridden, so it stops tracking the global default until reset. Never
     // restart-worthy (auto_restart toggling and backup config apply without a restart).
     const cascadeInput: Record<CascadeDef['key'], number | boolean | undefined> = {
+      maxPlayers: input.maxPlayers,
       autoRestart: input.autoRestart,
       autoBackup: input.autoBackup,
       backupIntervalMinutes: input.backupIntervalMinutes,
@@ -914,7 +926,8 @@ export class ServerManager {
       const v = cascadeInput[def.key];
       if (v === undefined) continue;
       const num = def.type === 'bool' ? (v ? 1 : 0) : Math.max(def.min ?? 0, Math.floor(Number(v)));
-      set(def.col, num, false);
+      // Max players is in the game's own settings file, which is read when it starts.
+      set(def.col, num, def.key === 'maxPlayers' && num !== current.max_players);
       set(def.ovr, 1, false); // an explicit edit overrides the global
     }
 
@@ -952,6 +965,9 @@ export class ServerManager {
   resetSetting(id: string, key: string): ServerRow {
     this.get(id); // 404 if unknown
     resetServerSetting(this.db, id, key);
+    if (key === 'maxPlayers') {
+      void this.maybeAutoRestart(id, true).catch((err) => managerLog.warn(`auto-restart of ${id} failed`, { error: err }));
+    }
     return this.get(id);
   }
 
@@ -1016,13 +1032,18 @@ export class ServerManager {
     settings: Record<string, unknown>;
     overridden: string[];
     globalDefaults: Record<string, unknown>;
+    /** Which of those come from the server's template. */
+    fromTemplate: string[];
+    inherited: Record<CascadeDef['key'], Inherited>;
   } {
     const row = this.get(id);
-    const globalDefaults = getGlobalAdvancedSettings(this.db);
+    const globalDefaults = inheritedSettings(this.db, row);
     return {
       settings: serverFiles.getAdvancedSettings(row, globalDefaults),
       overridden: Object.keys(serverFiles.getServerOverrides(row)),
       globalDefaults,
+      fromTemplate: Object.keys(serverConfig(row).settings ?? {}),
+      inherited: Object.fromEntries(CASCADE.map((def) => [def.key, inheritedValue(this.db, def, row)])) as Record<CascadeDef['key'], Inherited>,
     };
   }
 
@@ -1155,9 +1176,15 @@ export class ServerManager {
     return clean;
   }
 
-  /** Effective whitelist for a server = global ∪ per-server (deduped). */
+  /** Names a server gets from the global list and its template. */
+  inheritedNames(id: string, list: 'whitelist' | 'adminlist'): string[] {
+    const global = list === 'whitelist' ? this.getGlobalWhitelist() : this.getGlobalAdminlist();
+    return this.sanitizeNames([...global, ...(serverConfig(this.get(id))[list] ?? [])]);
+  }
+
+  /** Effective whitelist for a server = global ∪ template ∪ per-server (deduped). */
   effectiveWhitelist(id: string): string[] {
-    return this.sanitizeNames([...this.getGlobalWhitelist(), ...this.getServerWhitelist(id)]);
+    return this.sanitizeNames([...this.inheritedNames(id, 'whitelist'), ...this.getServerWhitelist(id)]);
   }
 
   // ---- Admin list (same shape as the whitelist) ----
@@ -1199,9 +1226,9 @@ export class ServerManager {
     return clean;
   }
 
-  /** Effective admin list for a server = global ∪ per-server (deduped). */
+  /** Effective admin list for a server = global ∪ template ∪ per-server (deduped). */
   effectiveAdminlist(id: string): string[] {
-    return this.sanitizeNames([...this.getGlobalAdminlist(), ...this.getServerAdminlist(id)]);
+    return this.sanitizeNames([...this.inheritedNames(id, 'adminlist'), ...this.getServerAdminlist(id)]);
   }
 
   private historyKeep(id: string): number {
@@ -1763,7 +1790,7 @@ export class ServerManager {
     const id = row.id;
     // Recreate the container each start so it always reflects current config
     // (env vars, ports). Data lives in the bind mount, so this is cheap.
-    serverFiles.writeServerSettings(row, getGlobalAdvancedSettings(this.db), getFactorioAccount(this.db));
+    serverFiles.writeServerSettings(row, inheritedSettings(this.db, row), getFactorioAccount(this.db));
     // Enforce the game mode's bundled-mod enablement in the mod list, preserving any
     // other mods. Modded leaves the mod list to the applied modpack.
     await this.applyGameModeMods(row, profile);

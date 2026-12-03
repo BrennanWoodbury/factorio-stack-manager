@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
-import type { BuiltinMod, Modpack, ModpackDetail as Detail, ModpackMod } from '../types';
+import type { BuiltinMod, Modpack, ModpackDetail as Detail, ModpackMod, TemplateConfig, TemplateConfigResult } from '../types';
 import type { PickedMod } from '../useModSearch';
 import { checkRemovals, type RemovalProblems } from '../modRemovalCheck';
 import { builtinChanges, builtinStates, builtinTitle, dependents, isBuiltin, setBuiltin } from '../builtinMods';
@@ -14,6 +14,7 @@ import { ModUpdates } from './ModUpdates';
 import { isLive, TemplateState } from './TemplateState';
 import { TemplateVersion } from './TemplateVersion';
 import { DeleteTemplateDialog } from './DeleteTemplateDialog';
+import { configProblem, TemplateConfigTab, tidyConfig } from './TemplateConfigTab';
 import { CloneDialog } from './CloneDialog';
 import { DraftBar, TemplateHistory } from './DraftBar';
 import { PackTemplates } from './PackTemplates';
@@ -47,7 +48,7 @@ export function ModpackDetail({
   /** Changing this reloads the template list, keeping unsaved changes. */
   refreshKey?: string;
 }) {
-  const [tab, setTab] = useState<'mods' | 'templates' | 'history'>(startOnTemplates ? 'templates' : 'mods');
+  const [tab, setTab] = useState<'mods' | 'templates' | 'config' | 'history'>(startOnTemplates ? 'templates' : 'mods');
   const [modTab, setModTab] = useState<ModTab | null>(null);
   const addMod = useRef<((name: string) => Promise<void>) | null>(null);
   const [turnOff, setTurnOff] = useState<{ name: string; also: string[] } | null>(null);
@@ -71,6 +72,8 @@ export function ModpackDetail({
 
   const [cloning, setCloning] = useState(false);
   const [liveServers, setLiveServers] = useState<string[]>([]);
+  const [config, setConfig] = useState<TemplateConfig | null>(null);
+  const [savedConfig, setSavedConfig] = useState<TemplateConfigResult | null>(null);
   const [leaving, setLeaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -99,6 +102,9 @@ export function ModpackDetail({
       const d = await api.getModpack(id);
       setDetail(d);
       show(d);
+      const c = await api.templateConfig(id);
+      setSavedConfig(c);
+      setConfig(c.config);
       const live = d.pack.draftOf ? (await api.getModpack(d.pack.draftOf)).usedBy : d.usedBy;
       setLiveServers(live.filter((s) => s.mounted).map((s) => s.name));
     } catch (err) {
@@ -128,7 +134,9 @@ export function ModpackDetail({
     void reloadTemplates();
   }, [refreshKey, reloadTemplates]);
 
+  const configDirty = !!config && !!savedConfig && sameConfig(config) !== sameConfig(savedConfig.config);
   const dirty =
+    configDirty ||
     name !== (detail?.pack.name ?? '') ||
     description !== (detail?.pack.description ?? '') ||
     baseGame !== (detail?.pack.baseGame ?? 'space_age') ||
@@ -236,8 +244,13 @@ export function ModpackDetail({
     try {
       const trimmed = name.trim();
       if (id) {
-        await api.updateModpack(id, { name: trimmed, description, baseGame, factorioTag });
-        if (!builtin) await api.setModpackMods(id, finalMods);
+        // Only what changed: saving mods or the version clears the mod test.
+        const p = detail!.pack;
+        if (trimmed !== p.name || description !== p.description || baseGame !== p.baseGame || factorioTag !== p.factorioTag) {
+          await api.updateModpack(id, { name: trimmed, description, baseGame, factorioTag });
+        }
+        if (!builtin && (modChanges > 0 || JSON.stringify(finalMods) !== JSON.stringify(detail!.mods))) await api.setModpackMods(id, finalMods);
+        if (configDirty) await api.setTemplateConfig(id, tidyConfig(config!));
         await load();
         refresh();
         setModTab('pack');
@@ -338,12 +351,15 @@ export function ModpackDetail({
           </button>
         ) : (
           <>
-            <button disabled={!dirty || saving} onClick={() => show(detail)}>
+            <button disabled={!dirty || saving} onClick={() => {
+                show(detail);
+                setConfig(savedConfig?.config ?? null);
+              }}>
               Undo unsaved changes
             </button>
             <button
               className="primary"
-              disabled={saving || !name.trim() || (!!id && !dirty)}
+              disabled={saving || !name.trim() || (!!id && !dirty) || (!!config && configProblem(config) !== null)}
               title={id && !dirty ? 'Nothing has changed' : undefined}
               onClick={() => startSave()}
             >
@@ -453,6 +469,16 @@ export function ModpackDetail({
         >
           World Gen Presets
         </button>
+        <button
+          type="button"
+          className={`tab ${tab === 'config' ? 'active' : ''}`}
+          aria-current={tab === 'config' ? 'page' : undefined}
+          disabled={!id}
+          title={id ? undefined : 'Create the draft first'}
+          onClick={() => setTab('config')}
+        >
+          Config
+        </button>
         {id && !detail?.pack.draftOf && (
           <button
             type="button"
@@ -526,6 +552,9 @@ export function ModpackDetail({
         />
       </div>
 
+      {tab === 'config' && id && (
+        <TemplateConfigTab config={config} globals={savedConfig?.globals ?? null} readOnly={live} onChange={setConfig} />
+      )}
       {tab === 'history' && id && <TemplateHistory key={detail?.pack.updatedAt} id={id} />}
       {turnOff && (
         <ConfirmDialog
@@ -622,4 +651,11 @@ export function ModpackDetail({
       )}
     </>
   );
+}
+
+/** Blank names and the order things were set in don't count as changes. */
+function sameConfig(config: TemplateConfig): string {
+  const c = tidyConfig(config) as Record<string, unknown>;
+  const sorted = (o: Record<string, unknown>) => Object.entries(o).sort(([a], [b]) => a.localeCompare(b));
+  return JSON.stringify(sorted({ ...c, settings: sorted((c.settings ?? {}) as Record<string, unknown>) }));
 }

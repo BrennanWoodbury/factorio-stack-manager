@@ -27,6 +27,7 @@ import { BackupJob } from './jobs/backup.js';
 import { DraftPruneJob } from './jobs/draftPrune.js';
 import { UpdateCheckJob } from './jobs/updateCheck.js';
 import { TelemetryJob } from './jobs/telemetry.js';
+import { refreshInherited } from './services/globalDefaults.js';
 
 /** Wires up all singletons from config. Built once at startup. */
 export interface AppContext {
@@ -90,6 +91,7 @@ export function buildContext(config: AppConfig): AppContext {
   const drafts = new TemplateDraftService(db, modpacksRepo, mapGenTemplatesRepo, repo, packMods);
   manager.packMods = packMods;
   manager.templates = drafts;
+  modpacks.refreshConfig = (id) => refreshInherited(db, id);
   packMods.nameImage = (tag, version) => docker.nameImage(docker.imageFor({ factorio_tag: tag }), version);
   const templateUpdates = new TemplateUpdateJob(modpacksRepo, repo, drafts.events, {
     image: (tag) => docker.imageFor({ factorio_tag: tag }),

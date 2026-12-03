@@ -9,6 +9,8 @@ import { KNOWN_BUNDLED_MODS } from './imageProfile.js';
 import type { PackModsService } from './packMods.js';
 import { compareVersions } from './modCompat.js';
 import { followsReleases, runTag } from './factorioVersions.js';
+import { refreshInherited } from './globalDefaults.js';
+import { parseConfig, storeConfig, type TemplateConfig } from './templateConfig.js';
 import { serverFiles } from './serverFiles.js';
 
 export const MAX_NOTE = 4000;
@@ -103,6 +105,7 @@ export class TemplateDraftService {
         id, name: as.name, description: from.description, factorio_version: from.factorio_version,
         base_game: from.base_game, factorio_tag: from.factorio_tag, draft_of: as.draft_of, published: as.published,
       });
+      this.packs.update(id, { config_json: from.config_json ?? null });
       this.packs.replaceMods(id, this.packs.listMods(from.id).map((m) => ({ ...m, enabled: m.enabled === 1 })));
       for (const p of this.presets.listByModpack(from.id)) {
         this.presets.insert({ ...presetFields(p), id: randomUUID().slice(0, 8), modpack_id: id, origin_id: as.draft_of ? p.id : null });
@@ -110,6 +113,17 @@ export class TemplateDraftService {
     })();
     this.packMods.linkFiles(from.id, id);
     return this.row(id);
+  }
+
+  config(id: string): TemplateConfig {
+    return parseConfig(this.row(id).config_json);
+  }
+
+  /** Settings aren't mods, so a passed mod test still counts. */
+  setConfig(id: string, config: TemplateConfig): TemplateConfig {
+    this.requireEditable(id);
+    this.packs.update(id, { config_json: storeConfig(config) });
+    return this.config(id);
   }
 
   /** What publishing would change. */
@@ -124,6 +138,12 @@ export class TemplateDraftService {
       diff('Base game', live.base_game, draft.base_game);
       diff('Factorio version', live.factorio_tag, draft.factorio_tag);
     }
+    const config = (row: ModpackRow | null) => {
+      const { settings, ...rest } = parseConfig(row?.config_json);
+      return new Map(Object.entries({ ...rest, ...settings }).map(([k, v]) => [k, JSON.stringify(v)]));
+    };
+    const [was, now] = [config(live), config(draft)];
+    for (const k of new Set([...was.keys(), ...now.keys()])) diff(`Config ${k}`, was.get(k) ?? null, now.get(k) ?? null);
     const mods = (row: ModpackRow | null) => {
       const have = new Map(row ? this.packMods.installed(row.id).map((m) => [m.name, m.version]) : []);
       return new Map(
@@ -211,7 +231,7 @@ export class TemplateDraftService {
       }
       this.packs.update(liveId, {
         name: draft.name, description: draft.description, base_game: draft.base_game,
-        factorio_tag: draft.factorio_tag, folder: newFolder, published: 1, resolved_tag: resolved, held_json: null, test_json: null,
+        factorio_tag: draft.factorio_tag, folder: newFolder, published: 1, resolved_tag: resolved, config_json: draft.config_json ?? null, held_json: null, test_json: null,
       });
       this.events.add(liveId, note);
     })();
@@ -256,9 +276,11 @@ export class TemplateDraftService {
     const previous = server.mods_folder;
     this.servers.update(serverId, {
       mods_folder: folder,
+      template_config_json: live.config_json ?? null,
       factorio_tag: runTag(live),
       game_mode: live.base_game === 'vanilla' ? 'modded_vanilla' : 'modded_space_age',
     } as never);
+    refreshInherited(this.db, serverId);
     if (previous !== folder) this.releaseFolder(previous);
   }
 }

@@ -29,6 +29,8 @@ const api = vi.hoisted(() => ({
   publishTemplate: vi.fn(),
   openDraft: vi.fn(),
   resolveModDependencies: vi.fn(),
+  templateConfig: vi.fn(),
+  setTemplateConfig: vi.fn(),
   uploadTemplateMod: vi.fn(),
   modsFromSave: vi.fn(),
   uploadedModUrl: () => '/file',
@@ -40,7 +42,14 @@ vi.mock('../api', () => ({ api }));
 const nothing = { required: [], optional: [], incompatible: [], satisfied: [], missing: [], truncated: false };
 const dep = (name: string, via: string) => ({ name, title: name, summary: '', downloadsCount: 0, via });
 
+const globals = {
+  settings: { autosave_interval: 10, auto_pause: true, visibility: { public: false, lan: true } },
+  maxPlayers: 0, autoBackup: false, backupIntervalMinutes: 15, backupKeep: 10, whitelist: ['gus'], adminlist: [],
+};
+
 beforeEach(() => {
+  api.templateConfig.mockResolvedValue({ config: {}, globals });
+  api.setTemplateConfig.mockResolvedValue({});
   api.getModpack.mockResolvedValue({
     pack: { id: 'p', name: 'Pack', description: '', baseGame: 'vanilla', factorioTag: 'stable' },
     mods: ['alpha', 'beta', 'gamma'].map((name) => ({ name, enabled: true, version: name === 'alpha' ? '1.0.0' : null })),
@@ -622,4 +631,44 @@ test('mods from a save join the queue, and the ones that cannot are flagged', as
   fireEvent.click(screen.getByRole('button', { name: 'Add 2 mods' }));
   expect(queue().getByText('Rail Tools')).toBeTruthy();
   expect(screen.getByText('Queued to remove (0)')).toBeTruthy();
+});
+
+const configTab = () => fireEvent.click(within(screen.getByRole('navigation', { name: 'Template sections' })).getByRole('button', { name: 'Config' }));
+
+test('config shows the global default until it is set, saves only itself, and can go back', async () => {
+  await open();
+  configTab();
+  const interval = (await screen.findByLabelText('Autosave interval (min)')) as HTMLInputElement;
+  expect(interval.value).toBe('10');
+  expect(screen.getByText(/Added to the global list: gus/)).toBeTruthy();
+  fireEvent.change(interval, { target: { value: '3' } });
+  expect(screen.getByRole('button', { name: 'Revert Autosave interval (min)' }).textContent).toBe('Revert to global (10)');
+  fireEvent.click(screen.getByRole('button', { name: 'Revert Autosave interval (min)' }));
+  expect((screen.getByRole('button', { name: 'Update draft' }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(interval, { target: { value: '3' } });
+  fireEvent.change(screen.getByLabelText('Max players (0 = unlimited)'), { target: { value: '8' } });
+  save();
+  await waitFor(() => expect(api.setTemplateConfig).toHaveBeenCalledWith('p', { maxPlayers: 8, settings: { autosave_interval: 3 } }));
+  // Saving the rest would clear the mod test.
+  expect(api.updateModpack).not.toHaveBeenCalled();
+  expect(api.setModpackMods).not.toHaveBeenCalled();
+});
+
+test('a config number the game would refuse keeps the draft from updating', async () => {
+  await open();
+  configTab();
+  fireEvent.change(await screen.findByLabelText('Autosave interval (min)'), { target: { value: '0' } });
+  expect(screen.getByRole('alert').textContent).toBe('Autosave interval (min) must be 1 or more.');
+  expect((screen.getByRole('button', { name: 'Update draft' }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+test('a live template shows its config but does not change it', async () => {
+  api.getModpack.mockResolvedValue({ pack: { ...pack, published: true }, mods: [], usedBy: [], templates: [] });
+  api.templateConfig.mockResolvedValue({ config: { maxPlayers: 8, whitelist: ['ann'] }, globals });
+  await open();
+  configTab();
+  const max = (await screen.findByLabelText('Max players (0 = unlimited)')) as HTMLInputElement;
+  expect([max.value, max.disabled]).toEqual(['8', true]);
+  expect(screen.queryByRole('button', { name: /^Revert/ })).toBeNull();
+  expect(screen.getByDisplayValue('ann')).toBeTruthy();
 });

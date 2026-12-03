@@ -23,7 +23,7 @@ const server: Server = {
   status: 'running', createdAt: '', updatedAt: '', appliedModpackId: null, factorioTag: 'stable',
   factorioImage: 'factoriotools/factorio:stable', autoRestart: false, dnsEnabled: false,
   autoBackup: false, backupIntervalMinutes: 60, backupKeep: 7, backupKeepManual: 7,
-  overrides: { autoRestart: false, autoBackup: false, backupIntervalMinutes: false, backupKeep: false, backupKeepManual: false },
+  overrides: { maxPlayers: false, autoRestart: false, autoBackup: false, backupIntervalMinutes: false, backupKeep: false, backupKeepManual: false },
 };
 
 beforeEach(() => {

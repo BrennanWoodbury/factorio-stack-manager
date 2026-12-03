@@ -464,3 +464,81 @@ test('an imported list says which mods need their file uploaded', async () => {
   h.packMods.upload(made.id, zip('mine', '0.2.0'), 'mine');
   assert.equal((await h.packMods.status(made.id)).mods.find((m) => m.name === 'mine')!.state, 'downloaded');
 });
+
+const globals = await import('../src/services/globalDefaults.js');
+const { parseConfig, storeConfig, templateConfigSchema } = await import('../src/services/templateConfig.js');
+
+function configHarness() {
+  const h = harness();
+  h.modpacks.refreshConfig = (id) => globals.refreshInherited(h.db, id);
+  h.addServer('srv');
+  return h;
+}
+
+test('a template sets what its servers use, between the global defaults and their own settings', async () => {
+  const h = configHarness();
+  globals.setGlobalDefaults(h.db, { maxPlayers: 5, backupKeep: 4 });
+  globals.setGlobalAdvancedSettings(h.db, { autosave_interval: 7, auto_pause: false });
+  assert.equal(h.servers.getById('srv')!.max_players, 5);
+  const draft = h.drafts.open(PACK);
+  assert.throws(() => h.drafts.setConfig(PACK, {}), /live/);
+  h.drafts.setConfig(draft.id, { maxPlayers: 9, settings: { autosave_interval: 3 }, whitelist: ['ann', 'ann'] });
+  assert.equal(h.drafts.summary(draft.id).changed, true);
+  await h.packMods.sync(draft.id);
+  await h.drafts.publish(draft.id, 'config');
+  await h.modpacks.apply(PACK, 'srv');
+  let srv = h.servers.getById('srv')!;
+  assert.equal(srv.max_players, 9);
+  assert.equal(srv.backup_keep, 4);
+  const settings = globals.inheritedSettings(h.db, srv);
+  assert.deepEqual([settings.autosave_interval, settings.auto_pause], [3, false]);
+  assert.deepEqual(parseConfig(srv.template_config_json).whitelist, ['ann']);
+  // A global change reaches only what the template doesn't set.
+  globals.setGlobalDefaults(h.db, { maxPlayers: 20, backupKeep: 6 });
+  srv = h.servers.getById('srv')!;
+  assert.deepEqual([srv.max_players, srv.backup_keep], [9, 6]);
+  // What the server sets itself stays, until it is reset.
+  h.servers.update('srv', { max_players: 2, max_players_overridden: 1 } as never);
+  globals.refreshInherited(h.db);
+  assert.equal(h.servers.getById('srv')!.max_players, 2);
+  globals.resetServerSetting(h.db, 'srv', 'maxPlayers');
+  assert.equal(h.servers.getById('srv')!.max_players, 9);
+});
+
+test('published settings reach a server at its next start', async () => {
+  const h = configHarness();
+  await h.modpacks.apply(PACK, 'srv');
+  const draft = h.drafts.open(PACK);
+  h.drafts.setConfig(draft.id, { maxPlayers: 3 });
+  await h.packMods.sync(draft.id);
+  await h.drafts.publish(draft.id, 'limit');
+  assert.equal(h.servers.getById('srv')!.max_players, 0);
+  h.drafts.useNewest('srv');
+  assert.equal(h.servers.getById('srv')!.max_players, 3);
+});
+
+test('a server that leaves its template keeps the settings it had', async () => {
+  const h = configHarness();
+  h.packs.update(PACK, { config_json: storeConfig({ maxPlayers: 3, whitelist: ['ann'], settings: { autosave_interval: 3, auto_pause: false } }) });
+  await h.modpacks.apply(PACK, 'srv');
+  h.servers.setWhitelistJson('srv', '["bob"]');
+  h.servers.setSettingsJson('srv', '{"auto_pause":true}');
+  h.modpacks.detach('srv');
+  globals.refreshInherited(h.db);
+  const srv = h.servers.getById('srv')!;
+  assert.equal(srv.max_players, 3);
+  assert.deepEqual(JSON.parse(srv.whitelist_json!), ['bob', 'ann']);
+  assert.deepEqual(JSON.parse(srv.settings_json!), { autosave_interval: 3, auto_pause: true });
+  assert.equal(srv.template_config_json, null);
+});
+
+test('clones keep settings; exported files leave out player names and passwords are refused', () => {
+  const h = configHarness();
+  h.packs.update(PACK, { config_json: storeConfig({ maxPlayers: 3, whitelist: ['ann'], adminlist: ['bob'] }) });
+  assert.deepEqual(h.drafts.config(h.drafts.clone(PACK, 'Copy').id).whitelist, ['ann']);
+  const file = h.modpacks.exportManifest(PACK);
+  assert.deepEqual(file.config, { maxPlayers: 3 });
+  assert.deepEqual(h.drafts.config(h.modpacks.importManifest({ ...file, name: 'In' }).id), { maxPlayers: 3 });
+  assert.equal(templateConfigSchema.safeParse({ settings: { game_password: 'x' } }).success, false);
+  assert.equal(templateConfigSchema.safeParse({ settings: { autosave_interval: 0 } }).success, false);
+});

@@ -42,6 +42,9 @@ export interface ServerRow {
   /** Manual-backup retention (separate from auto). Migration v11. */
   backup_keep_manual: number;
   /** Per-setting override flags (0 = inherits global default). Migration v12. */
+  max_players_overridden?: number;
+  /** Its template's settings as of its last start (TemplateConfig). */
+  template_config_json?: string | null;
   auto_restart_overridden: number;
   auto_backup_overridden: number;
   backup_interval_minutes_overridden: number;
@@ -161,6 +164,7 @@ export interface ServerDto {
   backupKeepManual: number;
   /** Which cascading settings are overridden on this server (vs inheriting global). */
   overrides: {
+    maxPlayers: boolean;
     autoRestart: boolean;
     autoBackup: boolean;
     backupIntervalMinutes: boolean;
@@ -205,6 +209,7 @@ export function toDto(
     backupKeep: row.backup_keep,
     backupKeepManual: row.backup_keep_manual,
     overrides: {
+      maxPlayers: row.max_players_overridden === 1,
       autoRestart: row.auto_restart_overridden === 1,
       autoBackup: row.auto_backup_overridden === 1,
       backupIntervalMinutes: row.backup_interval_minutes_overridden === 1,

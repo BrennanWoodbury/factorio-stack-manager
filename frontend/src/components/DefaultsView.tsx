@@ -45,6 +45,7 @@ export function DefaultsView() {
     await run(
       () =>
         api.setGlobalDefaults({
+          maxPlayers: d.maxPlayers,
           autoRestart: d.autoRestart,
           autoBackup: d.autoBackup,
           backupIntervalMinutes: d.backupIntervalMinutes,
@@ -100,6 +101,17 @@ export function DefaultsView() {
         </div>
 
         <div className="row" style={{ gap: 14, flexWrap: 'wrap' }}>
+          <div>
+            <label htmlFor="default-max-players">Max players (0 = unlimited)</label>
+            <input
+              id="default-max-players"
+              type="number"
+              min={0}
+              style={{ width: 120 }}
+              value={d.maxPlayers}
+              onChange={(e) => set('maxPlayers', Number(e.target.value))}
+            />
+          </div>
           <div>
             <label>Backup every (minutes)</label>
             <input

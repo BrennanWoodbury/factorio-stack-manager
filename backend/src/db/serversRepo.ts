@@ -18,7 +18,7 @@ export class ServersRepo {
            lifecycle, expires_at, draft_state_json,
            auto_restart, auto_backup, backup_interval_minutes, backup_keep, backup_keep_manual,
            auto_restart_overridden, auto_backup_overridden, backup_interval_minutes_overridden,
-           backup_keep_overridden, backup_keep_manual_overridden)
+           backup_keep_overridden, backup_keep_manual_overridden, max_players_overridden)
          VALUES
           (@id, @name, @subdomain, @description, @max_players, @game_port, @rcon_port,
            @rcon_password, @save_name, @generate_new_save, @factorio_username,
@@ -27,10 +27,11 @@ export class ServersRepo {
            @lifecycle, @expires_at, @draft_state_json,
            @auto_restart, @auto_backup, @backup_interval_minutes, @backup_keep, @backup_keep_manual,
            @auto_restart_overridden, @auto_backup_overridden, @backup_interval_minutes_overridden,
-           @backup_keep_overridden, @backup_keep_manual_overridden)`,
+           @backup_keep_overridden, @backup_keep_manual_overridden, @max_players_overridden)`,
       )
       // node:sqlite supports named params via an object argument
-      .run(row as unknown as NamedParams);
+      // No limit given means it follows the defaults.
+      .run({ ...row, max_players_overridden: row.max_players > 0 ? 1 : 0 } as unknown as NamedParams);
   }
 
   getById(id: string): ServerRow | undefined {

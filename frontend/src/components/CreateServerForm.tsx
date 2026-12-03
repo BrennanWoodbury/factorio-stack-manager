@@ -455,7 +455,7 @@ export function CreateServerForm({
             />
             <DnsNamePreview subdomain={subdomain} baseDomain={baseDomain} enabled={dnsEnabled} />
 
-            <label>Max players (0 = unlimited)</label>
+            <label>Max players (0 = template or global default)</label>
             <input
               type="number"
               min={0}

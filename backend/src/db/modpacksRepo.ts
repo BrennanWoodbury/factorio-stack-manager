@@ -23,6 +23,8 @@ export interface ModpackRow {
   resolved_tag?: string | null;
   /** A Factorio update its mods don't support (HeldUpdate). */
   held_json?: string | null;
+  /** Settings its servers inherit (TemplateConfig). */
+  config_json?: string | null;
   /** The last test of this draft's mods (DraftTest). */
   test_json?: string | null;
   created_at: string;

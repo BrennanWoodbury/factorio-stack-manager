@@ -591,3 +591,14 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-a
 
 .custom-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .template-buttons { flex: none; flex-wrap: nowrap; align-items: center; margin-left: 16px; }
+
+/* The Config tab: a label, its control, and where the value comes from. */
+.config-group { padding: 14px 0; border-top: 1px solid var(--border); }
+.config-row { display: grid; grid-template-columns: 280px 260px 1fr; gap: 16px; align-items: center; min-height: 40px; }
+.config-row label { margin: 0; }
+.config-row input[type='number'], .config-row select { width: 160px; }
+.config-row input[type='checkbox'] { width: auto; }
+.config-row.is-inherited input, .config-row.is-inherited select { opacity: .55; }
+.config-checks { display: flex; gap: 16px; }
+.config-checks label { display: flex; align-items: center; gap: 6px; }
+.config-names { max-width: 480px; margin-top: 10px; }

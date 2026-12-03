@@ -53,7 +53,7 @@ export function ModpacksView({
           <div>
             <h2 style={{ margin: 0 }}>Server Templates</h2>
             <div className="small muted" style={{ marginTop: 4 }}>
-              Each template holds mods and the World Gen Presets made for them. Servers change only when you publish.
+              Each template holds mods, World Gen Presets and settings. Servers change only when you publish.
             </div>
           </div>
           <input

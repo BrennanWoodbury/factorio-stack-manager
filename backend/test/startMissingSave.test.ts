@@ -1427,3 +1427,13 @@ test('scheduled backup warnings with debug off omit RCON and dependency payloads
   assert.ok(events.some(line => line.includes(id) && line.includes('ETIMEDOUT') && /services\/serverManager\.ts:\d+/.test(line)));
   assert.doesNotMatch(events.join('\n'), /private|user:pw|command| debug: /);
 });
+
+test('a server on a template cannot pick its own Factorio version, but can set its player limit', async () => {
+  const { repo, manager } = harness();
+  const id = await activeServer(repo, manager);
+  repo.update(id, { modpack_mounted: 1, factorio_tag: '2.1.25' } as never);
+  await assert.rejects(() => manager.update(id, { factorioTag: 'stable' }), /Server Template decides its Factorio version/);
+  await manager.update(id, { factorioTag: '2.1.25', maxPlayers: 4 });
+  const row = repo.getById(id)!;
+  assert.deepEqual([row.factorio_tag, row.max_players, row.max_players_overridden], ['2.1.25', 4, 1]);
+});

@@ -1,4 +1,8 @@
 import type {
+  Inherited,
+  CascadeKey,
+  TemplateConfig,
+  TemplateConfigResult,
   SaveMods,
   ApiKey,
   ApplyResult,
@@ -49,6 +53,9 @@ export interface AdvancedSettingsResult {
   settings: Record<string, unknown>;
   overridden: string[];
   globalDefaults: Record<string, unknown>;
+  /** Which of the inherited ones come from the server's template. */
+  fromTemplate?: string[];
+  inherited?: Record<CascadeKey, Inherited>;
 }
 
 export class ApiError extends Error {
@@ -400,6 +407,9 @@ export const api = {
       updated: { name: string; version: string }[];
       errors: { name: string; error: string }[];
     }>('POST', `/servers/${id}/mods/update`),
+  templateConfig: (id: string) => req<TemplateConfigResult>('GET', `/modpacks/${id}/config`),
+  setTemplateConfig: (id: string, config: TemplateConfig) =>
+    req<{ config: TemplateConfig }>('PUT', `/modpacks/${id}/config`, { config }),
   uploadTemplateMod: (id: string, file: File, replace?: string) =>
     sendFile<{ name: string; version: string }>(`/modpacks/${id}/mods/upload${replace ? `?replace=${encodeURIComponent(replace)}` : ''}`, file),
   uploadedModUrl: (id: string, name: string) => `/api/modpacks/${id}/mods/${encodeURIComponent(name)}/file`,
@@ -423,7 +433,7 @@ export const api = {
 
   // whitelist
   getWhitelist: (id: string) =>
-    req<{ whitelist: string[] }>('GET', `/servers/${id}/whitelist`),
+    req<{ whitelist: string[]; inherited?: string[] }>('GET', `/servers/${id}/whitelist`),
   setWhitelist: (id: string, whitelist: string[]) =>
     req<{ whitelist: string[] }>('PUT', `/servers/${id}/whitelist`, { whitelist }),
   getGlobalWhitelist: () => req<{ whitelist: string[] }>('GET', '/global/whitelist'),
@@ -431,7 +441,7 @@ export const api = {
     req<{ whitelist: string[] }>('PUT', '/global/whitelist', { whitelist }),
 
   // admin list (same shape as whitelist)
-  getAdminlist: (id: string) => req<{ adminlist: string[] }>('GET', `/servers/${id}/adminlist`),
+  getAdminlist: (id: string) => req<{ adminlist: string[]; inherited?: string[] }>('GET', `/servers/${id}/adminlist`),
   setAdminlist: (id: string, adminlist: string[]) =>
     req<{ adminlist: string[] }>('PUT', `/servers/${id}/adminlist`, { adminlist }),
   getGlobalAdminlist: () => req<{ adminlist: string[] }>('GET', '/global/adminlist'),

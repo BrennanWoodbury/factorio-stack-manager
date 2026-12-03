@@ -4,6 +4,8 @@ import path from 'node:path';
 import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
+import { getGlobalAdvancedSettings, getGlobalDefaults } from '../services/globalDefaults.js';
+import { templateConfigSchema } from '../services/templateConfig.js';
 import { MAX_NOTE } from '../services/templateDrafts.js';
 import type { AppContext } from '../context.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
@@ -35,6 +37,22 @@ export function modpacksRouter(ctx: AppContext): Router {
   const download = (id: string, opts: { update?: boolean; retry?: boolean; mod?: string } = {}) => void packMods.sync(id, opts).catch(() => {});
 
   r.get('/', asyncHandler(async (_req, res) => res.json({ modpacks: modpacks.list() })));
+
+  // ---- Settings a template's servers inherit ----
+
+  r.get('/:id/config', (req, res) => {
+    res.json({
+      config: ctx.drafts.config(req.params.id),
+      globals: {
+        ...getGlobalDefaults(ctx.db), settings: getGlobalAdvancedSettings(ctx.db),
+        whitelist: ctx.manager.getGlobalWhitelist(), adminlist: ctx.manager.getGlobalAdminlist(),
+      },
+    });
+  });
+  r.put('/:id/config', (req, res) => {
+    const { config } = parse(z.object({ config: templateConfigSchema }), req.body);
+    res.json({ config: ctx.drafts.setConfig(req.params.id, config) });
+  });
 
   // ---- Uploaded mods, and mods listed by a save ----
 

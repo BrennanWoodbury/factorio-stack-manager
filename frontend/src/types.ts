@@ -33,6 +33,7 @@ export interface Server {
   backupKeep: number;
   backupKeepManual: number;
   overrides: {
+    maxPlayers: boolean;
     autoRestart: boolean;
     autoBackup: boolean;
     backupIntervalMinutes: boolean;
@@ -94,6 +95,7 @@ export interface DraftResult {
 
 /** Global server defaults (cascading, per-server overridable). */
 export interface GlobalDefaults {
+  maxPlayers: number;
   autoRestart: boolean;
   autoBackup: boolean;
   backupIntervalMinutes: number;
@@ -107,6 +109,7 @@ export interface GlobalDefaults {
 
 /** Keys of the cascading scalar settings (match the backend). */
 export type CascadeKey =
+  | 'maxPlayers'
   | 'autoRestart'
   | 'autoBackup'
   | 'backupIntervalMinutes'
@@ -401,6 +404,27 @@ export interface TempContainer {
   startedAt: string;
   idle: boolean;
   stopsAt: string | null;
+}
+
+/** Settings a template's servers inherit. Anything left out comes from the global defaults. */
+export interface TemplateConfig {
+  settings?: Record<string, unknown>;
+  maxPlayers?: number;
+  autoBackup?: boolean;
+  backupIntervalMinutes?: number;
+  backupKeep?: number;
+  whitelist?: string[];
+  adminlist?: string[];
+}
+
+export interface TemplateConfigResult {
+  config: TemplateConfig;
+  globals: Required<TemplateConfig>;
+}
+
+export interface Inherited {
+  value: number;
+  from: 'template' | 'global';
 }
 
 export interface SaveMods {

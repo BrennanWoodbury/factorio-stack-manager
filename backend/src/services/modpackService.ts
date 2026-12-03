@@ -6,9 +6,11 @@ import { ServersRepo } from '../db/serversRepo.js';
 import { ModService } from './modService.js';
 import type { PackModsService } from './packMods.js';
 import { runTag } from './factorioVersions.js';
-import { serverFiles, type ModEntry } from './serverFiles.js';
+import { serverFiles, type ModEntry, deepMerge } from './serverFiles.js';
 import { KNOWN_BUNDLED_MODS } from './imageProfile.js';
 import { ConflictError, DuplicateModpackError, NotFoundError, ValidationError } from '../lib/errors.js';
+import { CASCADE } from './globalDefaults.js';
+import { parseConfig, serverConfig, storeConfig, templateConfigSchema, type TemplateConfig } from './templateConfig.js';
 
 export interface ModpackModDto {
   name: string;
@@ -52,6 +54,8 @@ export interface ModpackDto {
   updatedAt: string;
 }
 export interface ModpackManifest {
+  /** Settings its servers inherit. */
+  config?: TemplateConfig;
   name: string;
   description?: string;
   factorioVersion?: string;
@@ -292,6 +296,9 @@ export class ModpackService {
   }
 
 
+  /** Bring the settings a server inherits up to date. Set at startup. */
+  refreshConfig: (serverId: string) => void = () => {};
+
   private link(id: string, serverId: string): void {
     const pack = this.repo.getById(id)!;
     const before = this.servers.getById(serverId);
@@ -299,8 +306,10 @@ export class ModpackService {
     this.servers.update(serverId, {
       factorio_tag: runTag(pack),
       mods_folder: pack.folder ?? id,
+      template_config_json: pack.config_json ?? null,
       game_mode: pack.base_game === 'vanilla' ? 'modded_vanilla' : 'modded_space_age',
     } as never);
+    this.refreshConfig(serverId);
     serverFiles.writeFallbackList(serverId);
   }
 
@@ -327,7 +336,21 @@ export class ModpackService {
     if (!server) throw new NotFoundError('Server');
     if (!this.packMods || server.modpack_mounted !== 1) throw new ValidationError('This server does not use a Server Template');
     this.packMods.copyTo(server.applied_modpack_id!, serverFiles.ownModsDir(serverId));
+    this.keepConfig(server);
     this.servers.setModpackLink(serverId, null);
+  }
+
+  /** What came from the template becomes the server's own, so leaving it changes nothing. */
+  private keepConfig(server: ServerRow): void {
+    const config = serverConfig(server);
+    const list = (json: string | null, more: string[] | undefined) =>
+      JSON.stringify([...new Set([...(JSON.parse(json || '[]') as string[]), ...(more ?? [])])]);
+    const fields: Record<string, unknown> = { template_config_json: null };
+    if (config.settings) fields.settings_json = JSON.stringify(deepMerge(config.settings, serverFiles.getServerOverrides(server)));
+    if (config.whitelist) fields.whitelist_json = list(server.whitelist_json, config.whitelist);
+    if (config.adminlist) fields.adminlist_json = list(server.adminlist_json, config.adminlist);
+    for (const def of CASCADE) if (def.key in config) fields[def.ovr] = 1;
+    this.servers.update(server.id, fields as never);
   }
 
   /** Re-apply a pack to every server currently marked as using it (explicit). */
@@ -350,6 +373,7 @@ export class ModpackService {
       baseGame: row.base_game,
       factorioTag: row.factorio_tag,
       mods: this.modsDto(id),
+      config: shareable(parseConfig(row.config_json)),
     };
   }
 
@@ -384,6 +408,13 @@ export class ModpackService {
       pack.id,
       manifest.mods.map((m) => ({ name: m.name, enabled: m.enabled, version: m.version ?? null, uploaded: m.uploaded ? '' : null })),
     );
+    const config = templateConfigSchema.safeParse(manifest.config ?? {});
+    if (config.success) this.repo.update(pack.id, { config_json: storeConfig(shareable(config.data)) });
     return this.toDto(this.repo.getById(pack.id)!);
   }
+}
+
+/** Player names stay here; everything else can go in a file. */
+function shareable({ whitelist: _w, adminlist: _a, ...config }: TemplateConfig): TemplateConfig {
+  return config;
 }

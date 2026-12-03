@@ -637,7 +637,7 @@ export function serversRouter(ctx: AppContext): Router {
   r.get(
     '/:id/whitelist',
     asyncHandler(async (req, res) => {
-      res.json({ whitelist: manager.getServerWhitelist(req.params.id) });
+      res.json({ whitelist: manager.getServerWhitelist(req.params.id), inherited: manager.inheritedNames(req.params.id, 'whitelist') });
     }),
   );
 
@@ -654,7 +654,7 @@ export function serversRouter(ctx: AppContext): Router {
   r.get(
     '/:id/adminlist',
     asyncHandler(async (req, res) => {
-      res.json({ adminlist: manager.getServerAdminlist(req.params.id) });
+      res.json({ adminlist: manager.getServerAdminlist(req.params.id), inherited: manager.inheritedNames(req.params.id, 'adminlist') });
     }),
   );
 

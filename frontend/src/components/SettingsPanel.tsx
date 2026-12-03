@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import type { DnsSettings, GlobalDefaults, Server } from '../types';
+import type { AdvancedSettingsResult } from '../api';
 import { run, toast } from '../ui';
 import { AdvancedSettings } from './AdvancedSettings';
 import { WhitelistPanel } from './WhitelistPanel';
-import { FactorioTagSelect } from './FactorioTagSelect';
 import { ImageUpdateSchedulePanel } from './ImageUpdateSchedulePanel';
 import { DnsNamePreview } from './DnsNamePreview';
 import { OverridableField } from './OverridableField';
@@ -23,9 +23,7 @@ export function SettingsPanel({
 }) {
   const [name, setName] = useState(server.name);
   const [subdomain, setSubdomain] = useState(server.subdomain);
-  const [maxPlayers, setMaxPlayers] = useState(server.maxPlayers);
   const [description, setDescription] = useState(server.description);
-  const [factorioTag, setFactorioTag] = useState(server.factorioTag);
   const [dns, setDns] = useState<DnsSettings | null>(null);
   const [defaults, setDefaults] = useState<GlobalDefaults | null>(null);
   const [busy, setBusy] = useState(false);
@@ -45,9 +43,19 @@ export function SettingsPanel({
   const commit = (patch: Record<string, unknown>) =>
     run(() => api.updateServer(server.id, patch), 'Saved').then((ok) => ok && onChanged());
   const reset = (setting: string) =>
-    run(() => api.resetServerSetting(server.id, setting), 'Reset to global default').then(
+    run(() => api.resetServerSetting(server.id, setting), 'Reset to the default').then(
       (ok) => ok && onChanged(),
     );
+
+  const [inherited, setInherited] = useState<AdvancedSettingsResult['inherited']>();
+  useEffect(() => {
+    api.getSettings(server.id).then((r) => setInherited(r.inherited)).catch(() => {});
+  }, [server.id, server.updatedAt]);
+  /** Where a setting comes from when the server doesn't set it. */
+  const inheritedFrom = (key: 'maxPlayers' | 'autoBackup' | 'backupIntervalMinutes' | 'backupKeep') => {
+    const i = inherited?.[key];
+    return { globalValue: key === 'autoBackup' ? (i ? i.value === 1 : defaults![key]) : (i?.value ?? defaults![key]), from: i?.from };
+  };
 
   const running = server.status === 'running';
 
@@ -56,9 +64,7 @@ export function SettingsPanel({
     const patch: Record<string, unknown> = {
       name,
       subdomain,
-      maxPlayers,
       description,
-      factorioTag,
     };
     const ok = await run(() => api.updateServer(server.id, patch), 'Settings saved');
     if (ok && server.autoRestart && running) {
@@ -92,16 +98,30 @@ export function SettingsPanel({
           enabled={dns?.enabled ?? false}
         />
 
-        <label>Max players (0 = unlimited)</label>
-        <input type="number" min={0} value={maxPlayers} onChange={(e) => setMaxPlayers(Number(e.target.value))} />
+        {defaults && (
+          <div style={{ marginTop: 14 }}>
+            <OverridableField
+              label="Max players (0 = unlimited)"
+              kind="number"
+              min={0}
+              value={server.maxPlayers}
+              {...inheritedFrom('maxPlayers')}
+              overridden={server.overrides.maxPlayers}
+              onCommit={(v) => void commit({ maxPlayers: v })}
+              onReset={() => void reset('maxPlayers')}
+            />
+          </div>
+        )}
 
         <label>Description</label>
         <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
 
-        <FactorioTagSelect value={factorioTag} onChange={setFactorioTag} />
-        <div className="small muted" style={{ marginTop: 4 }}>
-          Currently runs <span className="mono">{server.factorioImage ?? 'the default image'}</span>.
-          The image is pulled (checking for updates) on every start/restart.
+        <label>Factorio version</label>
+        <div className="mono">{server.factorioTag || 'stable'}</div>
+        <div className="small muted info-note">
+          {server.modpackMounted
+            ? 'Set by its Server Template.'
+            : 'This server has no Server Template. To change the version, apply one on the Mods tab.'}
         </div>
 
         <div style={{ marginTop: 14 }}>
@@ -164,7 +184,7 @@ export function SettingsPanel({
             {busy ? 'Saving…' : 'Save settings'}
           </button>
           <span className="small muted" style={{ alignSelf: 'center' }}>
-            Name/players/description apply on next start.
+            Name/description apply on next start.
           </span>
         </div>
       </div>
@@ -180,7 +200,7 @@ export function SettingsPanel({
             label="Scheduled backups"
             kind="bool"
             value={server.autoBackup}
-            globalValue={defaults.autoBackup}
+            {...inheritedFrom('autoBackup')}
             overridden={server.overrides.autoBackup}
             onCommit={(v) => void commit({ autoBackup: v })}
             onReset={() => void reset('autoBackup')}
@@ -190,7 +210,7 @@ export function SettingsPanel({
             kind="number"
             min={5}
             value={server.backupIntervalMinutes}
-            globalValue={defaults.backupIntervalMinutes}
+            {...inheritedFrom('backupIntervalMinutes')}
             overridden={server.overrides.backupIntervalMinutes}
             onCommit={(v) => void commit({ backupIntervalMinutes: v })}
             onReset={() => void reset('backupIntervalMinutes')}
@@ -200,7 +220,7 @@ export function SettingsPanel({
             kind="number"
             min={1}
             value={server.backupKeep}
-            globalValue={defaults.backupKeep}
+            {...inheritedFrom('backupKeep')}
             overridden={server.overrides.backupKeep}
             onCommit={(v) => void commit({ backupKeep: v })}
             onReset={() => void reset('backupKeep')}
@@ -210,18 +230,20 @@ export function SettingsPanel({
 
       <WhitelistPanel
         title="Player whitelist"
-        description="Only these Factorio usernames may join this server (in addition to the global whitelist). Applies on next start/restart."
+        description="Only these Factorio usernames may join this server (in addition to the global whitelist and its template's). Applies on next start/restart."
         load={async () => (await api.getWhitelist(server.id)).whitelist}
+        loadInherited={async () => (await api.getWhitelist(server.id)).inherited ?? []}
         save={async (names) => (await api.setWhitelist(server.id, names)).whitelist}
       />
 
       <WhitelistPanel
         title="Server admins"
-        description="These Factorio usernames are admins on this server (in addition to the global admin list). Applies on next start/restart."
+        description="These Factorio usernames are admins on this server (in addition to the global admin list and its template's). Applies on next start/restart."
         addLabel="Add user to admin list"
         saveLabel="Save admin list"
         hint={(n) => (n === 0 ? 'No admins set.' : `${n} admin${n === 1 ? '' : 's'}.`)}
         load={async () => (await api.getAdminlist(server.id)).adminlist}
+        loadInherited={async () => (await api.getAdminlist(server.id)).inherited ?? []}
         save={async (names) => (await api.setAdminlist(server.id, names)).adminlist}
       />
 

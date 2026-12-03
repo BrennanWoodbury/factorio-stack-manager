@@ -490,6 +490,25 @@ const MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    version: 30,
+    backwardCompatible: true,
+    up: (db) => {
+      const add = (table: string, column: string, type: string) => {
+        const have = db.prepare<{ name: string }>(`PRAGMA table_info(${table})`).all();
+        if (have.length === 0 || have.some((c) => c.name === column)) return false;
+        db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+        return true;
+      };
+      add('modpacks', 'config_json', 'TEXT');
+      add('servers', 'template_config_json', 'TEXT');
+      // A limit someone set stays that server's own.
+      const servers = db.prepare<{ name: string }>('PRAGMA table_info(servers)').all().map((c) => c.name);
+      if (add('servers', 'max_players_overridden', 'INTEGER NOT NULL DEFAULT 0') && servers.includes('max_players')) {
+        db.exec('UPDATE servers SET max_players_overridden = 1 WHERE max_players > 0');
+      }
+    },
+  },
 ];
 
 /** Highest migration this build knows how to apply. */
