@@ -26,6 +26,8 @@ export interface Server {
   modpackMounted?: boolean;
   factorioTag: string;
   autoRestart: boolean;
+  autoRestartTemplates: boolean;
+  autoRestartUpdates: boolean;
   /** Whether this server gets Cloudflare DNS records at all. */
   dnsEnabled: boolean;
   autoBackup: boolean;
@@ -35,6 +37,8 @@ export interface Server {
   overrides: {
     maxPlayers: boolean;
     autoRestart: boolean;
+    autoRestartTemplates: boolean;
+    autoRestartUpdates: boolean;
     autoBackup: boolean;
     backupIntervalMinutes: boolean;
     backupKeep: boolean;
@@ -97,6 +101,8 @@ export interface DraftResult {
 export interface GlobalDefaults {
   maxPlayers: number;
   autoRestart: boolean;
+  autoRestartTemplates: boolean;
+  autoRestartUpdates: boolean;
   autoBackup: boolean;
   backupIntervalMinutes: number;
   backupKeep: number;
@@ -110,6 +116,8 @@ export interface GlobalDefaults {
 /** Keys of the cascading scalar settings (match the backend). */
 export type CascadeKey =
   | 'maxPlayers'
+  | 'autoRestartTemplates'
+  | 'autoRestartUpdates'
   | 'autoRestart'
   | 'autoBackup'
   | 'backupIntervalMinutes'
@@ -404,6 +412,28 @@ export interface TempContainer {
   startedAt: string;
   idle: boolean;
   stopsAt: string | null;
+}
+
+export interface PendingRestart {
+  reasons: string[];
+  state: 'pending' | 'counting' | 'canceled' | 'failed' | 'restarting';
+  /** When a countdown ends. */
+  at: string | null;
+  error: string | null;
+}
+
+export interface RestartEvent {
+  id: number;
+  serverId: string;
+  server: string;
+  at: string;
+  kind: 'countdown' | 'delayed' | 'canceled' | 'restarted' | 'failed';
+  message: string;
+}
+
+export interface Restarts {
+  pending: Record<string, PendingRestart>;
+  events: RestartEvent[];
 }
 
 /** Settings a template's servers inherit. Anything left out comes from the global defaults. */

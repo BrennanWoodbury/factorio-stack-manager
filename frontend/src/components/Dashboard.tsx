@@ -6,6 +6,7 @@ import type { DraftDto, PortCapacity, Server, ServerStatus, SystemStatus } from 
 import { toastError } from '../ui';
 import { StatusBadge } from './StatusBadge';
 import { LifecycleControls } from './LifecycleControls';
+import { RestartAllButton, RestartStatus } from './RestartStatus';
 
 /** "expires in 22h" / "expires in 8 min" from an absolute deadline. */
 function expiresLabel(iso: string | null): string {
@@ -79,9 +80,12 @@ export function Dashboard({ onOpen }: { onOpen: (id: string) => void }) {
 
       <div className="spread" style={{ marginBottom: 14 }}>
         <h2 style={{ margin: 0 }}>Servers ({servers.length})</h2>
-        <button className="primary" onClick={openNew}>
-          + New server
-        </button>
+        <div className="row">
+          <RestartAllButton />
+          <button className="primary" onClick={openNew}>
+            + New server
+          </button>
+        </div>
       </div>
 
       {servers.length === 0 && drafts.length === 0 && (
@@ -105,6 +109,7 @@ export function Dashboard({ onOpen }: { onOpen: (id: string) => void }) {
                 Game Version: {st?.factorioVersion ?? 'unavailable'}
               </div>
             </div>
+            <RestartStatus id={s.id} onChanged={() => void refresh()} />
             <div className="row" style={{ alignItems: 'center' }}>
               {running && st?.players && (
                 <span className="small muted">

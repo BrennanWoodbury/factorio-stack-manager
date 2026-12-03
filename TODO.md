@@ -20,3 +20,11 @@ Small jobs left for a later session.
 
 - Two places still use the browser's plain text prompt: naming a manual save
   (SaveLibrary) and saving a preset while creating a server (MapGenEditor).
+
+## Bigger work
+
+- Rework global settings and configuration.
+- Rework creating a new server so it uses the new systems better (Server
+  Templates, presets and Config).
+- Update the color scheme to be less monochrome.
+- Make better use of the space at the edges of the screen.

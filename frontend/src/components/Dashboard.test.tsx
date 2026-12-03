@@ -21,9 +21,9 @@ const server: Server = {
   gameMode: 'vanilla', hasFactorioCredentials: false,
   containerId: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
   status: 'running', createdAt: '', updatedAt: '', appliedModpackId: null, factorioTag: 'stable',
-  factorioImage: 'factoriotools/factorio:stable', autoRestart: false, dnsEnabled: false,
+  factorioImage: 'factoriotools/factorio:stable', autoRestartTemplates: false, autoRestartUpdates: false, autoRestart: false, dnsEnabled: false,
   autoBackup: false, backupIntervalMinutes: 60, backupKeep: 7, backupKeepManual: 7,
-  overrides: { maxPlayers: false, autoRestart: false, autoBackup: false, backupIntervalMinutes: false, backupKeep: false, backupKeepManual: false },
+  overrides: { maxPlayers: false, autoRestartTemplates: false, autoRestartUpdates: false, autoRestart: false, autoBackup: false, backupIntervalMinutes: false, backupKeep: false, backupKeepManual: false },
 };
 
 beforeEach(() => {

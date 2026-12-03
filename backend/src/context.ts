@@ -28,6 +28,7 @@ import { DraftPruneJob } from './jobs/draftPrune.js';
 import { UpdateCheckJob } from './jobs/updateCheck.js';
 import { TelemetryJob } from './jobs/telemetry.js';
 import { refreshInherited } from './services/globalDefaults.js';
+import { RestartJob } from './jobs/restarts.js';
 
 /** Wires up all singletons from config. Built once at startup. */
 export interface AppContext {
@@ -52,6 +53,7 @@ export interface AppContext {
   ddns: DdnsJob;
   backups: BackupJob;
   serverUpdates: ServerUpdateJob;
+  restarts: RestartJob;
   draftPrune: DraftPruneJob;
   updateCheck: UpdateCheckJob;
   telemetry: TelemetryJob;
@@ -104,7 +106,10 @@ export function buildContext(config: AppConfig): AppContext {
   const draftTests = new DraftTestService(modpacksRepo, packMods, mods, docker);
   drafts.testPassed = (id) => draftTests.passed(id);
   drafts.onClosing = (id) => draftTests.stop(id);
-  drafts.onPublished = () => void templateUpdates.run();
+  drafts.onPublished = () => {
+    void templateUpdates.run();
+    void restarts.check();
+  };
   const ddns = new DdnsJob(dns);
   const backups = new BackupJob(manager);
   const serverUpdates = new ServerUpdateJob(db, manager, {
@@ -113,8 +118,13 @@ export function buildContext(config: AppConfig): AppContext {
     players: id => rcon.onlineCount(manager.get(id)),
     announce: (id, message) => rcon.announce(manager.get(id), message),
   });
+  const restarts = new RestartJob(db, manager, {
+    players: (id) => rcon.onlineCount(manager.get(id)),
+    announce: (id, message) => rcon.announce(manager.get(id), message),
+  });
+  manager.onRestartNeeded = () => void restarts.check();
   const draftPrune = new DraftPruneJob(manager);
   const updateCheck = new UpdateCheckJob(config);
   const telemetry = new TelemetryJob(config, db, repo);
-  return { config, db, repo, allocator, docker, dns, rcon, mods, modpacks, modpacksRepo, templateUpdates, draftTests, drafts, mapGenTemplates, packMods, previews, packWorldGen, manager, ddns, backups, serverUpdates, draftPrune, updateCheck, telemetry };
+  return { config, db, repo, allocator, docker, dns, rcon, mods, modpacks, modpacksRepo, templateUpdates, draftTests, drafts, mapGenTemplates, packMods, previews, packWorldGen, manager, ddns, backups, serverUpdates, restarts, draftPrune, updateCheck, telemetry };
 }

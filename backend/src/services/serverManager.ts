@@ -2,7 +2,7 @@ import { isCompleteZip, withLiveSave } from './liveCapture.js';
 import { knownSaveOrigins, recordSaveOrigin, saveRevision, type SaveReference } from './saveOrigins.js';
 import fs from 'node:fs';
 import { setImmediate } from 'node:timers/promises';
-import { randomUUID, randomBytes } from 'node:crypto';
+import { createHash, randomUUID, randomBytes } from 'node:crypto';
 import type { AppConfig } from '../config.js';
 import { kvGet, kvSet, type DB } from '../db/index.js';
 import type { ServerRow, DraftState } from '../db/models.js';
@@ -45,6 +45,31 @@ import { getLogger, logStage } from '../lib/logger.js';
 import { serverConfig } from './templateConfig.js';
 
 type Inherited = ReturnType<typeof inheritedValue>;
+
+/** What a server was started with. */
+interface Applied {
+  at: string;
+  template: string | null;
+  folder: string | null;
+  tag: string;
+  config: string | null;
+  parts: { settings: string; whitelist: string; admins: string; mods: string };
+}
+
+/** What a template gives a server's next start. */
+export interface NextStart {
+  template: string | null;
+  name: string;
+  folder: string | null;
+  tag: string;
+  config: string | null;
+}
+
+export interface RestartReason {
+  /** Which automatic restart switch it belongs to. */
+  kind: 'template' | 'settings' | 'update';
+  text: string;
+}
 
 const draftLog = getLogger('draft');
 const finalizeLog = getLogger('finalize');
@@ -108,6 +133,8 @@ export interface UpdateServerInput {
   generateNewSave?: boolean;
   factorioTag?: string;
   autoRestart?: boolean;
+  autoRestartTemplates?: boolean;
+  autoRestartUpdates?: boolean;
   dnsEnabled?: boolean;
   gameMode?: string;
   autoBackup?: boolean;
@@ -207,7 +234,10 @@ export class ServerManager {
 
   /** Shared modpack folders. Set at startup. */
   packMods?: { ensure(packId: string): Promise<void> };
-  templates?: { useNewest(serverId: string): void; nextVersion(serverId: string): string | null; releaseFolder(folder?: string | null): void };
+  templates?: {
+    nextStart(serverId: string): NextStart | null;
+    publishNote(templateId: string | null, since: string): string;
+    useNewest(serverId: string): void; nextVersion(serverId: string): string | null; releaseFolder(folder?: string | null): void };
 
   constructor(
     private readonly db: DB,
@@ -917,6 +947,8 @@ export class ServerManager {
     const cascadeInput: Record<CascadeDef['key'], number | boolean | undefined> = {
       maxPlayers: input.maxPlayers,
       autoRestart: input.autoRestart,
+      autoRestartTemplates: input.autoRestartTemplates,
+      autoRestartUpdates: input.autoRestartUpdates,
       autoBackup: input.autoBackup,
       backupIntervalMinutes: input.backupIntervalMinutes,
       backupKeep: input.backupKeep,
@@ -965,62 +997,80 @@ export class ServerManager {
   resetSetting(id: string, key: string): ServerRow {
     this.get(id); // 404 if unknown
     resetServerSetting(this.db, id, key);
-    if (key === 'maxPlayers') {
-      void this.maybeAutoRestart(id, true).catch((err) => managerLog.warn(`auto-restart of ${id} failed`, { error: err }));
-    }
+    if (key === 'maxPlayers') this.onRestartNeeded(id);
     return this.get(id);
   }
 
+  /** Something a running server only reads when it starts may have changed. Set at startup. */
+  onRestartNeeded: (id: string) => void = () => {};
+
+  async maybeAutoRestart(id: string, requiresRestart: boolean): Promise<void> {
+    if (requiresRestart) this.onRestartNeeded(id);
+  }
+
+  runningIds(): Promise<string[]> {
+    return this.docker.runningServerIds();
+  }
+
   /**
-   * If a restart-requiring change was made, the server has auto-restart enabled,
-   * and it's currently running, kick off a restart in the background to apply it.
-   * Returns whether a restart was triggered.
+   * What a server would start with, as hashes, so passwords and player names aren't kept
+   * twice. `config` is the template settings to work it out with.
    */
-  async maybeAutoRestart(id: string, requiresRestart: boolean): Promise<boolean> {
-    if (!requiresRestart) return false;
+  private startParts(row: ServerRow, config: string | null): Applied['parts'] {
+    const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 16);
+    const at = { ...row, template_config_json: config };
+    const limit = CASCADE.find((d) => d.key === 'maxPlayers')!;
+    if (row.max_players_overridden !== 1) at.max_players = inheritedValue(this.db, limit, at).value;
+    const names = (list: 'whitelist' | 'adminlist') => {
+      const global = list === 'whitelist' ? this.getGlobalWhitelist() : this.getGlobalAdminlist();
+      const own = list === 'whitelist' ? this.getServerWhitelist(row.id) : this.getServerAdminlist(row.id);
+      return this.sanitizeNames([...global, ...(serverConfig(at)[list] ?? []), ...own]).sort();
+    };
+    return {
+      settings: hash(serverFiles.effectiveSettings(at, inheritedSettings(this.db, at))),
+      whitelist: hash(names('whitelist')),
+      admins: hash(names('adminlist')),
+      mods: row.modpack_mounted === 1 ? 'template' : hash(this.ownMods(row)),
+    };
+  }
+
+  /** The game adds its own entries to the list, so only what someone chose counts. */
+  private ownMods(row: ServerRow): unknown {
+    const versions = new Map(this.mods.installedMods(row.id).map((m) => [m.name, m.version]));
+    const on = serverFiles.readModList(row.id).filter((m) => m.enabled && !KNOWN_BUNDLED_MODS.has(m.name));
+    return [row.game_mode, on.map((m) => `${m.name}@${versions.get(m.name) ?? ''}`).sort()];
+  }
+
+  /** What this start uses, kept until the start has worked. */
+  private readonly starting = new Map<string, Applied>();
+
+  /** What a running server has and what its next start would have, where they differ. */
+  restartReasons(id: string): RestartReason[] {
     const row = this.get(id);
-    if (row.auto_restart !== 1) return false;
-    // Don't let a Docker hiccup fail the settings save — just skip the restart.
-    let running = false;
-    try {
-      running = (await this.docker.status(id)).running;
-    } catch (err) {
-      managerLog.warn(`auto-restart status check failed for ${id}`, { error: err });
-      return false;
+    if (!row.applied_json) return [];
+    const was = JSON.parse(row.applied_json) as Applied;
+    const next = this.templates?.nextStart(id) ?? { template: null, name: '', folder: null, tag: row.factorio_tag ?? '', config: null };
+    const reasons: RestartReason[] = [];
+    if (was.template !== next.template || was.folder !== next.folder || was.config !== next.config) {
+      const note = this.templates?.publishNote(next.template, was.at) ?? '';
+      const text = was.template === next.template ? `New version of ${next.name ?? 'its template'}` : 'Server Template changed';
+      reasons.push({ kind: 'template', text: was.template === next.template && note ? `${text}: ${note}` : text });
+    } else if (was.tag !== next.tag) {
+      reasons.push(next.template ? { kind: 'update', text: `Factorio ${was.tag} → ${next.tag}` } : { kind: 'settings', text: 'Factorio version changed' });
     }
-    if (!running) return false;
-    managerLog.info(`auto-restarting ${id} to apply config change`);
-    // Fire-and-forget: don't make the settings request wait for the restart. The
-    // UI reflects it via status polling.
-    void this.restart(id).catch((err) =>
-      managerLog.error(`auto-restart of ${id} failed`, { error: err }),
-    );
-    return true;
+    const now = this.startParts(row, was.config);
+    if (now.settings !== was.parts.settings) reasons.push({ kind: 'settings', text: 'Settings changed' });
+    if (now.whitelist !== was.parts.whitelist) reasons.push({ kind: 'settings', text: 'Whitelist changed' });
+    if (now.admins !== was.parts.admins) reasons.push({ kind: 'settings', text: 'Admins changed' });
+    if (was.template === next.template && now.mods !== was.parts.mods) reasons.push({ kind: 'settings', text: 'Mods changed' });
+    return reasons;
   }
 
-  /** How many servers currently have a running container. */
-  async runningCount(): Promise<number> {
-    return (await this.docker.runningServerIds()).length;
-  }
-
-  /**
-   * Restart every currently-running server. Used when an admin explicitly opts in
-   * (after a global-settings save) to applying the change immediately, rather than
-   * waiting for each server's own next (re)start to pick it up.
-   */
-  async restartRunning(): Promise<{ restarted: string[]; failed: { id: string; error: string }[] }> {
-    const ids = await this.docker.runningServerIds();
-    const restarted: string[] = [];
-    const failed: { id: string; error: string }[] = [];
-    for (const id of ids) {
-      try {
-        await this.restart(id);
-        restarted.push(id);
-      } catch (err) {
-        failed.push({ id, error: (err as Error).message });
-      }
-    }
-    return { restarted, failed };
+  /** Identifies the next start, to tell one change from another. */
+  nextStartKey(id: string): string {
+    const row = this.get(id);
+    const next = this.templates?.nextStart(id) ?? { tag: row.factorio_tag, config: null };
+    return createHash('sha256').update(JSON.stringify([next, this.startParts(row, next.config)])).digest('hex').slice(0, 16);
   }
 
   /**
@@ -1828,6 +1878,15 @@ export class ServerManager {
     // Effective whitelist / admin list = global ∪ per-server. Written each start.
     serverFiles.writeWhitelist(id, this.effectiveWhitelist(id));
     serverFiles.writeAdminlist(id, this.effectiveAdminlist(id));
+    const follows = row.modpack_mounted === 1;
+    this.starting.set(id, {
+      at: new Date().toISOString(),
+      template: follows ? (row.applied_modpack_id ?? null) : null,
+      folder: follows ? (row.mods_folder ?? row.applied_modpack_id ?? null) : null,
+      tag: row.factorio_tag ?? '',
+      config: follows ? (row.template_config_json ?? null) : null,
+      parts: this.startParts(row, follows ? (row.template_config_json ?? null) : null),
+    });
   }
 
   private finishStart(id: string, containerId: string, restore: RestoreTarget | undefined, running: boolean): void {
@@ -1849,6 +1908,12 @@ export class ServerManager {
       this.db.prepare('DELETE FROM kv WHERE key IN (?, ?)').run('replaced-active:' + id, 'pending-stopped-image:' + id);
       this.repo.setStatus(id, running ? 'running' : 'stopped', containerId);
       this.repo.setDesiredState(id, 'running');
+      const applied = this.starting.get(id);
+      if (applied) {
+        this.repo.update(id, { applied_json: JSON.stringify(applied) } as never);
+        this.db.prepare('DELETE FROM server_restarts WHERE server_id = ?').run(id);
+      }
+      this.starting.delete(id);
     })();
     if (previous) {
       const prior = JSON.parse(previous) as SaveReference;

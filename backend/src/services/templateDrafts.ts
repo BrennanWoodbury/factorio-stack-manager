@@ -266,6 +266,20 @@ export class TemplateDraftService {
     return tag && /^\d+\.\d+\.\d+$/.test(tag) ? tag : null;
   }
 
+  /** What a server's next start takes from its template. */
+  nextStart(serverId: string) {
+    const server = this.servers.getById(serverId);
+    const live = server?.modpack_mounted === 1 && server.applied_modpack_id ? this.packs.getById(server.applied_modpack_id) : undefined;
+    if (!live) return null;
+    return { template: live.id, name: live.name, folder: live.folder ?? live.id, tag: runTag(live), config: live.config_json ?? null };
+  }
+
+  /** The newest publish note since a server started. */
+  publishNote(templateId: string | null, since: string): string {
+    const newest = templateId ? this.events.list(templateId)[0] : undefined;
+    return newest && newest.at > since ? newest.note : '';
+  }
+
   /** A server is about to start: give it the newest published version of its template. */
   useNewest(serverId: string): void {
     const server = this.servers.getById(serverId);

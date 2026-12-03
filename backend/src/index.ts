@@ -26,6 +26,7 @@ import { systemRouter } from './routes/system.js';
 import { requireAuth } from './middleware/auth.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { attachManagerLog, describeError, getLogger, setManagerDebug } from './lib/logger.js';
+import { restartsRouter } from './routes/restarts.js';
 
 const startupLog = getLogger('startup');
 const serverLog = getLogger('server');
@@ -216,6 +217,7 @@ async function main() {
   app.use('/api', requireAuth(config, apiKeys));
   app.use('/api/system/api-keys', apiKeysRouter(apiKeys));
   app.use('/api/servers', serversRouter(ctx));
+  app.use('/api/restarts', restartsRouter(ctx));
   app.use('/api/mods', modsRouter(ctx));
   app.use('/api/modpacks', modpacksRouter(ctx));
   app.use('/api/mapgen-templates', mapGenTemplatesRouter(ctx));
@@ -249,7 +251,7 @@ async function main() {
   let shuttingDown = false;
   void ctx.manager.reconcileStartupServers(config.resumeServersOnStartup)
     .catch(err => startupLog.error('startup recovery or resume failed', { error: err }))
-    .finally(() => { if (!shuttingDown) ctx.serverUpdates.start(); });
+    .finally(() => { if (!shuttingDown) { ctx.serverUpdates.start(); ctx.restarts.start(); } });
 
   const shutdown = async () => {
     if (shuttingDown) return; // ignore repeated signals while stopping
@@ -262,6 +264,7 @@ async function main() {
     ctx.backups.stop();
     ctx.draftPrune.stop();
     ctx.templateUpdates.stop();
+    ctx.restarts.stop();
     const updatesDrained = ctx.serverUpdates.stop();
     ctx.updateCheck.stop();
     ctx.telemetry.stop();

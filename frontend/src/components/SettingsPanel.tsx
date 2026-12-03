@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import type { DnsSettings, GlobalDefaults, Server } from '../types';
 import type { AdvancedSettingsResult } from '../api';
-import { run, toast } from '../ui';
+import { run } from '../ui';
 import { AdvancedSettings } from './AdvancedSettings';
 import { WhitelistPanel } from './WhitelistPanel';
 import { ImageUpdateSchedulePanel } from './ImageUpdateSchedulePanel';
@@ -57,7 +57,6 @@ export function SettingsPanel({
     return { globalValue: key === 'autoBackup' ? (i ? i.value === 1 : defaults![key]) : (i?.value ?? defaults![key]), from: i?.from };
   };
 
-  const running = server.status === 'running';
 
   const save = async () => {
     setBusy(true);
@@ -66,10 +65,7 @@ export function SettingsPanel({
       subdomain,
       description,
     };
-    const ok = await run(() => api.updateServer(server.id, patch), 'Settings saved');
-    if (ok && server.autoRestart && running) {
-      toast('Auto-restarting the server to apply changes…', 'info');
-    }
+    await run(() => api.updateServer(server.id, patch), 'Settings saved');
     setBusy(false);
     onChanged();
   };
@@ -125,29 +121,27 @@ export function SettingsPanel({
         </div>
 
         <div style={{ marginTop: 14 }}>
-          {defaults && (
-            <OverridableField
-              label="Auto-restart on settings change"
-              kind="bool"
-              value={server.autoRestart}
-              globalValue={defaults.autoRestart}
-              overridden={server.overrides.autoRestart}
-              onCommit={(v) =>
-                void run(() => api.updateServer(server.id, { autoRestart: v }), 'Saved').then(
-                  (ok) => ok && onChanged(),
-                )
-              }
-              onReset={() =>
-                void run(() => api.resetServerSetting(server.id, 'autoRestart'), 'Reset to global default').then(
-                  (ok) => ok && onChanged(),
-                )
-              }
-            />
-          )}
+          {defaults &&
+            (
+              [
+                ['autoRestart', 'Auto-restart on settings change'],
+                ['autoRestartTemplates', 'Auto-restart for new template versions'],
+                ['autoRestartUpdates', 'Auto-restart for game updates'],
+              ] as const
+            ).map(([key, label]) => (
+              <OverridableField
+                key={key}
+                label={label}
+                kind="bool"
+                value={server[key]}
+                globalValue={defaults[key]}
+                overridden={server.overrides[key]}
+                onCommit={(v) => void commit({ [key]: v })}
+                onReset={() => void reset(key)}
+              />
+            ))}
           <div className="small muted" style={{ marginTop: 4 }}>
-            When on, saving a change that needs a restart (version/tag, server settings, mods,
-            whitelist) automatically restarts the server if it's running — otherwise changes apply on
-            the next manual start.
+            An empty server restarts right away. If players are online, they get a 5-minute countdown in chat.
           </div>
         </div>
 

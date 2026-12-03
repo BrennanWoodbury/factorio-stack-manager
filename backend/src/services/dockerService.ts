@@ -240,9 +240,7 @@ export class DockerService {
    * stop timeout. Used on manager shutdown. Returns how many were stopped.
    */
   async stopAllManaged(timeoutSecs = 30): Promise<number> {
-    const list = await this.docker.listContainers({
-      filters: { label: [`${MANAGED_LABEL}=true`, `${LEGACY_MANAGED_LABEL}=true`] },
-    });
+    const list = await this.managedContainers();
     await Promise.all(
       list.map(async (c) => {
         try {
@@ -258,11 +256,16 @@ export class DockerService {
     return list.length;
   }
 
+  /** Docker wants every label it is asked for, and a container has only one generation's. */
+  private async managedContainers() {
+    return (await this.docker.listContainers()).filter(
+      (c) => c.Labels?.[MANAGED_LABEL] === 'true' || c.Labels?.[LEGACY_MANAGED_LABEL] === 'true',
+    );
+  }
+
   /** IDs of servers with a currently-running (managed) container. */
   async runningServerIds(): Promise<string[]> {
-    const list = await this.docker.listContainers({
-      filters: { label: [`${MANAGED_LABEL}=true`, `${LEGACY_MANAGED_LABEL}=true`] },
-    });
+    const list = await this.managedContainers();
     return list
       .map((c) => c.Labels?.[SERVER_ID_LABEL] ?? c.Labels?.[LEGACY_SERVER_ID_LABEL])
       .filter((id): id is string => !!id);

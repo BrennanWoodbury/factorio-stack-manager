@@ -1,4 +1,5 @@
 import type {
+  Restarts,
   Inherited,
   CascadeKey,
   TemplateConfig,
@@ -179,10 +180,6 @@ export const api = {
     req<{ settings: Record<string, unknown> }>('GET', '/global/advanced-settings'),
   setGlobalAdvancedSettings: (settings: Record<string, unknown>) =>
     req<{ settings: Record<string, unknown> }>('PUT', '/global/advanced-settings', { settings }),
-  getRunningCount: () => req<{ count: number }>('GET', '/global/running-count'),
-  restartRunning: () =>
-    req<{ restarted: string[]; failed: { id: string; error: string }[] }>('POST', '/global/restart-running'),
-
   start: (id: string) => req<{ ok: boolean }>('POST', `/servers/${id}/start`),
   stop: (id: string) => req<{ ok: boolean }>('POST', `/servers/${id}/stop`),
   restart: (id: string) => req<{ ok: boolean }>('POST', `/servers/${id}/restart`),
@@ -407,6 +404,12 @@ export const api = {
       updated: { name: string; version: string }[];
       errors: { name: string; error: string }[];
     }>('POST', `/servers/${id}/mods/update`),
+  restarts: (opts: { after?: number; server?: string } = {}) =>
+    req<Restarts>('GET', `/restarts?after=${opts.after ?? 0}${opts.server ? `&server=${opts.server}` : ''}`),
+  restartNow: (id: string) => req<void>('POST', `/restarts/${id}/now`),
+  delayRestart: (id: string) => req<void>('POST', `/restarts/${id}/delay`),
+  cancelRestart: (id: string) => req<void>('POST', `/restarts/${id}/cancel`),
+  restartAllPending: () => req<{ count: number }>('POST', '/restarts/all'),
   templateConfig: (id: string) => req<TemplateConfigResult>('GET', `/modpacks/${id}/config`),
   setTemplateConfig: (id: string, config: TemplateConfig) =>
     req<{ config: TemplateConfig }>('PUT', `/modpacks/${id}/config`, { config }),

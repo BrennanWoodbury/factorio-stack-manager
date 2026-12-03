@@ -42,6 +42,12 @@ export interface ServerRow {
   /** Manual-backup retention (separate from auto). Migration v11. */
   backup_keep_manual: number;
   /** Per-setting override flags (0 = inherits global default). Migration v12. */
+  /** What the running game was started with (Applied). */
+  applied_json?: string | null;
+  auto_restart_templates?: number;
+  auto_restart_updates?: number;
+  auto_restart_templates_overridden?: number;
+  auto_restart_updates_overridden?: number;
   max_players_overridden?: number;
   /** Its template's settings as of its last start (TemplateConfig). */
   template_config_json?: string | null;
@@ -156,6 +162,8 @@ export interface ServerDto {
   /** Per-server image tag ('' = global default). */
   factorioTag: string;
   autoRestart: boolean;
+  autoRestartTemplates: boolean;
+  autoRestartUpdates: boolean;
   /** Whether this server gets Cloudflare records at all. */
   dnsEnabled: boolean;
   autoBackup: boolean;
@@ -166,6 +174,8 @@ export interface ServerDto {
   overrides: {
     maxPlayers: boolean;
     autoRestart: boolean;
+    autoRestartTemplates: boolean;
+    autoRestartUpdates: boolean;
     autoBackup: boolean;
     backupIntervalMinutes: boolean;
     backupKeep: boolean;
@@ -203,6 +213,8 @@ export function toDto(
     modpackMounted: row.modpack_mounted === 1,
     factorioTag: row.factorio_tag ?? '',
     autoRestart: row.auto_restart === 1,
+    autoRestartTemplates: row.auto_restart_templates === 1,
+    autoRestartUpdates: row.auto_restart_updates === 1,
     dnsEnabled: row.dns_enabled !== 0,
     autoBackup: row.auto_backup === 1,
     backupIntervalMinutes: row.backup_interval_minutes,
@@ -211,6 +223,8 @@ export function toDto(
     overrides: {
       maxPlayers: row.max_players_overridden === 1,
       autoRestart: row.auto_restart_overridden === 1,
+      autoRestartTemplates: row.auto_restart_templates_overridden === 1,
+      autoRestartUpdates: row.auto_restart_updates_overridden === 1,
       autoBackup: row.auto_backup_overridden === 1,
       backupIntervalMinutes: row.backup_interval_minutes_overridden === 1,
       backupKeep: row.backup_keep_overridden === 1,

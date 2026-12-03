@@ -12,6 +12,7 @@ const apiMocks = vi.hoisted(() => ({
   status: vi.fn(),
   getDns: vi.fn().mockResolvedValue({ dns: null }),
   getGlobalDefaults: vi.fn().mockResolvedValue({ defaults: null }),
+  restarts: vi.fn().mockResolvedValue({ pending: {}, events: [] }),
   getSettings: vi.fn().mockResolvedValue({ settings: null }),
   getAdminlist: vi.fn().mockResolvedValue({ adminlist: [] }),
   getWhitelist: vi.fn().mockResolvedValue({ whitelist: [] }),
@@ -27,9 +28,9 @@ const server = (containerId: string | null): Server => ({
   gamePort: 34197, rconPort: 27015, saveName: 'world.zip', generateNewSave: false,
   gameMode: 'vanilla', hasFactorioCredentials: false, containerId, status: 'running',
   createdAt: '2026-08-05T00:00:00Z', updatedAt: '2026-08-05T00:00:00Z', appliedModpackId: null,
-  factorioTag: 'stable', factorioImage: 'factoriotools/factorio:stable', autoRestart: false,
+  factorioTag: 'stable', factorioImage: 'factoriotools/factorio:stable', autoRestart: false, autoRestartTemplates: false, autoRestartUpdates: false,
   dnsEnabled: false, autoBackup: false, backupIntervalMinutes: 60, backupKeep: 7, backupKeepManual: 7,
-  overrides: { maxPlayers: false, autoRestart: false, autoBackup: false, backupIntervalMinutes: false, backupKeep: false, backupKeepManual: false },
+  overrides: { maxPlayers: false, autoRestartTemplates: false, autoRestartUpdates: false, autoRestart: false, autoBackup: false, backupIntervalMinutes: false, backupKeep: false, backupKeepManual: false },
 });
 
 beforeEach(() => {

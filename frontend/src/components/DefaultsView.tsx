@@ -47,6 +47,8 @@ export function DefaultsView() {
         api.setGlobalDefaults({
           maxPlayers: d.maxPlayers,
           autoRestart: d.autoRestart,
+          autoRestartTemplates: d.autoRestartTemplates,
+          autoRestartUpdates: d.autoRestartUpdates,
           autoBackup: d.autoBackup,
           backupIntervalMinutes: d.backupIntervalMinutes,
           backupKeep: d.backupKeep,
@@ -74,18 +76,26 @@ export function DefaultsView() {
           value until reset). New servers start out inheriting all of these.
         </div>
 
-        <div className="help-label">
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '10px 0' }}>
-            <input
-              type="checkbox"
-              style={{ width: 'auto' }}
-              checked={d.autoRestart}
-              onChange={(e) => set('autoRestart', e.target.checked)}
-            />
-            Auto-restart on settings change
-          </label>
-          <FieldHelp topic="Auto-restart on settings change" />
-        </div>
+        {(
+          [
+            ['autoRestart', 'Auto-restart on settings change'],
+            ['autoRestartTemplates', 'Auto-restart for new template versions'],
+            ['autoRestartUpdates', 'Auto-restart for game updates'],
+          ] as const
+        ).map(([key, label]) => (
+          <div key={key} className="help-label">
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '10px 0' }}>
+              <input
+                type="checkbox"
+                style={{ width: 'auto' }}
+                checked={d[key]}
+                onChange={(e) => set(key, e.target.checked)}
+              />
+              {label}
+            </label>
+            <FieldHelp topic={label} />
+          </div>
+        ))}
 
         <div className="help-label">
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '10px 0' }}>

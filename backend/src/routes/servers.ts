@@ -56,6 +56,8 @@ const updateSchema = z.object({
   generateNewSave: z.boolean().optional(),
   factorioTag: z.string().max(128).optional(),
   autoRestart: z.boolean().optional(),
+  autoRestartTemplates: z.boolean().optional(),
+  autoRestartUpdates: z.boolean().optional(),
   dnsEnabled: z.boolean().optional(),
   gameMode: GAME_MODE_VALUES.optional(),
   autoBackup: z.boolean().optional(),

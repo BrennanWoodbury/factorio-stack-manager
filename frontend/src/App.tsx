@@ -25,6 +25,7 @@ import { BrandMark } from './components/BrandMark';
 import { Footer } from './components/Footer';
 import { Toaster } from './ui';
 import { ConfirmHost } from './components/ConfirmHost';
+import { RestartWatcher } from './useRestarts';
 
 export function App() {
   const [session, setSession] = useState<{ authenticated: boolean; version?: string } | null>(null);
@@ -189,6 +190,7 @@ function Shell({ version, onLoggedOut }: { version?: string; onLoggedOut: () => 
         <Footer version={version} />
       </div>
       <Toaster />
+      <RestartWatcher />
       <ConfirmHost />
     </>
   );

@@ -10,6 +10,7 @@ import { ModsPanel } from './ModsPanel';
 import { MapGenPanel } from './MapGenPanel';
 import { SettingsPanel } from './SettingsPanel';
 import { LifecycleControls } from './LifecycleControls';
+import { RestartHistory, RestartStatus } from './RestartStatus';
 import { toastError } from '../ui';
 
 type Tab = 'overview' | 'console' | 'logs' | 'saves' | 'history' | 'mapgen' | 'mods' | 'settings';
@@ -72,6 +73,7 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
               game port {server.gamePort} · rcon 127.0.0.1:{server.rconPort} (loopback)
             </div>
           </div>
+          <RestartStatus id={id} onChanged={() => void load()} />
           <LifecycleControls key={id} id={id} running={running} onChanged={load} />
         </div>
         {running && status?.players && (
@@ -95,7 +97,12 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
         ))}
       </nav>
 
-      {tab === 'overview' && <Overview server={server} status={status} />}
+      {tab === 'overview' && (
+        <>
+          <Overview server={server} status={status} />
+          <RestartHistory id={id} />
+        </>
+      )}
       {tab === 'console' && <Console id={id} running={running} />}
       {tab === 'logs' && <ContainerLogs id={id} running={running} />}
       {(tab === 'saves' || tab === 'history') && (

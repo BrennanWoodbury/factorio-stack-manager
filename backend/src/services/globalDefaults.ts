@@ -39,6 +39,8 @@ export function setGlobalAdvancedSettings(db: DB, settings: Record<string, unkno
 export interface GlobalDefaults {
   maxPlayers: number;
   autoRestart: boolean;
+  autoRestartTemplates: boolean;
+  autoRestartUpdates: boolean;
   autoBackup: boolean;
   backupIntervalMinutes: number;
   backupKeep: number;
@@ -49,7 +51,7 @@ export interface GlobalDefaults {
 
 /** One cascading scalar setting: how it maps between API, kv and server columns. */
 export interface CascadeDef {
-  key: 'maxPlayers' | 'autoRestart' | 'autoBackup' | 'backupIntervalMinutes' | 'backupKeep' | 'backupKeepManual';
+  key: 'maxPlayers' | 'autoRestart' | 'autoRestartTemplates' | 'autoRestartUpdates' | 'autoBackup' | 'backupIntervalMinutes' | 'backupKeep' | 'backupKeepManual';
   kv: string;
   col: string; // server value column
   ovr: string; // server "<col>_overridden" flag column
@@ -61,6 +63,8 @@ export interface CascadeDef {
 export const CASCADE: CascadeDef[] = [
   { key: 'maxPlayers', kv: 'default_max_players', col: 'max_players', ovr: 'max_players_overridden', type: 'int', fallback: 0, min: 0 },
   { key: 'autoRestart', kv: 'default_auto_restart', col: 'auto_restart', ovr: 'auto_restart_overridden', type: 'bool', fallback: 0 },
+  { key: 'autoRestartTemplates', kv: 'default_auto_restart_templates', col: 'auto_restart_templates', ovr: 'auto_restart_templates_overridden', type: 'bool', fallback: 0 },
+  { key: 'autoRestartUpdates', kv: 'default_auto_restart_updates', col: 'auto_restart_updates', ovr: 'auto_restart_updates_overridden', type: 'bool', fallback: 0 },
   { key: 'autoBackup', kv: 'default_auto_backup', col: 'auto_backup', ovr: 'auto_backup_overridden', type: 'bool', fallback: 0 },
   { key: 'backupIntervalMinutes', kv: 'default_backup_interval_minutes', col: 'backup_interval_minutes', ovr: 'backup_interval_minutes_overridden', type: 'int', fallback: 15, min: 5 },
   { key: 'backupKeep', kv: 'default_backup_keep', col: 'backup_keep', ovr: 'backup_keep_overridden', type: 'int', fallback: 10, min: 1 },
@@ -82,6 +86,8 @@ export function getGlobalDefaults(db: DB): GlobalDefaults {
   return {
     maxPlayers: val('maxPlayers'),
     autoRestart: val('autoRestart') === 1,
+    autoRestartTemplates: val('autoRestartTemplates') === 1,
+    autoRestartUpdates: val('autoRestartUpdates') === 1,
     autoBackup: val('autoBackup') === 1,
     backupIntervalMinutes: val('backupIntervalMinutes'),
     backupKeep: val('backupKeep'),

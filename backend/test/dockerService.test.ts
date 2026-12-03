@@ -67,29 +67,30 @@ test('log download streams all retained stdout and stderr as a finite text file'
   assert.equal(await text(logs), older + '  warning 🔧\n\nready');
 });
 
-test('stopAllManaged filters containers by either the new or legacy managed label', async () => {
+test('stopAllManaged stops containers with either label generation, and nothing else', async () => {
   const service = new DockerService(fakeConfig());
-  let capturedFilters: unknown;
+  const stopped: string[] = [];
   withFakeDocker(service, {
-    listContainers: async (opts: { filters?: unknown }) => {
-      capturedFilters = opts?.filters;
-      return [];
-    },
+    // Docker's own filter would want both generations' labels at once.
+    listContainers: async (opts?: { filters?: unknown }) => opts?.filters ? [] : [
+      { Id: 'new', Labels: { [MANAGED_LABEL]: 'true' } },
+      { Id: 'legacy', Labels: { [LEGACY_MANAGED_LABEL]: 'true' } },
+      { Id: 'other', Labels: {} },
+    ],
+    getContainer: (id: string) => ({ stop: async () => void stopped.push(id) }),
   });
-
-  await service.stopAllManaged();
-
-  assert.deepEqual(capturedFilters, {
-    label: [`${MANAGED_LABEL}=true`, `${LEGACY_MANAGED_LABEL}=true`],
-  });
+  assert.equal(await service.stopAllManaged(), 2);
+  assert.deepEqual(stopped.sort(), ['legacy', 'new']);
 });
 
 test('runningServerIds reads the server id from either label generation', async () => {
   const service = new DockerService(fakeConfig());
   withFakeDocker(service, {
-    listContainers: async () => [
-      { Labels: { [SERVER_ID_LABEL]: 'new-server' } },
-      { Labels: { [LEGACY_SERVER_ID_LABEL]: 'legacy-server' } },
+    // Docker's own filter would want both generations' labels at once.
+    listContainers: async (opts?: { filters?: unknown }) => opts?.filters ? [] : [
+      { Labels: { [MANAGED_LABEL]: 'true', [SERVER_ID_LABEL]: 'new-server' } },
+      { Labels: { [LEGACY_MANAGED_LABEL]: 'true', [LEGACY_SERVER_ID_LABEL]: 'legacy-server' } },
+      { Labels: { [SERVER_ID_LABEL]: 'not-managed' } },
       { Labels: {} },
     ],
   });

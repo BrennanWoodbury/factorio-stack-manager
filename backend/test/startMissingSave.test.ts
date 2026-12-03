@@ -1437,3 +1437,36 @@ test('a server on a template cannot pick its own Factorio version, but can set i
   const row = repo.getById(id)!;
   assert.deepEqual([row.factorio_tag, row.max_players, row.max_players_overridden], ['2.1.25', 4, 1]);
 });
+
+test('a running server knows what its next start would change, and undoing it clears that', async () => {
+  const { db, repo, manager } = harness('Hosting game at IP ADDR', true);
+  const id = await activeServer(repo, manager, 'reasons');
+  const texts = () => manager.restartReasons(id).map((r) => r.text);
+  assert.deepEqual(texts(), []);
+  await manager.start(id);
+  assert.deepEqual(texts(), []);
+  await manager.setServerWhitelist(id, ['secret-ann']);
+  await manager.update(id, { maxPlayers: 4 });
+  await manager.updateSettings(id, { game_password: 'hush' });
+  assert.deepEqual(texts(), ['Settings changed', 'Whitelist changed']);
+  const stored = repo.getById(id)!.applied_json!;
+  assert.ok(!stored.includes('hush') && !stored.includes('secret-ann'));
+  await manager.setServerWhitelist(id, []);
+  await manager.updateSettings(id, {});
+  manager.resetSetting(id, 'maxPlayers');
+  assert.deepEqual(texts(), []);
+  // Template changes: a new version, then its settings, then the game alone.
+  const base = { template: 't', name: 'Pack', folder: 't', tag: '2.1.25', config: null as string | null };
+  let next = base;
+  let note = '';
+  manager.templates = { nextStart: () => next, publishNote: () => note, useNewest() {}, nextVersion: () => null, releaseFolder() {} } as never;
+  repo.update(id, { modpack_mounted: 1, applied_modpack_id: 't', mods_folder: 't', factorio_tag: '2.1.25' } as never);
+  repo.update(id, { applied_json: JSON.stringify({ ...JSON.parse(stored), at: '', template: 't', folder: 't', tag: '2.1.25', config: null, parts: { ...JSON.parse(stored).parts, mods: 'template' } }) } as never);
+  assert.deepEqual(texts(), []);
+  next = { ...base, tag: '2.1.26' };
+  assert.deepEqual(manager.restartReasons(id), [{ kind: 'update', text: 'Factorio 2.1.25 → 2.1.26' }]);
+  next = { ...base, config: '{"maxPlayers":3}' };
+  note = 'fewer players';
+  assert.deepEqual(manager.restartReasons(id), [{ kind: 'template', text: 'New version of Pack: fewer players' }]);
+  db.close();
+});

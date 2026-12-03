@@ -509,6 +509,42 @@ const MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    version: 31,
+    backwardCompatible: true,
+    up: (db) => {
+      const have = db.prepare<{ name: string }>('PRAGMA table_info(servers)').all().map((c) => c.name);
+      if (have.length > 0) {
+        const add = (column: string, type: string) => {
+          if (!have.includes(column)) db.exec(`ALTER TABLE servers ADD COLUMN ${column} ${type}`);
+        };
+        add('applied_json', 'TEXT');
+        for (const c of ['auto_restart_templates', 'auto_restart_updates']) {
+          add(c, 'INTEGER NOT NULL DEFAULT 0');
+          add(`${c}_overridden`, 'INTEGER NOT NULL DEFAULT 0');
+        }
+      }
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS server_restarts (
+          server_id  TEXT PRIMARY KEY REFERENCES servers(id) ON DELETE CASCADE,
+          state      TEXT NOT NULL CHECK (state IN ('counting','canceled','failed')),
+          -- The change this is about, so a new change starts over.
+          change     TEXT NOT NULL,
+          at         INTEGER,
+          announced  INTEGER NOT NULL DEFAULT 0,
+          delayed    INTEGER NOT NULL DEFAULT 0,
+          error      TEXT
+        );
+        CREATE TABLE IF NOT EXISTS restart_events (
+          id         INTEGER PRIMARY KEY AUTOINCREMENT,
+          server_id  TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+          at         TEXT NOT NULL,
+          kind       TEXT NOT NULL,
+          message    TEXT NOT NULL
+        );
+      `);
+    },
+  },
 ];
 
 /** Highest migration this build knows how to apply. */
