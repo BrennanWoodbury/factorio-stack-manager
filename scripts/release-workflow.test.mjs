@@ -67,40 +67,55 @@ test('deployment links follow successful publication of latest and identify the 
   assert.ok(step.includes('https://ca.unraid.net/apps/factorio-stack-manager-1hsrhtm1yyirfi'));
 });
 
-test('scratch PRs run branch CI and only a tested scratch push can publish scratch', () => {
+test('preview PRs run CI and promotion requires a tested push to a channel branch', () => {
   for (const event of ['push', 'pull_request']) {
-    assert.match(ci, new RegExp(event + ':\\n    branches: \\[main, scratch-pad\\]'));
+    assert.ok(ci.includes(event + ':\n    branches: [main, development, scratch-pad]'));
   }
-  const [edge, scratch] = ci.slice(ci.indexOf('\n  image:')).split('\n  scratch-image:');
+  const [edge, preview] = ci.slice(ci.indexOf('\n  image:')).split('\n  preview-image:');
   assert.match(edge, /github\.ref == 'refs\/heads\/main'/);
-  assert.match(scratch, /github\.event_name == 'push' && github\.ref == 'refs\/heads\/scratch-pad'/);
-  assert.match(scratch, /needs: \[governance-tests, backend, frontend, template\]/);
-  assert.ok(scratch.includes('APP_VERSION=scratch-${{ github.sha }}'));
-  assert.match(scratch, /push-by-digest=true/);
-  assert.match(scratch, /imagetools create --tag "\$IMAGE:scratch" "\$IMAGE@\$DIGEST"/);
-  assert.doesNotMatch(scratch, /:latest|:edge/);
+  assert.ok(preview.includes("github.event_name == 'push' && (github.ref_name == 'development' || github.ref_name == 'scratch-pad')"));
+  assert.match(preview, /needs: \[governance-tests, backend, frontend, template\]/);
+  assert.ok(preview.includes("CHANNEL: ${{ github.ref_name == 'development' && 'dev' || 'scratch' }}"));
+  assert.ok(preview.includes('APP_VERSION=${{ env.CHANNEL }}-${{ github.sha }}'));
+  assert.match(preview, /push-by-digest=true/);
+  assert.doesNotMatch(preview, /:latest|:edge/);
 });
 
-test('the serialized scratch tag update publishes only a verified current revision', () => {
-  const job = ci.split('\n  scratch-image:')[1];
-  assert.match(job, /concurrency:\s+group: publish-scratch-image\s+queue: max/);
-  const run = job.match(/- name: Tag the current scratch revision\n[\s\S]*?run: \|\n((?: {10}[^\n]*\n?)+)/)[1];
+test('development approval uses its own status for both pending and final decisions', () => {
+  assert.ok(governance.includes("STATUS_CONTEXT: ${{ github.event.pull_request.base.ref == 'development' && 'governance/development-maintainer-approval' || 'governance/maintainer-approval' }}"));
+  assert.equal(governance.match(/context: process\.env\.STATUS_CONTEXT/g)?.length, 2);
+  assert.ok(governance.includes("github.event.pull_request.base.ref == 'main' || github.event.pull_request.base.ref == 'development'"));
+  assert.match(governance, /pull_request_target:\s+branches: \[main, development\]\s+types: \[[^\]]*edited/);
+  assert.ok(governance.includes('ref: ${{ github.event.pull_request.base.sha }}'));
+});
+
+test('each channel serializes tag updates and promotes only a verified current revision', () => {
+  const job = ci.split('\n  preview-image:')[1];
+  // Preserve the existing scratch publisher's lock across workflow revisions.
+  assert.ok(job.includes("group: publish-${{ github.ref_name == 'development' && 'dev' || 'scratch' }}-image"));
+  assert.match(job, /queue: max/);
+  const run = job.match(/- name: Tag the current revision\n[\s\S]*?run: \|\n((?: {10}[^\n]*\n?)+)/)[1];
   const commands = `
     git() {
-      [[ "$*" == "ls-remote --exit-code origin refs/heads/scratch-pad" ]] || return 1
+      [[ "$*" == "ls-remote --exit-code origin $GITHUB_REF" ]] || return 1
       [[ -n "$TIP" ]] || return 2
-      printf '%s\\trefs/heads/scratch-pad\\n' "$TIP"
+      printf '%s\\t%s\\n' "$TIP" "$GITHUB_REF"
     }
     docker() { echo "docker $*"; }
     ${run}
   `;
-  for (const [tip, status, publish] of [['current', 0, true], ['newer', 0, false], ['', 2, false]]) {
-    const result = spawnSync('bash', ['-e', '-c', commands], {
-      encoding: 'utf8',
-      env: { ...process.env, TIP: tip, GITHUB_SHA: 'current', IMAGE: 'example/manager', DIGEST: 'sha256:test' },
-    });
-    assert.equal(result.status, status, result.stderr);
-    const calls = result.stdout.split('\n').filter(line => line.startsWith('docker '));
-    assert.deepEqual(calls, publish ? ['docker buildx imagetools create --tag example/manager:scratch example/manager@sha256:test'] : []);
+  for (const [branch, channel] of [['development', 'dev'], ['scratch-pad', 'scratch']]) {
+    for (const [tip, status, publish] of [['current', 0, true], ['newer', 0, false], ['', 2, false]]) {
+      const result = spawnSync('bash', ['-e', '-c', commands], {
+        encoding: 'utf8',
+        env: {
+          ...process.env, TIP: tip, GITHUB_REF: `refs/heads/${branch}`, CHANNEL: channel,
+          GITHUB_SHA: 'current', IMAGE: 'example/manager', DIGEST: 'sha256:test',
+        },
+      });
+      assert.equal(result.status, status, result.stderr);
+      const calls = result.stdout.split('\n').filter(line => line.startsWith('docker '));
+      assert.deepEqual(calls, publish ? [`docker buildx imagetools create --tag example/manager:${channel} example/manager@sha256:test`] : []);
+    }
   }
 });

@@ -108,6 +108,7 @@ Reports are tracked in this project with the `unraid` label.
 | `1.0.0` | An immutable exact release |
 | `edge` | Latest build from `main`; unsupported and not release-tested |
 | `scratch` | CI-tested build from `scratch-pad` for trying changes before release |
+| `dev` | CI-tested build from the protected `development` branch |
 | `main-<sha>` | A specific development build |
 
 For a stable installation, use `latest` or a numbered release tag. Read the
