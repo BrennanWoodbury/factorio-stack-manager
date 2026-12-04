@@ -5,8 +5,6 @@ import type { Server } from '../types';
 import { Dashboard } from './Dashboard';
 
 const apiMocks = vi.hoisted(() => ({
-  checkImageUpdate: vi.fn(),
-  applyImageUpdate: vi.fn(),
   listServers: vi.fn(),
   listDrafts: vi.fn(),
   status: vi.fn(),
@@ -137,28 +135,6 @@ describe('Dashboard', () => {
     expect(screen.queryByText(server.containerId!)).toBeNull();
     expect(screen.queryByText('Container ID')).toBeNull();
   });
-});
-
-test('reviews the available image on the dashboard before applying it to this server', async () => {
-  const onOpen = vi.fn();
-  apiMocks.checkImageUpdate.mockResolvedValue({
-    image: server.factorioImage, currentId: 'old-id', targetId: 'new-id',
-    currentVersion: '2.0.99', targetVersion: '2.0.100', available: true, running: true,
-  });
-  apiMocks.applyImageUpdate.mockResolvedValue({ ok: true });
-  render(<Dashboard onOpen={onOpen} />);
-
-  fireEvent.click(await screen.findByRole('button', { name: 'Check for update' }));
-  const review = within(await screen.findByRole('dialog'));
-  expect(review.getByText('2.0.99')).toBeTruthy();
-  expect(review.getByText('2.0.100')).toBeTruthy();
-  expect(review.getByText(/will restart/i)).toBeTruthy();
-  expect(apiMocks.applyImageUpdate).not.toHaveBeenCalled();
-
-  fireEvent.click(review.getByRole('button', { name: 'Apply update' }));
-  await screen.findByRole('button', { name: 'Check for update' });
-  expect(apiMocks.applyImageUpdate).toHaveBeenCalledWith('server-1', 'new-id');
-  expect(onOpen).not.toHaveBeenCalled();
 });
 
 test('a template\'s New server goes straight to a custom server on it, at the World step', async () => {

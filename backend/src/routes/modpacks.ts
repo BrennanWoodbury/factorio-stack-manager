@@ -109,6 +109,24 @@ export function modpacksRouter(ctx: AppContext): Router {
 
   r.get('/:id/mod-updates', asyncHandler(async (req, res) => res.json(await packMods.modUpdates(req.params.id))));
 
+  r.put('/:id/ignore-mod-updates', (req, res) => {
+    const { ignore } = parse(z.object({ ignore: z.boolean() }), req.body);
+    const pack = modpacks.setIgnoreModUpdates(req.params.id, ignore);
+    if (!ignore) void ctx.templateUpdates.run();
+    res.json({ pack });
+  });
+
+  // A draft with the mod updates found for this template, ready to test and publish.
+  r.post('/:id/mod-updates/draft', (req, res) => {
+    const found = modpacks.get(req.params.id).pack.modUpdates;
+    if (!found || found.updates.length === 0) throw new ValidationError('No mod updates were found for this template.');
+    const draft = ctx.drafts.openForModUpdates(req.params.id);
+    const to = new Map(found.updates.map((u) => [u.name, u.to]));
+    modpacks.setMods(draft.id, modpacks.get(draft.id).mods.map((m) => ({ ...m, version: to.get(m.name) ?? m.version ?? null })));
+    download(draft.id);
+    res.status(201).json(modpacks.get(draft.id));
+  });
+
   r.delete('/:id/draft', (req, res) => {
     ctx.drafts.discard(req.params.id);
     res.status(204).end();

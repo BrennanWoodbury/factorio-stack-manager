@@ -202,28 +202,6 @@ export interface ServerStatus {
  * `known: false` means it hasn't been pulled yet — the UI must not draw
  * conclusions from that; start/Test & Create do the authoritative check.
  */
-export interface ImageUpdateCheck {
-  image: string;
-  currentId: string | null;
-  targetId: string;
-  currentVersion?: string;
-  targetVersion?: string;
-  available: boolean;
-  running: boolean;
-}
-
-export interface ImageUpdateSettings {
-  enabled: boolean;
-  time: string;
-  timeZone: string;
-  players: 'wait' | 'skip';
-}
-
-export interface ImageUpdateSchedule extends ImageUpdateSettings {
-  nextCheck: string | null;
-  lastResult: string | null;
-}
-
 export interface FactorioImageInfo {
   known: boolean;
   image: string;
@@ -353,6 +331,10 @@ export interface Modpack {
   /** Exact Factorio version its servers run. */
   runsVersion?: string | null;
   held?: { version: string; reason: string } | null;
+  /** Don't look for newer releases of its mods. */
+  ignoreModUpdates?: boolean;
+  /** Newer releases of its mods the update job found; only on a live template. */
+  modUpdates?: { checkedAt: string; updates: { name: string; from: string; to: string }[] } | null;
   /** Set on a draft: the live template it belongs to. */
   draftOf?: string | null;
   draftId?: string | null;

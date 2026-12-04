@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { ModUpdatesFound } from '../jobs/templateUpdates.js';
 import { ModpacksRepo, type BaseGame, type ModpackRow } from '../db/modpacksRepo.js';
 import type { MapGenTemplatesRepo } from '../db/mapGenTemplatesRepo.js';
 import type { ServerRow } from '../db/models.js';
@@ -38,6 +39,10 @@ export interface ModpackDto {
   runsVersion: string | null;
   /** A Factorio update its mods don't support. */
   held: { version: string; reason: string } | null;
+  /** Don't look for newer releases of its mods. */
+  ignoreModUpdates: boolean;
+  /** Newer releases of its mods the update job found; only on a live template. */
+  modUpdates: ModUpdatesFound | null;
   published: boolean;
   /** Set on a draft: the live template it belongs to. */
   draftOf: string | null;
@@ -103,6 +108,8 @@ export class ModpackService {
       builtin: !!(row.draft_of ? this.repo.getById(row.draft_of) : row)?.builtin,
       runsVersion: row.resolved_tag ?? null,
       held: row.held_json ? (JSON.parse(row.held_json) as { version: string; reason: string }) : null,
+      ignoreModUpdates: !!row.ignore_mod_updates,
+      modUpdates: row.mod_updates_json && !row.ignore_mod_updates ? (JSON.parse(row.mod_updates_json) as ModUpdatesFound) : null,
       published: row.published === 1,
       draftOf: row.draft_of,
       draftId: this.repo.draftOf(row.id)?.id ?? null,
@@ -215,6 +222,16 @@ export class ModpackService {
     this.repo.delete(id);
     this.packMods?.forget(id);
     if (row.folder) serverFiles.removePackFolder(row.folder);
+  }
+
+  /** Whether the update job looks for newer releases of a live template's mods. */
+  setIgnoreModUpdates(id: string, ignore: boolean): ModpackDto {
+    const row = this.repo.getById(id);
+    if (!row) throw new NotFoundError('Server Template');
+    if (row.draft_of || !row.published) throw new ValidationError('Set this on the published template.');
+    this.repo.update(id, { ignore_mod_updates: ignore ? 1 : 0 });
+    if (ignore) this.repo.setModUpdates(id, null);
+    return this.toDto(this.repo.getById(id)!);
   }
 
   setMods(id: string, mods: ModpackModDto[]): ModpackModDto[] {

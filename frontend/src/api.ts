@@ -20,9 +20,6 @@ import type {
   FactorioAccount,
   FactorioImageInfo,
   GlobalDefaults,
-  ImageUpdateCheck,
-  ImageUpdateSchedule,
-  ImageUpdateSettings,
   ManagerDebugChange,
   ManagerLogRetention,
   ManagerLogStatus,
@@ -196,14 +193,6 @@ export const api = {
   start: (id: string) => req<{ ok: boolean }>('POST', `/servers/${id}/start`),
   stop: (id: string) => req<{ ok: boolean }>('POST', `/servers/${id}/stop`),
   restart: (id: string) => req<{ ok: boolean }>('POST', `/servers/${id}/restart`),
-  checkImageUpdate: (id: string) =>
-    req<ImageUpdateCheck>('POST', `/servers/${id}/image-update/check`),
-  applyImageUpdate: (id: string, targetId: string) =>
-    req<{ ok: true }>('POST', `/servers/${id}/image-update/apply`, { targetId }),
-  getImageUpdateSchedule: (id: string) =>
-    req<ImageUpdateSchedule>('GET', `/servers/${id}/image-update/schedule`),
-  setImageUpdateSchedule: (id: string, settings: ImageUpdateSettings) =>
-    req<ImageUpdateSchedule>('PUT', `/servers/${id}/image-update/schedule`, settings),
   status: (id: string) => req<ServerStatus>('GET', `/servers/${id}/status`),
   logs: (id: string, tail = 200) => req<{ logs: string }>('GET', `/servers/${id}/logs?tail=${tail}`),
 
@@ -355,6 +344,10 @@ export const api = {
   updateModpack: (id: string, fields: Partial<Pick<Modpack, 'name' | 'description' | 'baseGame' | 'factorioTag'>>) =>
     req<{ pack: Modpack }>('PATCH', `/modpacks/${id}`, fields),
   openDraft: (id: string) => req<ModpackDetail>('POST', `/modpacks/${id}/draft`),
+  /** A new draft with the mod updates found for a live template, its note filled in. */
+  openModUpdateDraft: (id: string) => req<ModpackDetail>('POST', `/modpacks/${id}/mod-updates/draft`),
+  setIgnoreModUpdates: (id: string, ignore: boolean) =>
+    req<{ pack: Modpack }>('PUT', `/modpacks/${id}/ignore-mod-updates`, { ignore }),
   draftChanges: (id: string) => req<DraftSummary>('GET', `/modpacks/${id}/draft/changes`),
   discardTemplateDraft: (id: string) => req<void>('DELETE', `/modpacks/${id}/draft`),
   /** Put a built-in template back as it came. */

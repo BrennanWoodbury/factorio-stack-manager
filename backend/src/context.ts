@@ -22,7 +22,6 @@ import { ServerManager } from './services/serverManager.js';
 import { ModService } from './services/modService.js';
 import { ImageProfileService } from './services/imageProfile.js';
 import { DdnsJob } from './jobs/ddns.js';
-import { ServerUpdateJob } from './jobs/serverUpdates.js';
 import { BackupJob } from './jobs/backup.js';
 import { PlayTimeJob } from './jobs/playTime.js';
 import { UpdateCheckJob } from './jobs/updateCheck.js';
@@ -56,7 +55,6 @@ export interface AppContext {
   ddns: DdnsJob;
   backups: BackupJob;
   playTime: PlayTimeJob;
-  serverUpdates: ServerUpdateJob;
   restarts: RestartJob;
   templateChange: (serverId: string, templateId: string) => Promise<TemplateChange>;
   updateCheck: UpdateCheckJob;
@@ -106,6 +104,7 @@ export function buildContext(config: AppConfig): AppContext {
     nameImage: (image, version) => docker.nameImage(image, version),
     mods: (id) => ({ list: serverFiles.readModList(packMods.storageId(id)), installed: packMods.installed(id) }),
     testLoad: (id, image) => packWorldGen.testLoad(id, image),
+    modUpdates: (id) => packMods.modUpdates(id),
   });
   const draftTests = new DraftTestService(modpacksRepo, packMods, mods, docker);
   const newServerTests = new NewServerTestService(db, manager, modpacksRepo, packMods, mods, docker);
@@ -122,12 +121,6 @@ export function buildContext(config: AppConfig): AppContext {
     running: async (id) => (await docker.status(id)).running,
     time: (server) => rcon.send(server, '/time'),
     world: (id) => manager.currentWorld(id),
-  });
-  const serverUpdates = new ServerUpdateJob(db, manager, {
-    image: id => docker.imageFor(manager.get(id)),
-    status: id => docker.status(id),
-    players: id => rcon.onlineCount(manager.get(id)),
-    announce: (id, message) => rcon.announce(manager.get(id), message),
   });
   const restarts = new RestartJob(db, manager, {
     players: (id) => rcon.onlineCount(manager.get(id)),
@@ -146,5 +139,5 @@ export function buildContext(config: AppConfig): AppContext {
   };
   const updateCheck = new UpdateCheckJob(config);
   const telemetry = new TelemetryJob(config, db, repo);
-  return { config, db, repo, allocator, docker, dns, rcon, mods, modpacks, modpacksRepo, templateUpdates, draftTests, newServerTests, drafts, mapGenTemplates, packMods, previews, packWorldGen, manager, ddns, backups, playTime, serverUpdates, restarts, templateChange, updateCheck, telemetry };
+  return { config, db, repo, allocator, docker, dns, rcon, mods, modpacks, modpacksRepo, templateUpdates, draftTests, newServerTests, drafts, mapGenTemplates, packMods, previews, packWorldGen, manager, ddns, backups, playTime, restarts, templateChange, updateCheck, telemetry };
 }

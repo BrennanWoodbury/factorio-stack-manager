@@ -45,11 +45,15 @@ archives keep their saved retention policy throughout recovery.
 If you used **Load next** before upgrading, the manager clears any recorded queue and
 keeps the last known active world as the startup save. When an older build recorded
 only the startup filename, the manager keeps that filename. To switch worlds, choose
-**Restore** in Saves or History when you’re ready to start or restart the server.
+**Restore** in Saves when you’re ready to start or restart the server.
 
-If you tried the preview with **Warn and restart**, the upgrade switches those
-schedules to **Wait until empty** and keeps the daily time and time zone. An
-active countdown becomes a pending update that checks for an empty server.
+Per-server image update schedules and the **Check for update** button are gone.
+Servers update through their Server Template instead: a template on **Stable** or
+**Experimental** moves to new Factorio releases on its own, and its servers restart
+according to their **Auto-restart for game updates** setting. Saved schedules are
+ignored, and nothing needs doing. To keep a server on one version, give its template
+an exact version. A server with no template stays on its current version until you
+apply one. An image update that was mid-way when you upgraded still finishes.
 
 ## Rolling back
 

@@ -2,13 +2,12 @@ import { useEffect, useState } from 'react';
 import { api } from '../api';
 import type { DnsSettings, Server } from '../types';
 import { run } from '../ui';
-import { ImageUpdateSchedulePanel } from './ImageUpdateSchedulePanel';
 import { DnsNamePreview } from './DnsNamePreview';
 import { askConfirm } from './ConfirmHost';
 import { SaveChangesBar } from './ConfigEditor';
 import { useDnsActive } from '../useDnsActive';
 
-/** A server's name, address, image updates and deleting it. Its game settings are on Config. */
+/** A server's name, address and deleting it. Its game settings are on Config. */
 export function ServerGeneralTab({ server, onChanged, onDeleted }: {
   server: Server;
   onChanged: () => void;
@@ -94,8 +93,6 @@ export function ServerGeneralTab({ server, onChanged, onDeleted }: {
             : 'This server has no Server Template. To change the version, apply one on the Mods tab.'}
         </div>
       </div>
-
-      <ImageUpdateSchedulePanel key={server.id} id={server.id} />
 
       <div className="panel" style={{ borderColor: 'var(--red)' }}>
         <h2 style={{ color: 'var(--red)' }}>Danger zone</h2>

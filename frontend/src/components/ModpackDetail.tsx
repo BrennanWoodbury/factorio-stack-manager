@@ -9,7 +9,7 @@ import { CustomMods } from './CustomMods';
 import { SaveModsButton } from './SaveModsButton';
 import { DownloadsPanel } from './DownloadsPanel';
 import { ModListBuilder, type ModTab } from './ModListBuilder';
-import { toastError, toastSuccess } from '../ui';
+import { run, toastError, toastSuccess } from '../ui';
 import { ModUpdates } from './ModUpdates';
 import { isLive, TemplateState } from './TemplateState';
 import { TemplateVersion } from './TemplateVersion';
@@ -428,6 +428,22 @@ export function ModpackDetail({
           </div>
         </div>
       )}
+      {live && !builtin && detail?.pack.modUpdates && detail.pack.modUpdates.updates.length > 0 && (
+        <ModUpdatesFlag
+          updates={detail.pack.modUpdates.updates}
+          draftExists={!!detail.pack.draftId}
+          onMake={async () => {
+            if (!id) return;
+            try {
+              const draft = await api.openModUpdateDraft(id);
+              toastSuccess('Update draft made. Test it, then publish.');
+              onOpenTemplatePage?.(draft.pack.id);
+            } catch (err) {
+              toastError((err as Error).message);
+            }
+          }}
+        />
+      )}
       {live && !builtin && (
         <div className="panel">
           <strong>Live version</strong>
@@ -459,6 +475,13 @@ export function ModpackDetail({
           </fieldset>
         </div>
         </fieldset>
+        {live && !builtin && id && detail && (
+          <IgnoreModUpdates
+            id={id}
+            ignore={!!detail.pack.ignoreModUpdates}
+            onChanged={() => void load()}
+          />
+        )}
         {sharing.length > 0 && (
           <div className="small muted" style={{ marginTop: 14 }}>
             Used by {sharing.map((s) => s.name).join(', ')}. They load published changes at their next start.
@@ -727,4 +750,66 @@ function sameConfig(config: TemplateConfig): string {
   const c = tidyConfig(config) as Record<string, unknown>;
   const sorted = (o: Record<string, unknown>) => Object.entries(o).sort(([a], [b]) => a.localeCompare(b));
   return JSON.stringify(sorted({ ...c, settings: sorted((c.settings ?? {}) as Record<string, unknown>) }));
+}
+
+/** Newer mod releases the update job found, and a button to take them in a draft. */
+function ModUpdatesFlag({ updates, draftExists, onMake }: {
+  updates: { name: string; from: string; to: string }[];
+  draftExists: boolean;
+  onMake: () => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="panel mod-updates-flag" role="region" aria-label="Mod updates">
+      <div className="spread">
+        <div>
+          <strong>{updates.length} mod update{updates.length === 1 ? '' : 's'} available</strong>
+          <div className="small muted">
+            {updates.map((u) => `${u.name} ${u.from} → ${u.to}`).join(', ')}
+          </div>
+        </div>
+        <span title={draftExists ? 'A current draft already exists' : undefined}>
+          <button
+            className="primary"
+            disabled={draftExists || busy}
+            onClick={async () => {
+              setBusy(true);
+              await onMake();
+              setBusy(false);
+            }}
+          >
+            {busy ? 'Making the draft…' : 'Make an update draft'}
+          </button>
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** Whether the update job flags newer mod releases for this template. */
+function IgnoreModUpdates({ id, ignore, onChanged }: { id: string; ignore: boolean; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <div style={{ marginTop: 14 }}>
+      <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: 0 }}>
+        <input
+          type="checkbox"
+          style={{ width: 'auto' }}
+          checked={ignore}
+          disabled={busy}
+          onChange={async (e) => {
+            setBusy(true);
+            await run(() => api.setIgnoreModUpdates(id, e.target.checked), e.target.checked ? 'Mod updates are ignored' : 'Mod updates will be flagged');
+            setBusy(false);
+            onChanged();
+          }}
+        />
+        <span style={{ color: 'var(--text)' }}>Ignore mod updates</span>
+      </label>
+      <div className="small muted" style={{ marginTop: 4 }}>
+        Stops newer mod releases from being flagged for this template. To also stop Factorio updates, pick an exact
+        version instead of Stable or Experimental.
+      </div>
+    </div>
+  );
 }

@@ -555,6 +555,19 @@ const MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    version: 33,
+    backwardCompatible: true,
+    // Mod updates found for a template, whether it ignores them, and a draft's prefilled publish note.
+    up: (db) => {
+      const have = db.prepare<{ name: string }>('PRAGMA table_info(modpacks)').all().map((c) => c.name);
+      if (have.length === 0) return;
+      if (!have.includes('ignore_mod_updates')) db.exec('ALTER TABLE modpacks ADD COLUMN ignore_mod_updates INTEGER NOT NULL DEFAULT 0');
+      for (const c of ['mod_updates_json', 'draft_note']) {
+        if (!have.includes(c)) db.exec(`ALTER TABLE modpacks ADD COLUMN ${c} TEXT`);
+      }
+    },
+  },
 ];
 
 /** Highest migration this build knows how to apply. */

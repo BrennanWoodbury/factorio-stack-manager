@@ -108,7 +108,7 @@ export function ModpacksView({
         <div key={p.id} className="template-group">
         <div className="server-card" onClick={() => onOpen(p.id)}>
           <div>
-            <div style={{ fontWeight: 600, fontSize: 15 }}>{p.name} <span className={`small ${p.published ? 'muted' : 'mod-waiting'}`}>{p.builtin ? 'Built-in' : p.published ? 'Live' : 'Not published'}{p.runsVersion ? ` · Factorio ${p.runsVersion}` : ''}</span>{p.held && <span className="small mod-waiting"> {p.runsVersion ? `Factorio ${p.held.version} on hold` : 'Mods need attention'}</span>}</div>
+            <div style={{ fontWeight: 600, fontSize: 15 }}>{p.name} <span className={`small ${p.published ? 'muted' : 'mod-waiting'}`}>{p.builtin ? 'Built-in' : p.published ? 'Live' : 'Not published'}{p.runsVersion ? ` · Factorio ${p.runsVersion}` : ''}</span>{p.held && <span className="small mod-waiting"> {p.runsVersion ? `Factorio ${p.held.version} on hold` : 'Mods need attention'}</span>}{p.modUpdates && p.modUpdates.updates.length > 0 && <span className="small mod-updates-badge"> {p.modUpdates.updates.length} mod update{p.modUpdates.updates.length === 1 ? '' : 's'}</span>}</div>
             <div className="small muted">
               {p.modCount} mod{p.modCount === 1 ? '' : 's'}
               {' · '}

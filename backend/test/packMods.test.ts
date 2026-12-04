@@ -381,6 +381,7 @@ test('a new Factorio release is used only once the mods pass, and held updates s
     peek: async () => ({ imageId: 'i', gameVersion: version, mods: new Map([['base', { name: 'base', version, requires: [] }]]), derived: true }),
     mods: () => ({ list: serverFiles.readModList(h.packMods.storageId(PACK)), installed: h.packMods.installed(PACK) }),
     testLoad: async () => answer,
+    modUpdates: async () => ({ updates: [], unchecked: [] }),
   });
   await job.run();
   await job.run();
@@ -397,6 +398,44 @@ test('a new Factorio release is used only once the mods pass, and held updates s
   assert.equal(h.packs.getById(PACK)!.held_json, null);
   assert.deepEqual(h.drafts.events.list(PACK).map((e) => e.note), ['Factorio 2.1.25 → 2.1.27']);
   assert.equal(h.servers.getById('srv')!.factorio_tag, '2.1.27');
+});
+
+test('the update job flags newer mod releases, skips templates that ignore them, and keeps unanswered ones', async () => {
+  const h = harness();
+  h.packs.update(PACK, { published: 1 });
+  let found: { updates: { name: string; from: string; to: string }[]; unchecked: string[] } = {
+    updates: [{ name: 'foo', from: '1.0.0', to: '1.1.0' }], unchecked: [],
+  };
+  const job = new TemplateUpdateJob(h.packs, h.servers, h.drafts.events, {
+    image: (t: string) => t, pull: async () => {}, nameImage: async () => {}, peek: async () => null,
+    mods: () => ({ list: [], installed: [] }), testLoad: async () => null, modUpdates: async () => found,
+  });
+  await job.run();
+  assert.deepEqual(h.modpacks.get(PACK).pack.modUpdates?.updates, [{ name: 'foo', from: '1.0.0', to: '1.1.0' }]);
+  // The mod site didn't answer this time: what was found stays.
+  found = { updates: [], unchecked: ['foo'] };
+  await job.run();
+  assert.equal(h.modpacks.get(PACK).pack.modUpdates?.updates.length, 1);
+  found = { updates: [], unchecked: [] };
+  await job.run();
+  assert.equal(h.modpacks.get(PACK).pack.modUpdates, null);
+
+  found = { updates: [{ name: 'foo', from: '1.0.0', to: '1.1.0' }], unchecked: [] };
+  h.modpacks.setIgnoreModUpdates(PACK, true);
+  await job.run();
+  assert.equal(h.packs.getById(PACK)!.mod_updates_json ?? null, null);
+  assert.equal(h.modpacks.get(PACK).pack.ignoreModUpdates, true);
+});
+
+test('a mod update draft takes the found versions, notes why, and only one draft at a time', async () => {
+  const h = harness();
+  h.packs.update(PACK, { published: 1 });
+  h.packs.setModUpdates(PACK, JSON.stringify({ checkedAt: 'now', updates: [{ name: 'foo', from: '1.0.0', to: '1.1.0' }] }));
+  const draft = h.drafts.openForModUpdates(PACK);
+  assert.equal(draft.draft_note, 'Updating mods');
+  h.modpacks.setMods(draft.id, h.modpacks.get(draft.id).mods.map((m) => ({ ...m, version: m.name === 'foo' ? '1.1.0' : m.version })));
+  assert.match(h.drafts.summary(draft.id).suggestedNote, /^Updating mods/);
+  assert.throws(() => h.drafts.openForModUpdates(PACK), /already has a draft/);
 });
 
 test('a template can turn a built-in mod off, but not one that another needs', async () => {

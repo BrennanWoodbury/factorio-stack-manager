@@ -353,7 +353,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
 - **Server settings:** the Config tab's form covers the common `server-settings.json` fields, and
   **Advanced → Edit game settings as JSON** covers the rest (the password stays out of the JSON).
   Only the fields a server sets are stored, so the rest keep tracking its template and the global
-  settings. A server's name, description, DNS, image updates and delete are on its **General** tab.
+  settings. A server's name, description, DNS and delete are on its **General** tab.
 - **Auto-restart on change:** an optional per-server toggle — when on, saving a change that only
   takes effect at start (version/tag, server settings, mods, whitelist) automatically restarts the
   server in the background if it's running (only when a value actually changed); otherwise changes
@@ -365,19 +365,15 @@ It applies the `unraid` label automatically so reports remain searchable in this
   **latest (experimental)**, or **custom** (any image tag, e.g. `2.0.55`) — overriding just the tag
   of the configured base repo (`FACTORIO_IMAGE`). The image is **pulled on every start/restart** to
   pick up updates to moving tags; if the registry is unreachable it falls back to the local copy.
-- **Update a server image:** choose **Check for update** on the dashboard or server page to pull
-  the server's configured tag and compare it with its container. FSM detects rebuilds even when
-  the Factorio version is the same. Choose **Apply update** to save the running world, replace the
-  container and verify that it hosts that world again. The **Saves** tab keeps a recovery copy.
-  A stopped server stays stopped.
-- **Keep up to date:** enable this in the server's **Settings → Server image updates** and choose a
-  daily time and time zone. For example, 04:00 in `America/Los_Angeles` stays at 4 AM Pacific
-  through daylight saving changes. If the chosen time falls in a skipped hour, FSM checks the
-  next day. A repeated hour runs once. An unchanged image leaves the game running. If FSM misses
-  the scheduled check while offline, it checks at the next scheduled time.
-  - **Wait until empty** sends one in-game notice and checks every five minutes until everyone
-    leaves, even beyond the scheduled hour. FSM confirms the server is empty before stopping.
-  - **Skip until tomorrow** leaves an occupied server running until the next scheduled check.
+- **Updates:** every 30 minutes FSM checks each published Server Template.
+  - **Factorio:** a template that follows **Stable** or **Experimental** moves to a new release once
+    its mods load in it, and its servers restart according to their **Auto-restart for game
+    updates** setting. A release its mods don't support is held, with the reason on the template.
+    To keep a template on one version, pick an exact version instead of Stable or Experimental.
+  - **Mods:** newer releases of a template's mods that fit its Factorio version are flagged on the
+    template. **Make an update draft** opens a draft with them, its note filled in as "Updating
+    mods", ready to test and publish. While the template already has a draft, the button is greyed
+    out. **Ignore mod updates** on the template stops the flag.
 - **Mods:** search the Factorio Mod Portal by keyword and add mods with one click; upload a mod
   `.zip` manually; enable/disable; update all to latest; delete all; export a shareable manifest.
   With the global Factorio.com account set, enabled mods are downloaded on save. Changes apply on
@@ -688,8 +684,6 @@ operations listed above.
 | POST | `/servers/draft/:id/finalize` | promote draft → active (allocates subdomain + SRV) |
 | GET/PATCH/DELETE | `/servers/:id` | detail / update / delete |
 | POST | `/servers/:id/{start,stop,restart}` | lifecycle |
-| POST | `/servers/:id/image-update/{check,apply}` | check the configured tag or apply the checked image ID |
-| GET/PUT | `/servers/:id/image-update/schedule` | read or configure daily server image updates |
 | GET | `/servers/:id/status` | live state + players |
 | GET | `/servers/:id/logs` | container logs (one shot) |
 | GET/HEAD | `/servers/:id/logs/active` | inline plain-text snapshot of all retained current-container logs |

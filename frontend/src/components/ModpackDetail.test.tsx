@@ -30,6 +30,8 @@ const api = vi.hoisted(() => ({
   draftChanges: vi.fn(),
   publishTemplate: vi.fn(),
   openDraft: vi.fn(),
+  openModUpdateDraft: vi.fn(),
+  setIgnoreModUpdates: vi.fn(),
   resolveModDependencies: vi.fn(),
   templateConfig: vi.fn(),
   setTemplateConfig: vi.fn(),
@@ -771,4 +773,35 @@ test('a live template shows its config but does not change it', async () => {
   expect([max.value, max.disabled]).toEqual(['8', true]);
   expect(screen.queryByRole('button', { name: /^Revert/ })).toBeNull();
   expect(screen.getByDisplayValue('ann')).toBeTruthy();
+});
+
+const liveWithUpdates = (draftId: string | null) => ({
+  pack: {
+    id: 'p', name: 'Pack', description: '', baseGame: 'vanilla', factorioTag: 'stable', published: true, draftId,
+    modUpdates: { checkedAt: 'now', updates: [{ name: 'alpha', from: '1.0.0', to: '1.1.0' }] },
+  },
+  mods: [{ name: 'alpha', enabled: true, version: '1.0.0' }],
+  usedBy: [],
+  templates: [],
+});
+
+test('a live template flags mod updates and makes a draft with them', async () => {
+  api.getModpack.mockResolvedValue(liveWithUpdates(null));
+  api.openModUpdateDraft.mockResolvedValue({ pack: { id: 'd' } });
+  const go = vi.fn();
+  render(<ModpackDetail id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} onOpenTemplatePage={go} />);
+  const flag = within(await screen.findByRole('region', { name: 'Mod updates' }));
+  expect(flag.getByText(/alpha 1\.0\.0 → 1\.1\.0/)).toBeTruthy();
+  fireEvent.click(flag.getByRole('button', { name: 'Make an update draft' }));
+  await waitFor(() => expect(go).toHaveBeenCalledWith('d'));
+  expect(api.openModUpdateDraft).toHaveBeenCalledWith('p');
+  expect(screen.getByText(/Stops newer mod releases from being flagged/)).toBeTruthy();
+});
+
+test('the update draft button is greyed out while a draft exists', async () => {
+  api.getModpack.mockResolvedValue(liveWithUpdates('d'));
+  render(<ModpackDetail id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
+  const button = (await screen.findByRole('button', { name: 'Make an update draft' })) as HTMLButtonElement;
+  expect(button.disabled).toBe(true);
+  expect(button.parentElement!.getAttribute('title')).toBe('A current draft already exists');
 });

@@ -2444,33 +2444,6 @@ export class ServerManager {
     }
   }
 
-  private activeImageServer(id: string): ServerRow {
-    const row = this.get(id);
-    if (row.lifecycle !== 'active') throw new NotFoundError('Server');
-    return row;
-  }
-
-  async checkImageUpdate(id: string, signal?: AbortSignal) {
-    const image = this.docker.imageFor(this.activeImageServer(id));
-    await this.docker.pullImage(image, signal);
-    const target = await this.docker.imageIdentity(image, { pullIfMissing: false });
-    if (!target) throw new DockerError(`Cannot inspect the pulled image ${image}`);
-    const current = await this.docker.status(id);
-    const currentId = current.imageId ?? null;
-    if (current.exists && !currentId) throw new DockerError('Cannot identify the current container image');
-    const currentVersion = current.factorioVersion ?? (currentId
-      ? (await this.docker.imageIdentity(currentId, { pullIfMissing: false }))?.factorioVersion
-      : undefined);
-    if (this.docker.imageFor(this.get(id)) !== image) {
-      throw new AppError('The configured image changed. Check again.', 409, 'IMAGE_CHANGED');
-    }
-    return {
-      image, currentId, targetId: target.id, currentVersion, targetVersion: target.factorioVersion,
-      available: currentId !== null ? currentId !== target.id : !!kvGet(this.db, 'pending-stopped-image:' + id),
-      running: current.running,
-    };
-  }
-
   private async prepareFinalImage(id: string, containerId: string, stopped: ContainerStatus, intent: StoppingImageUpdate): Promise<RestoreTarget> {
     if (stopped.containerId !== containerId || stopped.imageId !== intent.outgoingImage || stopped.running ||
         stopped.state !== 'exited' || stopped.startedAt !== intent.startedAt) {
@@ -2625,105 +2598,6 @@ export class ServerManager {
     }
     this.finishStart(id, state.containerId, target, true);
     this.cleanWorkingSaves(id);
-  }
-
-  async applyImageUpdate(id: string, targetId: string, beforeStop?: (running: boolean) => Promise<void>): Promise<void> {
-    return this.withLifecycle(id, async () => {
-      const row = this.activeImageServer(id);
-      const image = this.docker.imageFor(row);
-      const requireTarget = async () => {
-        const target = await this.docker.imageIdentity(image, { pullIfMissing: false });
-        if (!target || target.id !== targetId || this.docker.imageFor(this.get(id)) !== image) {
-          throw new AppError('The selected image changed. Check again before applying.', 409, 'IMAGE_CHANGED');
-        }
-      };
-      await requireTarget();
-      const current = await this.docker.status(id);
-      const pendingStopped = kvGet(this.db, 'pending-stopped-image:' + id);
-      if (current.exists ? !current.containerId || !current.imageId : !pendingStopped) {
-        throw new ValidationError('Start this server once before applying an image update.');
-      }
-      if (current.imageId === targetId) return;
-      await this.docker.ensureNetwork();
-      const profile = await this.imageProfiles.peekImage(targetId);
-      if (!profile) throw new DockerError('The checked image is no longer available locally. Check again.');
-      await this.prepareServer(row, profile);
-      if (!current.running) {
-        await requireTarget();
-        await beforeStop?.(false);
-        // A crashed manager or a failed create can retry this stopped replacement.
-        this.db.transaction(() => {
-          kvSet(this.db, 'pending-stopped-image:' + id, targetId);
-          this.repo.setDesiredState(id, 'stopped');
-        })();
-        if (current.containerId) await this.docker.removeStopped(current.containerId);
-        this.repo.setStatus(id, 'stopped', null);
-        const replacement = await this.docker.createContainer(row, serverFiles.hostDir(id), targetId);
-        this.db.transaction(() => {
-          this.repo.setStatus(id, 'stopped', replacement);
-          this.db.prepare('DELETE FROM kv WHERE key = ?').run('pending-stopped-image:' + id);
-        })();
-        return;
-      }
-
-      if (!current.containerId) throw new DockerError('Cannot identify the running container');
-      const active = current.saveName || this.activeSaveName(row);
-      if (!active) throw new ValidationError('Cannot identify the active world for this image update.');
-      const capture = await this.captureLibrarySave(id, 'image-update-recovery-' + randomUUID(), true);
-      let before: string | undefined;
-      try {
-        await requireTarget();
-        const live = await this.docker.status(id);
-        if (!live.running || live.containerId !== current.containerId || live.startedAt !== current.startedAt) {
-          throw new AppError('The running container changed during the image update. Check again.', 409, 'CONTAINER_CHANGED');
-        }
-        this.saveHistory.sync(id, this.historyKeep(id));
-        before = saveRevision(id, active);
-        await beforeStop?.(true);
-        this.checkImageUpdateShutdown();
-      } catch (err) {
-        serverFiles.deleteSave(id, capture.name);
-        recordSaveOrigin(this.db, id, capture.name, null);
-        throw err;
-      }
-
-      const intent: StoppingImageUpdate = {
-        saveName: active, source: 'Image update', sourceSerial: null, continueRun: true, imageId: targetId,
-        imageUpdateId: randomUUID(), recoverySave: capture, beforeRevision: before,
-        outgoingImage: current.imageId!, startedAt: current.startedAt,
-        selectedSave: row.save_name, generateNewSave: row.generate_new_save,
-      };
-      this.db.transaction(() => {
-        this.repo.setDesiredState(id, 'stopped');
-        this.db.prepare(`INSERT INTO pending_image_updates (server_id, phase, container_id, target_json)
-          VALUES (?, 'stopping', ?, ?)`).run(id, current.containerId!, JSON.stringify(intent));
-        if (kvGet(this.db, 'active-save:' + id) === undefined) kvSet(this.db, 'active-save:' + id, active);
-      })();
-      try {
-        await this.docker.stopForImageUpdate(current.containerId);
-        const stopped = await this.docker.status(id);
-        const target = await this.prepareFinalImage(id, current.containerId, stopped, intent);
-        const replacement = await this.startWithFreePorts(id, target, current.containerId);
-        try {
-          await this.waitForRestore(id, target, replacement);
-          this.checkImageUpdateShutdown();
-        } catch (err) {
-          if (err instanceof RestoreLoadFailed) this.clearImageUpdate(id);
-          if (err instanceof ImageWorldUnverified) await this.handleUnverifiedWorld(id, replacement, err);
-          throw err;
-        }
-        this.finishStart(id, replacement, target, true);
-        this.cleanWorkingSaves(id);
-      } catch (err) {
-        // An interrupted Docker response can leave a graceful shutdown still in flight.
-        // Keep automatic resume off until the stored final world can be trusted.
-        const state = await this.docker.status(id).catch(() => undefined);
-        if (state) this.repo.setStatus(id, containerStatusLabel(state));
-        const message = `${(err as Error).message}. Recovery save "${capture.name}" is available in Saves.`;
-        if (err instanceof AppError) throw new AppError(message, err.status, err.code);
-        throw new DockerError(message);
-      }
-    });
   }
 
   async restart(id: string): Promise<void> {
