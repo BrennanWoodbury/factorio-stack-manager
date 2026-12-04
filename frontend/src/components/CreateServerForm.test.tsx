@@ -198,7 +198,7 @@ describe('CreateServerForm: Server Template', () => {
     renderWizard({ flow: 'custom', step: 'world' });
     fireEvent.click(await screen.findByRole('button', { name: 'From a save' }));
     expect(screen.getByText(/The save itself isn't used/)).toBeTruthy();
-    expect(screen.getByText(/go back to the first New server screen and choose Bring a server from elsewhere/)).toBeTruthy();
+    expect(screen.getByText(/To use the save and its mods, start a new draft with the Bring a server from elsewhere option/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Save file (.zip)'), { target: { files: [new File(['x'], 'old.zip')] } });
     await waitFor(() => expect(apiMocks.importExchangeString).toHaveBeenCalledWith('d1', '>>>abc<<<'));
     expect(apiMocks.updateDraft).toHaveBeenCalledWith('d1', { source: 'import' });

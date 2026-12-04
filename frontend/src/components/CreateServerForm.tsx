@@ -482,8 +482,8 @@ export function CreateServerForm({
           <>
             <div className="small muted info-note" style={{ marginBottom: 10 }}>
               Reads the save&apos;s map exchange string, the same as the Map string tab, so this server starts a new world
-              with that save&apos;s settings and seed. The save itself isn&apos;t used or kept. To run the save itself, or bring
-              its mods along, go back to the first New server screen and choose Bring a server from elsewhere.
+              with that save&apos;s settings and seed. The save itself isn&apos;t used or kept. To use the save and its mods,
+              start a new draft with the Bring a server from elsewhere option.
             </div>
             {onOpenDraft && (
               <button
