@@ -58,6 +58,7 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   margin-bottom: 18px;
 }
 .panel h2 { margin-top: 0; font-size: 15px; }
+.page-title { font-size: 24px; margin: 4px 0 14px; overflow-wrap: anywhere; }
 
 .row { display: flex; gap: 12px; flex-wrap: wrap; }
 .grow { flex: 1; }

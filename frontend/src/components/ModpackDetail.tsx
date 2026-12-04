@@ -372,6 +372,8 @@ export function ModpackDetail({
         )}
       </div>
 
+      {id && detail && <h1 className="page-title">{detail.pack.name}</h1>}
+
       {id && detail && !live && (
         <DraftBar
           id={id}
@@ -415,7 +417,7 @@ export function ModpackDetail({
       )}
 
       <div className="panel">
-        <h2>{id ? 'Server Template' : 'New Server Template'}</h2>
+        <h2>{id ? 'Details' : 'New Server Template'}</h2>
         <fieldset className="plain" disabled={live}>
         <div className="pack-fields">
           <div>

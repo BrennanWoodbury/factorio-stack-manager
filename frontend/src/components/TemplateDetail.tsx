@@ -192,9 +192,11 @@ export function TemplateDetail({ packId: own = null, id, onBack, onOpenPreset, u
         )}
       </div>
 
+      {id && saved?.name && <h1 className="page-title">{saved.name}</h1>}
+
       <div className="panel">
         <div className="spread">
-          <h2 style={{ margin: 0 }}>{locked ? 'Preset' : id ? 'Edit preset' : 'New preset'}</h2>
+          <h2 style={{ margin: 0 }}>{id ? 'Details' : 'New preset'}</h2>
         </div>
         {builtin && <div className="small muted info-note">Built-in preset. To change it, clone it and edit the copy.</div>}
         {!own && !builtin && <div className="small muted info-note">A custom preset. Every Server Template can use it, and changes are saved straight away, with no draft.</div>}
