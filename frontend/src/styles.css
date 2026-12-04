@@ -542,7 +542,8 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-a
 .template-state.is-live { color: var(--muted); }
 .template-state.is-draft { color: #201400; background: var(--accent); border-color: var(--accent); }
 
-.draft-test { flex: 1 0 100%; border-top: 1px solid var(--border); padding-top: 12px; }
+.draft-test { flex: 1 0 100%; background: var(--panel-2); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 8px; padding: 14px 16px 6px; margin: 4px 0 8px; }
+.test-start { font-size: 15px; padding: 9px 18px; display: inline-flex; align-items: center; gap: 6px; }
 .test-passed { color: var(--green); }
 .test-problems { margin: 8px 0; padding-left: 18px; white-space: pre-wrap; }
 .test-log { max-height: 320px; overflow: auto; font-size: 11px; white-space: pre-wrap; background: var(--bg); padding: 10px; border-radius: 6px; }

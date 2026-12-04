@@ -340,7 +340,19 @@ test('problems from the mod test show in the draft', async () => {
   const start = panel.getByRole('button', { name: 'Test mods' }) as HTMLButtonElement;
   await waitFor(() => expect(start.disabled).toBe(false));
   fireEvent.click(start);
+  expect(start.classList.contains('primary')).toBe(true);
   await waitFor(() => expect(api.startDraftTest).toHaveBeenCalledWith('p'));
+});
+
+test('the mod test stands out until it passes, then offers to test again', async () => {
+  api.getModpack.mockResolvedValue({ pack: { ...pack, published: false }, mods: [], usedBy: [], templates: [] });
+  api.packDownloads.mockResolvedValue(ready);
+  api.draftTest.mockResolvedValue(passed);
+  render(<ModpackDetail id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
+  const panel = within(await screen.findByRole('region', { name: 'Mod test' }));
+  const again = await panel.findByRole('button', { name: 'Test again' });
+  expect(again.classList.contains('primary')).toBe(false);
+  expect(panel.queryByRole('button', { name: 'Test mods' })).toBeNull();
 });
 
 const details = (name: string) => ({

@@ -1,3 +1,5 @@
+import ReplayIcon from '@mui/icons-material/Replay';
+import ScienceOutlined from '@mui/icons-material/ScienceOutlined';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import type { DraftTest } from '../types';
@@ -108,6 +110,8 @@ export function DraftTestPanel({ id, source = TEMPLATE, blocked, revision, reloa
     const timer = setInterval(() => setLeft((n) => Math.max(1, n - 1)), 1000);
     return () => clearInterval(timer);
   }, [counting]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Until a test of what is there now passes, testing is the next step, so it stands out.
+  const passed = test?.state === 'passed' && test.current;
   const tone = test?.state === 'failed' ? 'mod-failed' : test?.state === 'passed' ? 'test-passed' : 'muted';
   const serious = test?.problems.filter((p) => p.serious) ?? [];
   const warnings = test?.problems.filter((p) => !p.serious) ?? [];
@@ -129,8 +133,13 @@ export function DraftTestPanel({ id, source = TEMPLATE, blocked, revision, reloa
             </button>
           </>
         ) : (
-          <button disabled={busy || !!blocked} title={blocked ?? undefined} onClick={() => void act(() => source.start(id))}>
-            {source.button}
+          <button
+            className={passed ? undefined : 'primary test-start'}
+            disabled={busy || !!blocked}
+            title={blocked ?? undefined}
+            onClick={() => void act(() => source.start(id))}
+          >
+            {passed ? <ReplayIcon fontSize="inherit" /> : <ScienceOutlined fontSize="inherit" />} {passed ? 'Test again' : source.button}
           </button>
         )}
         {test && (
