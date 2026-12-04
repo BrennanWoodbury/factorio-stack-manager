@@ -704,3 +704,9 @@ button.icon-button { padding: 2px 5px; line-height: 0; }
 .page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
 .page-head .page-title { margin-bottom: 4px; }
 .page-head-actions { flex: none; margin-top: 6px; }
+/* FSM Settings → Advanced: what a setting does on the left, its value and default on the right. */
+.advanced-row { display: grid; grid-template-columns: minmax(0, 1fr) 220px 140px; gap: 16px; align-items: center; padding: 10px 0; border-top: 1px solid var(--border); }
+.advanced-row-label label { margin: 0; color: var(--text); }
+.advanced-row-control { display: flex; align-items: center; gap: 8px; }
+.advanced-row-control input { width: 100px; }
+.advanced-row-default { text-align: right; }

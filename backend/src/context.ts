@@ -1,4 +1,5 @@
 import type { AppConfig } from './config.js';
+import { useAdvancedSettingsDb } from './services/advancedSettings.js';
 import { openDb, type DB } from './db/index.js';
 import { ServersRepo } from './db/serversRepo.js';
 import { ModpacksRepo } from './db/modpacksRepo.js';
@@ -63,6 +64,7 @@ export interface AppContext {
 
 export function buildContext(config: AppConfig): AppContext {
   const db = openDb(config.dbPath);
+  useAdvancedSettingsDb(db);
   const repo = new ServersRepo(db);
   const allocator = new PortAllocator(db, config.gamePortRange, config.rconPortRange);
   const docker = new DockerService(config);

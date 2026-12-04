@@ -20,6 +20,8 @@ import type {
   FactorioAccount,
   FactorioImageInfo,
   GlobalDefaults,
+  AdvancedSettings,
+  AdvancedLimits,
   ManagerDebugChange,
   ManagerLogRetention,
   ManagerLogStatus,
@@ -468,6 +470,9 @@ export const api = {
     req<{ adminlist: string[] }>('PUT', '/global/adminlist', { adminlist }),
 
   // global server defaults (cascading, per-server overridable)
+  getAdvanced: () => req<{ settings: AdvancedSettings; limits: AdvancedLimits }>('GET', '/global/advanced'),
+  setAdvanced: (settings: Partial<AdvancedSettings>) =>
+    req<{ settings: AdvancedSettings; limits: AdvancedLimits }>('PUT', '/global/advanced', settings),
   getGlobalDefaults: () => req<{ defaults: GlobalDefaults }>('GET', '/global/defaults'),
   setGlobalDefaults: (patch: Partial<Omit<GlobalDefaults, 'modpackName' | 'mapTemplateName'>>) =>
     req<{ defaults: GlobalDefaults }>('PUT', '/global/defaults', patch),

@@ -5,9 +5,9 @@ import { followsReleases, runTag } from '../services/factorioVersions.js';
 import type { ImageProfile } from '../services/imageProfile.js';
 import { describeProblems, validateModSet, type InstalledMod, type ModListEntry } from '../services/modCompat.js';
 import type { TemplateEvents } from '../db/templateEvents.js';
+import { advanced } from '../services/advancedSettings.js';
 
 const log = getLogger('template-updates');
-const EVERY_MS = 30 * 60_000;
 
 export interface HeldUpdate {
   version: string;
@@ -37,7 +37,7 @@ interface Deps {
 }
 
 /**
- * Every 30 minutes, for each published template: moves the ones that follow Stable or
+ * On the update check interval (Advanced settings), for each published template: moves the ones that follow Stable or
  * Experimental to new Factorio releases, once their mods are known to work with them, and
  * looks for newer releases of their mods. Servers run the exact version recorded here, so
  * a start or a crash can't bring in an untested one. A template pinned to an exact version
@@ -56,13 +56,26 @@ export class TemplateUpdateJob {
 
   start(): void {
     if (this.timer) return;
-    this.timer = setInterval(() => void this.run(), EVERY_MS);
-    this.timer.unref();
+    this.schedule();
     void this.run();
   }
 
+  /** Wait the current interval again, as after it changes. */
+  reschedule(): void {
+    if (this.timer) this.schedule();
+  }
+
+  private schedule(): void {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      void this.run();
+      this.schedule();
+    }, advanced().updateCheckMinutes * 60_000);
+    this.timer.unref();
+  }
+
   stop(): void {
-    clearInterval(this.timer);
+    clearTimeout(this.timer);
     this.timer = undefined;
   }
 

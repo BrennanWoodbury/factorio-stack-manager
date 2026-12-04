@@ -120,6 +120,20 @@ export interface DraftResult {
 }
 
 /** Global server defaults (cascading, per-server overridable). */
+/** FSM's timings and limits, from FSM Settings → Advanced. */
+export interface AdvancedSettings {
+  updateCheckMinutes: number;
+  playTimeMinutes: number;
+  restartCountdownMinutes: number;
+  restartDelayMinutes: number;
+  testRunMinutes: number;
+  previewIdleMinutes: number;
+  previewsAtOnce: number;
+  modDownloadsAtOnce: number;
+  modDownloadAttempts: number;
+}
+export type AdvancedLimits = Record<keyof AdvancedSettings, { default: number; min: number; max: number }>;
+
 export interface GlobalDefaults {
   maxPlayers: number;
   autoRestart: boolean;

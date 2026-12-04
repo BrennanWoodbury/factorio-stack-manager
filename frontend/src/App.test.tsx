@@ -182,7 +182,7 @@ describe('App navigation', () => {
 
   test.each([
     ['#settings/defaults', '/settings', 'FSM Settings'],
-    ['#settings/advanced', '/config', 'Global Config'],
+    ['#settings/advanced', '/settings', 'FSM Settings'],
     ['#settings/whitelist', '/config', 'Global Config'],
     ['#settings/dns', '/settings', 'FSM Settings'],
     ['#settings/account', '/settings', 'FSM Settings'],

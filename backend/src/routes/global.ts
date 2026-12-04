@@ -4,6 +4,7 @@ import type { AppContext } from '../context.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
 import { ValidationError } from '../lib/errors.js';
 import { dnsSettingsDto, getDnsSettings } from '../services/dnsSettings.js';
+import { ADVANCED, advanced, setAdvanced } from '../services/advancedSettings.js';
 import { factorioAccountDto, getFactorioAccount, setFactorioAccount, testFactorioAccount } from '../services/factorioAccount.js';
 import {
   getGlobalDefaults,
@@ -99,6 +100,20 @@ export function globalRouter(ctx: AppContext): Router {
       : null;
     return globalDefaultsDto(ctx.db, { modpackName, mapTemplateName });
   };
+
+  // ---- Advanced: FSM's timings and limits ----
+
+  r.get('/advanced', (_req, res) => void res.json({ settings: advanced(ctx.db), limits: ADVANCED }));
+
+  r.put('/advanced', (req, res) => {
+    const patch = parse(z.record(z.string(), z.unknown()), req.body);
+    const settings = setAdvanced(ctx.db, patch);
+    // The waits already under way start over with the new intervals.
+    ctx.templateUpdates.reschedule();
+    ctx.updateCheck.reschedule();
+    ctx.playTime.reschedule();
+    res.json({ settings, limits: ADVANCED });
+  });
 
   r.get('/defaults', asyncHandler(async (_req, res) => res.json({ defaults: defaultsDto() })));
 

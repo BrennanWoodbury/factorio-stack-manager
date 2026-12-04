@@ -3,9 +3,9 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 const descriptions = {
-  'Auto-restart on settings change': 'Restart the server by itself when its settings, whitelist, admins or own mods change. Players get a 5-minute countdown.',
-  'Auto-restart for new template versions': 'Restart the server by itself when a new version of its Server Template is published. Players get a 5-minute countdown.',
-  'Auto-restart for game updates': 'Restart the server by itself when its Server Template moves to a new Factorio version. Players get a 5-minute countdown.',
+  'Auto-restart on settings change': 'Restart the server by itself when its settings, whitelist, admins or own mods change. Players get a countdown in chat first.',
+  'Auto-restart for new template versions': 'Restart the server by itself when a new version of its Server Template is published. Players get a countdown in chat first.',
+  'Auto-restart for game updates': 'Restart the server by itself when its Server Template moves to a new Factorio version. Players get a countdown in chat first.',
   'Scheduled backups': 'The manager makes scheduled copies of the server’s world. You can restore them from the Save library.',
   'Scheduled backups to keep': 'After each scheduled backup, the manager deletes the oldest scheduled backups over this limit.',
   'List in public server browser': 'Players can find this server in Factorio’s public game list. Public listing uses the Factorio.com account under FSM Settings.',

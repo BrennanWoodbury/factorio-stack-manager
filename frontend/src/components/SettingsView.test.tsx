@@ -131,3 +131,31 @@ describe('Global Config tabs', () => {
     expect(await screen.findByRole('button', { name: 'FSM settings', current: 'page' })).toBeTruthy();
   });
 });
+
+describe('Advanced', () => {
+  test('shows each setting with what it does, saves only changes, and resets to the default', async () => {
+    const settings = {
+      updateCheckMinutes: 30, playTimeMinutes: 10, restartCountdownMinutes: 5, restartDelayMinutes: 15,
+      testRunMinutes: 10, previewIdleMinutes: 10, previewsAtOnce: 3, modDownloadsAtOnce: 3, modDownloadAttempts: 3,
+    };
+    const limits = Object.fromEntries(Object.entries(settings).map(([k, v]) => [k, { default: v, min: 1, max: 60 }]));
+    Object.assign(apiMocks, {
+      getAdvanced: vi.fn().mockResolvedValue({ settings, limits }),
+      setAdvanced: vi.fn().mockResolvedValue({ settings: { ...settings, restartCountdownMinutes: 2 }, limits }),
+    });
+    render(
+      <MemoryRouter initialEntries={['/settings#settings/advanced']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <SettingsView />
+      </MemoryRouter>,
+    );
+    const countdown = (await screen.findByLabelText('Countdown before a restart')) as HTMLInputElement;
+    expect(screen.getByText(/warned in chat this long before/)).toBeTruthy();
+    fireEvent.change(countdown, { target: { value: '99' } });
+    expect(screen.getByText('From 1 to 60')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Save changes' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(countdown, { target: { value: '2' } });
+    expect(screen.getByRole('button', { name: 'Reset Countdown before a restart to 5' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect((apiMocks as unknown as { setAdvanced: ReturnType<typeof vi.fn> }).setAdvanced).toHaveBeenCalledWith({ restartCountdownMinutes: 2 }));
+  });
+});

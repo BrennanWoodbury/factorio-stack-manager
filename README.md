@@ -184,7 +184,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
 | `RESUME_SERVERS_ON_STARTUP` |      | `true`                         | On startup, resume servers that were running |
 | `SKIP_DB_BACKUP`        |          | `false`                        | Migrate without snapshotting the DB first (makes the upgrade one-way) |
 | `APP_VERSION`           |          | `dev`                          | Version override for source runs. Docker images report their embedded build version. |
-| `UPDATE_CHECK_ENABLED`  |          | `true`                         | Check GitHub for a newer release on startup and nightly; set `false` for an offline install |
+| `UPDATE_CHECK_ENABLED`  |          | `true`                         | Check GitHub for a newer release on startup and on the update check interval (FSM Settings → Advanced); set `false` for an offline install |
 | `UPDATE_CHECK_REPO`     |          | `BrennanWoodbury/factorio-stack-manager` | Repo the update check queries |
 | `TELEMETRY_ENABLED`     |          | `true`                         | Send an anonymous daily usage ping; set `false` to disable |
 | `APTABASE_HOST`         |          | —                               | Self-hosted [telemetry collector](https://github.com/BrennanWoodbury/telemetry-collector-aptabase) URL |
@@ -265,7 +265,13 @@ It applies the `unraid` label automatically so reports remain searchable in this
   the same Config editor that Server Templates and servers use (`/config`, or `/config#<group>`
   such as `#whitelist`), in two tabs: Factorio settings (`#factorio`) and FSM settings (`#fsm`). **FSM Settings** holds the defaults for new servers (Server Template
   and World Gen Preset), the Factorio.com account, DNS / Cloudflare, API keys and logs, each with
-  a direct link: `/settings#settings/<defaults|account|dns|api-keys|logs>`.
+  a direct link: `/settings#settings/<defaults|account|dns|api-keys|logs|advanced>`.
+- **Advanced:** FSM Settings → Advanced holds FSM's timings and limits, each with what it does,
+  its limits and a reset to its default: how often FSM checks for updates and reads in-game
+  time, the restart countdown and how much **Delay restart** adds, how long a test server
+  waits for **Looks good**, when an unused world preview closes and how many run at once, and
+  how many mods download at once and how often a download is retried. Changes apply without
+  restarting FSM.
 - **Config (cascade):** Global Config, a Server Template's **Config** tab and a server's
   **Config** tab show the same editor, in two parts. **Factorio settings** go to the game:
   players (including the game password), gameplay, autosaves, and the whitelist and admin lists.
@@ -367,7 +373,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
   **latest (experimental)**, or **custom** (any image tag, e.g. `2.0.55`) — overriding just the tag
   of the configured base repo (`FACTORIO_IMAGE`). The image is **pulled on every start/restart** to
   pick up updates to moving tags; if the registry is unreachable it falls back to the local copy.
-- **Updates:** every 30 minutes FSM checks each published Server Template.
+- **Updates:** on the update check interval (30 minutes by default) FSM checks each published Server Template, and GitHub for a new FSM release.
   - **Factorio:** a template that follows **Stable** or **Experimental** moves to a new release once
     its mods load in it, and its servers restart according to their **Auto-restart for game
     updates** setting. A release its mods don't support is held, with the reason on the template.

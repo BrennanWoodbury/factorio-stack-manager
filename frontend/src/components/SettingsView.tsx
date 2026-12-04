@@ -8,6 +8,7 @@ import { ManagerLogsPanel } from './ManagerLogsPanel';
 import { FactorioAccountPanel } from './FactorioAccountPanel';
 import { DnsSettingsPanel } from './DnsSettingsPanel';
 import { NewServersPanel } from './NewServersPanel';
+import { AdvancedPanel } from './AdvancedPanel';
 
 /** FSM's own settings, one tab each. */
 const TABS: { key: string; label: string; render: () => ReactNode }[] = [
@@ -16,11 +17,11 @@ const TABS: { key: string; label: string; render: () => ReactNode }[] = [
   { key: 'dns', label: 'DNS / Cloudflare', render: () => <DnsSettingsPanel /> },
   { key: 'api-keys', label: 'API keys', render: () => <ApiKeysPanel /> },
   { key: 'logs', label: 'Logs', render: () => <ManagerLogsPanel /> },
+  { key: 'advanced', label: 'Advanced', render: () => <AdvancedPanel /> },
 ];
 
 /** Where links from before Global Config had its own page go now. */
 const MOVED: Record<string, string> = {
-  advanced: '/config',
   servers: '/config',
   whitelist: '/config#whitelist',
   admins: '/config#adminlist',

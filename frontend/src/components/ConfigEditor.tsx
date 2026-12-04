@@ -74,7 +74,7 @@ const GROUPS: { id: string; title: string; fields: Field[]; note?: string; fsm?:
     id: 'restarts',
     title: 'Restarts',
     fsm: true,
-    note: 'An empty server restarts right away. If players are online, they get a 5-minute countdown in chat.',
+    note: 'An empty server restarts right away. If players are online, they get a countdown in chat first; its length is under FSM Settings → Advanced.',
     fields: [
       { key: 'autoRestart', label: 'Auto-restart on settings change', kind: 'bool', scopes: ['global', 'server'] },
       { key: 'autoRestartTemplates', label: 'Auto-restart for new template versions', kind: 'bool', scopes: ['global', 'server'] },

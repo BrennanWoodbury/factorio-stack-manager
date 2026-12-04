@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { advanced } from '../services/advancedSettings.js';
 import type { DB } from '../db/index.js';
 import { kvGet, kvSet } from '../db/index.js';
 import type { ServerRow } from '../db/models.js';
@@ -55,13 +56,12 @@ export function getPlayTime(db: DB, serverId: string): PlayTime | null {
 
 /**
  * Asks each running server how long its map has been played (Factorio's `/time`, which
- * doesn't disable achievements) every 10 minutes, and keeps the answer, so a stopped
+ * doesn't disable achievements) on an interval (Advanced settings, 10 minutes by default), and keeps the answer, so a stopped
  * server still shows its last one.
  */
 export class PlayTimeJob {
   private timer?: NodeJS.Timeout;
   private first?: NodeJS.Timeout;
-  private readonly tickMs = 10 * 60_000;
 
   constructor(
     private readonly db: DB,
@@ -77,13 +77,26 @@ export class PlayTimeJob {
     if (this.timer) return;
     // Once soon after startup, so cards don't wait ten minutes.
     this.first = setTimeout(() => void this.run(), 60_000);
-    this.timer = setInterval(() => void this.run(), this.tickMs);
+    this.schedule();
     log.info('scheduler started');
+  }
+
+  /** Wait the current interval again, as after it changes. */
+  reschedule(): void {
+    if (this.timer) this.schedule();
+  }
+
+  private schedule(): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      void this.run();
+      this.schedule();
+    }, advanced(this.db).playTimeMinutes * 60_000);
   }
 
   stop(): void {
     if (this.first) clearTimeout(this.first);
-    if (this.timer) clearInterval(this.timer);
+    if (this.timer) clearTimeout(this.timer);
     this.first = this.timer = undefined;
   }
 

@@ -23,5 +23,3 @@ Small jobs left for a later session.
   controls have tinted buttons; the rest of the app still uses the flat ones.
 - Review for reusability: pop-ups, buttons, tabs, test servers and the like should
   each be one reusable module, used everywhere they appear.
-- Review the code for hard-coded times and other settings, and move them to a new
-  FSM Settings → Advanced tab.

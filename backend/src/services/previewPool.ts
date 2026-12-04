@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { advanced } from './advancedSettings.js';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { serversDir, getHostServersDir } from '../config.js';
@@ -7,10 +8,8 @@ import type { DockerService } from './dockerService.js';
 import { serverFiles } from './serverFiles.js';
 import { StoppedByUserError, type TempHandle } from './tempContainers.js';
 
-const IDLE_MS = 10 * 60_000;
 /** Covers a page reload, which closes and reopens the page. */
 const CLOSE_GRACE_MS = 4_000;
-const MAX_AT_ONCE = 3;
 const JOB_TIMEOUT_SECONDS = 120;
 
 interface Warm {
@@ -34,11 +33,12 @@ export class CancelledError extends AppError {
 class Slots {
   private busy = 0;
   private readonly queue: (() => void)[] = [];
-  constructor(private readonly size: number) {}
+  /** How many at once; read each time, so a change applies to the next one. */
+  constructor(private readonly size: () => number) {}
 
   async take(signal?: AbortSignal): Promise<() => void> {
     if (signal?.aborted) throw new CancelledError();
-    if (this.busy >= this.size) {
+    if (this.busy >= this.size()) {
       await new Promise<void>((resolve, reject) => {
         const go = () => {
           signal?.removeEventListener('abort', give);
@@ -57,9 +57,11 @@ class Slots {
     return () => {
       if (freed) return;
       freed = true;
-      const next = this.queue.shift();
-      if (next) next(); // the place passes straight on
-      else this.busy--;
+      this.busy--;
+      while (this.queue.length > 0 && this.busy < this.size()) {
+        this.busy++;
+        this.queue.shift()!();
+      }
     };
   }
 }
@@ -73,7 +75,7 @@ export class PreviewPool {
   private readonly warm = new Map<string, Warm>();
   private readonly starting = new Map<string, { revision: string; promise: Promise<Warm> }>();
   private readonly viewers = new Map<string, Set<string>>();
-  private readonly slots = new Slots(MAX_AT_ONCE);
+  private readonly slots = new Slots(() => advanced().previewsAtOnce);
 
   constructor(private readonly docker: DockerService) {}
 
@@ -145,10 +147,11 @@ export class PreviewPool {
   private rest(w: Warm): void {
     if (w.closed || w.jobs > 0) return;
     clearTimeout(w.timer);
-    w.timer = setTimeout(() => void this.discard(w), IDLE_MS);
+    const idleMs = advanced().previewIdleMinutes * 60_000;
+    w.timer = setTimeout(() => void this.discard(w), idleMs);
     w.timer.unref();
     w.temp.update({
-      idle: true, what: 'Map previews (idle)', loses: undefined, stopsAt: new Date(Date.now() + IDLE_MS).toISOString(),
+      idle: true, what: 'Map previews (idle)', loses: undefined, stopsAt: new Date(Date.now() + idleMs).toISOString(),
     });
   }
 

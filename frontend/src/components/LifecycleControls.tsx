@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { minutes, useAdvanced } from '../useAdvanced';
 import { api } from '../api';
 import { run } from '../ui';
 import { refreshRestarts } from '../useRestarts';
@@ -20,10 +21,11 @@ export function LifecycleControls({
   running: boolean;
   onChanged?: () => void | Promise<void>;
   small?: boolean;
-  /** Offer a restart with the 5-minute warning in chat. */
+  /** Offer a restart with the countdown warning in chat. */
   countdown?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
+  const countdown_ = minutes(useAdvanced().restartCountdownMinutes);
   const act = async (e: React.MouseEvent, fn: () => Promise<unknown>, okMsg: string) => {
     e.stopPropagation();
     setBusy(true);
@@ -49,13 +51,13 @@ export function LifecycleControls({
             <button
               className={`tint-blue ${cls}`}
               disabled={busy}
-              title="Warns players in chat and restarts in 5 minutes, like an automatic restart"
+              title={`Warns players in chat and restarts in ${countdown_}, like an automatic restart`}
               onClick={(e) => act(e, async () => {
                 await api.startRestartCountdown(id);
                 await refreshRestarts();
-              }, 'Restart in 5 minutes started')}
+              }, `Restart in ${countdown_} started`)}
             >
-              Restart in 5 minutes
+              Restart in {countdown_}
             </button>
           )}
           <button

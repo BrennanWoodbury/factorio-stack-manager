@@ -1,4 +1,5 @@
 import InfoOutlined from '@mui/icons-material/InfoOutlined';
+import { minutes, useAdvanced } from '../useAdvanced';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api';
@@ -192,6 +193,7 @@ function TemplateGroup({ group, order, statuses, host, onOpen, onNew, onOpenTemp
   const { template } = group;
   const running = group.servers.filter((s) => statuses[s.id]?.running ?? s.status === 'running');
   const [restarting, setRestarting] = useState(false);
+  const countdownText = minutes(useAdvanced().restartCountdownMinutes);
   const restartAll = async (countdown: boolean) => {
     setRestarting(false);
     await run(async () => {
@@ -200,7 +202,7 @@ function TemplateGroup({ group, order, statuses, host, onOpen, onNew, onOpenTemp
         else await api.restart(s.id);
       }
       await refreshRestarts().catch(() => {});
-    }, countdown ? 'Restarts in 5 minutes started' : 'Restarted');
+    }, countdown ? `Restarts in ${countdownText} started` : 'Restarted');
     onChanged();
   };
   return (
@@ -238,8 +240,8 @@ function TemplateGroup({ group, order, statuses, host, onOpen, onNew, onOpenTemp
       {restarting && template && (
         <ConfirmDialog
           title={`Restart ${running.length} server${running.length === 1 ? '' : 's'} on ${template.name}?`}
-          body="Restart in 5 minutes warns players in chat first, like an automatic restart. Restart now disconnects them right away."
-          confirmLabel="Restart in 5 minutes"
+          body={`Restart in ${countdownText} warns players in chat first, like an automatic restart. Restart now disconnects them right away.`}
+          confirmLabel={`Restart in ${countdownText}`}
           danger={false}
           extra={<button onClick={() => void restartAll(false)}>Restart now</button>}
           onCancel={() => setRestarting(false)}

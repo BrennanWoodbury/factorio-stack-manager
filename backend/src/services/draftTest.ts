@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { advanced } from './advancedSettings.js';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { getHostServersDir, serversDir } from '../config.js';
@@ -39,8 +40,7 @@ export function removeScratch(dir: string, rm: (dir: string) => void = (d) => fs
 
 /** Long enough for quick crashes; after this it can be called good. */
 const READY_SECONDS = 5;
-/** A test nobody answers stops by itself. */
-const RUN_SECONDS = 600;
+/** Making the world, or reaching the game, longer than this means it's stuck. */
 const LOAD_SECONDS = 300;
 const LOG_BYTES = 60_000;
 
@@ -275,7 +275,7 @@ abstract class BootTests {
       remove = container.remove;
       if (stopped) await remove();
       temp = this.docker.temp.add({ what: subject.what, why: subject.why, loses: 'The test will stop.' }, halt);
-      const { exitCode } = stopped ? { exitCode: -1 } : await this.docker.execIn(container.id, SCRIPT).catch((err: unknown) => {
+      const { exitCode } = stopped ? { exitCode: -1 } : await this.docker.execIn(container.id, script(advanced().testRunMinutes * 60)).catch((err: unknown) => {
         if (stopped) return { exitCode: -1 };
         throw err;
       });
@@ -400,7 +400,8 @@ export class NewServerTestService extends BootTests {
   }
 }
 
-const SCRIPT = `
+/** A test nobody answers stops by itself after `runSeconds` (Advanced settings). */
+const script = (runSeconds: number) => `
 d=/tmp/test; mkdir -p $d/mods $d/data; log=/work/log; : > $log
 for f in /packmods/*.zip; do [ -e "$f" ] && ln -s "$f" $d/mods/; done
 cp /packmods/mod-list.json /packmods/mod-settings.dat $d/mods/ 2>/dev/null
@@ -431,7 +432,7 @@ until tail -c +$((start + 1)) $log | grep -q 'to(InGame)'; do
 done
 echo 'The server is running' > /work/step
 n=0
-while [ $n -lt ${RUN_SECONDS} ]; do
+while [ $n -lt ${runSeconds} ]; do
   sleep 1
   kill -0 $pid 2>/dev/null || exit 13
   n=$((n + 1))
