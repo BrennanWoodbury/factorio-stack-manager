@@ -581,10 +581,18 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-a
 .config-row input[type='checkbox'] { width: auto; }
 .config-row.is-inherited input, .config-row.is-inherited select { opacity: .55; }
 .config-checks { display: flex; gap: 16px; }
-.config-checks label { display: flex; align-items: center; gap: 6px; }
+.dns-step { padding: 14px 0; border-top: 1px solid var(--border); margin-top: 14px; }
+.dns-step h3 { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; font-size: 15px; }
+.dns-step-n {
+  display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px;
+  border-radius: 50%; background: var(--panel-2); border: 1px solid var(--border); font-size: 12px; color: var(--accent);
+}
+.dns-step-body { max-width: 720px; padding-left: 34px; }
+.dns-note { margin: 6px 0 10px; padding: 10px; border: 1px solid var(--border); border-radius: 6px; }
 .password-input { display: inline-flex; align-items: center; gap: 4px; }
 .config-row .password-input input { width: 200px; }
 .password-input button { display: inline-flex; padding: 6px 8px; font-size: 18px; }
+.config-checks label { display: flex; align-items: center; gap: 6px; }
 .config-names { max-width: 480px; margin-top: 10px; }
 
 /* Why a server needs a restart, on its card between the name and the buttons. */

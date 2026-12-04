@@ -104,15 +104,11 @@ describe('DnsSettingsPanel', () => {
       }),
     );
     expect(await screen.findByText('✓ Public IP 203.0.113.42')).toBeTruthy();
-    expect((screen.getByRole('textbox', { name: 'Generated host record' }) as HTMLInputElement).value)
-      .toBe('factorio-stack-manager.games.example.com');
-    expect(
-      (screen.getByRole('textbox', { name: 'Generated host record' }) as HTMLInputElement).readOnly,
-    ).toBe(true);
+    expect(screen.getByTestId('dns-host-record').textContent).toBe('factorio-stack-manager.games.example.com');
+    expect(screen.queryByRole('textbox', { name: /host record/i })).toBeNull();
     expect((screen.getByRole('textbox', { name: 'Cloudflare Zone ID' }) as HTMLInputElement).value)
       .toBe('zone-123');
-    expect((screen.getByRole('textbox', { name: 'Cloudflare zone name' }) as HTMLInputElement).value)
-      .toBe('example.com');
+    expect(screen.getByTestId('dns-zone-name').textContent).toBe('example.com');
     expect((save as HTMLButtonElement).disabled).toBe(false);
 
     fireEvent.click(save);
