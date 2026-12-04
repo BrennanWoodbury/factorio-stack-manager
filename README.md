@@ -575,8 +575,9 @@ as a breaking change.
 `.github/workflows/ci.yml` runs the backend (typecheck + `node:test`), frontend (typecheck +
 Vitest + Vite build), Unraid/template validation, version policy, impact validation, and policy
 unit tests. On `scratch-pad`, all six checks must pass on the proposed merge. BrennanWoodbury
-and OccamsChainsaw42 can then merge their own PRs. A successful CI build of the merged commit
-publishes `:scratch`. On `main`, branch rules also require the governance status and one current
+and OccamsChainsaw42 can then merge their own PRs. After the merged commit passes scratch CI, the build uploads an OCI image archive.
+The publisher on `main` verifies the archive and updates `:scratch` if the commit is still the
+current tip of `scratch-pad`. On `main`, branch rules also require the governance status and one current
 non-author maintainer approval. The template check is not optional politeness: Community Applications serves
 `templates/*.xml` and `ca_profile.xml` straight from `main`'s raw URLs, so a malformed template
 is live the moment it merges. On pushes to `main`, CI additionally builds and publishes `edge` and
@@ -584,7 +585,7 @@ is live the moment it merges. On pushes to `main`, CI additionally builds and pu
 
 Image publishing is opt-in on ordinary `main` pushes: a fork without `DOCKERHUB_IMAGE` still gets
 green checks. A calculated release is different: the coordinator fails before tagging if
-`DOCKERHUB_IMAGE`, `DOCKERHUB_USERNAME`, or `DOCKERHUB_TOKEN` is missing, rather than silently
+`DOCKERHUB_IMAGE` or the Docker Hub credentials in the `dockerhub-publish` environment are missing, rather than silently
 skipping the image and GitHub Release.
 
 When `DOCKERHUB.md` changes on `main`, `.github/workflows/dockerhub-description.yml` publishes its
