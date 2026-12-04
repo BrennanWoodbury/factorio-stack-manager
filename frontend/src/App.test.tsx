@@ -129,6 +129,8 @@ describe('App navigation', () => {
     fireEvent.click(screen.getByRole('button', { name: 'FSM Settings' }));
     const tabs = within(await screen.findByRole('navigation', { name: 'FSM Settings sections' }));
     expect(window.location.pathname).toBe('/settings');
+    expect(tabs.getByRole('button', { name: 'Defaults', current: 'page' })).toBeTruthy();
+    fireEvent.click(tabs.getByRole('button', { name: 'Factorio.com account' }));
     await screen.findByRole('heading', { name: 'Factorio.com account Not set' });
     fireEvent.click(tabs.getByRole('button', { name: 'DNS / Cloudflare' }));
     await screen.findByRole('heading', { name: 'DNS / Cloudflare Off' });
@@ -179,7 +181,7 @@ describe('App navigation', () => {
   });
 
   test.each([
-    ['#settings/defaults', '/config', 'Global Config'],
+    ['#settings/defaults', '/settings', 'FSM Settings'],
     ['#settings/advanced', '/config', 'Global Config'],
     ['#settings/whitelist', '/config', 'Global Config'],
     ['#settings/dns', '/settings', 'FSM Settings'],

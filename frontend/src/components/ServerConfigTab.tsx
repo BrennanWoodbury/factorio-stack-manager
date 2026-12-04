@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import type { CascadeKey, Server, ServerConfig } from '../types';
 import { toastError, toastSuccess } from '../ui';
-import { ConfigEditor, configKey, configProblem, SaveChangesBar, tidyConfig, type ConfigBase } from './ConfigEditor';
+import { ConfigEditor, configKey, configProblem, SaveButtons, tidyConfig, type ConfigBase } from './ConfigEditor';
 
 /** The server's own settings that are columns of its own, not game settings. */
 const SCALARS = ['maxPlayers', 'autoBackup', 'backupIntervalMinutes', 'backupKeep', 'autoRestart', 'autoRestartTemplates', 'autoRestartUpdates'] as const;
@@ -123,10 +123,17 @@ export function ServerConfigTab({ server, focus, autoSave = false, onChanged }: 
 
   return (
     <>
-      {!autoSave && (
-        <SaveChangesBar dirty={dirty} saving={saving} problem={problem} onSave={() => config && void save(config)} onUndo={() => setConfig(loaded?.own ?? null)} />
-      )}
-      <ConfigEditor scope="server" config={config} base={loaded?.base ?? null} raw={!autoSave} focus={focus} onChange={setConfig} />
+      <ConfigEditor
+        scope="server"
+        config={config}
+        base={loaded?.base ?? null}
+        raw={!autoSave}
+        focus={focus}
+        actions={autoSave ? undefined : (
+          <SaveButtons dirty={dirty} saving={saving} problem={problem} onSave={() => config && void save(config)} onUndo={() => setConfig(loaded?.own ?? null)} />
+        )}
+        onChange={setConfig}
+      />
     </>
   );
 }

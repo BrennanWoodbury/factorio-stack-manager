@@ -142,7 +142,13 @@ export function configKey(config: ServerConfig | null): string {
  * The config editor the global defaults, Server Templates and servers share: the same
  * groups and rows, each showing where an unset value comes from.
  */
-export function ConfigEditor({ scope, config, base, readOnly = false, raw = false, focus, onChange }: {
+/** Which of the editor's two parts a group is in. */
+export function configPart(group: string): ConfigPart {
+  return GROUPS.find((g) => g.id === group)?.fsm ? 'fsm' : 'factorio';
+}
+export type ConfigPart = 'factorio' | 'fsm';
+
+export function ConfigEditor({ scope, config, base, readOnly = false, raw = false, focus, only, actions, onChange }: {
   scope: ConfigScope;
   config: ServerConfig | null;
   /** What unset values fall back to; none on the global page, which sets everything. */
@@ -152,6 +158,10 @@ export function ConfigEditor({ scope, config, base, readOnly = false, raw = fals
   raw?: boolean;
   /** A group to show first, such as `autosaves`. */
   focus?: string | null;
+  /** Show only one part, as Global Config's tabs do. */
+  only?: ConfigPart;
+  /** Buttons for the header of the first panel shown, such as Save. */
+  actions?: ReactNode;
   onChange: (config: ServerConfig) => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
@@ -241,13 +251,12 @@ export function ConfigEditor({ scope, config, base, readOnly = false, raw = fals
 
   return (
     <div ref={root}>
-      <div className="panel">
-        <div className="mod-header">
-          <div className="mod-header-title">
-            <h2>Factorio settings</h2>
-            <div className="small muted info-note">{INTRO[scope]} These go to the game in <span className="mono">server-settings.json</span>.</div>
-          </div>
-        </div>
+      {only !== 'fsm' && <div className="panel">
+        <PanelHead
+          title="Factorio settings"
+          note={<>{INTRO[scope]} These go to the game in <span className="mono">server-settings.json</span>.</>}
+          actions={actions}
+        />
         {problem && <div className="small mod-failed" role="alert">{problem}</div>}
         {groups(false)}
       {LISTS.map((l) => {
@@ -276,12 +285,16 @@ export function ConfigEditor({ scope, config, base, readOnly = false, raw = fals
         );
       })}
       {raw && !readOnly && <RawSettings config={config} scope={scope} onChange={onChange} />}
-      </div>
-      <div className="panel">
-        <h2>FSM settings</h2>
-        <div className="small muted info-note">What FSM does around the game. Factorio never sees these.</div>
+      </div>}
+      {only !== 'factorio' && <div className="panel">
+        <PanelHead
+          title="FSM settings"
+          note="What FSM does around the game. Factorio never sees these."
+          actions={only === 'fsm' ? actions : undefined}
+        />
+        {problem && only === 'fsm' && <div className="small mod-failed" role="alert">{problem}</div>}
         {groups(true)}
-      </div>
+      </div>}
     </div>
   );
 }
@@ -362,24 +375,34 @@ function show(f: Field, value: unknown): string {
   return String(value);
 }
 
-/** A bar over an editor: says when there are unsaved changes, and saves or undoes them. */
-export function SaveChangesBar({ dirty, saving, problem, onSave, onUndo, children }: {
+/** Says when there are unsaved changes, with buttons to undo or save them. Sits in a panel's header. */
+export function SaveButtons({ dirty, saving, problem, onSave, onUndo }: {
   dirty: boolean;
   saving: boolean;
   problem?: string | null;
   onSave: () => void;
   onUndo: () => void;
-  /** More on the bar's left, such as a back button. */
-  children?: ReactNode;
 }) {
   return (
-    <div className="save-bar">
-      {children}
-      <span className="grow small muted" role="status">{dirty ? 'Unsaved changes' : ''}</span>
+    <div className="row save-buttons">
+      <span className="small muted" role="status">{dirty ? 'Unsaved changes' : ''}</span>
       <button disabled={!dirty || saving} onClick={onUndo}>Undo unsaved changes</button>
       <button className="primary" disabled={!dirty || saving || !!problem} title={problem ?? (dirty ? undefined : 'Nothing has changed')} onClick={onSave}>
         {saving ? 'Saving…' : 'Save changes'}
       </button>
+    </div>
+  );
+}
+
+/** A panel's title and a line about it, with its buttons on the same row. */
+export function PanelHead({ title, note, actions }: { title: ReactNode; note?: ReactNode; actions?: ReactNode }) {
+  return (
+    <div className="mod-header">
+      <div className="mod-header-title">
+        <h2>{title}</h2>
+        {note && <div className="small muted info-note">{note}</div>}
+      </div>
+      {actions && <div className="mod-header-buttons">{actions}</div>}
     </div>
   );
 }

@@ -1,13 +1,17 @@
 import type { ReactNode } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { GlobalServerSettings } from './GlobalServerSettings';
+import { PageHeader, TabBar } from './PageHeader';
+import { configPart, type ConfigPart } from './ConfigEditor';
 import { ApiKeysPanel } from './ApiKeysPanel';
 import { ManagerLogsPanel } from './ManagerLogsPanel';
 import { FactorioAccountPanel } from './FactorioAccountPanel';
 import { DnsSettingsPanel } from './DnsSettingsPanel';
+import { NewServersPanel } from './NewServersPanel';
 
 /** FSM's own settings, one tab each. */
 const TABS: { key: string; label: string; render: () => ReactNode }[] = [
+  { key: 'defaults', label: 'Defaults', render: () => <NewServersPanel /> },
   { key: 'account', label: 'Factorio.com account', render: () => <FactorioAccountPanel /> },
   { key: 'dns', label: 'DNS / Cloudflare', render: () => <DnsSettingsPanel /> },
   { key: 'api-keys', label: 'API keys', render: () => <ApiKeysPanel /> },
@@ -16,7 +20,6 @@ const TABS: { key: string; label: string; render: () => ReactNode }[] = [
 
 /** Where links from before Global Config had its own page go now. */
 const MOVED: Record<string, string> = {
-  defaults: '/config',
   advanced: '/config',
   servers: '/config',
   whitelist: '/config#whitelist',
@@ -24,7 +27,7 @@ const MOVED: Record<string, string> = {
   'manager-logs': '/settings#settings/logs',
 };
 
-/** FSM's own settings: the Factorio.com account, DNS, API keys and logs. Addresses are `#settings/<tab>`. */
+/** FSM's own settings: defaults for new servers, the Factorio.com account, DNS, API keys and logs. Addresses are `#settings/<tab>`. */
 export function SettingsView() {
   const { hash } = useLocation();
   const navigate = useNavigate();
@@ -37,32 +40,38 @@ export function SettingsView() {
 
   return (
     <>
-      <h1 className="page-title">FSM Settings</h1>
-      <nav className="tabs server-tabs" aria-label="FSM Settings sections">
-        {TABS.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            className={`tab ${t.key === current.key ? 'active' : ''}`}
-            aria-current={t.key === current.key ? 'page' : undefined}
-            onClick={() => navigate(`/settings#settings/${t.key}`, { replace: true })}
-          >
-            {t.label}
-          </button>
-        ))}
-      </nav>
+      <PageHeader title="FSM Settings" />
+      <TabBar
+        label="FSM Settings sections"
+        tabs={TABS.map((t) => [t.key, t.label] as const)}
+        current={current.key}
+        onChange={(key) => navigate(`/settings#settings/${key}`, { replace: true })}
+      />
       <div key={current.key}>{current.render()}</div>
     </>
   );
 }
 
-/** The settings every Factorio server starts from. `#<group>` opens at a group, such as `#whitelist`. */
+/**
+ * The settings every Factorio server starts from, in two tabs like FSM Settings:
+ * `/config#factorio` and `/config#fsm`. `#<group>`, such as `#whitelist`, opens the tab it's on.
+ */
 export function GlobalConfigView() {
   const { hash } = useLocation();
+  const navigate = useNavigate();
+  const key = hash.replace(/^#/, '');
+  const part: ConfigPart = key === 'fsm' || key === 'factorio' ? key : configPart(key);
+  const focus = key === 'fsm' || key === 'factorio' ? null : key || null;
   return (
     <>
-      <h1 className="page-title">Global Config</h1>
-      <GlobalServerSettings focus={hash.replace(/^#/, '') || null} />
+      <PageHeader title="Global Config" />
+      <TabBar
+        label="Global Config sections"
+        tabs={[['factorio', 'Factorio settings'], ['fsm', 'FSM settings']] as const}
+        current={part}
+        onChange={(k) => navigate(`/config#${k}`, { replace: true })}
+      />
+      <GlobalServerSettings focus={focus} only={part} />
     </>
   );
 }

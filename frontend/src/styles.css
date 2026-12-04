@@ -67,6 +67,9 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .small { font-size: 12px; }
 .mono { font-family: ui-monospace, 'SF Mono', Menlo, monospace; }
 
+/* Form controls don't take the page font on their own. */
+button, input, select, textarea { font-family: inherit; }
+
 button, .button-link {
   background: var(--panel-2);
   color: var(--text);
@@ -688,12 +691,16 @@ button.icon-button { padding: 2px 5px; line-height: 0; }
 .restore-history { margin-bottom: 16px; }
 .restore-history h3 { font-size: 15px; margin: 14px 0 6px; }
 .restore-history h3:focus { outline: none; }
-.mod-updates-flag { border-color: var(--accent); }
-.mod-updates-badge { color: var(--accent); }
 /* Every line on a server card is as tall as one with a copy button, so they're evenly spaced. */
 .server-addresses > span { display: flex; align-items: center; gap: 4px; min-height: 22px; }
 .server-addresses .copy-value .mono { min-width: 0; }
+.mod-updates-flag { border-color: var(--accent); }
+.mod-updates-badge { color: var(--accent); }
 /* A stopped server's card: one line, the height of its name. */
 .server-card.server-row.server-collapsed { flex-direction: row; align-items: center; justify-content: space-between; padding-top: 8px; padding-bottom: 8px; }
 .server-collapsed strong { font-size: 15px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .server-collapsed .lifecycle button { padding: 2px 10px; line-height: 18px; }
+/* A page's title row: title and a line about it on the left, its buttons on the right. */
+.page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
+.page-head .page-title { margin-bottom: 4px; }
+.page-head-actions { flex: none; margin-top: 6px; }

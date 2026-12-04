@@ -263,15 +263,17 @@ It applies the `unraid` label automatically so reports remain searchable in this
   per-server credentials.
 - **Global Config and FSM Settings:** **Global Config** holds what every server starts from, in
   the same Config editor that Server Templates and servers use (`/config`, or `/config#<group>`
-  such as `#whitelist`). **FSM Settings** holds the Factorio.com account, DNS / Cloudflare,
-  API keys and logs, each with a direct link: `/settings#settings/<account|dns|api-keys|logs>`.
-- **Config (cascade):** the global settings, a Server Template's **Config** tab and a server's
-  **Config** tab show the same groups: players (including the game password), gameplay, autosaves,
-  backups, restarts (global and servers only), and the whitelist and admin lists. A server uses its own
+  such as `#whitelist`), in two tabs: Factorio settings (`#factorio`) and FSM settings (`#fsm`). **FSM Settings** holds the defaults for new servers (Server Template
+  and World Gen Preset), the Factorio.com account, DNS / Cloudflare, API keys and logs, each with
+  a direct link: `/settings#settings/<defaults|account|dns|api-keys|logs>`.
+- **Config (cascade):** Global Config, a Server Template's **Config** tab and a server's
+  **Config** tab show the same editor, in two parts. **Factorio settings** go to the game:
+  players (including the game password), gameplay, autosaves, and the whitelist and admin lists.
+  **FSM settings** are what FSM does around it: backups, and restarts (global and servers only). A server uses its own
   value, then its template's, then the global one. Grey rows are inherited, and a row you set has a
   **Revert** button. Saving Global Config pushes each value to every server that hasn't set
-  its own. Exported templates leave out the player lists and the game password. New servers start out inheriting everything. Also sets a default **modpack** and
-  **world generation template** applied to new servers at creation (changeable in the wizard).
+  its own. Exported templates leave out the player lists and the game password. New servers start
+  out inheriting everything.
 - **Lifecycle:** start / stop / restart / delete. Delete removes the container, DNS record,
   releases the ports and deletes the data dir.
 - **Console:** live RCON console + player list (over loopback / Docker network only).

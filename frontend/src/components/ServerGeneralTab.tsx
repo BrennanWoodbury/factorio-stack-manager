@@ -4,7 +4,7 @@ import type { DnsSettings, Server } from '../types';
 import { run } from '../ui';
 import { DnsNamePreview } from './DnsNamePreview';
 import { askConfirm } from './ConfirmHost';
-import { SaveChangesBar } from './ConfigEditor';
+import { PanelHead, SaveButtons } from './ConfigEditor';
 import { useDnsActive } from '../useDnsActive';
 
 /** A server's name, address and deleting it. Its game settings are on Config. */
@@ -48,9 +48,8 @@ export function ServerGeneralTab({ server, onChanged, onDeleted }: {
 
   return (
     <>
-      <SaveChangesBar dirty={dirty} saving={saving} problem={problem} onSave={() => void save()} onUndo={() => setForm(saved)} />
       <div className="panel">
-        <h2>Server</h2>
+        <PanelHead title="Server" actions={<SaveButtons dirty={dirty} saving={saving} problem={problem} onSave={() => void save()} onUndo={() => setForm(saved)} />} />
         <label htmlFor="server-name">Name</label>
         <input id="server-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
 

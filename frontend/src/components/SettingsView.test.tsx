@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { GlobalConfigView } from './SettingsView';
+import { GlobalConfigView, SettingsView } from './SettingsView';
 
 const apiMocks = vi.hoisted(() => ({
   getGlobalDefaults: vi.fn(),
@@ -79,5 +79,55 @@ describe('Global Config', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Apply to form' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(apiMocks.setGlobalAdvancedSettings).toHaveBeenCalledWith({ auto_pause: false, game_password: 'secret' }));
+  });
+});
+
+describe('Defaults', () => {
+  test('saves the default template on the first FSM Settings tab', async () => {
+    apiMocks.listModpacks.mockResolvedValue({ modpacks: [{ id: 'sa', name: 'Space Age (Stable)', published: true }] });
+    render(
+      <MemoryRouter initialEntries={['/settings#settings/defaults']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <SettingsView />
+      </MemoryRouter>,
+    );
+    const template = (await screen.findByLabelText('Default Server Template')) as HTMLSelectElement;
+    fireEvent.change(template, { target: { value: 'sa' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(apiMocks.setGlobalDefaults).toHaveBeenCalledWith({ modpackId: 'sa', mapTemplateId: null }));
+  });
+
+  test('is not on Global Config', async () => {
+    open();
+    await screen.findByDisplayValue('WhitelistUser');
+    expect(screen.queryByLabelText('Default Server Template')).toBeNull();
+  });
+});
+
+describe('Global Config tabs', () => {
+  test('Factorio settings and FSM settings are separate tabs that share one save', async () => {
+    render(
+      <MemoryRouter initialEntries={['/config']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <GlobalConfigView />
+      </MemoryRouter>,
+    );
+    const tabs = within(screen.getByRole('navigation', { name: 'Global Config sections' }));
+    expect(tabs.getByRole('button', { name: 'Factorio settings', current: 'page' })).toBeTruthy();
+    expect(await screen.findByRole('region', { name: 'Players' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Backups' })).toBeNull();
+    fireEvent.change(screen.getByLabelText('Autosave slots'), { target: { value: '30' } });
+
+    fireEvent.click(tabs.getByRole('button', { name: 'FSM settings' }));
+    expect(await screen.findByRole('region', { name: 'Backups' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Players' })).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('Unsaved changes');
+  });
+
+  test('a link to a group opens its tab', async () => {
+    render(
+      <MemoryRouter initialEntries={['/config#backups']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <GlobalConfigView />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('button', { name: 'FSM settings', current: 'page' })).toBeTruthy();
   });
 });
