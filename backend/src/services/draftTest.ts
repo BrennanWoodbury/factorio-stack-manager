@@ -13,6 +13,29 @@ import type { ModService } from './modService.js';
 import type { PackModsService } from './packMods.js';
 import { serverFiles } from './serverFiles.js';
 import type { TempHandle } from './tempContainers.js';
+import { getLogger } from '../lib/logger.js';
+
+const log = getLogger('draft-test');
+
+/**
+ * Delete a test's scratch folder. Files the game was still writing as its container went
+ * can make the first attempt fail, so it retries, and never fails the test: whatever is
+ * left is tried again a little later.
+ */
+export function removeScratch(dir: string, rm: (dir: string) => void = (d) => fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }), later: (fn: () => void) => void = (fn) => void setTimeout(fn, 30_000).unref()): void {
+  try {
+    rm(dir);
+  } catch (err) {
+    log.warn(`could not delete ${path.basename(dir)} yet; trying again shortly`, { error: err });
+    later(() => {
+      try {
+        rm(dir);
+      } catch (again) {
+        log.warn(`could not delete ${path.basename(dir)}`, { error: again });
+      }
+    });
+  }
+}
 
 /** Long enough for quick crashes; after this it can be called good. */
 const READY_SECONDS = 5;
@@ -270,8 +293,8 @@ abstract class BootTests {
     } finally {
       clearInterval(watch);
       temp?.done();
-      await remove();
-      fs.rmSync(dir, { recursive: true, force: true });
+      await remove().catch((err: unknown) => log.warn(`could not remove the test container for ${id}`, { error: err }));
+      removeScratch(dir);
     }
   }
 }
