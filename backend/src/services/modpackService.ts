@@ -135,7 +135,8 @@ export class ModpackService {
     return {
       pack: this.toDto(row),
       mods: this.modsDto(id),
-      usedBy: this.servers.listByModpack(id).map((s) => ({ id: s.id, name: s.name, mounted: s.modpack_mounted === 1 })),
+      // New-server drafts aren't servers yet.
+      usedBy: this.servers.listByModpack(id).filter((s) => s.lifecycle === 'active').map((s) => ({ id: s.id, name: s.name, mounted: s.modpack_mounted === 1 })),
     };
   }
 
@@ -337,7 +338,7 @@ export class ModpackService {
   async applyToAllUsing(id: string): Promise<ApplyResult[]> {
     if (!this.repo.getById(id)) throw new NotFoundError('Server Template');
     const out: ApplyResult[] = [];
-    for (const s of this.servers.listByModpack(id)) {
+    for (const s of this.servers.listByModpack(id).filter((x) => x.lifecycle === 'active')) {
       out.push(await this.apply(id, s.id));
     }
     return out;

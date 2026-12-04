@@ -141,7 +141,7 @@ export interface MapGenTemplate {
   id: string;
   name: string;
   description: string;
-  /** The modpack this template belongs to. */
+  /** The Server Template it belongs to; null for the global list. */
   modpackId: string | null;
   modpackName?: string | null;
   /** Pre-made: it can be cloned, but not edited or deleted. */

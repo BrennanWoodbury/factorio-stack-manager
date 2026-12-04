@@ -197,14 +197,15 @@ export class MapGenTemplateService {
 
   /** Create a template. `dedupe` auto-suffixes the name so imports never clash. */
   create(
-    input: { name: string; description?: string; settings: Settings; mapSettings?: Settings | null; modpackId?: string; gameMode?: string; lockSeed?: boolean; builtin?: boolean },
+    /** No `modpackId`: the global list every template can use. */
+    input: { name: string; description?: string; settings: Settings; mapSettings?: Settings | null; modpackId?: string | null; lockSeed?: boolean; builtin?: boolean },
     dedupe = false,
   ): MapGenTemplateDetail {
     const name = input.name.trim();
     if (!name) throw new ValidationError('Template name is required');
     if (!isPlainObject(input.settings)) throw new ValidationError('Template settings must be an object');
     if (input.modpackId && !this.packs.getById(input.modpackId)) throw new NotFoundError('Server Template');
-    const packId = input.modpackId ?? this.homePack(input.gameMode);
+    const packId = input.modpackId ?? null;
     let finalName = name;
     if (this.repo.getByName(finalName, packId)) {
       if (!dedupe) throw new DuplicateMapGenTemplateError(finalName);
@@ -299,8 +300,8 @@ export class MapGenTemplateService {
     return this.get(id);
   }
 
-  /** An editable copy of a preset, in the given template. A locked seed comes along. */
-  clone(id: string, name: string, packId: string): MapGenTemplateDetail {
+  /** An editable copy of a preset, in the given template or (null) the global list. A locked seed comes along. */
+  clone(id: string, name: string, packId: string | null): MapGenTemplateDetail {
     const from = this.repo.getById(id);
     if (!from) throw new NotFoundError('Preset');
     const wanted = name.trim();
@@ -309,7 +310,7 @@ export class MapGenTemplateService {
     const copy = randomUUID().slice(0, 8);
     this.repo.insert({
       id: copy, name: wanted, description: from.description, settings_json: from.settings_json,
-      map_settings_json: from.map_settings_json ?? null, seed_context: from.seed_context, modpack_id: packId,
+      map_settings_json: from.map_settings_json ?? null, seed_context: packId === from.modpack_id ? from.seed_context : null, modpack_id: packId,
     });
     return this.get(copy);
   }
@@ -331,7 +332,6 @@ export class MapGenTemplateService {
       settings: serverFiles.getMapGenSettings(server),
       mapSettings: serverFiles.storedMapSettings(server),
       modpackId: packId && this.packs.getById(packId) ? draftOf(packId) : undefined,
-      gameMode: server.game_mode,
     });
   }
 
@@ -341,7 +341,7 @@ export class MapGenTemplateService {
   }
 
   /** Create a template from an exported manifest (name auto-deduped on clash). */
-  importManifest(manifest: MapGenTemplateManifest, modpackId?: string): MapGenTemplateDetail {
+  importManifest(manifest: MapGenTemplateManifest, modpackId?: string | null): MapGenTemplateDetail {
     if (!manifest?.name || !isPlainObject(manifest.settings)) {
       throw new ValidationError('Not a valid preset file');
     }
@@ -358,50 +358,31 @@ export class MapGenTemplateService {
     );
   }
 
-  /** Give a template the game's own presets. Names already taken are left alone. */
-  addGamePresets(packId: string): MapGenTemplateDetail[] {
+  /** The factory presets, in the global list. */
+  private premade() {
     const base = serverFiles.defaultMapGenSettings();
-    return GAME_PRESETS.filter((p) => !this.repo.getByName(p.name, packId)).map((p) =>
-      this.create({ ...p, settings: deepMerge(base, p.settings), modpackId: packId, builtin: true }),
-    );
+    return [...GAME_PRESETS.map((p) => ({ ...p, settings: deepMerge(base, p.settings) })), this.peaceful()];
   }
 
-  /** Run once: templates from before these presets get them, and so do their open drafts. */
-  addGamePresetsEverywhere(): void {
-    const rich = GAME_PRESETS.find((p) => p.name === 'Rich resources')!;
-    const richJson = JSON.stringify(withoutSeed(deepMerge(serverFiles.defaultMapGenSettings(), rich.settings)));
-    // What "Rich resources" used to be; one that was never edited becomes the game's.
-    const old = stable(
-      withoutSeed(deepMerge(serverFiles.defaultMapGenSettings(), {
-        autoplace_controls: Object.fromEntries(
-          ['coal', 'stone', 'copper-ore', 'iron-ore', 'uranium-ore', 'crude-oil'].map((o) => [o, { frequency: 1, size: 1.5, richness: 3 }]),
-        ),
-      })),
-    );
-    for (const pack of this.packs.list()) {
-      const draft = this.packs.draftOf(pack.id);
-      for (const id of [pack.id, ...(draft ? [draft.id] : [])]) {
-        const row = this.repo.getByName(rich.name, id);
-        if (row && !row.seed_context && stable(withoutSeed(this.parseSettings(row))) === old) {
-          this.repo.update(row.id, { settings_json: richJson, description: rich.description, seed_context: null });
-        }
-      }
-      for (const added of this.addGamePresets(pack.id)) {
-        if (!draft || this.repo.getByName(added.name, draft.id)) continue;
-        const row = this.repo.getById(added.id)!;
-        this.repo.insert({
-          id: randomUUID().slice(0, 8), name: row.name, description: row.description, settings_json: row.settings_json,
-          map_settings_json: row.map_settings_json, modpack_id: draft.id, origin_id: row.id, builtin: row.builtin,
-        });
-      }
+  /** One of the factory presets, from an exported template. */
+  isPremade(manifest: MapGenTemplateManifest): boolean {
+    const p = this.premade().find((x) => x.name === manifest.name);
+    return !!p && stable(withoutSeed(manifest.settings)) === stable(withoutSeed(p.settings));
+  }
+
+  /**
+   * Make sure the global list has the factory presets, and drop the copies templates had
+   * before there was one. `moved` is told which copy became which global preset.
+   */
+  ensureGlobals(moved: (from: string, to: string) => void = () => {}): void {
+    for (const p of this.premade()) {
+      if (!this.repo.getByName(p.name, null)) this.create({ ...p, modpackId: null, builtin: true });
     }
-  }
-
-  /** The presets a built-in template starts with. */
-  seedDefaults(packId = this.homePack()): void {
-    this.addGamePresets(packId);
-    if (this.repo.getByName('Peaceful', packId)) return;
-    this.create({ ...this.peaceful(), modpackId: packId, builtin: true });
+    for (const copy of this.repo.builtinCopies()) {
+      const global = this.repo.getByName(copy.name, null);
+      if (global) moved(copy.id, global.id);
+      this.repo.delete(copy.id);
+    }
   }
 
   private peaceful() {
@@ -413,21 +394,5 @@ export class MapGenTemplateService {
         autoplace_controls: { 'enemy-base': { frequency: 0.5, size: 0.5 } },
       }),
     };
-  }
-
-  /** Run once: pre-made presets nobody has edited become locked. */
-  lockPremade(): void {
-    const base = serverFiles.defaultMapGenSettings();
-    const premade = [this.peaceful(), ...GAME_PRESETS.map((p) => ({ ...p, settings: deepMerge(base, p.settings) }))];
-    const packs = this.packs.list().flatMap((p) => [p, this.packs.draftOf(p.id)]);
-    for (const row of packs.flatMap((p) => (p ? this.repo.listByModpack(p.id) : []))) {
-      const p = premade.find((x) => x.name === row.name);
-      if (!p || row.seed_context) continue;
-      const wanted: Settings = 'mapSettings' in p && isPlainObject(p.mapSettings) ? p.mapSettings : {};
-      if (
-        stable(this.parseSettings(row)) === stable(withoutSeed(p.settings)) &&
-        stable(this.parseMapSettings(row) ?? {}) === stable(wanted)
-      ) this.repo.update(row.id, { builtin: 1 });
-    }
   }
 }

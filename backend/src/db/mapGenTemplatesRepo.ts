@@ -5,7 +5,7 @@ export interface MapGenTemplateRow {
   name: string;
   description: string;
   settings_json: string; // the map-gen-settings.json object as JSON
-  /** The pack this template belongs to. Null only until startup re-homes it. */
+  /** The template it belongs to; null for the global list every template can use. */
   modpack_id: string | null;
   /** Changed enemy, pollution and research settings (JSON), if any. */
   map_settings_json?: string | null;
@@ -74,17 +74,22 @@ export class MapGenTemplatesRepo {
     this.db.prepare('DELETE FROM map_gen_templates WHERE modpack_id = ?').run(modpackId);
   }
 
-  /** Templates from before packs owned them, or whose pack an older build deleted. */
+  /** Presets whose template an older build deleted. */
   hasOrphans(): boolean {
     return !!this.db
-      .prepare('SELECT 1 FROM map_gen_templates WHERE modpack_id IS NULL OR modpack_id NOT IN (SELECT id FROM modpacks) LIMIT 1')
+      .prepare('SELECT 1 FROM map_gen_templates WHERE modpack_id IS NOT NULL AND modpack_id NOT IN (SELECT id FROM modpacks) LIMIT 1')
       .get();
   }
 
   adoptOrphans(modpackId: string): void {
     this.db
-      .prepare('UPDATE map_gen_templates SET modpack_id = ? WHERE modpack_id IS NULL OR modpack_id NOT IN (SELECT id FROM modpacks)')
+      .prepare('UPDATE map_gen_templates SET modpack_id = ? WHERE modpack_id IS NOT NULL AND modpack_id NOT IN (SELECT id FROM modpacks)')
       .run(modpackId);
+  }
+
+  /** Built-in presets that are still copied into templates, from before the global list. */
+  builtinCopies(): MapGenTemplateRow[] {
+    return this.db.prepare<MapGenTemplateRow>('SELECT * FROM map_gen_templates WHERE builtin = 1 AND modpack_id IS NOT NULL').all();
   }
 
   delete(id: string): void {

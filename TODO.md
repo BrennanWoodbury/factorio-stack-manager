@@ -28,3 +28,8 @@ Small jobs left for a later session.
   Templates, presets and Config).
 - Update the color scheme to be less monochrome.
 - Make better use of the space at the edges of the screen.
+- DNS: hide everything DNS-related while DNS isn't set up in FSM. Once it is,
+  servers without a subdomain aren't registered with Cloudflare, and that
+  never causes a failure.
+- Make new-server drafts work like the other drafts (templates and presets),
+  and stop them from expiring.

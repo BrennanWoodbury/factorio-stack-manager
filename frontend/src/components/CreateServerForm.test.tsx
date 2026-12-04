@@ -58,8 +58,9 @@ beforeEach(() => {
   apiMocks.packWorldGen.mockResolvedValue({ planets: [] });
   apiMocks.mapGenDefaults.mockResolvedValue({ settings: { water: 0 } });
   apiMocks.listMapGenTemplates.mockResolvedValue({ templates: [
-    { id: 'p1', name: 'Default', modpackId: 't1' }, { id: 'p2', name: 'Island', modpackId: 't1' },
-    { id: 'p3', name: 'Default', modpackId: 't2' }, { id: 'p4', name: 'Island', modpackId: 'elsewhere' },
+    { id: 'p1', name: 'Default', modpackId: null, builtin: true }, { id: 'p2', name: 'Island', modpackId: 't1' },
+    { id: 'p3', name: 'Island', modpackId: 't2' }, { id: 'p4', name: 'Island', modpackId: 'elsewhere' },
+    { id: 'p5', name: 'Mine', modpackId: null },
   ] });
   apiMocks.getMapGenTemplate.mockImplementation(async (id: string) => ({ settings: { preset: id }, mapSettings: null }));
 });
@@ -196,9 +197,10 @@ describe('CreateServerForm: Server Template', () => {
   });
 
   test.each([
+    ['a global default preset', 'p5', 'p5'],
     ['the default preset of this template', 'p2', 'p2'],
-    ['the preset of the same name', 'p4', 'p2'],
-    ['its Default when no default is set', null, 'p1'],
+    ['its own preset of the same name', 'p4', 'p2'],
+    ['the global Default when no default is set', null, 'p1'],
   ])('the world starts with %s', async (_what, mapTemplateId, expected) => {
     apiMocks.getGlobalDefaults.mockResolvedValue({ defaults: { modpackId: null, mapTemplateId } });
     renderWizard();
@@ -206,8 +208,9 @@ describe('CreateServerForm: Server Template', () => {
   });
 
   test('another template brings its own preset, but never replaces a changed world', async () => {
+    apiMocks.getGlobalDefaults.mockResolvedValue({ defaults: { modpackId: null, mapTemplateId: 'p4' } });
     renderWizard();
-    await screen.findByText('world {"preset":"p1"}');
+    await screen.findByText('world {"preset":"p2"}');
     const select = screen.getByLabelText('Server Template *');
     fireEvent.change(select, { target: { value: 't2' } });
     fireEvent.click(await screen.findByText('world {"preset":"p3"}'));

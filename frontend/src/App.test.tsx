@@ -242,7 +242,7 @@ describe('App navigation', () => {
     fireEvent.change(screen.getByLabelText('Name of the copy'), { target: { value: 'Mine' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Clone' }).pop()!);
     await waitFor(() => expect(window.location.pathname).toBe('/modpacks/draft/templates/mine'));
-    expect(clone).toHaveBeenCalledWith('rich', 'Mine');
+    expect(clone).toHaveBeenCalledWith('rich', 'Mine', 'draft');
     await screen.findByRole('button', { name: 'Save preset' });
     expect((document.querySelector('#template-name') as HTMLInputElement).matches(':disabled')).toBe(false);
     apiMocks.getMapGenTemplate.mockImplementation(before!);

@@ -39,12 +39,13 @@ export function mapGenTemplatesRouter(ctx: AppContext): Router {
           description: z.string().max(1000).optional(),
           settings: settingsSchema,
           mapSettings: settingsSchema.nullable().optional(),
-          modpackId: z.string().min(1),
+          // Left out: the global list.
+          modpackId: z.string().min(1).optional(),
           lockSeed: z.boolean().optional(),
         }),
         req.body,
       );
-      ctx.drafts.requireEditable(body.modpackId);
+      if (body.modpackId) ctx.drafts.requireEditable(body.modpackId);
       await learn(body.modpackId);
       res.status(201).json(templates.create(body));
     }),
@@ -64,8 +65,8 @@ export function mapGenTemplatesRouter(ctx: AppContext): Router {
   r.post(
     '/import',
     asyncHandler(async (req, res) => {
-      const body = parse(z.object({ manifest: z.record(z.string(), z.unknown()), modpackId: z.string().min(1) }), req.body);
-      ctx.drafts.requireEditable(body.modpackId);
+      const body = parse(z.object({ manifest: z.record(z.string(), z.unknown()), modpackId: z.string().min(1).optional() }), req.body);
+      if (body.modpackId) ctx.drafts.requireEditable(body.modpackId);
       res.status(201).json(templates.importManifest(body.manifest as never, body.modpackId));
     }),
   );
@@ -95,14 +96,13 @@ export function mapGenTemplatesRouter(ctx: AppContext): Router {
     }),
   );
 
-  // A live template can't change, so the copy goes into its draft.
+  // Into the global list (null), or a template. A live template can't change, so the copy goes into its draft.
   r.post(
     '/:id/clone',
     asyncHandler(async (req, res) => {
-      const { name } = parse(z.object({ name: z.string().min(1).max(100) }), req.body);
-      const pack = templates.get(req.params.id).modpackId;
-      if (!pack) throw new ValidationError('This preset has no template');
-      res.status(201).json(templates.clone(req.params.id, name, ctx.drafts.open(pack).id));
+      const { name, modpackId } = parse(z.object({ name: z.string().min(1).max(100), modpackId: z.string().min(1).nullable().optional() }), req.body);
+      const target = modpackId === undefined ? templates.get(req.params.id).modpackId : modpackId;
+      res.status(201).json(templates.clone(req.params.id, name, target && ctx.drafts.open(target).id));
     }),
   );
 

@@ -263,7 +263,7 @@ export function MapGenEditor({
   value: MapGenSettings;
   onChange: (v: MapGenSettings) => void;
   showTemplates?: boolean;
-  /** Only this template's presets; all of them when left out. */
+  /** The template whose own presets are offered, with the global ones; every template's when left out. */
   presetsOf?: string;
   mode?: string;
   /** Planets and sliders reported by a modpack; replaces the built-in list. */
@@ -285,7 +285,7 @@ export function MapGenEditor({
   const derived = useMemo(() => {
     if (loaded) return null;
     const match = templates.find(
-      (t) => (!presetsOf || t.modpackId === presetsOf) && samePreset(t.settings, value) && (!onMapSettings || sameSettings(t.mapSettings ?? null, mapSettings ?? null)),
+      (t) => (!presetsOf || t.modpackId === presetsOf || t.modpackId === null) && samePreset(t.settings, value) && (!onMapSettings || sameSettings(t.mapSettings ?? null, mapSettings ?? null)),
     );
     return match ? { id: match.id, snapshot: JSON.stringify(match.settings) } : null;
   }, [loaded, templates, value, mapSettings, onMapSettings, presetsOf]);
@@ -429,7 +429,7 @@ export function MapGenEditor({
             style={{ maxWidth: 220 }}
           >
             <option value="">Load a preset…</option>
-            <PresetOptions presets={presetsOf ? templates.filter((t) => t.modpackId === presetsOf) : templates} />
+            <PresetOptions presets={templates} templateId={presetsOf} />
           </select>
           {/* Re-selecting the same option fires no change event, so an explicit
               reload is the only way back to the template once sliders have moved. */}

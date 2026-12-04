@@ -290,7 +290,7 @@ test('the four built-in templates take over the plain packs and leave changed on
   assert.equal(h.packs.getBuiltin('base-stable')!.id, 'bbbbbbbb');
   assert.equal(h.packs.getById('cccccccc')!.name, 'Space Age (yours)');
   assert.equal(h.packs.list().filter((p) => p.builtin).length, 4);
-  for (const p of h.packs.list().filter((x) => x.builtin)) assert.equal(h.presets.listByModpack(p.id).length, 10);
+  for (const p of h.packs.list().filter((x) => x.builtin)) assert.equal(h.presets.listByModpack(p.id).length, 0, 'factory presets are global');
   assert.throws(() => h.modpacks.delete('bbbbbbbb'), /Built-in/);
   assert.throws(() => h.drafts.requireUnlocked(h.drafts.open('bbbbbbbb').id), /Clone it/);
   h.drafts.requireUnlocked(h.drafts.clone('bbbbbbbb', 'Mine').id);
@@ -344,26 +344,37 @@ test('a template can turn a built-in mod off, but not one that another needs', a
   assert.deepEqual(mods.find((m) => m.name === 'quality'), { name: 'quality', requires: ['recycler'], vanilla: false, space_age: true });
 });
 
-test('older templates and their drafts get the game presets once, and publishing keeps them', () => {
+test('the factory presets are global, and copies in templates and drafts move there', () => {
   const h = harness();
   const svc = new MapGenTemplateService(h.presets, h.servers, h.packs);
   const mine = svc.create({ name: 'Death world', settings: { water: 9 }, modpackId: PACK });
+  const old = svc.create({ name: 'Marathon', settings: {}, modpackId: PACK, builtin: true });
   const draft = h.drafts.open(PACK).id;
-  svc.addGamePresetsEverywhere();
-  assert.deepEqual(svc.get(mine.id).settings, { water: 9 }, 'a preset of that name is left alone');
-  assert.equal(h.presets.listByModpack(PACK).length, 9);
-  assert.equal(h.drafts.changes(draft).length, 0, 'the draft has no changes to publish because of it');
-  const marathon = svc.listFor(draft).find((p) => p.name === 'Marathon')!;
+  const moved: string[][] = [];
+  svc.ensureGlobals((from, to) => moved.push([from, to]));
+  svc.ensureGlobals();
+  const globals = svc.list().filter((p) => p.modpackId === null);
+  assert.equal(globals.length, 10);
+  assert.ok(globals.every((p) => p.builtin));
+  assert.equal(globals[0].name, 'Default');
+  assert.deepEqual(svc.listFor(PACK).map((p) => p.name), ['Death world'], 'its own preset of that name stays');
+  assert.deepEqual(svc.listFor(draft).map((p) => p.name), ['Death world']);
+  assert.ok(moved.some(([from, to]) => from === old.id && to === globals.find((g) => g.name === 'Marathon')!.id));
+  assert.equal(h.drafts.changes(draft).length, 0, 'the draft has nothing to publish because of it');
+  assert.deepEqual(svc.get(mine.id).settings, { water: 9 });
+  const marathon = globals.find((p) => p.name === 'Marathon')!;
   assert.deepEqual(svc.worldOf(marathon.id).mapSettings, { difficulty_settings: { technology_price_multiplier: 4 } });
   assert.throws(() => svc.update(marathon.id, { name: 'Mine' }), /Clone it/);
   assert.throws(() => svc.delete(marathon.id), /can't be deleted/);
-  const copy = svc.clone(marathon.id, 'Mine', draft);
-  assert.equal(copy.builtin, false);
-  assert.deepEqual([copy.settings, copy.mapSettings], [marathon.settings, marathon.mapSettings]);
+  // A copy can go into the global list or a template.
+  const global = svc.clone(marathon.id, 'Mine', null);
+  assert.deepEqual([global.builtin, global.modpackId], [false, null]);
+  const own = svc.clone(marathon.id, 'Mine', draft);
+  assert.deepEqual([own.settings, own.mapSettings], [marathon.settings, marathon.mapSettings]);
   assert.throws(() => svc.clone(marathon.id, 'Mine', draft), /already/i);
-  svc.update(copy.id, { mapSettings: null });
-  assert.equal(h.drafts.changes(draft).length, 1);
-  assert.equal(svc.listFor(h.drafts.clone(PACK, 'Other').id).filter((p) => p.builtin).length, 8);
+  svc.update(global.id, { description: 'edited without a draft' });
+  assert.ok(svc.isPremade(svc.exportManifest(marathon.id)));
+  assert.ok(!svc.isPremade(svc.exportManifest(global.id)) || svc.exportManifest(global.id).name !== 'Marathon');
 });
 
 test('a preset only keeps the enemy settings it may hold, and an export carries them', () => {
@@ -378,21 +389,14 @@ test('a preset only keeps the enemy settings it may hold, and an export carries 
   assert.deepEqual(back.mapSettings, p.mapSettings);
 });
 
-test('only pre-made presets nobody edited become locked, and a clone keeps its seed', () => {
+test('a clone keeps a locked seed in the same template, but not in the global list', () => {
   const h = harness();
   const svc = new MapGenTemplateService(h.presets, h.servers, h.packs);
-  svc.addGamePresets(PACK);
-  assert.deepEqual(svc.listFor(PACK).slice(0, 3).map((p) => p.name), ['Default', 'Death world', 'Death world marathon']);
-  assert.equal(svc.list()[0].name, 'Default');
-  for (const p of h.presets.listByModpack(PACK)) h.presets.update(p.id, { builtin: 0 });
-  const lakes = svc.listFor(PACK).find((p) => p.name === 'Lakes')!;
-  svc.update(lakes.id, { settings: { ...lakes.settings, starting_area: 2 } });
-  svc.lockPremade();
-  assert.deepEqual(svc.listFor(PACK).filter((p) => !p.builtin).map((p) => p.name), ['Lakes']);
   const seeded = svc.create({ name: 's', settings: { seed: 7 }, modpackId: PACK, lockSeed: true });
   const copy = svc.clone(seeded.id, 's copy', PACK);
-  assert.equal(copy.seedLocked, true);
-  assert.equal(copy.settings.seed, 7);
+  assert.deepEqual([copy.seedLocked, copy.settings.seed], [true, 7]);
+  const global = svc.clone(seeded.id, 's global', null);
+  assert.deepEqual([global.seedLocked, global.seedChanges], [true, []]);
 });
 
 test('an update check says which mods it could not check and which are not downloaded', async () => {
@@ -572,4 +576,14 @@ test('a new server tests the world it will have, and only an unchanged one count
   assert.deepEqual(fs.readdirSync(own), ['given.zip']);
   tests.clear('d1');
   assert.equal(tests.get('d1'), null);
+});
+
+test('a new-server draft on a template is not listed as a server using it', async () => {
+  const h = harness();
+  h.addServer('d1', 'draft');
+  h.addServer('s1');
+  await h.modpacks.useForDraft(PACK, 'd1');
+  await h.modpacks.apply(PACK, 's1');
+  assert.deepEqual(h.modpacks.get(PACK).usedBy.map((s) => s.id), ['s1']);
+  assert.deepEqual((await h.modpacks.applyToAllUsing(PACK)).map((r) => r.serverId), ['s1']);
 });

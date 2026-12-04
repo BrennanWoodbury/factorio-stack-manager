@@ -283,10 +283,11 @@ export const api = {
       acceptChanges?: boolean;
     },
   ) => req<MapGenTemplateDetail>('PATCH', `/mapgen-templates/${id}`, fields),
-  cloneMapGenTemplate: (id: string, name: string) =>
-    req<MapGenTemplateDetail>('POST', `/mapgen-templates/${id}/clone`, { name }),
+  /** `modpackId` null: into the global list. Left out: next to the original. */
+  cloneMapGenTemplate: (id: string, name: string, modpackId?: string | null) =>
+    req<MapGenTemplateDetail>('POST', `/mapgen-templates/${id}/clone`, { name, modpackId }),
   deleteMapGenTemplate: (id: string) => req<void>('DELETE', `/mapgen-templates/${id}`),
-  importMapGenTemplate: (manifest: unknown, modpackId: string) =>
+  importMapGenTemplate: (manifest: unknown, modpackId?: string) =>
     req<MapGenTemplateDetail>('POST', '/mapgen-templates/import', { manifest, modpackId }),
   exportMapGenTemplateUrl: (id: string) => `/api/mapgen-templates/${id}/export`,
 

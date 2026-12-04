@@ -83,24 +83,26 @@ test('a template belongs to a pack and is deleted with it', async () => {
   const pack = packs.create({ name: 'Ores', baseGame: 'vanilla' });
 
   svc.create({ name: 'Rich', settings: { water: 1 }, modpackId: pack.id });
-  const other = svc.create({ name: 'Plain', settings: {}, gameMode: 'vanilla' });
+  const other = svc.create({ name: 'Plain', settings: {} });
   assert.deepEqual(svc.listFor(pack.id).map((t) => t.name), ['Rich']);
-  assert.equal(packsRepo.getById(other.modpackId!)?.name, 'Vanilla');
+  assert.equal(other.modpackId, null, 'without a template it is global');
   assert.throws(() => svc.create({ name: 'X', settings: {}, modpackId: 'nope' }), /not found/i);
 
   packs.delete(pack.id);
   assert.deepEqual(svc.list().map((t) => t.name), ['Plain']);
 });
 
-test('templates without a pack are re-homed, keeping their settings', () => {
+test('presets whose template is gone are re-homed, and global ones stay global', () => {
   const db = openDb(':memory:');
   const packs = new ModpacksRepo(db);
   const svc = new MapGenTemplateService(new MapGenTemplatesRepo(db), new ServersRepo(db), packs);
-  const t = svc.create({ name: 'Old', settings: { water: 3 } });
-  db.prepare("UPDATE map_gen_templates SET modpack_id = 'gone'").run();
+  const t = svc.create({ name: 'Old', settings: { water: 3 }, modpackId: null });
+  const global = svc.create({ name: 'Mine', settings: {} });
+  db.prepare("UPDATE map_gen_templates SET modpack_id = 'gone' WHERE id = ?").run(t.id);
   svc.adoptOrphans();
   assert.equal(packs.getById(svc.get(t.id).modpackId!)?.name, 'Space Age');
   assert.deepEqual(svc.get(t.id).settings, { water: 3 });
+  assert.equal(svc.get(global.id).modpackId, null);
 });
 
 test('a pack report is grouped by planet, and unknown controls are dropped', async () => {

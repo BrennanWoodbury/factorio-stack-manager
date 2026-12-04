@@ -39,7 +39,7 @@ export function ModpackDetail({
   onCreated: (id: string) => void;
   onOpenTemplate: (templateId: string) => void;
   /** Open a preset of another template, such as this one's draft. */
-  onOpenPreset?: (packId: string, presetId: string) => void;
+  onOpenPreset?: (packId: string | null, presetId: string) => void;
   /** Told when the pack has unsaved changes. */
   onDirty?: (dirty: boolean) => void;
   /** Go to another template's page, such as this one's draft. */
@@ -156,6 +156,9 @@ export function ModpackDetail({
   if (id && !detail) return <div className="muted">Loading…</div>;
 
   const live = isLive(detail?.pack);
+  // You add presets in a draft, so a published template with none of its own hides the tab.
+  const presetsHidden = live && !!detail && !detail.templates.some((t) => t.modpackId === id);
+  const shownTab = presetsHidden && tab === 'templates' ? 'mods' : tab;
   // Built-in templates keep their name, mods and version.
   const builtin = !!detail?.pack.builtin;
   const openDraft = async () => {
@@ -453,13 +456,13 @@ export function ModpackDetail({
       <nav className="tabs server-tabs" aria-label="Template sections">
         <button
           type="button"
-          className={`tab ${tab === 'mods' ? 'active' : ''}`}
-          aria-current={tab === 'mods' ? 'page' : undefined}
+          className={`tab ${shownTab === 'mods' ? 'active' : ''}`}
+          aria-current={shownTab === 'mods' ? 'page' : undefined}
           onClick={() => setTab('mods')}
         >
           Mods
         </button>
-        <button
+        {!presetsHidden && <button
           type="button"
           className={`tab ${tab === 'templates' ? 'active' : ''}`}
           aria-current={tab === 'templates' ? 'page' : undefined}
@@ -468,7 +471,7 @@ export function ModpackDetail({
           onClick={() => (tab === 'mods' && worldDirty ? setAskTemplates(true) : setTab('templates'))}
         >
           World Gen Presets
-        </button>
+        </button>}
         <button
           type="button"
           className={`tab ${tab === 'config' ? 'active' : ''}`}
@@ -491,7 +494,7 @@ export function ModpackDetail({
         )}
       </nav>
 
-      {tab === 'mods' && id && (
+      {shownTab === 'mods' && id && (
         <DownloadsPanel
           downloads={downloads}
           uploaded={new Set(mods.filter((m) => m.uploaded).map((m) => m.name))}
@@ -570,7 +573,7 @@ export function ModpackDetail({
       )}
       {cloning && id && <CloneDialog id={id} name={name} onCancel={() => setCloning(false)} onCloned={(c) => onOpenTemplatePage?.(c)} />}
 
-      {tab === 'templates' && id && detail && (
+      {shownTab === 'templates' && id && detail && (
         <>
           <PreviewWarning unsaved={worldDirty} downloads={downloads} onRetry={() => void download()} />
           <PackTemplates

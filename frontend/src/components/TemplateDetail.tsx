@@ -32,16 +32,28 @@ export const toPlanets = (world: PackWorldGen): Planet[] =>
   }));
 
 /** Create (no id) or edit one of a modpack's world-generation templates. */
-export function TemplateDetail({ packId, id, onBack, onOpenPreset, unsavedPack = false }: {
-  packId: string;
+export function TemplateDetail({ packId: own = null, id, onBack, onOpenPreset, unsavedPack = false }: {
+  /** null: a global preset, previewed with a template of your choice. */
+  packId?: string | null;
   id?: string;
   onBack: () => void;
   /** Go to another preset's page, such as this one in the draft. */
-  onOpenPreset?: (packId: string, presetId: string) => void;
+  onOpenPreset?: (packId: string | null, presetId: string) => void;
   /** The pack has unsaved changes that previews don't show. */
   unsavedPack?: boolean;
 }) {
-  const { downloads, download } = usePackDownloads(packId);
+  const [previewWith, setPreviewWith] = useState<string | null>(own);
+  const [templates, setTemplates] = useState<Modpack[]>([]);
+  useEffect(() => {
+    if (own) return;
+    void api.listModpacks().then((r) => {
+      const usable = r.modpacks.filter((t) => t.published !== false);
+      setTemplates(usable);
+      setPreviewWith((p) => p ?? (usable.find((t) => t.name === 'Space Age Stable') ?? usable[0])?.id ?? null);
+    }, (err: Error) => toastError(err.message));
+  }, [own]);
+  const packId = previewWith ?? '';
+  const { downloads, download } = usePackDownloads(previewWith ?? undefined);
   const ready = downloads?.ready ?? false;
   const revision = downloads?.revision ?? '';
   const [changes, setChanges] = useState<string[]>([]);
@@ -60,7 +72,7 @@ export function TemplateDetail({ packId, id, onBack, onOpenPreset, unsavedPack =
     void (async () => {
       try {
         const [detail, initial] = await Promise.all([
-          api.getModpack(packId),
+          own ? api.getModpack(own) : Promise.resolve(null),
           id
             ? api.getMapGenTemplate(id)
             : api.mapGenDefaults().then(({ settings }) => ({ name: '', description: '', settings, mapSettings: null, seedLocked: false, seedChanges: [] })),
@@ -75,7 +87,7 @@ export function TemplateDetail({ packId, id, onBack, onOpenPreset, unsavedPack =
         };
         setChanges(initial.seedChanges ?? []);
         setBuiltin('builtin' in initial && initial.builtin === true);
-        setPack(detail.pack);
+        setPack(detail?.pack ?? null);
         setForm(loaded);
         setSaved(loaded);
       } catch (err) {
@@ -85,9 +97,11 @@ export function TemplateDetail({ packId, id, onBack, onOpenPreset, unsavedPack =
     return () => {
       cancelled = true;
     };
-  }, [packId, id]);
+  }, [own, id]);
 
   const loadWorld = useCallback(async () => {
+    if (!packId) return;
+    setPlanets(null);
     setWorldError(null);
     try {
       setPlanets(toPlanets(await api.packWorldGen(packId)));
@@ -103,6 +117,7 @@ export function TemplateDetail({ packId, id, onBack, onOpenPreset, unsavedPack =
 
   // Keeps the preview container waiting while this page is open.
   useEffect(() => {
+    if (!packId) return;
     const viewer = newViewer();
     void api.openPreviewSession(packId, viewer).catch(() => {});
     const close = () => api.closePreviewSession(packId, viewer);
@@ -113,7 +128,7 @@ export function TemplateDetail({ packId, id, onBack, onOpenPreset, unsavedPack =
     };
   }, [packId]);
 
-  if (!form || !saved || !pack) return <div className="muted">Loading…</div>;
+  if (!form || !saved || (own && !pack)) return <div className="muted">Loading…</div>;
 
   const set = (patch: Partial<Form>) => setForm((f) => f && { ...f, ...patch });
   const live = isLive(pack);
@@ -138,7 +153,7 @@ export function TemplateDetail({ packId, id, onBack, onOpenPreset, unsavedPack =
       const { seedLocked: lockSeed, ...rest } = form;
       const body = { ...rest, name: form.name.trim(), lockSeed };
       if (id) await api.updateMapGenTemplate(id, { ...body, acceptChanges });
-      else await api.createMapGenTemplate({ ...body, modpackId: packId });
+      else await api.createMapGenTemplate({ ...body, modpackId: own ?? undefined });
       toastSuccess('Preset saved');
       onBack();
     } catch (err) {
@@ -152,7 +167,7 @@ export function TemplateDetail({ packId, id, onBack, onOpenPreset, unsavedPack =
     <>
       <div className="save-bar">
         <button className="ghost" onClick={() => (dirty ? setLeaving(true) : onBack())}>
-          ← Back to {pack.name}
+          ← Back to {pack?.name ?? 'Presets'}
         </button>
         <TemplateState pack={pack} />
         <span className="grow" />
@@ -166,7 +181,7 @@ export function TemplateDetail({ packId, id, onBack, onOpenPreset, unsavedPack =
             Clone
           </button>
         )}
-        {builtin ? null : live ? (
+        {builtin ? null : live && pack ? (
           <button className="primary" onClick={() => void editInDraft()}>
             {pack.draftId ? 'Edit in the draft' : 'Edit in a draft'}
           </button>
@@ -182,6 +197,7 @@ export function TemplateDetail({ packId, id, onBack, onOpenPreset, unsavedPack =
           <h2 style={{ margin: 0 }}>{locked ? 'Preset' : id ? 'Edit preset' : 'New preset'}</h2>
         </div>
         {builtin && <div className="small muted info-note">Built-in preset. To change it, clone it and edit the copy.</div>}
+        {!own && !builtin && <div className="small muted info-note">A custom preset. Every Server Template can use it, and changes are saved straight away, with no draft.</div>}
         <fieldset className="plain template-fields" disabled={locked}>
           <div>
             <label htmlFor="template-name">Name *</label>
@@ -212,7 +228,17 @@ export function TemplateDetail({ packId, id, onBack, onOpenPreset, unsavedPack =
       <PreviewWarning unsaved={unsavedPack} downloads={downloads} onRetry={() => void download()} />
 
       <div className="panel">
-        <h2>World settings</h2>
+        <div className="spread">
+          <h2>World settings</h2>
+          {!own && (
+            <span className="row small" style={{ alignItems: 'center', gap: 8 }}>
+              <label htmlFor="preview-with" style={{ margin: 0 }}>Preview with</label>
+              <select id="preview-with" value={packId} onChange={(e) => setPreviewWith(e.target.value)} style={{ width: 'auto' }}>
+                {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+              </select>
+            </span>
+          )}
+        </div>
         {worldError ? (
           <>
             <div className="small" style={{ color: 'var(--red)', whiteSpace: 'pre-wrap', marginBottom: 10 }}>
@@ -222,7 +248,7 @@ export function TemplateDetail({ packId, id, onBack, onOpenPreset, unsavedPack =
           </>
         ) : !planets ? (
           <div className="muted">
-            {downloads && !ready ? 'Waiting for mods to download…' : `Loading planets and settings from ${pack.name}…`}
+            {downloads && !ready ? 'Waiting for mods to download…' : 'Loading planets and settings…'}
             {ready && <PreviewStarting />}
           </div>
         ) : (
@@ -259,7 +285,7 @@ export function TemplateDetail({ packId, id, onBack, onOpenPreset, unsavedPack =
         <ClonePresetDialog
           id={id}
           name={saved.name}
-          live={live}
+          from={own}
           onCancel={() => setCloning(false)}
           onCloned={(p, preset) => onOpenPreset?.(p, preset)}
         />

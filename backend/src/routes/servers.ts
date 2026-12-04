@@ -271,7 +271,6 @@ export function serversRouter(ctx: AppContext): Router {
       if (!serverFiles.saveExists(draft.id, draft.save_name)) throw new ValidationError('Upload a save first.');
       const { name } = parse(z.object({ name: z.string().min(1).max(100) }), req.body);
       const pack = ctx.modpacks.createFromSave(serverFiles.savePath(draft.id, draft.save_name), name);
-      ctx.mapGenTemplates.addGamePresets(pack.id);
       void ctx.packMods.sync(pack.id).catch(() => {});
       res.status(201).json({ id: pack.id });
     }),

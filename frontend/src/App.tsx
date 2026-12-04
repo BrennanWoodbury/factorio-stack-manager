@@ -26,6 +26,7 @@ import { Footer } from './components/Footer';
 import { Toaster } from './ui';
 import { ConfirmHost } from './components/ConfirmHost';
 import { RestartWatcher } from './useRestarts';
+import { PresetsView } from './components/PresetsView';
 
 export function App() {
   const [session, setSession] = useState<{ authenticated: boolean; version?: string } | null>(null);
@@ -95,6 +96,23 @@ function ModpacksRoute() {
   return <ModpacksView onOpen={(id) => navigate(`/modpacks/${id}`)} onNew={() => navigate('/modpacks/new')} />;
 }
 
+function PresetsRoute() {
+  const { presetId } = useParams();
+  const navigate = useNavigate();
+  const open = (pack: string | null, preset: string) => navigate(pack ? `/modpacks/${pack}/templates/${preset}` : `/presets/${preset}`);
+  if (presetId) {
+    return (
+      <TemplateDetail
+        key={presetId}
+        id={presetId === 'new' ? undefined : presetId}
+        onOpenPreset={open}
+        onBack={() => navigate('/presets')}
+      />
+    );
+  }
+  return <PresetsView onOpen={(id) => navigate(`/presets/${id}`)} onOpenPreset={open} />;
+}
+
 /** A pack stays loaded behind its open template, so unsaved pack changes survive. */
 function ModpackRoute() {
   const { id, templateId } = useParams();
@@ -114,7 +132,7 @@ function ModpackRoute() {
           onOpenTemplatePage={(next) => navigate(`/modpacks/${next}`)}
           onBack={() => navigate('/modpacks')}
           onCreated={(made) => navigate(`/modpacks/${made}`, { replace: true })}
-          onOpenPreset={(pack, preset) => navigate(`/modpacks/${pack}/templates/${preset}`)}
+          onOpenPreset={(pack, preset) => navigate(pack ? `/modpacks/${pack}/templates/${preset}` : `/presets/${preset}`)}
           onOpenTemplate={(next) => navigate(`/modpacks/${id}/templates/${next}`)}
         />
       </div>
@@ -124,7 +142,7 @@ function ModpackRoute() {
           packId={id}
           id={templateId === 'new' ? undefined : templateId}
           unsavedPack={dirty}
-          onOpenPreset={(pack, preset) => navigate(`/modpacks/${pack}/templates/${preset}`)}
+          onOpenPreset={(pack, preset) => navigate(pack ? `/modpacks/${pack}/templates/${preset}` : `/presets/${preset}`)}
           onBack={() => navigate(`/modpacks/${id}`)}
         />
       )}
@@ -135,6 +153,7 @@ function ModpackRoute() {
 const TABS = [
   { path: '/servers', label: 'Servers' },
   { path: '/modpacks', label: 'Server Templates' },
+  { path: '/presets', label: 'Presets' },
   { path: '/settings', label: 'Settings' },
 ];
 
@@ -173,7 +192,7 @@ function Shell({ version, onLoggedOut }: { version?: string; onLoggedOut: () => 
             </button>
           </div>
         </header>
-        <div className={location.pathname.startsWith('/modpacks') || location.pathname === '/servers/new' ? 'container wide' : 'container'}>
+        <div className={location.pathname.startsWith('/modpacks') || location.pathname.startsWith('/presets') || location.pathname === '/servers/new' ? 'container wide' : 'container'}>
           <Routes>
             <Route path="/" element={<Navigate to="/servers" replace />} />
             <Route path="/servers" element={<Dashboard onOpen={(id) => navigate(`/servers/${id}`)} />} />
@@ -184,6 +203,8 @@ function Shell({ version, onLoggedOut }: { version?: string; onLoggedOut: () => 
               <Route path="templates/:templateId" />
             </Route>
             <Route path="/templates" element={<Navigate to="/modpacks" replace />} />
+            <Route path="/presets" element={<PresetsRoute />} />
+            <Route path="/presets/:presetId" element={<PresetsRoute />} />
             <Route path="/settings" element={<SettingsView />} />
             <Route path="*" element={<Navigate to="/servers" replace />} />
           </Routes>

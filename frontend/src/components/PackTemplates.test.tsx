@@ -1,31 +1,40 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { PackTemplates } from './PackTemplates';
+import { PresetOptions } from './PresetOptions';
 
 vi.mock('../api', () => ({ api: { exportMapGenTemplateUrl: () => '#' } }));
 afterEach(cleanup);
 
-const preset = (id: string, builtin: boolean) =>
-  ({ id, name: id, description: '', settings: {}, modpackId: 'p', createdAt: '', updatedAt: '', builtin });
-const open = (templates: ReturnType<typeof preset>[]) =>
-  render(<PackTemplates packId="p" templates={templates} onOpen={() => {}} onOpenPreset={() => {}} onChanged={() => {}} />);
+const preset = (id: string, modpackId: string | null, builtin = false) =>
+  ({ id, name: id, description: '', settings: {}, modpackId, modpackName: modpackId && `T ${modpackId}`, createdAt: '', updatedAt: '', builtin });
 
-test('built-in and custom presets have their own tabs', () => {
-  open([preset('Default', true), preset('Mine', false)]);
-  expect(screen.getByRole('button', { name: 'Custom (1)' }).getAttribute('aria-current')).toBe('page');
+test("a template's tab lists only its own presets, without sub-tabs", () => {
+  render(<PackTemplates packId="p" templates={[preset('Mine', 'p'), preset('Other', 'q')]} onOpen={() => {}} onOpenPreset={() => {}} onChanged={() => {}} />);
   expect(screen.getByText('Mine')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Delete' })).toBeTruthy();
-  expect(screen.queryByText('Default')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Built-in (1)' }));
-  expect(screen.getByText('Default')).toBeTruthy();
-  expect(screen.queryByText('Mine')).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
-  expect(screen.getByRole('button', { name: 'Clone' })).toBeTruthy();
+  expect(screen.queryByText('Other')).toBeNull();
+  expect(screen.queryByRole('navigation', { name: 'Preset sections' })).toBeNull();
+  expect(screen.getByText(/Built-in and custom presets are on the Presets page/)).toBeTruthy();
 });
 
-test('opens on built-in when there are no custom ones', () => {
-  open([preset('Default', true)]);
+test('the Presets page has Built-in and Custom tabs, and only custom ones can be deleted', () => {
+  render(<PackTemplates packId={null} templates={[preset('Default', null, true), preset('Mine', null)]} onOpen={() => {}} onOpenPreset={() => {}} onChanged={() => {}} />);
   expect(screen.getByText('Default')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Custom (0)' }));
-  expect(screen.getByText(/No custom presets yet/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Custom (1)' }));
+  expect(screen.getByText('Mine')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Delete' })).toBeTruthy();
+});
+
+test('presets are offered as Built-in, Custom, then the template\'s own under its name', () => {
+  const all = [preset('Default', null, true), preset('Mine', null), preset('Own', 'p'), preset('Theirs', 'q')];
+  const groups = (templateId?: string) => {
+    const { container } = render(<select><PresetOptions presets={all} templateId={templateId} /></select>);
+    const out = [...container.querySelectorAll('optgroup')].map((g) => [g.label, [...g.children].map((o) => o.textContent)]);
+    cleanup();
+    return out;
+  };
+  expect(groups('p')).toEqual([['Built-in', ['Default']], ['Custom', ['Mine']], ['T p', ['Own']]]);
+  expect(groups('z')).toEqual([['Built-in', ['Default']], ['Custom', ['Mine']]]);
+  expect(groups()).toEqual([['Built-in', ['Default']], ['Custom', ['Mine']], ['T p', ['Own']], ['T q', ['Theirs']]]);
 });

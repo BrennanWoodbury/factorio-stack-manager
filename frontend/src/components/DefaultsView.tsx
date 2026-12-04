@@ -158,8 +158,11 @@ export function DefaultsView() {
             // Keep the preset's name, in the new template.
             const modpackId = e.target.value || null;
             const name = templates.find((t) => t.id === d.mapTemplateId)?.name;
+            const was = templates.find((t) => t.id === d.mapTemplateId);
             const same = templates.find((t) => t.modpackId === modpackId && t.name === name);
-            setD({ ...d, modpackId, mapTemplateId: modpackId ? (same?.id ?? null) : d.mapTemplateId });
+            // A global preset works with every template.
+            const keep = !was || was.modpackId === null;
+            setD({ ...d, modpackId, mapTemplateId: keep ? d.mapTemplateId : (same?.id ?? null) });
           }}
           style={{ maxWidth: 320 }}
         >
@@ -178,7 +181,7 @@ export function DefaultsView() {
           style={{ maxWidth: 320 }}
         >
           <option value="">None (game defaults)</option>
-          <PresetOptions presets={d.modpackId ? templates.filter((t) => t.modpackId === d.modpackId || t.id === d.mapTemplateId) : templates} />
+          <PresetOptions presets={templates} templateId={d.modpackId} />
         </select>
       </div>
     </>

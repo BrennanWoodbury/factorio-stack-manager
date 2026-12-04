@@ -243,6 +243,23 @@ test('a live template is view-only and opens its draft', async () => {
   await waitFor(() => expect(go).toHaveBeenCalledWith('d'));
 });
 
+test('a live template hides World Gen Presets until it has its own, but a draft always shows it', async () => {
+  const own = { id: 'm', name: 'Mine', modpackId: 'p', builtin: false };
+  const global = { ...own, id: 'g', modpackId: null };
+  api.packDownloads.mockResolvedValue(ready);
+  const show = async (draftOf: string | null, templates: unknown[]) => {
+    api.getModpack.mockResolvedValue({ pack: { ...pack, published: true, draftOf }, mods: [], usedBy: [], templates });
+    render(<ModpackDetail id="p" startOnTemplates onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
+    await screen.findByText(draftOf ? 'Draft: editing' : 'Live: view only');
+    const shown = !!screen.queryByRole('button', { name: 'World Gen Presets' });
+    cleanup();
+    return shown;
+  };
+  expect(await show(null, [global])).toBe(false);
+  expect(await show(null, [global, own])).toBe(true);
+  expect(await show('live', [])).toBe(true);
+});
+
 const passed = { test: { state: 'passed', step: '', startedAt: '', finishedAt: '', factorioVersion: '2.1.25', log: '', current: true, problems: [] } };
 
 test('publish shows its servers, and waits for mods, a passed test and a note', async () => {

@@ -145,7 +145,6 @@ export function modpacksRouter(ctx: AppContext): Router {
         req.body,
       );
       const pack = modpacks.create(body, false, false);
-      ctx.mapGenTemplates.addGamePresets(pack.id);
       if (body.mods) modpacks.setMods(pack.id, body.mods.map((m) => ({ ...m, version: m.version ?? null })));
       download(pack.id);
       res.status(201).json(modpacks.get(pack.id));
@@ -160,7 +159,6 @@ export function modpacksRouter(ctx: AppContext): Router {
         req.body,
       );
       const pack = modpacks.createFromServer(body.serverId, body.name);
-      ctx.mapGenTemplates.addGamePresets(pack.id);
       download(pack.id);
       res.status(201).json(modpacks.get(pack.id));
     }),
@@ -186,8 +184,8 @@ export function modpacksRouter(ctx: AppContext): Router {
         body.manifest,
       );
       const dto = modpacks.importManifest(body.manifest as never);
-      if (!templates) ctx.mapGenTemplates.addGamePresets(dto.id);
-      for (const t of templates ?? []) ctx.mapGenTemplates.importManifest(t, dto.id);
+      // Older files carry the factory presets, which are global now.
+      for (const t of templates ?? []) if (!ctx.mapGenTemplates.isPremade(t)) ctx.mapGenTemplates.importManifest(t, dto.id);
       download(dto.id);
       res.status(201).json(modpacks.get(dto.id));
     }),

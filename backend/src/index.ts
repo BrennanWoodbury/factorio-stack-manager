@@ -120,16 +120,6 @@ async function main() {
     kvSet(ctx.db, 'factorio_account_migrated', '1');
   }
 
-  // Seed the built-in map-generation templates once (same delete-safe kv guard).
-  if (kvGet(ctx.db, 'default_map_templates_seeded') !== '1') {
-    try {
-      ctx.mapGenTemplates.seedDefaults();
-    } catch (err) {
-      startupLog.warn('map template seed skipped', { error: err });
-    }
-    kvSet(ctx.db, 'default_map_templates_seeded', '1');
-  }
-
   // Templates belong to a modpack; give the ones from before that a home.
   try {
     if (kvGet(ctx.db, 'vanilla_modpack_seeded') !== '1') {
@@ -138,18 +128,12 @@ async function main() {
     }
     ctx.mapGenTemplates.adoptOrphans();
     ensureBuiltins(ctx.modpacksRepo, ctx.mapGenTemplates, ctx.drafts);
-    if (kvGet(ctx.db, 'game_presets_added') !== '1') {
-      ctx.db.transaction(() => {
-        ctx.mapGenTemplates.addGamePresetsEverywhere();
-        kvSet(ctx.db, 'game_presets_added', '1');
-      })();
-    }
-    if (kvGet(ctx.db, 'premade_presets_locked') !== '1') {
-      ctx.db.transaction(() => {
-        ctx.mapGenTemplates.lockPremade();
-        kvSet(ctx.db, 'premade_presets_locked', '1');
-      })();
-    }
+    // The factory presets live in one global list now; point the default at it.
+    ctx.db.transaction(() => {
+      ctx.mapGenTemplates.ensureGlobals((from, to) => {
+        if (kvGet(ctx.db, 'default_map_template_id') === from) kvSet(ctx.db, 'default_map_template_id', to);
+      });
+    })();
   } catch (err) {
     startupLog.warn('map template adoption skipped', { error: err });
   }

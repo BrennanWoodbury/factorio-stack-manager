@@ -12,7 +12,7 @@ export const BUILTINS = [
 ] as const;
 
 /** Make sure the four built-in templates exist. The old plain packs become the Stable ones. */
-export function ensureBuiltins(packs: ModpacksRepo, presets: MapGenTemplateService, drafts: TemplateDraftService): void {
+export function ensureBuiltins(packs: ModpacksRepo, _presets: MapGenTemplateService, drafts: TemplateDraftService): void {
   for (const b of BUILTINS) {
     if (packs.getBuiltin(b.key)) continue;
     const free = (name: string) => {
@@ -44,6 +44,5 @@ export function ensureBuiltins(packs: ModpacksRepo, presets: MapGenTemplateServi
       packs.update(id, { builtin: b.key });
       row = packs.getById(id)!;
     }
-    presets.seedDefaults(row.id);
   }
 }
