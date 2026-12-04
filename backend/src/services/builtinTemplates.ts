@@ -5,23 +5,30 @@ import type { MapGenTemplateService } from './mapGenTemplateService.js';
 import type { TemplateDraftService } from './templateDrafts.js';
 
 export const BUILTINS = [
-  { key: 'base-stable', name: 'Base Game Stable', base: 'vanilla', tag: 'stable', was: 'Vanilla' },
-  { key: 'base-experimental', name: 'Base Game Experimental', base: 'vanilla', tag: 'latest', was: null },
-  { key: 'space-age-stable', name: 'Space Age Stable', base: 'space_age', tag: 'stable', was: 'Space Age' },
-  { key: 'space-age-experimental', name: 'Space Age Experimental', base: 'space_age', tag: 'latest', was: null },
+  { key: 'base-stable', name: 'Base Game (Stable)', base: 'vanilla', tag: 'stable', was: 'Vanilla' },
+  { key: 'base-experimental', name: 'Base Game (Experimental)', base: 'vanilla', tag: 'latest', was: null },
+  { key: 'space-age-stable', name: 'Space Age (Stable)', base: 'space_age', tag: 'stable', was: 'Space Age' },
+  { key: 'space-age-experimental', name: 'Space Age (Experimental)', base: 'space_age', tag: 'latest', was: null },
 ] as const;
 
 /** Make sure the four built-in templates exist. The old plain packs become the Stable ones. */
 export function ensureBuiltins(packs: ModpacksRepo, _presets: MapGenTemplateService, drafts: TemplateDraftService): void {
   for (const b of BUILTINS) {
-    if (packs.getBuiltin(b.key)) continue;
     const free = (name: string) => {
       let wanted = name;
       for (let n = 2; packs.getByName(wanted); n++) wanted = `${name} (${n})`;
       return wanted;
     };
     const taken = packs.getByName(b.name);
-    if (taken) packs.update(taken.id, { name: free(`${b.name} (yours)`) });
+    const existing = packs.getBuiltin(b.key);
+    if (taken && taken.id !== existing?.id) packs.update(taken.id, { name: free(`${b.name} (yours)`) });
+    if (existing) {
+      // Built-in names can change between releases. A draft keeps the name too, or publishing it would undo this.
+      if (existing.name !== b.name) packs.update(existing.id, { name: b.name });
+      const draft = packs.draftOf(existing.id);
+      if (draft && draft.name !== b.name) packs.update(draft.id, { name: b.name });
+      continue;
+    }
     let row: ModpackRow | undefined = b.was ? packs.getByName(b.was) : undefined;
     if (row) {
       const extra = packs.listMods(row.id).filter((m) => !KNOWN_BUNDLED_MODS.has(m.name));

@@ -6,6 +6,7 @@ import { ModpackDetail } from './ModpackDetail';
 const api = vi.hoisted(() => ({
   getModpack: vi.fn(),
   discardTemplateDraft: vi.fn(),
+  resetTemplate: vi.fn(),
   updateModpack: vi.fn(),
   setModpackMods: vi.fn(),
   searchModsFor: vi.fn(),
@@ -359,6 +360,43 @@ test('a draft is discarded from the top bar, next to Update draft', async () => 
   fireEvent.click(screen.getAllByRole('button', { name: 'Discard draft' }).pop()!);
   await waitFor(() => expect(api.discardTemplateDraft).toHaveBeenCalledWith('live'));
   expect(go).toHaveBeenCalledWith('live');
+});
+
+test('a built-in template has Reset instead of Delete, only once it has changes', async () => {
+  const builtinPack = { ...pack, published: true, builtin: true, templateCount: 0, draftId: null };
+  api.getModpack.mockResolvedValue({ pack: builtinPack, mods: [], usedBy: [{ id: 's', name: 'Srv', mounted: true }], templates: [] });
+  api.packDownloads.mockResolvedValue(ready);
+  const page = () => render(<ModpackDetail id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
+  page();
+  await screen.findByText('Built-in template');
+  expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Mods' })).toBeTruthy();
+  expect(screen.queryByRole('navigation', { name: 'Mod sections' })).toBeNull();
+  expect(screen.getByText(/The official mods this built-in template uses/)).toBeTruthy();
+  await waitFor(() => expect((screen.getByRole('button', { name: 'Reset' }) as HTMLButtonElement).disabled).toBe(true));
+  cleanup();
+  api.getModpack.mockResolvedValue({ pack: { ...builtinPack, templateCount: 2, hasConfig: true }, mods: [], usedBy: [{ id: 's', name: 'Srv', mounted: true }], templates: [] });
+  api.resetTemplate.mockResolvedValue({});
+  page();
+  const reset = await screen.findByRole('button', { name: 'Reset' }) as HTMLButtonElement;
+  await waitFor(() => expect(reset.disabled).toBe(false));
+  fireEvent.click(reset);
+  expect(await screen.findByText('Its 2 presets are deleted. Its config goes back to the global defaults. Srv gets the change at the next start.')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Reset template' }));
+  await waitFor(() => expect(api.resetTemplate).toHaveBeenCalledWith('p'));
+});
+
+test('a live template says how to change its config', async () => {
+  api.getModpack.mockResolvedValue({ pack: { ...pack, published: true }, mods: [], usedBy: [], templates: [] });
+  api.packDownloads.mockResolvedValue(ready);
+  api.openDraft.mockResolvedValue({ pack: { id: 'd' } });
+  const go = vi.fn();
+  render(<ModpackDetail id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} onOpenTemplatePage={go} />);
+  await screen.findByText('Live version');
+  fireEvent.click(screen.getByRole('button', { name: 'Config' }));
+  expect(await screen.findByText(/To change these, edit the template in a draft/)).toBeTruthy();
+  fireEvent.click(screen.getAllByRole('button', { name: 'Edit in a draft' }).pop()!);
+  await waitFor(() => expect(go).toHaveBeenCalledWith('d'));
 });
 
 test('the mod test stands out until it passes, then offers to test again', async () => {

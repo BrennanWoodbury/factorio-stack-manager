@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ModpacksView } from './ModpacksView';
 
-const api = vi.hoisted(() => ({ listModpacks: vi.fn(), exportModpackUrl: () => '/export' }));
+const api = vi.hoisted(() => ({ listModpacks: vi.fn(), getModpack: vi.fn(), resetTemplate: vi.fn(), exportModpackUrl: () => '/export' }));
 vi.mock('../api', () => ({ api }));
 
 const pack = (id: string, name: string, more = {}) =>
@@ -34,4 +34,25 @@ test('with no custom templates the built-in ones show first', async () => {
   expect(await screen.findByText('Base')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Custom (0)' }));
   expect(screen.getByText(/No custom templates yet/)).toBeTruthy();
+});
+
+test('a built-in template has Reset instead of Delete, greyed out until it has changes', async () => {
+  api.listModpacks.mockResolvedValue({ modpacks: [
+    pack('b', 'Base', { builtin: true }),
+    pack('s', 'Space', { builtin: true, hasConfig: true }),
+  ] });
+  api.getModpack.mockResolvedValue({ usedBy: [] });
+  api.resetTemplate.mockResolvedValue({});
+  render(<ModpacksView onOpen={() => {}} onNew={() => {}} />);
+  await screen.findByText('Base');
+  expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+  const [unchanged, changed] = screen.getAllByRole('button', { name: 'Reset' }) as HTMLButtonElement[];
+  expect(unchanged.disabled).toBe(true);
+  expect(changed.disabled).toBe(false);
+  fireEvent.click(changed);
+  expect(await screen.findByText('Its config goes back to the global defaults.')).toBeTruthy();
+  const confirm = screen.getByRole('button', { name: 'Reset template' }) as HTMLButtonElement;
+  await waitFor(() => expect(confirm.disabled).toBe(false));
+  fireEvent.click(confirm);
+  await waitFor(() => expect(api.resetTemplate).toHaveBeenCalledWith('s'));
 });

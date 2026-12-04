@@ -49,6 +49,8 @@ export interface ModpackDto {
   baseGame: BaseGame;
   factorioTag: string;
   templateCount: number;
+  /** It sets some config of its own. */
+  hasConfig: boolean;
   modCount: number;
   createdAt: string;
   updatedAt: string;
@@ -110,6 +112,7 @@ export class ModpackService {
       baseGame: row.base_game,
       factorioTag: row.factorio_tag,
       templateCount: this.templates?.listByModpack(row.id).length ?? 0,
+      hasConfig: Object.keys(parseConfig(row.config_json)).length > 0,
       modCount: this.repo.listMods(row.id).filter((m) => !KNOWN_BUNDLED_MODS.has(m.name)).length,
       createdAt: row.created_at,
       updatedAt: row.updated_at,

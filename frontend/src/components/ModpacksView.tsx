@@ -6,6 +6,7 @@ import { run, toastError, toastSuccess } from '../ui';
 import { CloneDialog } from './CloneDialog';
 import { ConfirmDialog } from './ConfirmDialog';
 import { DeleteTemplateDialog } from './DeleteTemplateDialog';
+import { isCustomized, ResetTemplateDialog } from './ResetTemplateDialog';
 
 /** The shared modpack registry: list, create, import. */
 export function ModpacksView({
@@ -19,6 +20,7 @@ export function ModpacksView({
   const [cloning, setCloning] = useState<Modpack | null>(null);
   const [discarding, setDiscarding] = useState<Modpack | null>(null);
   const [removing, setRemoving] = useState<Modpack | null>(null);
+  const [resetting, setResetting] = useState<Modpack | null>(null);
   const [tab, setTab] = useState<'builtin' | 'custom' | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -124,16 +126,29 @@ export function ModpacksView({
             <a href={api.exportModpackUrl(p.id)} onClick={(e) => e.stopPropagation()}>
               <button className="ghost small">Export</button>
             </a>
-            <button
-              hidden={p.builtin}
-              className="danger ghost small"
-              onClick={(e) => {
-                e.stopPropagation();
-                setRemoving(p);
-              }}
-            >
-              Delete
-            </button>
+            {p.builtin ? (
+              <button
+                className="danger ghost small"
+                disabled={!isCustomized(p)}
+                title={isCustomized(p) ? undefined : 'It is already as it came'}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setResetting(p);
+                }}
+              >
+                Reset
+              </button>
+            ) : (
+              <button
+                className="danger ghost small"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setRemoving(p);
+                }}
+              >
+                Delete
+              </button>
+            )}
           </div>
         </div>
         {p.draftId && (
@@ -166,6 +181,16 @@ export function ModpacksView({
             const { id } = discarding;
             setDiscarding(null);
             void run(() => api.discardTemplateDraft(id), 'Draft discarded').then(load);
+          }}
+        />
+      )}
+      {resetting && (
+        <ResetTemplateDialog
+          template={resetting}
+          onCancel={() => setResetting(null)}
+          onReset={() => {
+            setResetting(null);
+            void load();
           }}
         />
       )}

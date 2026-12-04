@@ -345,6 +345,8 @@ export const api = {
   openDraft: (id: string) => req<ModpackDetail>('POST', `/modpacks/${id}/draft`),
   draftChanges: (id: string) => req<DraftSummary>('GET', `/modpacks/${id}/draft/changes`),
   discardTemplateDraft: (id: string) => req<void>('DELETE', `/modpacks/${id}/draft`),
+  /** Put a built-in template back as it came. */
+  resetTemplate: (id: string) => req<ModpackDetail>('POST', `/modpacks/${id}/reset`),
   publishTemplate: (id: string, note: string) =>
     req<{ id: string; servers: string[] }>('POST', `/modpacks/${id}/publish`, { note }),
   cloneTemplate: (id: string, name: string) => req<ModpackDetail>('POST', `/modpacks/${id}/clone`, { name }),

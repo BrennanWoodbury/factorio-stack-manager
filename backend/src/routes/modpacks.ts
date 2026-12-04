@@ -122,6 +122,11 @@ export function modpacksRouter(ctx: AppContext): Router {
     }),
   );
 
+  r.post('/:id/reset', (req, res) => {
+    ctx.drafts.reset(req.params.id);
+    res.json(modpacks.get(req.params.id));
+  });
+
   r.post('/:id/clone', (req, res) => {
     const { name } = parse(z.object({ name: z.string().trim().min(1).max(100) }), req.body);
     res.status(201).json(modpacks.get(ctx.drafts.clone(req.params.id, name).id));

@@ -343,6 +343,8 @@ export interface Modpack {
   draftOf?: string | null;
   draftId?: string | null;
   templateCount: number;
+  /** It sets some config of its own. */
+  hasConfig?: boolean;
   modCount: number;
   createdAt: string;
   updatedAt: string;

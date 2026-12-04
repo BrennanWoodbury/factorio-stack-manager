@@ -299,6 +299,44 @@ test('the four built-in templates take over the plain packs and leave changed on
   h.drafts.requireUnlocked(h.drafts.clone('bbbbbbbb', 'Mine').id);
 });
 
+test('built-in templates take their current names, with their drafts, and a template of yours with that name moves aside', async () => {
+  const h = harness();
+  const svc = new MapGenTemplateService(h.presets, h.servers, h.packs);
+  ensureBuiltins(h.packs, svc, h.drafts);
+  const id = h.packs.getBuiltin('space-age-stable')!.id;
+  h.packs.update(id, { name: 'Space Age Stable' });
+  const draft = h.drafts.open(id);
+  h.packs.update(draft.id, { name: 'Space Age Stable' });
+  const base = h.packs.getBuiltin('base-stable')!.id;
+  h.packs.update(base, { name: 'Base Game Stable' });
+  h.packs.insert({ id: 'mine0001', name: 'Base Game (Stable)', description: '', factorio_version: '', base_game: 'vanilla', factorio_tag: 'stable' });
+  ensureBuiltins(h.packs, svc, h.drafts);
+  assert.equal(h.packs.getById(id)!.name, 'Space Age (Stable)');
+  assert.equal(h.packs.getById(draft.id)!.name, 'Space Age (Stable)');
+  assert.equal(h.packs.getById('mine0001')!.name, 'Base Game (Stable) (yours)');
+  assert.equal(h.packs.getById(base)!.name, 'Base Game (Stable)');
+});
+
+test('a built-in template can be reset: its draft, presets and config go, and servers hear of it', async () => {
+  const h = harness();
+  ensureBuiltins(h.packs, new MapGenTemplateService(h.presets, h.servers, h.packs), h.drafts);
+  const id = h.packs.getBuiltin('base-stable')!.id;
+  h.packs.update(id, { config_json: JSON.stringify({ maxPlayers: 8 }) });
+  h.presets.insert({ id: 'own1', name: 'Mine', description: '', settings_json: '{}', modpack_id: id });
+  const draft = h.drafts.open(id);
+  assert.equal(h.modpacks.get(id).pack.hasConfig, true);
+  let told = '';
+  h.drafts.onPublished = (x) => { told = x; };
+  h.drafts.reset(id);
+  assert.equal(h.modpacks.get(id).pack.hasConfig, false);
+  assert.equal(h.packs.getById(draft.id), undefined, 'the draft is gone');
+  assert.equal(h.presets.listByModpack(id).length, 0);
+  assert.equal(h.packs.getById(id)!.config_json ?? null, null);
+  assert.equal(told, id);
+  assert.match(h.drafts.events.list(id)[0].note, /Reset/);
+  assert.throws(() => h.drafts.reset(PACK), /Only a built-in/);
+});
+
 test('a new Factorio release is used only once the mods pass, and held updates say why once', async () => {
   const h = harness();
   await h.packMods.sync(PACK);

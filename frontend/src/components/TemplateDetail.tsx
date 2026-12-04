@@ -49,7 +49,7 @@ export function TemplateDetail({ packId: own = null, id, onBack, onOpenPreset, u
     void api.listModpacks().then((r) => {
       const usable = r.modpacks.filter((t) => t.published !== false);
       setTemplates(usable);
-      setPreviewWith((p) => p ?? (usable.find((t) => t.name === 'Space Age Stable') ?? usable[0])?.id ?? null);
+      setPreviewWith((p) => p ?? (usable.find((t) => t.name === 'Space Age (Stable)') ?? usable[0])?.id ?? null);
     }, (err: Error) => toastError(err.message));
   }, [own]);
   const packId = previewWith ?? '';

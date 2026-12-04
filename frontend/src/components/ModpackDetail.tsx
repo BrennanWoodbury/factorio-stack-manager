@@ -14,6 +14,7 @@ import { ModUpdates } from './ModUpdates';
 import { isLive, TemplateState } from './TemplateState';
 import { TemplateVersion } from './TemplateVersion';
 import { DeleteTemplateDialog } from './DeleteTemplateDialog';
+import { isCustomized, ResetTemplateDialog } from './ResetTemplateDialog';
 import { configProblem, TemplateConfigTab, tidyConfig } from './TemplateConfigTab';
 import { CloneDialog } from './CloneDialog';
 import { DraftBar, TemplateHistory } from './DraftBar';
@@ -77,6 +78,7 @@ export function ModpackDetail({
   const [leaving, setLeaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [discarding, setDiscarding] = useState(false);
+  const [resetting, setResetting] = useState(false);
 
   const show = useCallback((d: Detail | null) => {
     setName(d?.pack.name ?? '');
@@ -159,9 +161,9 @@ export function ModpackDetail({
   const live = isLive(detail?.pack);
   // You add presets in a draft, so a published template with none of its own hides the tab.
   const presetsHidden = live && !!detail && !detail.templates.some((t) => t.modpackId === id);
-  const shownTab = presetsHidden && tab === 'templates' ? 'mods' : tab;
   // Built-in templates keep their name, mods and version.
   const builtin = !!detail?.pack.builtin;
+  const shownTab = presetsHidden && tab === 'templates' ? 'mods' : tab;
   const openDraft = async () => {
     if (!id) return;
     try {
@@ -222,6 +224,7 @@ export function ModpackDetail({
   const saveText =
     (id ? 'Update draft' : 'Create draft') + (modChanges > 0 ? ` (${modChanges} mod change${modChanges === 1 ? '' : 's'})` : '');
   const sharing = (detail?.usedBy ?? []).filter((s) => s.mounted);
+  const customized = !!detail && isCustomized(detail.pack);
   const copies = (detail?.usedBy ?? []).filter((s) => !s.mounted);
 
   // Ask before saving a pack whose remaining mods need something being removed.
@@ -339,6 +342,16 @@ export function ModpackDetail({
             Delete
           </button>
         )}
+        {id && detail && builtin && live && (
+          <button
+            className="danger ghost"
+            disabled={!customized}
+            title={customized ? undefined : 'It is already as it came'}
+            onClick={() => setResetting(true)}
+          >
+            Reset
+          </button>
+        )}
         {id && (
           <a href={api.exportModpackUrl(id)}>
             <button className="ghost">Export</button>
@@ -401,7 +414,7 @@ export function ModpackDetail({
       {builtin && (
         <div className="panel">
           <strong>Built-in template</strong>
-          <div className="small muted info-note">You can change its presets{live ? ' in a draft' : ''}. To change its name, mods or version, clone it.</div>
+          <div className="small muted info-note">You can change its presets and config{live ? ' in a draft' : ''}. To change its name, mods or version, clone it. Reset puts it back as it came.</div>
         </div>
       )}
       {detail?.pack.held && (
@@ -471,8 +484,8 @@ export function ModpackDetail({
         </button>
         {!presetsHidden && <button
           type="button"
-          className={`tab ${tab === 'templates' ? 'active' : ''}`}
-          aria-current={tab === 'templates' ? 'page' : undefined}
+          className={`tab ${shownTab === 'templates' ? 'active' : ''}`}
+          aria-current={shownTab === 'templates' ? 'page' : undefined}
           disabled={!id}
           title={id ? undefined : 'Create the draft first'}
           onClick={() => (tab === 'mods' && worldDirty ? setAskTemplates(true) : setTab('templates'))}
@@ -481,8 +494,8 @@ export function ModpackDetail({
         </button>}
         <button
           type="button"
-          className={`tab ${tab === 'config' ? 'active' : ''}`}
-          aria-current={tab === 'config' ? 'page' : undefined}
+          className={`tab ${shownTab === 'config' ? 'active' : ''}`}
+          aria-current={shownTab === 'config' ? 'page' : undefined}
           disabled={!id}
           title={id ? undefined : 'Create the draft first'}
           onClick={() => setTab('config')}
@@ -492,8 +505,8 @@ export function ModpackDetail({
         {id && !detail?.pack.draftOf && (
           <button
             type="button"
-            className={`tab ${tab === 'history' ? 'active' : ''}`}
-            aria-current={tab === 'history' ? 'page' : undefined}
+            className={`tab ${shownTab === 'history' ? 'active' : ''}`}
+            aria-current={shownTab === 'history' ? 'page' : undefined}
             onClick={() => setTab('history')}
           >
             History
@@ -510,11 +523,12 @@ export function ModpackDetail({
           onCancel={(mod) => void cancel(mod)}
         />
       )}
-      <div hidden={tab !== 'mods'}>
+      <div hidden={shownTab !== 'mods'}>
         <ModListBuilder
           actions={modActions}
           isNew={!id}
           readOnly={live || builtin}
+          onlyBuiltin={builtin}
           tab={modTab}
           changed={changedMods}
           builtinChanged={builtinChanged}
@@ -562,10 +576,18 @@ export function ModpackDetail({
         />
       </div>
 
-      {tab === 'config' && id && (
+      {live && (shownTab === 'config' || shownTab === 'templates') && id && (
+        <div className="panel spread" style={{ alignItems: 'center' }}>
+          <div className="small muted">This is the live version. To change these, edit the template in a draft.</div>
+          <button className="primary" onClick={() => void openDraft()}>
+            {detail?.pack.draftId ? 'Resume draft' : 'Edit in a draft'}
+          </button>
+        </div>
+      )}
+      {shownTab === 'config' && id && (
         <TemplateConfigTab config={config} globals={savedConfig?.globals ?? null} readOnly={live} onChange={setConfig} />
       )}
-      {tab === 'history' && id && <TemplateHistory key={detail?.pack.updatedAt} id={id} />}
+      {shownTab === 'history' && id && <TemplateHistory key={detail?.pack.updatedAt} id={id} />}
       {turnOff && (
         <ConfirmDialog
           title={`Turn off ${builtinTitle(turnOff.name)}?`}
@@ -643,6 +665,16 @@ export function ModpackDetail({
         />
       )}
 
+      {resetting && detail && (
+        <ResetTemplateDialog
+          template={detail.pack}
+          onCancel={() => setResetting(false)}
+          onReset={() => {
+            setResetting(false);
+            void load();
+          }}
+        />
+      )}
       {discarding && detail?.pack.draftOf && (
         <ConfirmDialog
           title="Discard this draft?"

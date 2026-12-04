@@ -241,6 +241,22 @@ export class TemplateDraftService {
     return { id: liveId, servers: this.servers.listByModpack(liveId).filter((s) => s.modpack_mounted === 1).map((s) => s.id) };
   }
 
+  /**
+   * Put a built-in template back as it came: its draft, its own presets and its config go.
+   * Servers using it get the change like a publish.
+   */
+  reset(id: string): void {
+    const live = this.row(id);
+    if (!live.builtin || live.draft_of) throw new ConflictError('Only a built-in template can be reset.');
+    if (this.packs.draftOf(id)) this.discard(id);
+    this.db.transaction(() => {
+      this.presets.deleteByModpack(id);
+      this.packs.update(id, { config_json: null });
+      this.events.add(id, 'Reset to the built-in version: its presets and config were removed.');
+    })();
+    this.onPublished(id);
+  }
+
   /** Throw a draft away: its downloads stop and the live version is as it was. */
   discard(id: string): void {
     const draft = this.packs.draftOf(id) ?? this.row(id);
