@@ -1,9 +1,10 @@
 import InfoOutlined from '@mui/icons-material/InfoOutlined';
+import { minutes, useAdvanced } from '../useAdvanced';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import type { DraftDto, Modpack, PortCapacity, Server, ServerStatus, SystemStatus } from '../types';
-import { run, toastError } from '../ui';
+import { run, toastError, toastSuccess } from '../ui';
 import { StatusBadge } from './StatusBadge';
 import { LifecycleControls } from './LifecycleControls';
 import { WorldWarning } from './WorldWarning';
@@ -12,7 +13,8 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { refreshRestarts } from '../useRestarts';
 import { ServerFolder } from './ServerFolder';
 import { CopyValue } from './CopyValue';
-import { uptime } from '../uptime';
+import { playTime, uptime } from '../uptime';
+import { startNewServer } from './NewServerStart';
 
 const SOURCE_LABEL: Record<string, string> = {
   generate: 'New world',
@@ -97,6 +99,7 @@ export function Dashboard({ onOpen }: { onOpen: (id: string) => void }) {
         <h2 style={{ margin: 0 }}>Servers ({servers.length})</h2>
         <div className="row">
           <RestartAllButton />
+          <StopAllButton servers={servers} statuses={statuses} onDone={() => void refresh()} />
           <button className="primary" onClick={() => navigate('/servers/new')}>
             + New server
           </button>
@@ -107,27 +110,78 @@ export function Dashboard({ onOpen }: { onOpen: (id: string) => void }) {
         <div className="panel muted">No servers yet. Create one to get started.</div>
       )}
 
+      {/* Two columns that stack on their own, so a long group doesn't push the next row down.
+          Groups alternate left and right; on a narrow screen `order` keeps them in sequence. */}
       <div className="server-groups">
-        {groups.map((g) => (
+        {[0, 1].map((col) => (
+        <div key={col} className="server-group-column">
+        {groups.map((g, i) => i % 2 === col && (
           <TemplateGroup
             key={g.key}
+            order={i}
             group={g}
             statuses={statuses}
             host={system?.dns.enabled && system.dns.hostRecord ? system.dns.hostRecord : null}
             onOpen={onOpen}
-            onNew={(id) => navigate(`/servers/new?template=${id}`)}
+            onNew={(id) => {
+              // A template's own New server goes straight to a custom server on that template.
+              startNewServer('custom', id, 'world').then((draft) => navigate(`/servers/new/${draft}`), (err: Error) => toastError(err.message));
+            }}
             onOpenTemplate={(id) => navigate(`/modpacks/${id}`)}
             onResume={(id) => navigate(`/servers/new/${id}`)}
             onChanged={() => void refresh()}
           />
+        ))}
+        </div>
         ))}
       </div>
     </>
   );
 }
 
-function TemplateGroup({ group, statuses, host, onOpen, onNew, onOpenTemplate, onResume, onChanged }: {
+/** Stop every running server at once, after asking. */
+function StopAllButton({ servers, statuses, onDone }: {
+  servers: Server[];
+  statuses: Record<string, ServerStatus>;
+  onDone: () => void;
+}) {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const running = servers.filter((s) => statuses[s.id]?.running ?? s.status === 'running');
+  if (running.length === 0) return null;
+  const players = running.reduce((n, s) => n + (statuses[s.id]?.players?.count ?? 0), 0);
+  const stopAll = async () => {
+    setAsking(false);
+    setBusy(true);
+    const results = await Promise.allSettled(running.map((s) => api.stop(s.id)));
+    const failed = running.filter((_, i) => results[i].status === 'rejected');
+    if (failed.length > 0) toastError(`Couldn't stop ${failed.map((s) => s.name).join(', ')}`);
+    else toastSuccess(`Stopped ${running.length} server${running.length === 1 ? '' : 's'}`);
+    setBusy(false);
+    onDone();
+  };
+  return (
+    <>
+      <button className="tint-red" disabled={busy} onClick={() => setAsking(true)}>
+        {busy ? 'Stopping…' : `Stop all (${running.length})`}
+      </button>
+      {asking && (
+        <ConfirmDialog
+          title={`Stop ${running.length} running server${running.length === 1 ? '' : 's'}?`}
+          body={`${running.map((s) => s.name).join(', ')} stop now. ${players > 0 ? `${players} player${players === 1 ? ' is' : 's are'} online and will be disconnected.` : 'No players are online.'}`}
+          confirmLabel="Stop all"
+          onCancel={() => setAsking(false)}
+          onConfirm={() => void stopAll()}
+        />
+      )}
+    </>
+  );
+}
+
+function TemplateGroup({ group, order, statuses, host, onOpen, onNew, onOpenTemplate, onResume, onChanged }: {
   group: Group;
+  /** Its place among the groups, for one-column layouts. */
+  order: number;
   host: string | null;
   statuses: Record<string, ServerStatus>;
   onOpen: (id: string) => void;
@@ -139,6 +193,7 @@ function TemplateGroup({ group, statuses, host, onOpen, onNew, onOpenTemplate, o
   const { template } = group;
   const running = group.servers.filter((s) => statuses[s.id]?.running ?? s.status === 'running');
   const [restarting, setRestarting] = useState(false);
+  const countdownText = minutes(useAdvanced().restartCountdownMinutes);
   const restartAll = async (countdown: boolean) => {
     setRestarting(false);
     await run(async () => {
@@ -147,11 +202,11 @@ function TemplateGroup({ group, statuses, host, onOpen, onNew, onOpenTemplate, o
         else await api.restart(s.id);
       }
       await refreshRestarts().catch(() => {});
-    }, countdown ? 'Restarts in 5 minutes started' : 'Restarted');
+    }, countdown ? `Restarts in ${countdownText} started` : 'Restarted');
     onChanged();
   };
   return (
-    <section className="server-group" aria-label={template?.name ?? 'No template'}>
+    <section className="server-group" style={{ order }} aria-label={template?.name ?? 'No template'}>
       <div className="server-group-head">
         <div>
           <h3>
@@ -185,8 +240,8 @@ function TemplateGroup({ group, statuses, host, onOpen, onNew, onOpenTemplate, o
       {restarting && template && (
         <ConfirmDialog
           title={`Restart ${running.length} server${running.length === 1 ? '' : 's'} on ${template.name}?`}
-          body="Restart in 5 minutes warns players in chat first, like an automatic restart. Restart now disconnects them right away."
-          confirmLabel="Restart in 5 minutes"
+          body={`Restart in ${countdownText} warns players in chat first, like an automatic restart. Restart now disconnects them right away.`}
+          confirmLabel={`Restart in ${countdownText}`}
           danger={false}
           extra={<button onClick={() => void restartAll(false)}>Restart now</button>}
           onCancel={() => setRestarting(false)}
@@ -208,6 +263,18 @@ function ServerCard({ server: s, status: st, inTemplate, host, onOpen, onChanged
 }) {
   const status = st?.status ?? s.status;
   const running = st?.running ?? s.status === 'running';
+  // A stopped server is one line: its name and Start. One that needs looking at keeps its card.
+  if (status === 'stopped' && !running && !s.worldWarning) {
+    return (
+      <div className="server-card server-row server-collapsed" onClick={() => onOpen(s.id)}>
+        <strong>{s.name}</strong>
+        <span className="row" style={{ alignItems: 'center', gap: 10 }}>
+          <StatusBadge status={status} />
+          <LifecycleControls id={s.id} running={false} onChanged={onChanged} small />
+        </span>
+      </div>
+    );
+  }
   return (
     <div className="server-card server-row" onClick={() => onOpen(s.id)}>
       <div className="spread">
@@ -224,17 +291,18 @@ function ServerCard({ server: s, status: st, inTemplate, host, onOpen, onChanged
       </div>
       <div className="spread" style={{ alignItems: 'flex-start' }}>
         <div className="small muted server-addresses">
-          {host ? (
-            <>
-              <CopyValue label="Address" value={`${host}:${s.gamePort}`} />
-              {s.connectHost && <CopyValue label="Subdomain" value={s.connectHost} />}
-            </>
-          ) : (
-            <span>Port: <span className="mono">{s.gamePort}</span></span>
-          )}
+          {host && s.connectHost && <CopyValue label="Subdomain" value={s.connectHost} />}
+          <span>Port: <span className="mono">{s.gamePort}</span></span>
           <ServerFolder folder={s.folder} short />
         </div>
-        {running && uptime(st?.startedAt) && <span className="small muted" title="Time since it started">Up {uptime(st?.startedAt)}</span>}
+        <div className="small muted server-times">
+          {running && uptime(st?.startedAt) && <span title="Time since it started">Up {uptime(st?.startedAt)}</span>}
+          {s.playTime && (
+            <span title={`In-game time, read every 10 minutes while it runs. Last read ${new Date(s.playTime.at).toLocaleString()}.`}>
+              Played {playTime(s.playTime.seconds)}
+            </span>
+          )}
+        </div>
       </div>
       {/* A template's group already says which Factorio version it runs. */}
       {!inTemplate && <div className="small muted">Factorio {st?.factorioVersion ?? 'unavailable'}</div>}

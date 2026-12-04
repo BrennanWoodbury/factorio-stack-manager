@@ -125,8 +125,8 @@ test('shows refreshed writer health and retrieves current debug status at expiry
 test('follows incoming lines while paused and replaces stale history on reconnect', async () => {
   const page = openPanel();
   await screen.findByRole('heading', { name: 'Manager logs' });
-  const nav = within(screen.getByRole('group', { name: 'Manager config' }));
-  expect(nav.getByRole('button', { name: 'Manager logs', current: 'page' })).toBeTruthy();
+  const nav = within(screen.getByRole('navigation', { name: 'FSM Settings sections' }));
+  expect(nav.getByRole('button', { name: 'Logs', current: 'page' })).toBeTruthy();
   expect(stream.url).toBe(base + '/stream');
   const output = screen.getByRole('region', { name: 'Active log output' });
   Object.defineProperty(output, 'scrollHeight', { configurable: true, value: 800 });

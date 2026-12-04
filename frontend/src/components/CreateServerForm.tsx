@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
-import type { DraftSource, DraftState, DraftTest, MapGenSettings, Modpack, NewServerFlow, PackDownloads, Server } from '../types';
+import type { DraftSource, DraftState, DraftTest, MapGenSettings, NewServerFlow, PackDownloads, Server } from '../types';
 import { toastError, toastSuccess } from '../ui';
 import { defaultWorld } from '../defaultPreset';
 import { isBuiltin } from '../builtinMods';
@@ -10,7 +10,10 @@ import { TemplateSelect } from './TemplateSelect';
 import { TemplatePicker } from './TemplatePicker';
 import { DnsNamePreview } from './DnsNamePreview';
 import { ConfirmDialog } from './ConfirmDialog';
-import { SettingsPanel } from './SettingsPanel';
+import { ServerConfigTab } from './ServerConfigTab';
+import { SaveFileInput } from './SaveFileInput';
+import { usePublishedTemplates } from '../publishedTemplates';
+import { startNewServer } from './NewServerStart';
 
 type Step = 'template' | 'world' | 'details' | 'create' | 'upload' | 'review' | 'mods';
 
@@ -46,6 +49,7 @@ export function CreateServerForm({
   onCreated,
   dnsEnabled,
   baseDomain,
+  onOpenDraft,
 }: {
   draftId: string;
   onClose: () => void;
@@ -54,6 +58,8 @@ export function CreateServerForm({
   baseDomain: string | null;
   /** Opens a template's page. */
   onOpenTemplate?: (id: string) => void;
+  /** Opens another new-server draft. */
+  onOpenDraft?: (id: string) => void;
 }) {
   const [loaded, setLoaded] = useState(false);
   const [flow, setFlow] = useState<NewServerFlow>('custom');
@@ -64,10 +70,8 @@ export function CreateServerForm({
   const [subdomain, setSubdomain] = useState('');
   const [description, setDescription] = useState('');
   const [templateId, setTemplateId] = useState('');
-  const [templates, setTemplates] = useState<Modpack[]>([]);
+  const published = usePublishedTemplates();
   const [choosing, setChoosing] = useState(false);
-  /** What the uploaded save uses that the template doesn't have. */
-  const [missing, setMissing] = useState<string[]>([]);
   const [mapGen, setMapGen] = useState<MapGenSettings | null>(null);
   const [mapSettings, setMapSettings] = useState<MapGenSettings | null>(null);
   const [mapGenEdited, setMapGenEdited] = useState(false);
@@ -77,6 +81,8 @@ export function CreateServerForm({
   const [savedSaveName, setSavedSaveName] = useState<string | null>(null);
   const [saveInfo, setSaveInfo] = useState<{ gameVersion?: string; scenario?: string; mods?: { name: string; version: string }[] } | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [pulling, setPulling] = useState(false);
+  const [worldTab, setWorldTab] = useState<DraftSource | 'fromSave' | null>(null);
 
   // Bringing a server from elsewhere.
   const [templateName, setTemplateName] = useState('');
@@ -103,9 +109,8 @@ export function CreateServerForm({
     let stopped = false;
     void (async () => {
       try {
-        const [{ state }, list] = await Promise.all([api.getDraft(draftId), api.listModpacks().catch(() => null)]);
+        const { state } = await api.getDraft(draftId);
         if (stopped) return;
-        if (list) setTemplates(list.modpacks);
         const f = state.flow ?? 'custom';
         setFlow(f);
         setStep(STEPS[f].includes(state.step as Step) ? (state.step as Step) : STEPS[f][0]);
@@ -123,7 +128,6 @@ export function CreateServerForm({
         if (state.saveStaged && state.saveFileName) {
           setSavedSaveName(state.saveFileName);
           setTemplateName((n) => n || state.saveFileName!.replace(/\.zip$/i, ''));
-          if (state.templateId && f !== 'import') setMissing((await api.setDraftTemplate(draftId, state.templateId)).missing);
         }
         if (state.saveGameVersion || state.saveMods) setSaveInfo({ gameVersion: state.saveGameVersion, scenario: state.saveScenario, mods: state.saveMods });
         hydrate(state);
@@ -195,18 +199,18 @@ export function CreateServerForm({
     if (step === 'details') void loadDraftServer();
   }, [step, templateId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const decodeString = async () => {
-    if (!exchangeString.trim()) return;
+  const decodeString = async (text = exchangeString) => {
+    if (!text.trim()) return;
     setDecoding(true);
     try {
-      await api.updateDraft(draftId, { exchangeString });
-      const r = await api.importExchangeString(draftId, exchangeString.trim());
+      await api.updateDraft(draftId, { exchangeString: text });
+      const r = await api.importExchangeString(draftId, text.trim());
       const decodedSettings = (r.mapSettings ?? null) as MapGenSettings | null;
       setMapGen(r.mapGen);
       setMapSettings(decodedSettings);
       setMapGenEdited(true);
       setImportDecoded(true);
-      await api.updateDraft(draftId, { exchangeString, mapGen: r.mapGen, mapSettings: decodedSettings });
+      await api.updateDraft(draftId, { exchangeString: text, mapGen: r.mapGen, mapSettings: decodedSettings });
       toastSuccess('Decoded. Review and change it below.');
     } catch (err) {
       toastError((err as Error).message);
@@ -215,17 +219,30 @@ export function CreateServerForm({
     }
   };
 
-  const uploadSave = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0];
-    e.target.value = '';
-    if (!f) return;
+  // From a save: pull its map exchange string, then it's a map-string world. The save isn't kept.
+  const pullFromSave = async (f: File) => {
+    setPulling(true);
+    try {
+      const { exchangeString: text } = await api.exchangeFromSave(draftId, f);
+      if (source !== 'import') await switchSource('import');
+      setExchangeString(text);
+      setWorldTab('import');
+      toastSuccess(`Pulled the map exchange string from “${f.name}”`);
+      await decodeString(text);
+    } catch (err) {
+      toastError((err as Error).message);
+    } finally {
+      setPulling(false);
+    }
+  };
+
+  const uploadSave = async (f: File) => {
     setUploading(true);
     try {
       const { saveName, gameVersion, mods } = await api.uploadDraftSave(draftId, f);
       setSavedSaveName(saveName);
       setTemplateName((n) => n || saveName.replace(/\.zip$/i, ''));
       setSaveInfo(gameVersion || mods ? { gameVersion, mods } : null);
-      if (templateId && flow !== 'import') setMissing((await api.setDraftTemplate(draftId, templateId)).missing);
       toastSuccess(`Uploaded “${saveName}”`);
     } catch (err) {
       toastError((err as Error).message);
@@ -242,7 +259,6 @@ export function CreateServerForm({
       if (next !== 'save') {
         setSavedSaveName(null);
         setSaveInfo(null);
-        setMissing([]);
       }
       if (next === 'import') setImportDecoded(false);
       setMapGenEdited(false);
@@ -258,7 +274,7 @@ export function CreateServerForm({
     setTemplateId(id);
     setChoosing(true);
     try {
-      setMissing((await api.setDraftTemplate(draftId, id)).missing);
+      await api.setDraftTemplate(draftId, id);
     } catch (err) {
       setTemplateId(before);
       toastError((err as Error).message);
@@ -345,6 +361,8 @@ export function CreateServerForm({
     };
   }, [templateId, source, mapGenEdited]);
 
+  // A draft made when a save could be the world shows the From a save tab, which replaces it.
+  const shownWorldTab: 'generate' | 'import' | 'fromSave' = worldTab === 'generate' || worldTab === 'import' || worldTab === 'fromSave' ? worldTab : source === 'save' ? 'fromSave' : source;
   const worldReady = source === 'generate' ? !!mapGen : source === 'import' ? importDecoded : !!savedSaveName;
   const importReady = flow !== 'import' || (!!imported.importDone && !imported.importError);
   const finalizeReady = !!templateId && !choosing && worldReady && importReady;
@@ -365,7 +383,7 @@ export function CreateServerForm({
   };
   // A step can be opened once every step before it is done.
   const reachable = (i: number) => steps.slice(0, i).every((s) => ready[s]);
-  const templateOf = (id: string) => templates.find((t) => t.id === id);
+  const templateOf = (id: string) => published?.templates.find((t) => t.id === id);
 
   if (!loaded) return <div className="muted">Loading…</div>;
 
@@ -416,11 +434,12 @@ export function CreateServerForm({
 
   const saveUpload = (
     <>
-      <label htmlFor="new-save">Save file (.zip)</label>
-      <input id="new-save" type="file" accept=".zip" disabled={uploading} onChange={(e) => void uploadSave(e)} />
-      <div className="small muted" style={{ marginTop: 8 }}>
-        {uploading ? 'Uploading…' : savedSaveName ? <span style={{ color: 'var(--green)' }}>Uploaded “{savedSaveName}” ✓</span> : 'A Factorio save from your old server or your own computer.'}
-      </div>
+      <SaveFileInput
+        id="new-save"
+        busy={uploading}
+        onFile={(f) => void uploadSave(f)}
+        status={uploading ? 'Uploading…' : savedSaveName ? <span style={{ color: 'var(--green)' }}>Uploaded “{savedSaveName}” ✓</span> : 'A Factorio save from your old server or your own computer.'}
+      />
     </>
   );
 
@@ -435,21 +454,55 @@ export function CreateServerForm({
     world: (
       <div className="panel">
         <h2>World</h2>
-        <nav className="tabs server-tabs" aria-label="Where the world comes from">
-          {(['generate', 'import', 'save'] as DraftSource[]).map((s) => (
+        <nav className="tabs server-tabs" aria-label="Where the world settings come from">
+          {(['generate', 'import', 'fromSave'] as const).map((t) => (
             <button
-              key={s}
+              key={t}
               type="button"
-              className={`tab ${source === s ? 'active' : ''}`}
-              aria-current={source === s ? 'page' : undefined}
-              onClick={() => s !== source && (source === 'save' && savedSaveName ? setLeavingSave(s) : void switchSource(s))}
+              className={`tab ${shownWorldTab === t ? 'active' : ''}`}
+              aria-current={shownWorldTab === t ? 'page' : undefined}
+              onClick={() => {
+                if (t === shownWorldTab) return;
+                setWorldTab(t);
+                if (t === 'fromSave' || t === source) return;
+                if (source === 'save' && savedSaveName) setLeavingSave(t);
+                else void switchSource(t);
+              }}
             >
-              {SOURCE_LABEL[s]}
+              {t === 'fromSave' ? 'From a save' : SOURCE_LABEL[t]}
             </button>
           ))}
         </nav>
-        {source === 'generate' && worldEditor}
-        {source === 'import' && (
+        {shownWorldTab === 'generate' && worldEditor}
+        {shownWorldTab === 'fromSave' && (
+          <>
+            <div className="small muted info-note" style={{ marginBottom: 10 }}>
+              Reads the save&apos;s map exchange string, the same as the Map string tab, so this server starts a new world
+              with that save&apos;s settings and seed. The save itself isn&apos;t used or kept. To use the save and its mods,
+              start a new draft with the Bring a server from elsewhere option.
+            </div>
+            {onOpenDraft && (
+              <button
+                className="small"
+                style={{ marginBottom: 12 }}
+                disabled={pulling}
+                onClick={() => {
+                  // This draft stays on the dashboard to come back to.
+                  startNewServer('import', null).then(onOpenDraft, (err: Error) => toastError(err.message));
+                }}
+              >
+                Bring a server from elsewhere instead
+              </button>
+            )}
+            <SaveFileInput
+              id="new-settings-save"
+              busy={pulling}
+              onFile={(f) => void pullFromSave(f)}
+              status={pulling ? 'Pulling the map exchange string…' : 'It loads a copy for a moment with this template\'s mods.'}
+            />
+          </>
+        )}
+        {shownWorldTab === 'import' && (
           <>
             <label htmlFor="new-exchange">Map exchange string</label>
             <textarea
@@ -472,17 +525,6 @@ export function CreateServerForm({
             {importDecoded && <div style={{ marginTop: 14 }}>{worldEditor}</div>}
           </>
         )}
-        {source === 'save' && (
-          <>
-            {saveUpload}
-            {missing.length > 0 && (
-              <div className="pack-warning" style={{ marginTop: 8 }} role="alert">
-                This world uses mods the template doesn&apos;t have: {missing.join(', ')}. They will be left out of the world. It is
-                backed up before its first start. To bring its mods along, start with Bring a server from elsewhere instead.
-              </div>
-            )}
-          </>
-        )}
       </div>
     ),
     details: (
@@ -492,7 +534,7 @@ export function CreateServerForm({
           {nameFields}
         </div>
         {draftServer && (
-          <SettingsPanel key={draftServer.updatedAt} server={draftServer} newServer onChanged={() => void loadDraftServer()} onDeleted={() => {}} />
+          <ServerConfigTab key={draftServer.id} server={draftServer} autoSave onChanged={() => void loadDraftServer()} />
         )}
       </>
     ),

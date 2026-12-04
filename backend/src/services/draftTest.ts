@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { advanced } from './advancedSettings.js';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { getHostServersDir, serversDir } from '../config.js';
@@ -13,11 +14,33 @@ import type { ModService } from './modService.js';
 import type { PackModsService } from './packMods.js';
 import { serverFiles } from './serverFiles.js';
 import type { TempHandle } from './tempContainers.js';
+import { getLogger } from '../lib/logger.js';
+
+const log = getLogger('draft-test');
+
+/**
+ * Delete a test's scratch folder. Files the game was still writing as its container went
+ * can make the first attempt fail, so it retries, and never fails the test: whatever is
+ * left is tried again a little later.
+ */
+export function removeScratch(dir: string, rm: (dir: string) => void = (d) => fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }), later: (fn: () => void) => void = (fn) => void setTimeout(fn, 30_000).unref()): void {
+  try {
+    rm(dir);
+  } catch (err) {
+    log.warn(`could not delete ${path.basename(dir)} yet; trying again shortly`, { error: err });
+    later(() => {
+      try {
+        rm(dir);
+      } catch (again) {
+        log.warn(`could not delete ${path.basename(dir)}`, { error: again });
+      }
+    });
+  }
+}
 
 /** Long enough for quick crashes; after this it can be called good. */
 const READY_SECONDS = 5;
-/** A test nobody answers stops by itself. */
-const RUN_SECONDS = 600;
+/** Making the world, or reaching the game, longer than this means it's stuck. */
 const LOAD_SECONDS = 300;
 const LOG_BYTES = 60_000;
 
@@ -252,7 +275,7 @@ abstract class BootTests {
       remove = container.remove;
       if (stopped) await remove();
       temp = this.docker.temp.add({ what: subject.what, why: subject.why, loses: 'The test will stop.' }, halt);
-      const { exitCode } = stopped ? { exitCode: -1 } : await this.docker.execIn(container.id, SCRIPT).catch((err: unknown) => {
+      const { exitCode } = stopped ? { exitCode: -1 } : await this.docker.execIn(container.id, script(advanced().testRunMinutes * 60)).catch((err: unknown) => {
         if (stopped) return { exitCode: -1 };
         throw err;
       });
@@ -270,8 +293,8 @@ abstract class BootTests {
     } finally {
       clearInterval(watch);
       temp?.done();
-      await remove();
-      fs.rmSync(dir, { recursive: true, force: true });
+      await remove().catch((err: unknown) => log.warn(`could not remove the test container for ${id}`, { error: err }));
+      removeScratch(dir);
     }
   }
 }
@@ -377,7 +400,8 @@ export class NewServerTestService extends BootTests {
   }
 }
 
-const SCRIPT = `
+/** A test nobody answers stops by itself after `runSeconds` (Advanced settings). */
+const script = (runSeconds: number) => `
 d=/tmp/test; mkdir -p $d/mods $d/data; log=/work/log; : > $log
 for f in /packmods/*.zip; do [ -e "$f" ] && ln -s "$f" $d/mods/; done
 cp /packmods/mod-list.json /packmods/mod-settings.dat $d/mods/ 2>/dev/null
@@ -408,7 +432,7 @@ until tail -c +$((start + 1)) $log | grep -q 'to(InGame)'; do
 done
 echo 'The server is running' > /work/step
 n=0
-while [ $n -lt ${RUN_SECONDS} ]; do
+while [ $n -lt ${runSeconds} ]; do
   sleep 1
   kill -0 $pid 2>/dev/null || exit 13
   n=$((n + 1))

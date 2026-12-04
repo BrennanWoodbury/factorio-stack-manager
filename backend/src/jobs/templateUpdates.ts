@@ -5,9 +5,9 @@ import { followsReleases, runTag } from '../services/factorioVersions.js';
 import type { ImageProfile } from '../services/imageProfile.js';
 import { describeProblems, validateModSet, type InstalledMod, type ModListEntry } from '../services/modCompat.js';
 import type { TemplateEvents } from '../db/templateEvents.js';
+import { advanced } from '../services/advancedSettings.js';
 
 const log = getLogger('template-updates');
-const EVERY_MS = 60 * 60_000;
 
 export interface HeldUpdate {
   version: string;
@@ -18,6 +18,12 @@ export interface HeldUpdate {
   unfinished?: boolean;
 }
 
+/** Newer releases of a template's mods, as the job last found them. */
+export interface ModUpdatesFound {
+  checkedAt: string;
+  updates: { name: string; from: string; to: string }[];
+}
+
 interface Deps {
   image(tag: string): string;
   pull(image: string): Promise<void>;
@@ -26,12 +32,16 @@ interface Deps {
   nameImage(from: string, version: string): Promise<void>;
   mods(templateId: string): { list: ModListEntry[]; installed: InstalledMod[] };
   testLoad(templateId: string, image: string): Promise<string | null>;
+  /** Newer mod releases that fit the template's Factorio version. */
+  modUpdates(templateId: string): Promise<{ updates: ModUpdatesFound['updates']; unchecked: string[] }>;
 }
 
 /**
- * Moves templates that follow Stable or Experimental to new Factorio releases, once their
- * mods are known to work with them. Servers run the exact version recorded here, so a
- * start or a crash can't bring in an untested one.
+ * On the update check interval (Advanced settings), for each published template: moves the ones that follow Stable or
+ * Experimental to new Factorio releases, once their mods are known to work with them, and
+ * looks for newer releases of their mods. Servers run the exact version recorded here, so
+ * a start or a crash can't bring in an untested one. A template pinned to an exact version
+ * never moves; one that ignores mod updates is never flagged for them.
  */
 export class TemplateUpdateJob {
   private timer?: NodeJS.Timeout;
@@ -46,13 +56,26 @@ export class TemplateUpdateJob {
 
   start(): void {
     if (this.timer) return;
-    this.timer = setInterval(() => void this.run(), EVERY_MS);
-    this.timer.unref();
+    this.schedule();
     void this.run();
   }
 
+  /** Wait the current interval again, as after it changes. */
+  reschedule(): void {
+    if (this.timer) this.schedule();
+  }
+
+  private schedule(): void {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      void this.run();
+      this.schedule();
+    }, advanced().updateCheckMinutes * 60_000);
+    this.timer.unref();
+  }
+
   stop(): void {
-    clearInterval(this.timer);
+    clearTimeout(this.timer);
     this.timer = undefined;
   }
 
@@ -65,9 +88,32 @@ export class TemplateUpdateJob {
         } catch (err) {
           log.warn(`update check for template ${t.id}`, { error: err });
         }
+        try {
+          await this.checkMods(t);
+        } catch (err) {
+          log.warn(`mod update check for template ${t.id}`, { error: err });
+        }
       }
     })().finally(() => (this.running = undefined));
     return this.running;
+  }
+
+  /** Flag newer releases of a live template's mods, unless it ignores them. */
+  async checkMods(t: ModpackRow): Promise<void> {
+    if (!t.published || t.draft_of) return;
+    if (t.ignore_mod_updates) {
+      if (t.mod_updates_json) this.packs.setModUpdates(t.id, null);
+      return;
+    }
+    const { updates, unchecked } = await this.deps.modUpdates(t.id);
+    // The mod site didn't answer for some, so keep what was found before for those.
+    const before = t.mod_updates_json ? (JSON.parse(t.mod_updates_json) as ModUpdatesFound).updates : [];
+    const kept = before.filter((u) => unchecked.includes(u.name) && !updates.some((n) => n.name === u.name));
+    const all = [...updates, ...kept].sort((a, b) => a.name.localeCompare(b.name));
+    const now = this.packs.getById(t.id);
+    // Changed while it was checking: the next run looks again.
+    if (!now || now.updated_at !== t.updated_at || now.ignore_mod_updates) return;
+    this.packs.setModUpdates(t.id, all.length > 0 ? JSON.stringify({ checkedAt: new Date().toISOString(), updates: all } satisfies ModUpdatesFound) : null);
   }
 
   async check(t: ModpackRow, pulled = new Set<string>()): Promise<void> {

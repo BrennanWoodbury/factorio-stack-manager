@@ -5,19 +5,23 @@ import type { Server } from '../types';
 import { Dashboard } from './Dashboard';
 
 const apiMocks = vi.hoisted(() => ({
-  checkImageUpdate: vi.fn(),
-  applyImageUpdate: vi.fn(),
   listServers: vi.fn(),
   listDrafts: vi.fn(),
   status: vi.fn(),
   systemStatus: vi.fn(),
   listModpacks: vi.fn(),
   discardDraft: vi.fn(),
+  createDraft: vi.fn(),
+  updateDraft: vi.fn(),
+  setDraftTemplate: vi.fn(),
+  getGlobalDefaults: vi.fn(),
+  stop: vi.fn(),
 }));
+const navigate = vi.hoisted(() => vi.fn());
 
 vi.mock('../api', () => ({ api: apiMocks }));
 vi.mock('react-router-dom', () => ({
-  useNavigate: () => vi.fn(),
+  useNavigate: () => navigate,
   Link: ({ to, children }: { to: string; children: ReactNode }) => <a href={to}>{children}</a>,
 }));
 
@@ -71,7 +75,11 @@ describe('Dashboard', () => {
     apiMocks.listDrafts.mockResolvedValue({ drafts: [{ id: 'd1', source: 'save', name: '', templateId: 'c' }] });
     render(<Dashboard onOpen={vi.fn()} />);
     await screen.findByText('Base one');
-    const groups = screen.getAllByRole('region');
+    const groups = screen.getAllByRole('region').sort((a, b) => Number(a.style.order) - Number(b.style.order));
+    // Alternating columns: the first and third groups on the left, the second on the right.
+    const columns = [...document.querySelectorAll('.server-group-column')];
+    expect(columns.map((c) => [...c.querySelectorAll('section')].map((g) => g.getAttribute('aria-label'))))
+      .toEqual([['Space Age (Stable)', 'No template'], ['Spectrum']]);
     expect(groups.map((g) => g.getAttribute('aria-label'))).toEqual(['Space Age (Stable)', 'Spectrum', 'No template']);
     expect(within(groups[1]).getByText('Nauvis')).toBeTruthy();
     expect(within(groups[1]).getByText('Unnamed new server')).toBeTruthy();
@@ -96,26 +104,28 @@ describe('Dashboard', () => {
 
   test('shows players online on the right of a running server\'s card', async () => {
     apiMocks.status.mockResolvedValue({ id: 'server-1', status: 'running', running: true, factorioVersion: '2.0.99', players: { count: 3, names: [] }, startedAt: new Date(Date.now() - 125 * 60_000).toISOString() });
-    apiMocks.listServers.mockResolvedValue({ servers: [{ ...server, maxPlayers: 8, folder: '/mnt/user/appdata/fsm/servers/server-1' }] });
+    apiMocks.listServers.mockResolvedValue({ servers: [{ ...server, maxPlayers: 8, folder: '/mnt/user/appdata/fsm/servers/server-1', playTime: { seconds: 9000, at: '2026-12-04T12:00:00Z' } }] });
     render(<Dashboard onOpen={vi.fn()} />);
     const players = await screen.findByTitle('Players online');
     expect(screen.getByTitle('/mnt/user/appdata/fsm/servers/server-1').textContent).toMatch(/Folder: servers\/server-1/);
     expect(players.textContent).toBe('👥 3 / 8');
     expect(screen.getByTitle('Time since it started').textContent).toBe('Up 2h 5m');
+    expect(screen.getByText('Played 2h 30m')).toBeTruthy();
     expect(screen.getByText('Port:').textContent).toBe('Port: 34197');
     expect(screen.queryByRole('button', { name: 'Copy address' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Copy subdomain' })).toBeNull();
   });
 
-  test('with DNS on, the address uses the DNS host, and the subdomain shows without a port', async () => {
+  test('with DNS on, the subdomain shows with a copy button, and the port below it', async () => {
     apiMocks.systemStatus.mockResolvedValue({
       version: 'dev', docker: { ok: true }, dns: { enabled: true, baseDomain: 'games.example.com', hostRecord: 'fsm.games.example.com' },
       ddns: {}, ports: { game: { used: 0, external: 0, total: 1 }, rcon: { used: 0, external: 0, total: 1 } },
     });
     apiMocks.listServers.mockResolvedValue({ servers: [{ ...server, connectHost: 'nauvis.games.example.com' }] });
     render(<Dashboard onOpen={vi.fn()} />);
-    expect(await screen.findByTitle('fsm.games.example.com:34197')).toBeTruthy();
-    expect(screen.getByTitle('nauvis.games.example.com').textContent).toMatch(/^Subdomain: nauvis.games.example.com/);
+    expect((await screen.findByTitle('nauvis.games.example.com')).textContent).toMatch(/^Subdomain: nauvis.games.example.com/);
+    expect(screen.queryByTitle('fsm.games.example.com:34197')).toBeNull();
+    expect(screen.getByText('Port:').textContent).toBe('Port: 34197');
   });
 
   test('shows the running game version without repeating overview-only details', async () => {
@@ -128,24 +138,56 @@ describe('Dashboard', () => {
   });
 });
 
-test('reviews the available image on the dashboard before applying it to this server', async () => {
-  const onOpen = vi.fn();
-  apiMocks.checkImageUpdate.mockResolvedValue({
-    image: server.factorioImage, currentId: 'old-id', targetId: 'new-id',
-    currentVersion: '2.0.99', targetVersion: '2.0.100', available: true, running: true,
-  });
-  apiMocks.applyImageUpdate.mockResolvedValue({ ok: true });
-  render(<Dashboard onOpen={onOpen} />);
+test('a template\'s New server goes straight to a custom server on it, at the World step', async () => {
+  apiMocks.listModpacks.mockResolvedValue({ modpacks: [{ id: 'c', name: 'Spectrum', published: true, draftOf: null }] });
+  apiMocks.listServers.mockResolvedValue({ servers: [{ ...server, appliedModpackId: 'c' }] });
+  apiMocks.createDraft.mockResolvedValue({ draft: { id: 'd9' } });
+  apiMocks.updateDraft.mockResolvedValue({});
+  apiMocks.setDraftTemplate.mockResolvedValue({ missing: [] });
+  apiMocks.getGlobalDefaults.mockResolvedValue({ defaults: { modpackId: null } });
+  render(<Dashboard onOpen={vi.fn()} />);
+  fireEvent.click(await within(await screen.findByRole('region', { name: 'Spectrum' })).findByRole('button', { name: 'New server' }));
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith('/servers/new/d9'));
+  expect(apiMocks.createDraft).toHaveBeenCalledWith({ source: 'generate' });
+  expect(apiMocks.updateDraft).toHaveBeenCalledWith('d9', { flow: 'custom', step: 'world' });
+  expect(apiMocks.setDraftTemplate).toHaveBeenCalledWith('d9', 'c');
+});
 
-  fireEvent.click(await screen.findByRole('button', { name: 'Check for update' }));
-  const review = within(await screen.findByRole('dialog'));
-  expect(review.getByText('2.0.99')).toBeTruthy();
-  expect(review.getByText('2.0.100')).toBeTruthy();
-  expect(review.getByText(/will restart/i)).toBeTruthy();
-  expect(apiMocks.applyImageUpdate).not.toHaveBeenCalled();
+test('Stop all stops every running server after asking, and says who is online', async () => {
+  apiMocks.listServers.mockResolvedValue({ servers: [
+    server, { ...server, id: 'server-2', name: 'Second' }, { ...server, id: 'server-3', name: 'Off', status: 'stopped' },
+  ] });
+  apiMocks.status.mockImplementation(async (id: string) => ({ id, status: id === 'server-3' ? 'stopped' : 'running', running: id !== 'server-3', players: { count: id === 'server-1' ? 2 : 0, names: [] } }));
+  apiMocks.stop.mockResolvedValue({ ok: true });
+  render(<Dashboard onOpen={vi.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Stop all (2)' }));
+  expect(screen.getByText('Nauvis, Second stop now. 2 players are online and will be disconnected.')).toBeTruthy();
+  fireEvent.click(screen.getAllByRole('button', { name: 'Stop all' }).pop()!);
+  await waitFor(() => expect(apiMocks.stop).toHaveBeenCalledTimes(2));
+  expect(apiMocks.stop).toHaveBeenCalledWith('server-1');
+  expect(apiMocks.stop).toHaveBeenCalledWith('server-2');
+});
 
-  fireEvent.click(review.getByRole('button', { name: 'Apply update' }));
-  await screen.findByRole('button', { name: 'Check for update' });
-  expect(apiMocks.applyImageUpdate).toHaveBeenCalledWith('server-1', 'new-id');
-  expect(onOpen).not.toHaveBeenCalled();
+test('Stop all is hidden when nothing is running', async () => {
+  apiMocks.listServers.mockResolvedValue({ servers: [{ ...server, status: 'stopped' }] });
+  apiMocks.status.mockResolvedValue({ id: 'server-1', status: 'stopped', running: false });
+  render(<Dashboard onOpen={vi.fn()} />);
+  await screen.findByText('Nauvis');
+  expect(screen.queryByRole('button', { name: /^Stop all/ })).toBeNull();
+});
+
+test('a stopped server is one line with only Start; one with a world warning keeps its card', async () => {
+  apiMocks.listServers.mockResolvedValue({ servers: [{ ...server, status: 'stopped' }] });
+  apiMocks.status.mockResolvedValue({ id: 'server-1', status: 'stopped', running: false });
+  const { unmount } = render(<Dashboard onOpen={vi.fn()} />);
+  const card = (await screen.findByRole('button', { name: 'Start' })).closest('.server-card')!;
+  expect(card.classList.contains('server-collapsed')).toBe(true);
+  expect(card.textContent).not.toMatch(/Port:/);
+  expect(card.querySelectorAll('button')).toHaveLength(1);
+  unmount();
+
+  apiMocks.listServers.mockResolvedValue({ servers: [{ ...server, status: 'stopped', worldWarning: { at: '', missing: ['foo'], backup: null } }] });
+  render(<Dashboard onOpen={vi.fn()} />);
+  const full = (await screen.findByRole('button', { name: 'Start' })).closest('.server-card')!;
+  expect(full.classList.contains('server-collapsed')).toBe(false);
 });

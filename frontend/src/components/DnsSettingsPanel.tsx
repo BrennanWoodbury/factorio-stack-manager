@@ -150,216 +150,29 @@ export function DnsSettingsPanel() {
     }
   };
 
-  const configurationComplete = Boolean(
-    baseDomain.trim() &&
-      zoneId.trim() &&
-      (token.trim() || dns.hasToken) &&
-      ipCheckUrl.trim(),
-  );
+  // Each step opens once the ones before it are done.
+  const done = [
+    DOMAIN.test(baseDomain.trim()),
+    ZONE_ID.test(zoneId.trim()),
+    Boolean(token.trim() || dns.hasToken),
+    /^https?:\/\/\S+$/.test(ipCheckUrl.trim()) && interval >= 30,
+  ];
+  /** The first step still to do before step `n`, or null when it's open. With DNS off, nothing is locked. */
+  const waitingOn = (n: number) => {
+    if (!enabled) return null;
+    const i = done.slice(0, n - 1).indexOf(false);
+    return i === -1 ? null : i + 1;
+  };
+  const configurationComplete = done.every(Boolean);
   const tested = configurationComplete && validatedFingerprint === fingerprint(dns.hasToken);
 
   return (
-    <div className="panel">
-      <div className="spread" style={{ marginBottom: 8 }}>
-        <h2 style={{ margin: 0 }}>
-          DNS / Cloudflare{' '}
-          <span className={`badge ${dns.active ? 'running' : 'stopped'}`} style={{ marginLeft: 6 }}>
-            <span className="dot" />
-            {dns.active ? 'Active' : 'Off'}
-          </span>
-        </h2>
-        <button
-          className="primary"
-          disabled={busy || (enabled && !tested)}
-          onClick={() => void save()}
-        >
-          {busy ? 'Saving…' : enabled ? 'Save & enable DNS' : 'Save'}
-        </button>
-      </div>
-
-      <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '0 0 10px' }}>
-        <input
-          type="checkbox"
-          style={{ width: 'auto' }}
-          checked={enabled}
-          onChange={(e) => setEnabled(e.target.checked)}
-        />
-        <span style={{ color: 'var(--text)' }}>Manage DNS with Cloudflare</span>
-      </label>
-      <div className="small muted" style={{ marginBottom: 12 }}>
-        {enabled ? (
-          <>
-            Test the configuration before enabling automatic per-server SRV records + DDNS.
-            Settings are stored in the app's database (not env). Use a token with{' '}
-            <span className="mono">Zone:DNS:Edit</span> for the selected zone.
-          </>
-        ) : (
-          <>
-            DNS automation is off: no records are created, updated or refreshed, and players
-            connect by IP:port. Your domain, zone and token stay saved, so ticking this box turns
-            it back on without retyping anything. Records already in Cloudflare are left alone.
-          </>
-        )}
-      </div>
-
-      <div className="row">
-        <div className="grow">
-          <label>Server domain</label>
-          <input
-            className="mono"
-            aria-label="Server domain"
-            placeholder="mydomain.com"
-            value={baseDomain}
-            onChange={(e) => setBaseDomain(e.target.value)}
-          />
-          <div className="small muted" style={{ marginTop: 4 }}>
-            The zone itself or a namespace beneath it, such as games.mydomain.com.
-          </div>
-        </div>
-        <div className="grow">
-          <label>Generated host record (SRV target + A record)</label>
-          <input
-            className="mono"
-            aria-label="Generated host record"
-            value={derivedHostRecord(baseDomain)}
-            readOnly
-          />
-          <div className="small muted" style={{ marginTop: 4 }}>
-            Generated automatically and shared by every server instance.
-          </div>
-        </div>
-      </div>
-
-      <DnsRecordsPreview baseDomain={baseDomain} />
-
-      <div
-        className="small muted"
-        style={{
-          margin: '4px 0 12px',
-          padding: 10,
-          border: '1px solid var(--border)',
-          borderRadius: 6,
-        }}
-      >
-        <strong>Doesn't connect from your own network?</strong> If the domain works for players
-        outside your network but times out for anyone on the same LAN as this host, that's{' '}
-        <strong>NAT hairpinning</strong> — a router limitation, not a DNS problem this app can fix
-        automatically. See the README's <span className="mono">Troubleshooting</span> section:
-        enable NAT loopback/reflection on your router if it supports it, or add one local DNS
-        override for the generated host record above (it's shared by every server, so a single
-        override fixes them all).
-      </div>
-
-      <div className="row">
-        <div className="grow">
-          <label>Cloudflare Zone ID</label>
-          <input
-            className="mono"
-            aria-label="Cloudflare Zone ID"
-            value={zoneId}
-            onChange={(e) => {
-              setZoneId(e.target.value);
-              setZoneName('');
-            }}
-          />
-          <div
-            className="small muted"
-            style={{
-              margin: '4px 0 12px',
-              padding: 10,
-              border: '1px solid var(--border)',
-              borderRadius: 6,
-            }}
-          >
-            <strong>Finding your Zone ID:</strong> In Cloudflare, open your account and select the
-            domain. On its Overview page, find the API section and click <strong>Click to copy</strong>{' '}
-            beside <strong>Zone ID</strong>. Do not use the Account ID.{' '}
-            <a
-              href="https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/"
-              target="_blank"
-              rel="noreferrer"
-            >
-              Cloudflare instructions
-            </a>
-            .
-          </div>
-        </div>
-        <div className="grow">
-          <label>Cloudflare zone name (verified)</label>
-          <input
-            className="mono"
-            aria-label="Cloudflare zone name"
-            placeholder="Populated after a successful test"
-            value={zoneName}
-            readOnly
-          />
-        </div>
-      </div>
-
-      <div className="row">
-        <div className="grow">
-          <label>API token {dns.hasToken ? '(set — blank keeps it)' : '(not set)'}</label>
-          <input
-            type="password"
-            aria-label="API token"
-            autoComplete="new-password"
-            placeholder={dns.hasToken ? '••••••••' : 'Cloudflare API token'}
-            value={token}
-            onChange={(e) => setToken(e.target.value)}
-          />
-        </div>
-        <div className="grow" />
-      </div>
-
-      <div className="row">
-        <div className="grow">
-          <HelpLabel topic="DDNS check interval (seconds)" htmlFor="ddns-interval" />
-          <input id="ddns-interval"
-            type="number"
-            aria-label="DDNS check interval"
-            min={30}
-            value={interval}
-            onChange={(e) => setIntervalSecs(Number(e.target.value))}
-          />
-        </div>
-        <div className="grow">
-          <HelpLabel topic="Public-IP check URL" htmlFor="public-ip-url" />
-          <input id="public-ip-url"
-            className="mono"
-            aria-label="Public-IP check URL"
-            value={ipCheckUrl}
-            onChange={(e) => setIpCheckUrl(e.target.value)}
-          />
-        </div>
-      </div>
-
-      <div className="row" style={{ marginTop: 14, alignItems: 'center' }}>
-        <button onClick={() => void test()} disabled={testing || !configurationComplete}>
-          {testing ? 'Testing…' : 'Test configuration'}
-        </button>
-        {dns.hasToken && (
-          <button className="danger ghost" onClick={() => void clearToken()}>
-            Clear token (disable)
-          </button>
-        )}
-        {testResult && (
-          <span
-            className="small"
-            style={{ color: testResult.startsWith('✓') ? 'var(--green)' : 'var(--red)' }}
-          >
-            {testResult}
-          </span>
-        )}
-        {!tested && configurationComplete && !testing && (
-          <span className="small muted">Test the current values before saving.</span>
-        )}
-      </div>
-
+    <>
       {dns.active && (
-        <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid var(--border)' }}>
+        <div className="panel" aria-label="DNS synchronization" role="region">
           <div className="spread" style={{ alignItems: 'center' }}>
             <div>
-              <strong>DNS synchronization</strong>
+              <h2 style={{ display: 'inline', margin: 0 }}>DNS synchronization</h2>
               {reconciliation && (
                 <span
                   className={`badge ${reconciliation.ok ? 'running' : 'stopped'}`}
@@ -401,7 +214,193 @@ export function DnsSettingsPanel() {
           )}
         </div>
       )}
+    <div className="panel">
+      <h2 style={{ marginTop: 0 }}>
+        DNS / Cloudflare{' '}
+        <span className={`badge ${dns.active ? 'running' : 'stopped'}`} style={{ marginLeft: 6 }}>
+          <span className="dot" />
+          {dns.active ? 'Active' : 'Off'}
+        </span>
+      </h2>
+      <div className="small muted info-note">
+        FSM can give each server its own address, such as <span className="mono">factory1.mydomain.com</span>, with
+        Cloudflare DNS records it keeps up to date. Fill it in from top to bottom. Everything is stored in FSM&apos;s
+        database, not in env.
+      </div>
+
+      <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '12px 0 4px' }}>
+        <input type="checkbox" style={{ width: 'auto' }} checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+        <span style={{ color: 'var(--text)' }}>Manage DNS with Cloudflare</span>
+      </label>
+      {!enabled && (
+        <div className="small muted">
+          DNS automation is off: no records are created, updated or refreshed, and players connect by IP:port. Your
+          domain, zone and token stay saved, so ticking this box turns it back on without retyping anything. Records
+          already in Cloudflare are left alone.
+        </div>
+      )}
+
+      <DnsStep n={1} title="Your domain">
+        <label htmlFor="dns-domain">Server domain</label>
+        <input id="dns-domain" className="mono" aria-label="Server domain" placeholder="mydomain.com" value={baseDomain} onChange={(e) => setBaseDomain(e.target.value)} />
+        <div className="small muted" style={{ marginTop: 4 }}>
+          The domain in Cloudflare, or a namespace beneath it, such as games.mydomain.com.
+        </div>
+        <div className="small" style={{ marginTop: 10 }}>
+          <span className="muted">Host record (SRV target + A record): </span>
+          {baseDomain.trim() ? (
+            <span className="mono" data-testid="dns-host-record">{derivedHostRecord(baseDomain)}</span>
+          ) : (
+            <span className="muted">appears once you enter a domain</span>
+          )}
+          <div className="muted">Made from your domain, and shared by every server.</div>
+        </div>
+        <DnsRecordsPreview baseDomain={baseDomain} />
+      </DnsStep>
+
+      <DnsStep n={2} waitingOn={waitingOn(2)} title="Cloudflare zone">
+        <label htmlFor="dns-zone">Cloudflare Zone ID</label>
+        <input
+          id="dns-zone"
+          className="mono"
+          aria-label="Cloudflare Zone ID"
+          value={zoneId}
+          onChange={(e) => {
+            setZoneId(e.target.value);
+            setZoneName('');
+          }}
+        />
+        {zoneId.trim() && !ZONE_ID.test(zoneId.trim()) && (
+          <div className="small" style={{ color: 'var(--red)', marginTop: 4 }}>
+            A Zone ID is 32 letters and numbers, from your domain&apos;s Overview page.
+          </div>
+        )}
+        <div className="small muted dns-note">
+          <strong>Finding your Zone ID:</strong> In Cloudflare, open your account and select the domain. On its
+          Overview page, find the API section and click <strong>Click to copy</strong> beside <strong>Zone ID</strong>.
+          Do not use the Account ID.{' '}
+          <a href="https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/" target="_blank" rel="noreferrer">
+            Cloudflare instructions
+          </a>
+          .
+        </div>
+        <div className="small">
+          <span className="muted">Zone name (verified): </span>
+          {zoneName ? (
+            <span className="mono" data-testid="dns-zone-name">{zoneName}</span>
+          ) : (
+            <span className="muted">filled in by the test in step 5</span>
+          )}
+        </div>
+      </DnsStep>
+
+      <DnsStep n={3} waitingOn={waitingOn(3)} title="Cloudflare API token">
+        <label htmlFor="dns-token">API token {dns.hasToken ? '(set — blank keeps it)' : '(not set)'}</label>
+        <div className="row" style={{ alignItems: 'center' }}>
+          <input
+            id="dns-token"
+            className="grow"
+            type="password"
+            aria-label="API token"
+            autoComplete="new-password"
+            placeholder={dns.hasToken ? '••••••••' : 'Cloudflare API token'}
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+          />
+          {dns.hasToken && (
+            <button className="danger ghost" onClick={() => void clearToken()}>
+              Clear token (disable)
+            </button>
+          )}
+        </div>
+        <div className="row" style={{ marginTop: 8, alignItems: 'center' }}>
+          <a className="button-link" href={TOKEN_TEMPLATE_URL} target="_blank" rel="noreferrer">
+            Create a token in Cloudflare
+          </a>
+        </div>
+        <div className="small muted" style={{ marginTop: 6 }}>
+          Opens Cloudflare with the <span className="mono">DNS:Edit</span> permission and a name filled in. Under{' '}
+          <strong>Zone Resources</strong>, choose <strong>Specific zone</strong> and the zone for{' '}
+          <span className="mono">{zoneName || baseDomain.trim() || 'your domain'}</span>, so the token can only change
+          that one. Create it, then paste the token here.
+        </div>
+      </DnsStep>
+
+      <DnsStep n={4} waitingOn={waitingOn(4)} title="Public IP">
+        <div className="small muted">FSM checks your public IP and keeps the host record pointed at it.</div>
+        <HelpLabel topic="Public-IP check URL" htmlFor="public-ip-url" />
+        <input id="public-ip-url" className="mono" aria-label="Public-IP check URL" value={ipCheckUrl} onChange={(e) => setIpCheckUrl(e.target.value)} />
+        <HelpLabel topic="DDNS check interval (seconds)" htmlFor="ddns-interval" />
+        <input id="ddns-interval" type="number" aria-label="DDNS check interval" min={30} style={{ maxWidth: 160 }} value={interval} onChange={(e) => setIntervalSecs(Number(e.target.value))} />
+      </DnsStep>
+
+      <DnsStep n={5} waitingOn={waitingOn(5)} title="Test and save">
+        <div className="small muted">
+          The test checks the zone and token with Cloudflare and finds your public IP. {enabled ? 'Saving turns DNS on once the current values have passed it.' : 'With DNS off, you can save without testing.'}
+        </div>
+        <div className="row" style={{ marginTop: 10, alignItems: 'center' }}>
+          <button onClick={() => void test()} disabled={testing || !configurationComplete}>
+            {testing ? 'Testing…' : 'Test configuration'}
+          </button>
+          <button className="primary" disabled={busy || (enabled && !tested)} onClick={() => void save()}>
+            {busy ? 'Saving…' : enabled ? 'Save & enable DNS' : 'Save'}
+          </button>
+          {testResult && (
+            <span className="small" style={{ color: testResult.startsWith('✓') ? 'var(--green)' : 'var(--red)' }}>
+              {testResult}
+            </span>
+          )}
+          {!tested && configurationComplete && !testing && <span className="small muted">Test the current values before saving.</span>}
+        </div>
+      </DnsStep>
+
+
+      <div className="small muted dns-note" style={{ marginTop: 18 }}>
+        <strong>Doesn&apos;t connect from your own network?</strong> If the domain works for players outside your
+        network but times out for anyone on the same LAN as this host, that&apos;s <strong>NAT hairpinning</strong>: a
+        router limitation, not a DNS problem FSM can fix. Turn on NAT loopback/reflection on your router if it supports
+        it, or add one local DNS override for the generated host record. It&apos;s shared by every server, so one
+        override fixes them all.{' '}
+        <a
+          href="https://github.com/BrennanWoodbury/factorio-stack-manager/blob/main/README.md#cant-connect-by-domain-name-from-the-same-network-as-the-host"
+          target="_blank"
+          rel="noreferrer"
+        >
+          How to fix it
+        </a>
+        .
+      </div>
     </div>
+    </>
+  );
+}
+
+/** A domain name with at least one dot, such as mydomain.com. */
+const DOMAIN = /^(?=.{1,253}\.?$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]\.?$/i;
+/** Cloudflare Zone IDs are 32 hex characters. */
+const ZONE_ID = /^[0-9a-f]{32}$/i;
+
+/**
+ * Cloudflare's create-token page with DNS edit and a name filled in. The link can't pick
+ * one zone (Cloudflare only takes all zones), so it leaves that for you to choose.
+ */
+export const TOKEN_TEMPLATE_URL = `https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=${encodeURIComponent(
+  JSON.stringify([{ key: 'dns', type: 'edit' }]),
+)}&accountId=*&name=${encodeURIComponent('Factorio Stack Manager')}`;
+
+/** One numbered step of setting up DNS, locked until the steps before it are done. */
+function DnsStep({ n, title, waitingOn = null, children }: { n: number; title: string; waitingOn?: number | null; children: React.ReactNode }) {
+  return (
+    <section className={`dns-step ${waitingOn ? 'is-locked' : ''}`} aria-label={title} aria-disabled={waitingOn ? true : undefined}>
+      <h3>
+        <span className="dns-step-n">{n}</span>
+        {title}
+        {waitingOn && <span className="small muted" style={{ fontWeight: 400 }}>Finish step {waitingOn} first</span>}
+      </h3>
+      <fieldset className="plain dns-step-body" disabled={!!waitingOn}>
+        {children}
+      </fieldset>
+    </section>
   );
 }
 

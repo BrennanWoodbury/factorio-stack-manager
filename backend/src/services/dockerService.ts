@@ -40,10 +40,8 @@ export const LEGACY_SERVER_ID_LABEL = 'factorio-manager.server-id';
 
 /** Throwaway containers, marked with the install that made them (several can share a host). */
 const TEMP_LABEL = 'factorio-stack-manager.temp';
-const IMAGE_UPDATE_LABEL = 'factorio-stack-manager.image-update';
 
 export interface ContainerStatus {
-  imageUpdateId?: string;
   containerId?: string;
   imageId?: string;
   saveName?: string;
@@ -456,11 +454,11 @@ export class DockerService {
    * the path as the *Docker daemon* sees it (the host path), not the manager's
    * in-container view. Returns the container id.
    */
-  async createContainer(server: ServerRow, hostDataDir: string, pinnedImageId?: string, imageUpdateId?: string): Promise<string> {
+  async createContainer(server: ServerRow, hostDataDir: string): Promise<string> {
     const gamePort = String(server.game_port);
     const rconPort = String(server.rcon_port);
-    const image = pinnedImageId ?? this.imageFor(server);
-    if (!pinnedImageId) await this.ensureImage(image);
+    const image = this.imageFor(server);
+    await this.ensureImage(image);
     try {
       const container = await this.docker.createContainer({
         name: this.containerName(server.id),
@@ -473,7 +471,6 @@ export class DockerService {
         Labels: {
           [MANAGED_LABEL]: 'true',
           [SERVER_ID_LABEL]: server.id,
-          ...(imageUpdateId && { [IMAGE_UPDATE_LABEL]: imageUpdateId }),
         },
         HostConfig: {
           Binds: this.binds(server.id, hostDataDir),
@@ -725,24 +722,6 @@ export class DockerService {
     }));
   }
 
-  /** Wait for Factorio to finish its final save, including unusually large worlds. */
-  async stopForImageUpdate(containerId: string): Promise<void> {
-    try {
-      await this.docker.getContainer(containerId).stop({ t: -1, abortSignal: AbortSignal.timeout(180_000) });
-    } catch (err) {
-      throw new DockerError(`graceful stop failed: ${(err as Error).message}`);
-    }
-  }
-
-  /** Refuse to remove a running container, or a different one that took its name. */
-  async removeStopped(containerId: string): Promise<void> {
-    try {
-      await this.docker.getContainer(containerId).remove({ force: false, v: false });
-    } catch (err) {
-      throw new DockerError(`remove stopped container failed: ${(err as Error).message}`);
-    }
-  }
-
   async restart(serverId: string): Promise<void> {
     await this.withContainer(serverId, (c) => c.restart({ t: 30 }));
   }
@@ -768,7 +747,6 @@ export class DockerService {
         exists: true,
         containerId: info.Id,
         imageId: info.Image,
-        imageUpdateId: info.Config?.Labels?.[IMAGE_UPDATE_LABEL],
         saveName: info.Config?.Env?.find(value => value.startsWith('SAVE_NAME='))?.slice(10),
         running,
         factorioVersion,

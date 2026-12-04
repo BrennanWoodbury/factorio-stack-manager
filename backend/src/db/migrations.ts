@@ -58,6 +58,34 @@ export function adoptLegacyImageUpdates(db: DB): void {
   `))();
 }
 
+/** What a server says when FSM finds an image update an older build didn't finish. */
+export const INTERRUPTED_IMAGE_UPDATE =
+  "FSM restarted during an image update and didn't finish it, so this server was left as it was. " +
+  'Check that it runs the world you expect (a copy from before the update is in Saves), then start or restart it.';
+
+/**
+ * Per-server image updates are gone. One an older build left unfinished, or wrote again
+ * after a rollback, isn't finished: the server stays stopped and gets a warning instead.
+ * Runs each time the database opens.
+ */
+export function dropInterruptedImageUpdates(db: DB): string[] {
+  const ids = db.prepare<{ server_id: string }>(`
+    SELECT server_id FROM pending_image_updates
+    UNION SELECT server_id FROM history_boot_intents
+      WHERE json_valid(target_json) AND json_type(target_json, '$.imageId') = 'text'`).all().map((r) => r.server_id);
+  const at = new Date().toISOString();
+  db.transaction(() => {
+    for (const id of ids) {
+      db.prepare('DELETE FROM pending_image_updates WHERE server_id = ?').run(id);
+      db.prepare('DELETE FROM history_boot_intents WHERE server_id = ?').run(id);
+      db.prepare("UPDATE servers SET desired_state = 'stopped' WHERE id = ?").run(id);
+      db.prepare("INSERT INTO restart_events (server_id, at, kind, message) VALUES (?, ?, 'warning', ?)").run(id, at, INTERRUPTED_IMAGE_UPDATE);
+    }
+    db.prepare("DELETE FROM kv WHERE key LIKE 'pending-stopped-image:%' OR key LIKE 'image-update-recovery:%'").run();
+  })();
+  return ids;
+}
+
 const MIGRATIONS: Migration[] = [
   {
     version: 1,
@@ -552,6 +580,19 @@ const MIGRATIONS: Migration[] = [
       const have = db.prepare<{ name: string }>('PRAGMA table_info(servers)').all();
       if (have.length > 0 && !have.some((c) => c.name === 'world_warning_json')) {
         db.exec('ALTER TABLE servers ADD COLUMN world_warning_json TEXT');
+      }
+    },
+  },
+  {
+    version: 33,
+    backwardCompatible: true,
+    // Mod updates found for a template, whether it ignores them, and a draft's prefilled publish note.
+    up: (db) => {
+      const have = db.prepare<{ name: string }>('PRAGMA table_info(modpacks)').all().map((c) => c.name);
+      if (have.length === 0) return;
+      if (!have.includes('ignore_mod_updates')) db.exec('ALTER TABLE modpacks ADD COLUMN ignore_mod_updates INTEGER NOT NULL DEFAULT 0');
+      for (const c of ['mod_updates_json', 'draft_note']) {
+        if (!have.includes(c)) db.exec(`ALTER TABLE modpacks ADD COLUMN ${c} TEXT`);
       }
     },
   },

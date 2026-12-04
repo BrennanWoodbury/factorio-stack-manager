@@ -15,7 +15,6 @@ const apiMocks = vi.hoisted(() => ({
   startNewServerTest: vi.fn(),
   approveNewServerTest: vi.fn(),
   stopNewServerTest: vi.fn(),
-  templateFromSave: vi.fn(),
   uploadDraftSave: vi.fn(),
   packWorldGen: vi.fn(),
   getGlobalDefaults: vi.fn(),
@@ -24,12 +23,14 @@ const apiMocks = vi.hoisted(() => ({
   listModpacks: vi.fn(),
   previewMap: vi.fn(),
   importDraft: vi.fn(),
+  exchangeFromSave: vi.fn(),
+  importExchangeString: vi.fn(),
   packDownloads: vi.fn(),
   getServer: vi.fn(),
   deleteModpack: vi.fn(),
 }));
 vi.mock('../api', () => ({ api: apiMocks }));
-vi.mock('./SettingsPanel', () => ({ SettingsPanel: () => <div>server settings</div> }));
+vi.mock('./ServerConfigTab', () => ({ ServerConfigTab: () => <div>server settings</div> }));
 vi.mock('./ServerWorld', () => ({
   ServerWorld: ({ value, onChange }: { value: object; onChange: (v: object) => void }) => (
     <button onClick={() => onChange({ water: 9 })}>world {JSON.stringify(value)}</button>
@@ -190,21 +191,38 @@ describe('CreateServerForm: Server Template', () => {
     expect(select.value).toBe('');
   });
 
-  test('reopening a draft warns about missing mods again', async () => {
-    apiMocks.setDraftTemplate.mockResolvedValue({ missing: ['gone'], state: {} });
-    renderWizard({ flow: 'custom', step: 'world', source: 'save', saveStaged: true, saveFileName: 'world' });
-    expect((await screen.findByRole('alert')).textContent).toMatch(/gone/);
+  test('From a save pulls its map exchange string into Map string and decodes it; the save isn\'t the world', async () => {
+    apiMocks.exchangeFromSave.mockResolvedValue({ exchangeString: '>>>abc<<<' });
+    apiMocks.importExchangeString.mockResolvedValue({ mapGen: { seed: 42 }, mapSettings: {} });
+    renderWizard({ flow: 'custom', step: 'world' });
+    fireEvent.click(await screen.findByRole('button', { name: 'From a save' }));
+    expect(screen.getByText(/The save itself isn't used/)).toBeTruthy();
+    expect(screen.getByText(/To use the save and its mods, start a new draft with the Bring a server from elsewhere option/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Save file (.zip)'), { target: { files: [new File(['x'], 'old.zip')] } });
+    await waitFor(() => expect(apiMocks.importExchangeString).toHaveBeenCalledWith('d1', '>>>abc<<<'));
+    expect(apiMocks.updateDraft).toHaveBeenCalledWith('d1', { source: 'import' });
+    expect(apiMocks.uploadDraftSave).not.toHaveBeenCalled();
+    expect((screen.getByLabelText('Map exchange string') as HTMLTextAreaElement).value).toBe('>>>abc<<<');
+    expect(await screen.findByText('world {"seed":42}')).toBeTruthy();
   });
 
-  test('an uploaded save warns about mods the template lacks, and points to the import', async () => {
-    apiMocks.uploadDraftSave.mockResolvedValue({ saveName: 'world', gameVersion: '2.1.25', mods: [] });
-    apiMocks.setDraftTemplate.mockResolvedValue({ missing: ['gone'], state: {} });
-    renderWizard({ flow: 'custom', step: 'world', source: 'save' });
-    await screen.findByText('Save file (.zip)');
-    fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [new File(['x'], 'world.zip')] } });
-    const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toMatch(/doesn't have: gone/);
-    expect(alert.textContent).toMatch(/Bring a server from elsewhere/);
+  test('From a save can start a Bring a server from elsewhere server instead, keeping this one', async () => {
+    apiMocks.createDraft.mockResolvedValue({ draft: { id: 'd2' } });
+    const onOpenDraft = vi.fn();
+    apiMocks.getDraft.mockResolvedValue({ state: { ...draftState, flow: 'custom', step: 'world' } });
+    render(<CreateServerForm onClose={vi.fn()} onCreated={vi.fn()} dnsEnabled={false} baseDomain={null} draftId="d1" onOpenDraft={onOpenDraft} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'From a save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Bring a server from elsewhere instead' }));
+    await waitFor(() => expect(onOpenDraft).toHaveBeenCalledWith('d2'));
+    expect(apiMocks.createDraft).toHaveBeenCalledWith({ source: 'save' });
+    expect(apiMocks.updateDraft).toHaveBeenCalledWith('d2', { flow: 'import' });
+    expect(apiMocks.discardDraft).not.toHaveBeenCalled();
+  });
+
+  test('a draft that had a save as its world opens on From a save', async () => {
+    renderWizard({ flow: 'custom', step: 'world', source: 'save', saveStaged: true, saveFileName: 'world' });
+    const tab = await screen.findByRole('button', { name: 'From a save' });
+    expect(tab.getAttribute('aria-current')).toBe('page');
   });
 
   test.each([

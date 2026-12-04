@@ -184,7 +184,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
 | `RESUME_SERVERS_ON_STARTUP` |      | `true`                         | On startup, resume servers that were running |
 | `SKIP_DB_BACKUP`        |          | `false`                        | Migrate without snapshotting the DB first (makes the upgrade one-way) |
 | `APP_VERSION`           |          | `dev`                          | Version override for source runs. Docker images report their embedded build version. |
-| `UPDATE_CHECK_ENABLED`  |          | `true`                         | Check GitHub for a newer release on startup and nightly; set `false` for an offline install |
+| `UPDATE_CHECK_ENABLED`  |          | `true`                         | Check GitHub for a newer release on startup and on the update check interval (FSM Settings → Advanced); set `false` for an offline install |
 | `UPDATE_CHECK_REPO`     |          | `BrennanWoodbury/factorio-stack-manager` | Repo the update check queries |
 | `TELEMETRY_ENABLED`     |          | `true`                         | Send an anonymous daily usage ping; set `false` to disable |
 | `APTABASE_HOST`         |          | —                               | Self-hosted [telemetry collector](https://github.com/BrennanWoodbury/telemetry-collector-aptabase) URL |
@@ -246,7 +246,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
   **Download** saves the same snapshot, even after you clear the viewer. Scripts can read it with
   `GET /api/servers/:id/logs/active` with an API key or FSM session cookie. Refresh for newer
   entries. `HEAD` checks availability without reading log lines or reporting a byte count.
-- **Manager logs:** Open **Settings → Manager config → Manager logs** to follow the last 500
+- **Manager logs:** Open **FSM Settings → Logs** to follow the last 500
   lines or download the active file or an older ZIP. **View full log** opens the entire active
   file as plain text in a new tab. For troubleshooting scripts, send
   `GET /api/system/manager-logs/active` with an API key or FSM session cookie.
@@ -258,18 +258,28 @@ It applies the `unraid` label automatically so reports remain searchable in this
   whichever comes first, and keeps three ZIP archives. **Advanced logging** lets you change
   the rotation age, file size, and archive count. Sizes over 100 MB display a warning and
   can still be saved. Set saved archives to zero to keep only the active file.
-- **Factorio.com account:** one global account (username + token), set on the Servers dashboard,
+- **Factorio.com account:** one global account (username + token), set under **FSM Settings**,
   used by **every** server for mod-portal downloads and the public server listing. There are no
   per-server credentials.
-- **Settings page:** the **Settings** tab groups shared server defaults and access lists,
-  and manager configuration. Find the Factorio.com account, DNS / Cloudflare,
-  API keys, and manager logs under **Manager config**. Each section has a direct link using
-  `#settings/<key>`.
-- **Server defaults (cascade):** the **Defaults** section sets global defaults for auto-restart and backup
-  config. These **cascade**: saving pushes the new value to every server that hasn't overridden it;
-  a server that overrode a setting keeps its own value until you click **"Reset to global default"**
-  on that field. New servers start out inheriting everything. Also sets a default **modpack** and
-  **world generation template** applied to new servers at creation (changeable in the wizard).
+- **Global Config and FSM Settings:** **Global Config** holds what every server starts from, in
+  the same Config editor that Server Templates and servers use (`/config`, or `/config#<group>`
+  such as `#whitelist`), in two tabs: Factorio settings (`#factorio`) and FSM settings (`#fsm`). **FSM Settings** holds the defaults for new servers (Server Template
+  and World Gen Preset), the Factorio.com account, DNS / Cloudflare, API keys and logs, each with
+  a direct link: `/settings#settings/<defaults|account|dns|api-keys|logs|advanced>`.
+- **Advanced:** FSM Settings → Advanced holds FSM's timings and limits, each with what it does,
+  its limits and a reset to its default: how often FSM checks for updates and reads in-game
+  time, the restart countdown and how much **Delay restart** adds, how long a test server
+  waits for **Looks good**, when an unused world preview closes and how many run at once, and
+  how many mods download at once and how often a download is retried. Changes apply without
+  restarting FSM.
+- **Config (cascade):** Global Config, a Server Template's **Config** tab and a server's
+  **Config** tab show the same editor, in two parts. **Factorio settings** go to the game:
+  players (including the game password), gameplay, autosaves, and the whitelist and admin lists.
+  **FSM settings** are what FSM does around it: backups, and restarts (global and servers only). A server uses its own
+  value, then its template's, then the global one. Grey rows are inherited, and a row you set has a
+  **Revert** button. Saving Global Config pushes each value to every server that hasn't set
+  its own. Exported templates leave out the player lists and the game password. New servers start
+  out inheriting everything.
 - **Lifecycle:** start / stop / restart / delete. Delete removes the container, DNS record,
   releases the ports and deletes the data dir.
 - **Console:** live RCON console + player list (over loopback / Docker network only).
@@ -348,12 +358,10 @@ It applies the `unraid` label automatically so reports remain searchable in this
   **exportable/importable** as JSON. "Rich
   resources" and "Peaceful" are seeded by default. "Save as template" in a server's map-gen editor
   saves to the plain-game pack matching its game mode.
-- **Server settings:** edit the full `server-settings.json` (visibility, game password, autosave,
-  `allow_commands`, AFK kick, pause rules, non-blocking saving, …) via a structured form plus a
-  raw-JSON escape hatch. Each field **inherits the global default** (set in the
-  **Settings → Server defaults → Advanced defaults** drawer)
-  until you change it; a changed field shows a **reset-to-global** button, and only the overridden
-  fields are stored — so untouched fields keep tracking the global default.
+- **Server settings:** the Config tab's form covers the common `server-settings.json` fields, and
+  **Advanced → Edit game settings as JSON** covers the rest (the password stays out of the JSON).
+  Only the fields a server sets are stored, so the rest keep tracking its template and the global
+  settings. A server's name, description, DNS and delete are on its **General** tab.
 - **Auto-restart on change:** an optional per-server toggle — when on, saving a change that only
   takes effect at start (version/tag, server settings, mods, whitelist) automatically restarts the
   server in the background if it's running (only when a value actually changed); otherwise changes
@@ -365,19 +373,15 @@ It applies the `unraid` label automatically so reports remain searchable in this
   **latest (experimental)**, or **custom** (any image tag, e.g. `2.0.55`) — overriding just the tag
   of the configured base repo (`FACTORIO_IMAGE`). The image is **pulled on every start/restart** to
   pick up updates to moving tags; if the registry is unreachable it falls back to the local copy.
-- **Update a server image:** choose **Check for update** on the dashboard or server page to pull
-  the server's configured tag and compare it with its container. FSM detects rebuilds even when
-  the Factorio version is the same. Choose **Apply update** to save the running world, replace the
-  container and verify that it hosts that world again. The **Saves** tab keeps a recovery copy.
-  A stopped server stays stopped.
-- **Keep up to date:** enable this in the server's **Settings → Server image updates** and choose a
-  daily time and time zone. For example, 04:00 in `America/Los_Angeles` stays at 4 AM Pacific
-  through daylight saving changes. If the chosen time falls in a skipped hour, FSM checks the
-  next day. A repeated hour runs once. An unchanged image leaves the game running. If FSM misses
-  the scheduled check while offline, it checks at the next scheduled time.
-  - **Wait until empty** sends one in-game notice and checks every five minutes until everyone
-    leaves, even beyond the scheduled hour. FSM confirms the server is empty before stopping.
-  - **Skip until tomorrow** leaves an occupied server running until the next scheduled check.
+- **Updates:** on the update check interval (30 minutes by default) FSM checks each published Server Template, and GitHub for a new FSM release.
+  - **Factorio:** a template that follows **Stable** or **Experimental** moves to a new release once
+    its mods load in it, and its servers restart according to their **Auto-restart for game
+    updates** setting. A release its mods don't support is held, with the reason on the template.
+    To keep a template on one version, pick an exact version instead of Stable or Experimental.
+  - **Mods:** newer releases of a template's mods that fit its Factorio version are flagged on the
+    template. **Make an update draft** opens a draft with them, its note filled in as "Updating
+    mods", ready to test and publish. While the template already has a draft, the button is greyed
+    out. **Ignore mod updates** on the template stops the flag.
 - **Mods:** search the Factorio Mod Portal by keyword and add mods with one click; upload a mod
   `.zip` manually; enable/disable; update all to latest; delete all; export a shareable manifest.
   With the global Factorio.com account set, enabled mods are downloaded on save. Changes apply on
@@ -644,7 +648,7 @@ prune job) deletes the row and releases its ports.
 
 ### API keys for agents
 
-In **Settings → Manager config → API keys**, choose a name and access level. Copy the
+In **FSM Settings → API keys**, choose a name and access level. Copy the
 secret when it appears. FSM stores its hash and lists only the key’s name, access,
 ID, and creation time. Each key applies to every active server in this manager.
 
@@ -696,8 +700,6 @@ operations listed above.
 | POST | `/servers/draft/:id/finalize` | promote draft → active (allocates subdomain + SRV) |
 | GET/PATCH/DELETE | `/servers/:id` | detail / update / delete |
 | POST | `/servers/:id/{start,stop,restart}` | lifecycle |
-| POST | `/servers/:id/image-update/{check,apply}` | check the configured tag or apply the checked image ID |
-| GET/PUT | `/servers/:id/image-update/schedule` | read or configure daily server image updates |
 | GET | `/servers/:id/status` | live state + players |
 | GET | `/servers/:id/logs` | container logs (one shot) |
 | GET/HEAD | `/servers/:id/logs/active` | inline plain-text snapshot of all retained current-container logs |

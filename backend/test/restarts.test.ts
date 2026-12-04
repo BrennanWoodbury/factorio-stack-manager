@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { openDb } from '../src/db/index.js';
 import { RestartJob } from '../src/jobs/restarts.js';
 import { AppError } from '../src/lib/errors.js';
+import { setAdvanced } from '../src/services/advancedSettings.js';
 
 type Reason = { kind: 'template' | 'settings' | 'update'; text: string };
 
@@ -72,6 +73,21 @@ test('players get a countdown with the reason, then the server restarts', async 
   await run(2);
   assert.equal(h.restarts, 1);
   assert.deepEqual(job.events().map((e) => e.kind), ['restarted', 'countdown']);
+});
+
+test('the countdown and delay follow the advanced settings', async () => {
+  const { h, job, run } = harness({ auto_restart: 1 });
+  setAdvanced(h.db, { restartCountdownMinutes: 2, restartDelayMinutes: 3 });
+  await job.check();
+  assert.deepEqual(job.events().map((e) => e.message), ['Restarts in 2 minutes. Settings changed']);
+  await run(30);
+  assert.deepEqual(h.said, ['Server restarts in 2 minutes. Settings changed']);
+  await job.delay('s');
+  assert.match(job.events()[0].message, /delayed by 3 minutes/);
+  await run(120);
+  assert.equal(h.restarts, 0, 'still waiting out the delay');
+  await run(200);
+  assert.equal(h.restarts, 1);
 });
 
 test('an unanswered player count counts as someone online', async () => {

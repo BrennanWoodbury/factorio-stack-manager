@@ -1,4 +1,3 @@
-import { Link } from 'react-router-dom';
 import type { SaveList, Server, ServerHistory } from '../types';
 import { IconWorld } from './icons';
 
@@ -27,10 +26,9 @@ export function CurrentWorld({ history, catalog, server, stopped }: {
   return <section className="panel current-world" aria-labelledby="current-world-title">
     <div className="current-world-icon"><IconWorld size={28} /></div>
     <div>
-      <h2 id="current-world-title">Current Save</h2>
+      <h2 id="current-world-title">Current world</h2>
       <div className="world-name">{current}</div>
-      {stopped && <p>{nextStart}</p>}
+      <p className="muted current-world-note">{stopped ? nextStart : 'Being played now. The next autosave shows up below.'}</p>
     </div>
-    <Link className="world-history-link small" to="?tab=history&section=runs">View run history</Link>
   </section>;
 }

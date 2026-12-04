@@ -20,9 +20,8 @@ import type {
   FactorioAccount,
   FactorioImageInfo,
   GlobalDefaults,
-  ImageUpdateCheck,
-  ImageUpdateSchedule,
-  ImageUpdateSettings,
+  AdvancedSettings,
+  AdvancedLimits,
   ManagerDebugChange,
   ManagerLogRetention,
   ManagerLogStatus,
@@ -152,6 +151,18 @@ export const api = {
   discardDraft: (id: string) => req<void>('DELETE', `/servers/draft/${id}`),
   finalizeDraft: (id: string, start = false) =>
     req<{ server: Server; started: boolean }>('POST', `/servers/draft/${id}/finalize`, { start }),
+  /** A save's map exchange string, pulled for a new server's world settings. The save isn't kept. */
+  exchangeFromSave: async (id: string, file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    const res = await fetch(`/api/servers/draft/${id}/exchange-from-save`, { method: 'POST', credentials: 'include', body: form });
+    const json = await res.json().catch(() => null);
+    if (!res.ok) {
+      const err = (json as { error?: { code: string; message: string } })?.error;
+      throw new ApiError(err?.message ?? `HTTP ${res.status}`, err?.code ?? 'ERROR', res.status);
+    }
+    return json as { exchangeString: string };
+  },
   uploadDraftSave: async (id: string, file: File) => {
     const form = new FormData();
     form.append('file', file);
@@ -184,14 +195,6 @@ export const api = {
   start: (id: string) => req<{ ok: boolean }>('POST', `/servers/${id}/start`),
   stop: (id: string) => req<{ ok: boolean }>('POST', `/servers/${id}/stop`),
   restart: (id: string) => req<{ ok: boolean }>('POST', `/servers/${id}/restart`),
-  checkImageUpdate: (id: string) =>
-    req<ImageUpdateCheck>('POST', `/servers/${id}/image-update/check`),
-  applyImageUpdate: (id: string, targetId: string) =>
-    req<{ ok: true }>('POST', `/servers/${id}/image-update/apply`, { targetId }),
-  getImageUpdateSchedule: (id: string) =>
-    req<ImageUpdateSchedule>('GET', `/servers/${id}/image-update/schedule`),
-  setImageUpdateSchedule: (id: string, settings: ImageUpdateSettings) =>
-    req<ImageUpdateSchedule>('PUT', `/servers/${id}/image-update/schedule`, settings),
   status: (id: string) => req<ServerStatus>('GET', `/servers/${id}/status`),
   logs: (id: string, tail = 200) => req<{ logs: string }>('GET', `/servers/${id}/logs?tail=${tail}`),
 
@@ -343,6 +346,10 @@ export const api = {
   updateModpack: (id: string, fields: Partial<Pick<Modpack, 'name' | 'description' | 'baseGame' | 'factorioTag'>>) =>
     req<{ pack: Modpack }>('PATCH', `/modpacks/${id}`, fields),
   openDraft: (id: string) => req<ModpackDetail>('POST', `/modpacks/${id}/draft`),
+  /** A new draft with the mod updates found for a live template, its note filled in. */
+  openModUpdateDraft: (id: string) => req<ModpackDetail>('POST', `/modpacks/${id}/mod-updates/draft`),
+  setIgnoreModUpdates: (id: string, ignore: boolean) =>
+    req<{ pack: Modpack }>('PUT', `/modpacks/${id}/ignore-mod-updates`, { ignore }),
   draftChanges: (id: string) => req<DraftSummary>('GET', `/modpacks/${id}/draft/changes`),
   discardTemplateDraft: (id: string) => req<void>('DELETE', `/modpacks/${id}/draft`),
   /** Put a built-in template back as it came. */
@@ -414,8 +421,6 @@ export const api = {
   /** Make and publish a template from the draft's save; its mods download in the background. */
   importDraft: (id: string, name: string) =>
     req<{ templateId: string }>('POST', `/servers/draft/${id}/import`, { name }),
-  templateFromSave: (id: string, name: string) =>
-    req<{ id: string }>('POST', `/servers/draft/${id}/template-from-save`, { name }),
   restarts: (opts: { after?: number; server?: string } = {}) =>
     req<Restarts>('GET', `/restarts?after=${opts.after ?? 0}${opts.server ? `&server=${opts.server}` : ''}`),
   restartNow: (id: string) => req<void>('POST', `/restarts/${id}/now`),
@@ -465,6 +470,9 @@ export const api = {
     req<{ adminlist: string[] }>('PUT', '/global/adminlist', { adminlist }),
 
   // global server defaults (cascading, per-server overridable)
+  getAdvanced: () => req<{ settings: AdvancedSettings; limits: AdvancedLimits }>('GET', '/global/advanced'),
+  setAdvanced: (settings: Partial<AdvancedSettings>) =>
+    req<{ settings: AdvancedSettings; limits: AdvancedLimits }>('PUT', '/global/advanced', settings),
   getGlobalDefaults: () => req<{ defaults: GlobalDefaults }>('GET', '/global/defaults'),
   setGlobalDefaults: (patch: Partial<Omit<GlobalDefaults, 'modpackName' | 'mapTemplateName'>>) =>
     req<{ defaults: GlobalDefaults }>('PUT', '/global/defaults', patch),

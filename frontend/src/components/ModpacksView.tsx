@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { PageHeader, TabBar } from './PageHeader';
 import AddIcon from '@mui/icons-material/Add';
 import { api } from '../api';
 import type { Modpack } from '../types';
@@ -55,48 +56,35 @@ export function ModpacksView({
 
   return (
     <>
-      <div className="panel">
-        <div className="spread">
-          <div>
-            <h2 style={{ margin: 0 }}>Server Templates</h2>
-            <div className="small muted" style={{ marginTop: 4 }}>
-              Each template holds mods, World Gen Presets and settings. Servers change only when you publish.
-            </div>
-          </div>
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".json"
-            style={{ display: 'none' }}
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              e.target.value = '';
-              if (f) void importFile(f);
-            }}
-          />
-          <div className="row">
-            <button className="ghost" onClick={() => fileRef.current?.click()}>
-              Import
-            </button>
-            <button className="primary" onClick={onNew}>
-              <AddIcon fontSize="inherit" /> New template
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <nav className="tabs server-tabs" aria-label="Template kinds">
-        {([['builtin', 'Built-in'], ['custom', 'Custom']] as const).map(([key, label]) => (
-          <button
-            key={key}
-            className={`tab ${active === key ? 'active' : ''}`}
-            aria-current={active === key ? 'page' : undefined}
-            onClick={() => setTab(key)}
-          >
-            {label} ({lists[key].length})
+      <input
+        ref={fileRef}
+        type="file"
+        accept=".json"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (f) void importFile(f);
+        }}
+      />
+      <PageHeader
+        title="Server Templates"
+        description="Each template holds mods, World Gen Presets and settings. Servers change only when you publish."
+        actions={<>
+          <button className="ghost" onClick={() => fileRef.current?.click()}>
+            Import
           </button>
-        ))}
-      </nav>
+          <button className="primary" onClick={onNew}>
+            <AddIcon fontSize="inherit" /> New template
+          </button>
+        </>}
+      />
+      <TabBar
+        label="Template kinds"
+        tabs={[['builtin', `Built-in (${lists.builtin.length})`], ['custom', `Custom (${lists.custom.length})`]] as const}
+        current={active}
+        onChange={setTab}
+      />
 
       {lists[active].length === 0 && (
         <div className="panel muted">
@@ -108,7 +96,7 @@ export function ModpacksView({
         <div key={p.id} className="template-group">
         <div className="server-card" onClick={() => onOpen(p.id)}>
           <div>
-            <div style={{ fontWeight: 600, fontSize: 15 }}>{p.name} <span className={`small ${p.published ? 'muted' : 'mod-waiting'}`}>{p.builtin ? 'Built-in' : p.published ? 'Live' : 'Not published'}{p.runsVersion ? ` · Factorio ${p.runsVersion}` : ''}</span>{p.held && <span className="small mod-waiting"> {p.runsVersion ? `Factorio ${p.held.version} on hold` : 'Mods need attention'}</span>}</div>
+            <div style={{ fontWeight: 600, fontSize: 15 }}>{p.name} <span className={`small ${p.published ? 'muted' : 'mod-waiting'}`}>{p.builtin ? 'Built-in' : p.published ? 'Live' : 'Not published'}{p.runsVersion ? ` · Factorio ${p.runsVersion}` : ''}</span>{p.held && <span className="small mod-waiting"> {p.runsVersion ? `Factorio ${p.held.version} on hold` : 'Mods need attention'}</span>}{p.modUpdates && p.modUpdates.updates.length > 0 && <span className="small mod-updates-badge"> {p.modUpdates.updates.length} mod update{p.modUpdates.updates.length === 1 ? '' : 's'}</span>}</div>
             <div className="small muted">
               {p.modCount} mod{p.modCount === 1 ? '' : 's'}
               {' · '}

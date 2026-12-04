@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import AdmZip from 'adm-zip';
 import type { SaveMod } from '../src/services/saveInspect.js';
 
 /** A save brings a world; its Server Template brings the mods. */
@@ -13,35 +12,7 @@ const { openDb } = await import('../src/db/index.js');
 const { ServersRepo } = await import('../src/db/serversRepo.js');
 const { ServerManager } = await import('../src/services/serverManager.js');
 const { serverFiles } = await import('../src/services/serverFiles.js');
-
-/** A `level-init.dat` header, in the byte layout the parser documents. */
-function buildHeader(mods: SaveMod[]): Buffer {
-  const str = (s: string) => Buffer.concat([Buffer.from([s.length]), Buffer.from(s, 'utf8')]);
-  const version = Buffer.alloc(8);
-  [2, 0, 77, 0].forEach((n, i) => version.writeUInt16LE(n, i * 2));
-  return Buffer.concat([
-    version,
-    Buffer.from([0]), // flag
-    str(''), // campaign
-    str('freeplay'),
-    str('base'),
-    Buffer.alloc(20), // fixed scenario/difficulty block
-    Buffer.from([mods.length]),
-    ...mods.flatMap((m) => [
-      str(m.name),
-      Buffer.from(m.version.split('.').map(Number)),
-      Buffer.alloc(4), // crc32
-    ]),
-    Buffer.alloc(64, 0xab), // trailing map data
-  ]);
-}
-
-/** A save file carrying that header — what the wizard's upload receives. */
-function saveZip(mods: SaveMod[]): Buffer {
-  const zip = new AdmZip();
-  zip.addFile('my-world/level-init.dat', buildHeader(mods));
-  return zip.toBuffer();
-}
+const { saveZip } = await import('./saveFixture.js');
 
 const SA_SAVE: SaveMod[] = [
   { name: 'base', version: '2.0.77' },

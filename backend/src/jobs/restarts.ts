@@ -3,13 +3,18 @@ import { AppError, ConflictError } from '../lib/errors.js';
 import { getLogger } from '../lib/logger.js';
 import type { ServerRow } from '../db/models.js';
 import type { RestartReason } from '../services/serverManager.js';
+import { advanced } from '../services/advancedSettings.js';
 
 const log = getLogger('restarts');
 const SECOND = 1000;
-const COUNTDOWN = 5 * 60 * SECOND;
-const DELAY = 15 * 60 * SECOND;
-/** Seconds left when players are told. */
-const MARKS = [300, 60, 10];
+/** Seconds left when players are told: when it starts, then at one minute and ten seconds. */
+const marks = (countdown: number) => [countdown, ...[60, 10].filter((m) => m < countdown)];
+/** "5 minutes", "1 minute" or "10 seconds". */
+export function inWords(seconds: number): string {
+  if (seconds < 60) return `${seconds} second${seconds === 1 ? '' : 's'}`;
+  const minutes = Math.round(seconds / 60);
+  return `${minutes} minute${minutes === 1 ? '' : 's'}`;
+}
 const KEEP_EVENTS = 200;
 /** Marks a countdown someone started by hand: it runs whatever changed, and to the end. */
 const BY_HAND = 'by-hand:';
@@ -76,6 +81,11 @@ export class RestartJob {
     private readonly presence: Presence,
     private readonly now: () => number = Date.now,
   ) {}
+
+  /** The countdown's length, in seconds. */
+  private get countdown(): number {
+    return advanced(this.db).restartCountdownMinutes * 60;
+  }
 
   start(): void {
     if (this.timer) return;
@@ -206,8 +216,8 @@ export class RestartJob {
     if (r && r.change === change) return;
     const count = await this.players(id);
     if (count === 0) return this.restart(id, change);
-    this.save(id, { state: 'counting', change, at: this.now() + COUNTDOWN, announced: 0, delayed: 0, error: null });
-    this.event(id, 'countdown', `Restarts in 5 minutes. ${this.why(id)}`);
+    this.save(id, { state: 'counting', change, at: this.now() + this.countdown * SECOND, announced: 0, delayed: 0, error: null });
+    this.event(id, 'countdown', `Restarts in ${inWords(this.countdown)}. ${this.why(id)}`);
     await this.countDown();
   }
 
@@ -251,6 +261,7 @@ export class RestartJob {
     const id = r.server_id;
     let left = Math.ceil((r.at! - this.now()) / SECOND);
     // The manager was off when players should have been told.
+    const MARKS = marks(this.countdown);
     if (left <= 0 && r.announced !== MARKS[MARKS.length - 1]) {
       r = { ...r, at: this.now() + 60 * SECOND, announced: 0 };
       this.save(id, r);
@@ -262,8 +273,7 @@ export class RestartJob {
     const mark = MARKS.filter((m) => left <= m).pop();
     if (mark === undefined || (r.announced !== 0 && r.announced <= mark)) return;
     this.save(id, { ...r, announced: mark });
-    const when = mark === 300 ? '5 minutes' : mark === 60 ? '1 minute' : '10 seconds';
-    await this.tell(id, `Server restarts in ${when}. ${this.why(id)}`);
+    await this.tell(id, `Server restarts in ${inWords(mark)}. ${this.why(id)}`);
   }
 
   private async restart(id: string, change: string, counting?: Row): Promise<void> {
@@ -324,16 +334,17 @@ export class RestartJob {
     this.running = new Set(await this.manager.runningIds());
     if (!this.running.has(id)) throw new ConflictError('The server is not running.');
     if (this.busy.has(id) || this.row(id)?.state === 'counting') throw new ConflictError('A restart is already on its way.');
-    this.save(id, { state: 'counting', change: BY_HAND + this.manager.nextStartKey(id), at: this.now() + COUNTDOWN, announced: 0, delayed: 0, error: null });
-    this.event(id, 'countdown', `Restarts in 5 minutes. ${this.why(id)}`);
+    this.save(id, { state: 'counting', change: BY_HAND + this.manager.nextStartKey(id), at: this.now() + this.countdown * SECOND, announced: 0, delayed: 0, error: null });
+    this.event(id, 'countdown', `Restarts in ${inWords(this.countdown)}. ${this.why(id)}`);
     await this.countDown();
   }
 
   async delay(id: string): Promise<void> {
     const r = this.requireCounting(id);
-    this.save(id, { ...r, at: r.at! + DELAY, announced: 0, delayed: 1 });
-    this.event(id, 'delayed', 'Restart delayed by 15 minutes.');
-    await this.tell(id, 'The restart was delayed by 15 minutes.');
+    const delay = advanced(this.db).restartDelayMinutes * 60;
+    this.save(id, { ...r, at: r.at! + delay * SECOND, announced: 0, delayed: 1 });
+    this.event(id, 'delayed', `Restart delayed by ${inWords(delay)}.`);
+    await this.tell(id, `The restart was delayed by ${inWords(delay)}.`);
   }
 
   async cancel(id: string): Promise<void> {

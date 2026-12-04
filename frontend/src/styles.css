@@ -67,6 +67,9 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .small { font-size: 12px; }
 .mono { font-family: ui-monospace, 'SF Mono', Menlo, monospace; }
 
+/* Form controls don't take the page font on their own. */
+button, input, select, textarea { font-family: inherit; }
+
 button, .button-link {
   background: var(--panel-2);
   color: var(--text);
@@ -123,26 +126,6 @@ th { color: var(--muted); font-weight: 500; font-size: 12px; }
 .tabs { display: flex; gap: 6px; margin-bottom: 16px; border-bottom: 1px solid var(--border); }
 .tab { padding: 8px 14px; cursor: pointer; border-bottom: 2px solid transparent; color: var(--muted); }
 .tab.active { color: var(--text); border-bottom-color: var(--accent); }
-
-/* Settings page: left rail + content */
-.settings-layout { display: grid; grid-template-columns: 210px 1fr; gap: 22px; align-items: start; }
-.settings-rail { position: sticky; top: 22px; display: flex; flex-direction: column; gap: 18px; }
-.settings-rail .grp { display: flex; flex-direction: column; gap: 2px; }
-.settings-rail .grp-label {
-  font-size: 11px; text-transform: uppercase; letter-spacing: .04em;
-  color: var(--muted); margin: 0 0 6px; padding: 0 10px;
-}
-.settings-nav-item {
-  text-align: left; background: transparent; border: 1px solid transparent;
-  color: var(--muted); padding: 7px 10px; border-radius: 6px; cursor: pointer; font-size: 13px;
-}
-.settings-nav-item:hover { border-color: var(--border); color: var(--text); }
-.settings-nav-item.active { background: var(--panel-2); color: var(--text); border-color: var(--border); }
-.settings-content { min-width: 0; }
-@media (max-width: 760px) {
-  .settings-layout { grid-template-columns: 1fr; }
-  .settings-rail { position: static; }
-}
 
 /* Collapsible "drawer" (disclosure) */
 .drawer {
@@ -365,12 +348,12 @@ html:has(.server-tabs) { scrollbar-gutter: stable; }
   .checkpoint-actions a { display: inline-flex; align-items: center; }
 }
 .history-actions { justify-content: flex-end; margin-top: 18px; }
-.checkpoint-dialog, .image-update-dialog {
+.checkpoint-dialog {
   background: var(--panel); color: var(--text); border: 1px solid var(--border);
   border-radius: var(--radius); padding: 18px; width: min(460px, 92vw); max-height: 86vh; overflow: auto;
 }
-.checkpoint-dialog::backdrop, .image-update-dialog::backdrop { background: rgba(0, 0, 0, .6); }
-.checkpoint-dialog h2, .image-update-dialog h2 { margin: 0; font-size: 16px; }
+.checkpoint-dialog::backdrop { background: rgba(0, 0, 0, .6); }
+.checkpoint-dialog h2 { margin: 0; font-size: 16px; }
 .checkpoint-dialog fieldset { border: 1px solid var(--border); border-radius: 6px; margin: 12px 0; min-width: 0; }
 .checkpoint-dialog label { display: flex; align-items: baseline; gap: 8px; color: var(--text); font-size: 13px; }
 .checkpoint-dialog input { width: auto; }
@@ -425,11 +408,6 @@ button.field-help-trigger:hover, button.field-help-trigger:focus-visible { color
   .world-history-link { margin-left: 0; }
 }
 
-.image-update-dialog dd { margin: 2px 0 10px; overflow-wrap: anywhere; }
-.image-update-dialog dt { font-size: 12px; color: var(--muted); }
-.image-update-fields { border: 0; padding: 0; margin: 0; max-width: 480px; min-width: 0; }
-.image-update-toggle { display: flex; align-items: center; gap: 8px; color: var(--text); }
-.image-update-toggle input { width: auto; }
 
 .manager-log-fields { align-items: flex-end; }
 .manager-log-fields label { flex: 1 1 110px; margin: 0; }
@@ -601,6 +579,19 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-a
 .config-row input[type='checkbox'] { width: auto; }
 .config-row.is-inherited input, .config-row.is-inherited select { opacity: .55; }
 .config-checks { display: flex; gap: 16px; }
+.dns-step { padding: 14px 0; border-top: 1px solid var(--border); margin-top: 14px; }
+.dns-step h3 { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; font-size: 15px; }
+.dns-step-n {
+  display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px;
+  border-radius: 50%; background: var(--panel-2); border: 1px solid var(--border); font-size: 12px; color: var(--accent);
+}
+.dns-step .dns-step-body { max-width: 720px; padding-left: 34px; }
+.dns-step.is-locked .dns-step-body { opacity: .45; }
+.dns-step.is-locked .dns-step-body a { pointer-events: none; }
+.dns-note { margin: 6px 0 10px; padding: 10px; border: 1px solid var(--border); border-radius: 6px; }
+.password-input { display: inline-flex; align-items: center; gap: 4px; }
+.config-row .password-input input { width: 200px; }
+.password-input button { display: inline-flex; padding: 6px 8px; font-size: 18px; }
 .config-checks label { display: flex; align-items: center; gap: 6px; }
 .config-names { max-width: 480px; margin-top: 10px; }
 
@@ -636,7 +627,11 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-a
 .system-bar .stat { padding: 6px 12px; min-width: 0; }
 .system-bar .stat .n { font-size: 16px; }
 .server-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
-@media (max-width: 1000px) { .server-groups { grid-template-columns: 1fr; } }
+.server-group-column { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+@media (max-width: 1000px) {
+  .server-groups { display: flex; flex-direction: column; align-items: stretch; gap: 16px; }
+  .server-group-column { display: contents; }
+}
 .server-group { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px 6px; }
 .server-group-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 .server-group-head h3 { margin: 0 0 2px; font-size: 16px; }
@@ -644,7 +639,7 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-a
 .server-group-head h3 a:hover { color: var(--accent); }
 .server-card.server-row { display: flex; flex-direction: column; align-items: stretch; gap: 4px; background: var(--panel-2); }
 .server-row .restart-status { margin: 6px 0 0; flex: none; }
-.server-row-actions { margin-top: 8px; }
+.server-row-actions { margin-top: 8px; justify-content: flex-end; }
 .server-card.server-draft { border-style: dashed; background: transparent; }
 .badge.draft { background: rgba(245, 166, 35, .15); color: var(--accent); }
 
@@ -692,3 +687,26 @@ button.icon-button { padding: 2px 5px; line-height: 0; }
 .header-count.is-running { color: var(--green); }
 .header-count.is-stopped { color: var(--text); }
 .header-count.is-crashed { color: var(--red); font-weight: 600; }
+.server-times { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex: none; }
+.restore-history { margin-bottom: 16px; }
+.restore-history h3 { font-size: 15px; margin: 14px 0 6px; }
+.restore-history h3:focus { outline: none; }
+/* Every line on a server card is as tall as one with a copy button, so they're evenly spaced. */
+.server-addresses > span { display: flex; align-items: center; gap: 4px; min-height: 22px; }
+.server-addresses .copy-value .mono { min-width: 0; }
+.mod-updates-flag { border-color: var(--accent); }
+.mod-updates-badge { color: var(--accent); }
+/* A stopped server's card: one line, the height of its name. */
+.server-card.server-row.server-collapsed { flex-direction: row; align-items: center; justify-content: space-between; padding-top: 8px; padding-bottom: 8px; }
+.server-collapsed strong { font-size: 15px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.server-collapsed .lifecycle button { padding: 2px 10px; line-height: 18px; }
+/* A page's title row: title and a line about it on the left, its buttons on the right. */
+.page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
+.page-head .page-title { margin-bottom: 4px; }
+.page-head-actions { flex: none; margin-top: 6px; }
+/* FSM Settings → Advanced: what a setting does on the left, its value and default on the right. */
+.advanced-row { display: grid; grid-template-columns: minmax(0, 1fr) 220px 140px; gap: 16px; align-items: center; padding: 10px 0; border-top: 1px solid var(--border); }
+.advanced-row-label label { margin: 0; color: var(--text); }
+.advanced-row-control { display: flex; align-items: center; gap: 8px; }
+.advanced-row-control input { width: 100px; }
+.advanced-row-default { text-align: right; }

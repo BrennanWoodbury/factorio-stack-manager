@@ -44,7 +44,7 @@ beforeEach(() => {
       revision: 1,
       baseDomain: 'games.example.com',
       hostRecordName: 'factorio-stack-manager.games.example.com',
-      cloudflareZoneId: 'zone-123',
+      cloudflareZoneId: '0123456789abcdef0123456789abcdef',
       cloudflareZoneName: 'example.com',
       hasToken: true,
       enabled: true,
@@ -86,7 +86,7 @@ describe('DnsSettingsPanel', () => {
       target: { value: 'games.example.com' },
     });
     fireEvent.change(screen.getByRole('textbox', { name: 'Cloudflare Zone ID' }), {
-      target: { value: 'zone-123' },
+      target: { value: '0123456789abcdef0123456789abcdef' },
     });
     const tokenInput = screen.getByLabelText('API token');
     expect(tokenInput.getAttribute('autocomplete')).toBe('new-password');
@@ -98,21 +98,17 @@ describe('DnsSettingsPanel', () => {
     await waitFor(() =>
       expect(apiMocks.testDns).toHaveBeenCalledWith({
         baseDomain: 'games.example.com',
-        cloudflareZoneId: 'zone-123',
+        cloudflareZoneId: '0123456789abcdef0123456789abcdef',
         cloudflareToken: 'candidate-token',
         ipCheckUrl: 'https://api.ipify.org',
       }),
     );
     expect(await screen.findByText('✓ Public IP 203.0.113.42')).toBeTruthy();
-    expect((screen.getByRole('textbox', { name: 'Generated host record' }) as HTMLInputElement).value)
-      .toBe('factorio-stack-manager.games.example.com');
-    expect(
-      (screen.getByRole('textbox', { name: 'Generated host record' }) as HTMLInputElement).readOnly,
-    ).toBe(true);
+    expect(screen.getByTestId('dns-host-record').textContent).toBe('factorio-stack-manager.games.example.com');
+    expect(screen.queryByRole('textbox', { name: /host record/i })).toBeNull();
     expect((screen.getByRole('textbox', { name: 'Cloudflare Zone ID' }) as HTMLInputElement).value)
-      .toBe('zone-123');
-    expect((screen.getByRole('textbox', { name: 'Cloudflare zone name' }) as HTMLInputElement).value)
-      .toBe('example.com');
+      .toBe('0123456789abcdef0123456789abcdef');
+    expect(screen.getByTestId('dns-zone-name').textContent).toBe('example.com');
     expect((save as HTMLButtonElement).disabled).toBe(false);
 
     fireEvent.click(save);
@@ -121,12 +117,42 @@ describe('DnsSettingsPanel', () => {
       expectedRevision: 0,
       enabled: true,
       baseDomain: 'games.example.com',
-      cloudflareZoneId: 'zone-123',
+      cloudflareZoneId: '0123456789abcdef0123456789abcdef',
       cloudflareToken: 'candidate-token',
       ddnsIntervalSeconds: 300,
       ipCheckUrl: 'https://api.ipify.org',
     });
     expect(apiMocks.setDns.mock.calls[0][0]).not.toHaveProperty('hostRecordName');
+  });
+
+  test('opens each step once the ones before it are done, and links a token to create', async () => {
+    render(<DnsSettingsPanel />);
+    const step = async (name: string) => (await screen.findByRole('region', { name })).querySelector('fieldset')!;
+    expect((await step('Cloudflare zone')).disabled).toBe(true);
+    expect(screen.getAllByText('Finish step 1 first').length).toBe(4);
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Server domain' }), { target: { value: 'games.example.com' } });
+    expect((await step('Cloudflare zone')).disabled).toBe(false);
+    expect((await step('Cloudflare API token')).disabled).toBe(true);
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Cloudflare Zone ID' }), { target: { value: 'not-a-zone' } });
+    expect(screen.getByText(/A Zone ID is 32 letters and numbers/)).toBeTruthy();
+    expect((await step('Cloudflare API token')).disabled).toBe(true);
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Cloudflare Zone ID' }), { target: { value: '0123456789abcdef0123456789abcdef' } });
+    expect((await step('Cloudflare API token')).disabled).toBe(false);
+    expect((await step('Public IP')).disabled).toBe(true);
+    const link = screen.getByRole('link', { name: 'Create a token in Cloudflare' });
+    const url = new URL(link.getAttribute('href')!);
+    expect(url.origin + url.pathname).toBe('https://dash.cloudflare.com/profile/api-tokens');
+    expect(JSON.parse(url.searchParams.get('permissionGroupKeys')!)).toEqual([{ key: 'dns', type: 'edit' }]);
+    expect(url.searchParams.has('zoneId')).toBe(false);
+    expect(screen.getByText(/choose/).textContent).toMatch(/Specific zone and the zone for games\.example\.com/);
+    expect(url.searchParams.get('name')).toBe('Factorio Stack Manager');
+
+    fireEvent.change(screen.getByLabelText('API token'), { target: { value: 'tok' } });
+    expect((await step('Public IP')).disabled).toBe(false);
+    expect((await step('Test and save')).disabled).toBe(false);
   });
 
   test('links directly to Cloudflare Zone ID instructions', async () => {
@@ -143,7 +169,7 @@ describe('DnsSettingsPanel', () => {
       revision: 4,
       baseDomain: 'games.example.com',
       hostRecordName: 'factorio-stack-manager.games.example.com',
-      cloudflareZoneId: 'zone-123',
+      cloudflareZoneId: '0123456789abcdef0123456789abcdef',
       cloudflareZoneName: 'example.com',
       hasToken: true,
       enabled: true,
@@ -172,7 +198,7 @@ describe('DnsSettingsPanel', () => {
         ...unconfiguredDns,
         baseDomain: 'games.example.com',
         hostRecordName: 'factorio-stack-manager.games.example.com',
-        cloudflareZoneId: 'zone-123',
+        cloudflareZoneId: '0123456789abcdef0123456789abcdef',
         cloudflareZoneName: 'example.com',
         hasToken: true,
         enabled: true,

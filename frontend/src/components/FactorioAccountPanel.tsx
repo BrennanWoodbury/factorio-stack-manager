@@ -101,8 +101,9 @@ export function FactorioAccountPanel() {
       </div>
       <div className="small muted" style={{ marginBottom: 12 }}>
         One account for every server — used to download mods from the mod portal and for the public
-        server listing. Get your token at{' '}
-        <span className="mono">factorio.com → Profile</span>. Stored in the app's database.
+        server listing. Your username and token are on your{' '}
+        <a href="https://factorio.com/profile" target="_blank" rel="noreferrer">factorio.com profile</a>{' '}
+        (sign in to see them). Stored in the app's database.
       </div>
 
       <div className="row">
