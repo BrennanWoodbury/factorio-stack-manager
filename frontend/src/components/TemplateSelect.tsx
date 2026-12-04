@@ -1,6 +1,5 @@
-import { useEffect, useState } from 'react';
-import { api } from '../api';
-import type { Modpack } from '../types';
+import { useEffect } from 'react';
+import { usePublishedTemplates } from '../publishedTemplates';
 import { toastError } from '../ui';
 import { TemplateOptions } from './TemplateOptions';
 
@@ -10,23 +9,9 @@ export function TemplateSelect({ value, busy, onChange }: {
   busy: boolean;
   onChange: (id: string) => void;
 }) {
-  const [templates, setTemplates] = useState<Modpack[] | null>(null);
-  const [standard, setStandard] = useState<string | null>(null);
-
-  useEffect(() => {
-    let stopped = false;
-    Promise.all([api.listModpacks(), api.getGlobalDefaults().catch(() => null)]).then(
-      ([list, defaults]) => {
-        if (stopped) return;
-        setTemplates(list.modpacks.filter((t) => t.published !== false));
-        setStandard(defaults?.defaults.modpackId ?? null);
-      },
-      (err: Error) => !stopped && toastError(err.message),
-    );
-    return () => {
-      stopped = true;
-    };
-  }, []);
+  const published = usePublishedTemplates((err) => toastError(err.message));
+  const templates = published?.templates ?? null;
+  const standard = published?.defaultId ?? null;
 
   const chosen = templates?.find((t) => t.id === value);
   const preset = templates?.find((t) => t.id === standard);

@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
-import type { DraftSource, DraftState, DraftTest, MapGenSettings, Modpack, NewServerFlow, PackDownloads, Server } from '../types';
+import type { DraftSource, DraftState, DraftTest, MapGenSettings, NewServerFlow, PackDownloads, Server } from '../types';
 import { toastError, toastSuccess } from '../ui';
 import { defaultWorld } from '../defaultPreset';
 import { isBuiltin } from '../builtinMods';
@@ -11,6 +11,8 @@ import { TemplatePicker } from './TemplatePicker';
 import { DnsNamePreview } from './DnsNamePreview';
 import { ConfirmDialog } from './ConfirmDialog';
 import { SettingsPanel } from './SettingsPanel';
+import { SaveFileInput } from './SaveFileInput';
+import { usePublishedTemplates } from '../publishedTemplates';
 import { startNewServer } from './NewServerStart';
 
 type Step = 'template' | 'world' | 'details' | 'create' | 'upload' | 'review' | 'mods';
@@ -68,7 +70,7 @@ export function CreateServerForm({
   const [subdomain, setSubdomain] = useState('');
   const [description, setDescription] = useState('');
   const [templateId, setTemplateId] = useState('');
-  const [templates, setTemplates] = useState<Modpack[]>([]);
+  const published = usePublishedTemplates();
   const [choosing, setChoosing] = useState(false);
   const [mapGen, setMapGen] = useState<MapGenSettings | null>(null);
   const [mapSettings, setMapSettings] = useState<MapGenSettings | null>(null);
@@ -107,9 +109,8 @@ export function CreateServerForm({
     let stopped = false;
     void (async () => {
       try {
-        const [{ state }, list] = await Promise.all([api.getDraft(draftId), api.listModpacks().catch(() => null)]);
+        const { state } = await api.getDraft(draftId);
         if (stopped) return;
-        if (list) setTemplates(list.modpacks);
         const f = state.flow ?? 'custom';
         setFlow(f);
         setStep(STEPS[f].includes(state.step as Step) ? (state.step as Step) : STEPS[f][0]);
@@ -219,10 +220,7 @@ export function CreateServerForm({
   };
 
   // From a save: pull its map exchange string, then it's a map-string world. The save isn't kept.
-  const pullFromSave = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0];
-    e.target.value = '';
-    if (!f) return;
+  const pullFromSave = async (f: File) => {
     setPulling(true);
     try {
       const { exchangeString: text } = await api.exchangeFromSave(draftId, f);
@@ -238,10 +236,7 @@ export function CreateServerForm({
     }
   };
 
-  const uploadSave = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0];
-    e.target.value = '';
-    if (!f) return;
+  const uploadSave = async (f: File) => {
     setUploading(true);
     try {
       const { saveName, gameVersion, mods } = await api.uploadDraftSave(draftId, f);
@@ -388,7 +383,7 @@ export function CreateServerForm({
   };
   // A step can be opened once every step before it is done.
   const reachable = (i: number) => steps.slice(0, i).every((s) => ready[s]);
-  const templateOf = (id: string) => templates.find((t) => t.id === id);
+  const templateOf = (id: string) => published?.templates.find((t) => t.id === id);
 
   if (!loaded) return <div className="muted">Loading…</div>;
 
@@ -439,11 +434,12 @@ export function CreateServerForm({
 
   const saveUpload = (
     <>
-      <label htmlFor="new-save">Save file (.zip)</label>
-      <input id="new-save" type="file" accept=".zip" disabled={uploading} onChange={(e) => void uploadSave(e)} />
-      <div className="small muted" style={{ marginTop: 8 }}>
-        {uploading ? 'Uploading…' : savedSaveName ? <span style={{ color: 'var(--green)' }}>Uploaded “{savedSaveName}” ✓</span> : 'A Factorio save from your old server or your own computer.'}
-      </div>
+      <SaveFileInput
+        id="new-save"
+        busy={uploading}
+        onFile={(f) => void uploadSave(f)}
+        status={uploading ? 'Uploading…' : savedSaveName ? <span style={{ color: 'var(--green)' }}>Uploaded “{savedSaveName}” ✓</span> : 'A Factorio save from your old server or your own computer.'}
+      />
     </>
   );
 
@@ -498,11 +494,12 @@ export function CreateServerForm({
                 Bring a server from elsewhere instead
               </button>
             )}
-            <label htmlFor="new-settings-save">Save file (.zip)</label>
-            <input id="new-settings-save" type="file" accept=".zip" disabled={pulling} onChange={(e) => void pullFromSave(e)} />
-            <div className="small muted" style={{ marginTop: 8 }}>
-              {pulling ? 'Pulling the map exchange string…' : 'It loads a copy for a moment with this template\'s mods.'}
-            </div>
+            <SaveFileInput
+              id="new-settings-save"
+              busy={pulling}
+              onFile={(f) => void pullFromSave(f)}
+              status={pulling ? 'Pulling the map exchange string…' : 'It loads a copy for a moment with this template\'s mods.'}
+            />
           </>
         )}
         {shownWorldTab === 'import' && (

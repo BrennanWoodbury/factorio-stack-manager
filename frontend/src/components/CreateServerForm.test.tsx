@@ -15,7 +15,6 @@ const apiMocks = vi.hoisted(() => ({
   startNewServerTest: vi.fn(),
   approveNewServerTest: vi.fn(),
   stopNewServerTest: vi.fn(),
-  templateFromSave: vi.fn(),
   uploadDraftSave: vi.fn(),
   packWorldGen: vi.fn(),
   getGlobalDefaults: vi.fn(),

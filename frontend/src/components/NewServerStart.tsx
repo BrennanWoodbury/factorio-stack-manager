@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api } from '../api';
 import type { DraftSource, NewServerFlow } from '../types';
 import { toastError } from '../ui';
+import { loadPublishedTemplates, startingTemplate } from '../publishedTemplates';
 import { IconUpload, IconWorld } from './icons';
 
 const WAYS: { flow: NewServerFlow; source: DraftSource; title: string; blurb: string; Icon: (p: { size?: number }) => JSX.Element }[] = [
@@ -28,21 +29,13 @@ const WAYS: { flow: NewServerFlow; source: DraftSource; title: string; blurb: st
   },
 ];
 
-/** The template a new server starts with: the one asked for, the default, or a built-in. */
-async function startingTemplate(asked: string | null): Promise<string | null> {
-  const [{ modpacks }, defaults] = await Promise.all([api.listModpacks(), api.getGlobalDefaults().catch(() => null)]);
-  const usable = modpacks.filter((t) => t.published !== false && !t.draftOf);
-  const pick = (id: string | null | undefined) => (id && usable.some((t) => t.id === id) ? id : null);
-  return pick(asked) ?? pick(defaults?.defaults.modpackId) ?? usable.find((t) => t.builtin)?.id ?? usable[0]?.id ?? null;
-}
-
 /** Make a new-server draft in a flow, with the asked-for or default template, and return its id. */
 export async function startNewServer(flow: NewServerFlow, templateId: string | null, step?: string): Promise<string> {
   const way = WAYS.find((w) => w.flow === flow)!;
   const { draft } = await api.createDraft({ source: way.source });
   await api.updateDraft(draft.id, { flow, ...(step ? { step } : {}) });
   if (flow !== 'import') {
-    const template = await startingTemplate(templateId);
+    const template = startingTemplate(await loadPublishedTemplates(), templateId);
     if (template) await api.setDraftTemplate(draft.id, template);
   }
   return draft.id;

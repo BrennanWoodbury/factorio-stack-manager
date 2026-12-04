@@ -426,8 +426,6 @@ export const api = {
   /** Make and publish a template from the draft's save; its mods download in the background. */
   importDraft: (id: string, name: string) =>
     req<{ templateId: string }>('POST', `/servers/draft/${id}/import`, { name }),
-  templateFromSave: (id: string, name: string) =>
-    req<{ id: string }>('POST', `/servers/draft/${id}/template-from-save`, { name }),
   restarts: (opts: { after?: number; server?: string } = {}) =>
     req<Restarts>('GET', `/restarts?after=${opts.after ?? 0}${opts.server ? `&server=${opts.server}` : ''}`),
   restartNow: (id: string) => req<void>('POST', `/restarts/${id}/now`),

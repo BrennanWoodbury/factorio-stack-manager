@@ -15,12 +15,10 @@ import { getFactorioAccount, factorioAccountConfigured } from '../services/facto
 import { getGlobalDefaults } from '../services/globalDefaults.js';
 import { getLogger } from '../lib/logger.js';
 import { hasSubdomain } from '../services/dnsSettings.js';
-import { readSaveHeader } from '../services/saveInspect.js';
-import { compareVersions } from '../services/modCompat.js';
+import { importTemplateFromSave } from '../services/importFromSave.js';
 
 const createLog = getLogger('create');
 const finalizeLog = getLogger('finalize');
-const log = getLogger('draft');
 
 const modEntrySchema = z.object({ name: z.string().min(1), enabled: z.boolean() });
 
@@ -298,55 +296,16 @@ export function serversRouter(ctx: AppContext): Router {
       const draft = manager.getDraft(req.params.id);
       if (!serverFiles.saveExists(draft.id, draft.save_name)) throw new ValidationError('Upload a save first.');
       const { name } = parse(z.object({ name: z.string().trim().min(1).max(100) }), req.body);
-      const savePath = serverFiles.savePath(draft.id, draft.save_name);
-      // Stable, unless the save is newer than Stable can open.
-      const stable = ctx.modpacksRepo.getBuiltin('base-stable')?.resolved_tag ?? null;
-      let saved: string | null = null;
-      try {
-        saved = readSaveHeader(savePath).gameVersion;
-      } catch {
-        /* createFromSave says what's wrong with it */
-      }
-      const tag = saved && stable && compareVersions(saved, stable) > 0 ? 'latest' : 'stable';
-      const pack = ctx.modpacks.createFromSave(savePath, name, tag);
-      ctx.modpacksRepo.update(pack.id, { published: 1 });
-      await manager.updateDraft(draft.id, { importTemplateId: pack.id, importDone: false, importMissing: [], importError: undefined });
-      void (async () => {
-        try {
-          await ctx.packMods.sync(pack.id).catch(() => {});
-          const status = await ctx.packMods.status(pack.id);
-          const missing = status.mods.filter((m) => ['failed', 'missing', 'canceled'].includes(m.state)).map((m) => m.name);
-          if (missing.length > 0) {
-            const gone = new Set(missing);
-            ctx.modpacksRepo.replaceMods(pack.id, ctx.modpacksRepo.listMods(pack.id)
-              .filter((m) => !gone.has(m.name))
-              .map((m) => ({ name: m.name, enabled: m.enabled === 1, version: m.version })));
-          }
-          await ctx.modpacks.useForDraft(pack.id, draft.id);
-          await manager.updateDraft(draft.id, { templateId: pack.id, importDone: true, importMissing: missing });
-        } catch (err) {
-          log.warn(`import for draft ${draft.id} failed`, { error: err });
-          await manager.updateDraft(draft.id, { importDone: true, importError: (err as Error).message }).catch(() => {});
-        }
-      })();
-      res.status(202).json({ templateId: pack.id });
+      const { templateId } = await importTemplateFromSave(
+        { modpacks: ctx.modpacks, packs: ctx.modpacksRepo, packMods: ctx.packMods, updateDraft: (id, patch) => manager.updateDraft(id, patch) },
+        draft.id,
+        serverFiles.savePath(draft.id, draft.save_name),
+        name,
+      );
+      res.status(202).json({ templateId });
     }),
   );
 
-  // A new template with the mods of the save uploaded into a draft.
-  r.post(
-    '/draft/:id/template-from-save',
-    asyncHandler(async (req, res) => {
-      const draft = manager.getDraft(req.params.id);
-      if (!serverFiles.saveExists(draft.id, draft.save_name)) throw new ValidationError('Upload a save first.');
-      const { name } = parse(z.object({ name: z.string().min(1).max(100) }), req.body);
-      const pack = ctx.modpacks.createFromSave(serverFiles.savePath(draft.id, draft.save_name), name);
-      void ctx.packMods.sync(pack.id).catch(() => {});
-      res.status(201).json({ id: pack.id });
-    }),
-  );
-
-  // Upload a save into a Load-from-save draft; makes it the boot target.
   r.post(
     '/draft/:id/save',
     upload.single('file'),

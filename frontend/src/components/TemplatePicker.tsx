@@ -1,6 +1,4 @@
-import { useEffect, useState } from 'react';
-import { api } from '../api';
-import type { Modpack } from '../types';
+import { groupTemplates, usePublishedTemplates } from '../publishedTemplates';
 import { toastError } from '../ui';
 
 /** Published Server Templates as cards, Built-in first, then Custom, each in name order. */
@@ -9,26 +7,11 @@ export function TemplatePicker({ value, busy, onChange }: {
   busy: boolean;
   onChange: (id: string) => void;
 }) {
-  const [templates, setTemplates] = useState<Modpack[] | null>(null);
-  useEffect(() => {
-    let stopped = false;
-    api.listModpacks().then(
-      (r) => !stopped && setTemplates(r.modpacks.filter((t) => t.published !== false && !t.draftOf)),
-      (err: Error) => !stopped && toastError(err.message),
-    );
-    return () => {
-      stopped = true;
-    };
-  }, []);
+  const templates = usePublishedTemplates((err) => toastError(err.message))?.templates;
   if (!templates) return <div className="small muted">Loading templates…</div>;
-  const byName = (a: Modpack, b: Modpack) => a.name.localeCompare(b.name);
-  const groups: [string, Modpack[]][] = [
-    ['Built-in', templates.filter((t) => t.builtin).sort(byName)],
-    ['Custom', templates.filter((t) => !t.builtin).sort(byName)],
-  ];
   return (
     <>
-      {groups.filter(([, list]) => list.length > 0).map(([label, list]) => (
+      {groupTemplates(templates).map(([label, list]) => (
         <div key={label} role="radiogroup" aria-label={label} style={{ marginBottom: 14 }}>
           <div className="small muted" style={{ marginBottom: 6, textTransform: 'uppercase', letterSpacing: '.04em' }}>{label}</div>
           <div className="template-picker">

@@ -16,6 +16,8 @@ const { DraftTestService, NewServerTestService } = await import('../src/services
 const { ModService } = await import('../src/services/modService.js');
 const { PackModsService } = await import('../src/services/packMods.js');
 const { ensureBuiltins } = await import('../src/services/builtinTemplates.js');
+const { importTemplateFromSave } = await import('../src/services/importFromSave.js');
+const { saveZip } = await import('./saveFixture.js');
 const { TemplateUpdateJob } = await import('../src/jobs/templateUpdates.js');
 const { TemplateDraftService } = await import('../src/services/templateDrafts.js');
 const { ModpackService } = await import('../src/services/modpackService.js');
@@ -663,4 +665,30 @@ test('a template can be deleted under a new-server draft, which then needs anoth
   assert.deepEqual(h.modpacks.get(PACK).usedBy, []);
   h.modpacks.delete(PACK);
   assert.equal(h.servers.getById('d1')?.applied_modpack_id ?? null, null);
+});
+
+test('importing a save makes a published template, leaves out mods the portal lacks, and gives the draft its template', async () => {
+  const h = harness();
+  h.addServer('d1', 'draft');
+  h.failing.add('gone');
+  const file = path.join(process.env.DATA_DIR!, 'import.zip');
+  fs.writeFileSync(file, saveZip([{ name: 'base', version: '2.0.77' }, { name: 'foo', version: '1.0.0' }, { name: 'gone', version: '1.0.0' }]));
+  const patches: Record<string, unknown>[] = [];
+  const deps = { modpacks: h.modpacks, packs: h.packs, packMods: h.packMods, updateDraft: async (_id: string, p: Record<string, unknown>) => void patches.push(p) };
+  const { templateId, done } = await importTemplateFromSave(deps, 'd1', file, 'Old Host');
+  assert.equal(h.packs.getById(templateId)!.published, 1, 'published straight away');
+  assert.equal(h.packs.getById(templateId)!.factorio_tag, 'stable');
+  assert.equal(patches[0].importTemplateId, templateId, 'the draft knows before the reply');
+  await done;
+  assert.deepEqual(h.packs.listMods(templateId).map((m) => m.name), ['foo'], 'the mod the portal lacks is left out');
+  assert.deepEqual(patches.at(-1), { templateId, importDone: true, importMissing: ['gone'] });
+  assert.equal(h.servers.getById('d1')!.applied_modpack_id, templateId);
+
+  // A save newer than Stable can open goes on Experimental.
+  ensureBuiltins(h.packs, new MapGenTemplateService(h.presets, h.servers, h.packs), h.drafts);
+  h.packs.update(h.packs.getBuiltin('base-stable')!.id, { resolved_tag: '2.0.50' });
+  h.addServer('d2', 'draft');
+  const newer = await importTemplateFromSave(deps, 'd2', file, 'Newer');
+  assert.equal(h.packs.getById(newer.templateId)!.factorio_tag, 'latest');
+  await newer.done;
 });
