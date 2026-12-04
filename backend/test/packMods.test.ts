@@ -15,7 +15,7 @@ process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ftm-packmods-'));
 const { DraftTestService, NewServerTestService } = await import('../src/services/draftTest.js');
 const { ModService } = await import('../src/services/modService.js');
 const { PackModsService } = await import('../src/services/packMods.js');
-const { ensureBuiltins } = await import('../src/services/builtinTemplates.js');
+const { BUILTINS, ensureBuiltins } = await import('../src/services/builtinTemplates.js');
 const { importTemplateFromSave } = await import('../src/services/importFromSave.js');
 const { saveZip } = await import('./saveFixture.js');
 const { TemplateUpdateJob } = await import('../src/jobs/templateUpdates.js');
@@ -332,9 +332,9 @@ test('built-in templates take their current names, with their drafts, and a temp
   const svc = new MapGenTemplateService(h.presets, h.servers, h.packs);
   ensureBuiltins(h.packs, svc, h.drafts);
   const id = h.packs.getBuiltin('space-age-stable')!.id;
-  h.packs.update(id, { name: 'Space Age Stable' });
+  h.packs.update(id, { name: 'Space Age Stable', description: 'Old words.' });
   const draft = h.drafts.open(id);
-  h.packs.update(draft.id, { name: 'Space Age Stable' });
+  h.packs.update(draft.id, { name: 'Space Age Stable', description: 'Old words.' });
   const base = h.packs.getBuiltin('base-stable')!.id;
   h.packs.update(base, { name: 'Base Game Stable' });
   h.packs.insert({ id: 'mine0001', name: 'Base Game (Stable)', description: '', factorio_version: '', base_game: 'vanilla', factorio_tag: 'stable' });
@@ -343,6 +343,8 @@ test('built-in templates take their current names, with their drafts, and a temp
   assert.equal(h.packs.getById(draft.id)!.name, 'Space Age (Stable)');
   assert.equal(h.packs.getById('mine0001')!.name, 'Base Game (Stable) (yours)');
   assert.equal(h.packs.getById(base)!.name, 'Base Game (Stable)');
+  assert.equal(h.packs.getById(id)!.description, BUILTINS.find((b) => b.key === 'space-age-stable')!.description);
+  assert.equal(h.packs.getById(draft.id)!.description, h.packs.getById(id)!.description);
 });
 
 test('a built-in template can be reset: its draft, presets and config go, and servers hear of it', async () => {

@@ -447,6 +447,7 @@ export function ModpackDetail({
             <label htmlFor="modpack-description">Description</label>
             <input
               id="modpack-description"
+              disabled={builtin}
               maxLength={1000}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
