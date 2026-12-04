@@ -11,6 +11,7 @@ import { MapGenPanel } from './MapGenPanel';
 import { SettingsPanel } from './SettingsPanel';
 import { LifecycleControls } from './LifecycleControls';
 import { WorldWarning } from './WorldWarning';
+import { ServerTemplateName, serverTemplateText } from './ServerTemplateName';
 import { RestartHistory, RestartStatus } from './RestartStatus';
 import { useRestarts } from '../useRestarts';
 import { toastError } from '../ui';
@@ -77,6 +78,9 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
               ) : null}
               game port {server.gamePort} · rcon 127.0.0.1:{server.rconPort} (loopback)
             </div>
+            <div className="small muted" style={{ marginTop: 4 }}>
+              <ServerTemplateName server={server} link />
+            </div>
           </div>
           <WorldWarning server={server} onChanged={() => void load()} />
           <RestartStatus id={id} onChanged={() => void load()} />
@@ -123,6 +127,7 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
 
 function Overview({ server, status }: { server: Server; status: ServerStatus | null }) {
   const rows: [string, string][] = [
+    ['Server Template', serverTemplateText(server)],
     ['Subdomain', server.subdomain],
     ['Connect host', server.connectHost ?? '(DNS off — use IP:port)'],
     ['Game port (UDP)', String(server.gamePort)],

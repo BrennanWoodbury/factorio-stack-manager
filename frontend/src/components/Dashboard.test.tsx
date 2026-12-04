@@ -53,6 +53,18 @@ describe('Dashboard', () => {
     expect(within(button).getByTestId('InfoOutlinedIcon')).toBeTruthy();
   });
 
+  test('shows the Server Template a server is tied to', async () => {
+    apiMocks.listServers.mockResolvedValue({ servers: [
+      { ...server, appliedModpackId: 'p', templateName: 'Spectrum Vanilla', modpackMounted: true },
+      { ...server, id: 'server-2', name: 'Old', appliedModpackId: 'p', templateName: 'Spectrum Vanilla', modpackMounted: false },
+      { ...server, id: 'server-3', name: 'Loose' },
+    ] });
+    render(<Dashboard onOpen={vi.fn()} />);
+    expect(await screen.findByText('Template: Spectrum Vanilla')).toBeTruthy();
+    expect(screen.getByText('Template: Spectrum Vanilla (own copy of an earlier version)')).toBeTruthy();
+    expect(screen.getByText('Template: None')).toBeTruthy();
+  });
+
   test('shows the running game version without repeating overview-only details', async () => {
     render(<Dashboard onOpen={vi.fn()} />);
 

@@ -8,6 +8,7 @@ import { StatusBadge } from './StatusBadge';
 import { LifecycleControls } from './LifecycleControls';
 import { WorldWarning } from './WorldWarning';
 import { RestartAllButton, RestartStatus } from './RestartStatus';
+import { ServerTemplateName } from './ServerTemplateName';
 
 /** "expires in 22h" / "expires in 8 min" from an absolute deadline. */
 function expiresLabel(iso: string | null): string {
@@ -108,6 +109,9 @@ export function Dashboard({ onOpen }: { onOpen: (id: string) => void }) {
               </div>
               <div className="small muted">
                 Game Version: {st?.factorioVersion ?? 'unavailable'}
+              </div>
+              <div className="small muted">
+                <ServerTemplateName server={s} />
               </div>
             </div>
             <WorldWarning server={s} onChanged={() => void refresh()} />

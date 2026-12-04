@@ -133,6 +133,7 @@ export function serversRouter(ctx: AppContext): Router {
       // Credentials are a single global setting now; the same flag applies to every server.
       hasFactorioCredentials: factorioAccountConfigured(getFactorioAccount(ctx.db)),
       hasWorld: !!serverFiles.latestSaveName(row.id),
+      templateName: row.applied_modpack_id ? (ctx.modpacksRepo.getById(row.applied_modpack_id)?.name ?? null) : null,
     });
 
   // ---- CRUD ----
