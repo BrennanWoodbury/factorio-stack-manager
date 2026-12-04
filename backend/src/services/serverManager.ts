@@ -17,6 +17,7 @@ import { SaveHistory } from './saveHistory.js';
 import { getFactorioAccount } from './factorioAccount.js';
 import {
   readSaveHeader,
+  readSaveHeaderFromZip,
   portalModsFor,
   bundledModsFor,
   gameModeForSave,
@@ -2152,6 +2153,45 @@ export class ServerManager {
     const data = JSON.parse(json) as { map_gen_settings?: Record<string, unknown>; map_settings?: Record<string, unknown> };
     if (!data.map_gen_settings) throw new DockerError('decode produced no map_gen_settings');
     return { mapGen: data.map_gen_settings, mapSettings: data.map_settings ?? {} };
+  }
+
+  /**
+   * A save's map exchange string, so a new server can start a world with the same settings.
+   * Loads a copy of the save for a moment with the draft's mods and a helper mod; the save
+   * itself isn't kept.
+   */
+  async exchangeStringFromSave(id: string, save: Buffer): Promise<string> {
+    const row = this.getDraft(id);
+    let version = '';
+    try {
+      version = readSaveHeaderFromZip(save).gameVersion;
+    } catch (err) {
+      throw new ValidationError(`Not a Factorio save: ${(err as Error).message}`);
+    }
+    serverFiles.ensureDirs(id);
+    const series = version.split('.').slice(0, 2).join('.');
+    const reader = serverFiles.writeSaveReader(id, save, series);
+    try {
+      const { logs } = await this.docker.runOneShot(
+        row,
+        serverFiles.hostDir(id),
+        ['--start-server', reader.save, '--server-settings', reader.settings, '--mod-directory', reader.mods],
+        180_000,
+        { what: 'Reading a save\'s map string', why: row.name || 'New server' },
+      );
+      const s = extractMarker(logs);
+      if (s?.startsWith('>>>')) return s;
+      if (/newer|version/i.test(logs) && !/FTM_ERR/.test(logs)) {
+        throw new ValidationError(`This save is from Factorio ${version}, which is newer than the template runs, so it can't be read.`);
+      }
+      throw new ValidationError("Couldn't pull the map exchange string from this save.");
+    } finally {
+      try {
+        serverFiles.removeSaveReader(id);
+      } catch (err) {
+        draftLog.warn(`${id}: could not delete the save copy`, { error: err });
+      }
+    }
   }
 
   /**

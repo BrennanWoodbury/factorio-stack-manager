@@ -358,6 +358,17 @@ export function serversRouter(ctx: AppContext): Router {
     }),
   );
 
+  // Pull a save's map exchange string for a new server's world settings. The save isn't kept.
+  r.post(
+    '/draft/:id/exchange-from-save',
+    upload.single('file'),
+    asyncHandler(async (req, res) => {
+      manager.getDraft(req.params.id);
+      if (!req.file) throw new ValidationError('Expected a multipart file field named "file"');
+      res.json({ exchangeString: await manager.exchangeStringFromSave(req.params.id, req.file.buffer) });
+    }),
+  );
+
   r.get(
     '/:id',
     asyncHandler(async (req, res) => {
