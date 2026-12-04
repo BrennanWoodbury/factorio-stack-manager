@@ -129,7 +129,13 @@ export class ModpackService {
     return this.repo.list().map((r) => this.toDto(r));
   }
 
-  get(id: string): { pack: ModpackDto; mods: ModpackModDto[]; usedBy: { id: string; name: string; mounted: boolean }[] } {
+  get(id: string): {
+    pack: ModpackDto;
+    mods: ModpackModDto[];
+    usedBy: { id: string; name: string; mounted: boolean }[];
+    /** New servers still being set up with it. */
+    newServerDrafts: number;
+  } {
     const row = this.repo.getById(id);
     if (!row) throw new NotFoundError('Server Template');
     return {
@@ -137,6 +143,7 @@ export class ModpackService {
       mods: this.modsDto(id),
       // New-server drafts aren't servers yet.
       usedBy: this.servers.listByModpack(id).filter((s) => s.lifecycle === 'active').map((s) => ({ id: s.id, name: s.name, mounted: s.modpack_mounted === 1 })),
+      newServerDrafts: this.servers.listByModpack(id).filter((s) => s.lifecycle === 'draft').length,
     };
   }
 
@@ -185,10 +192,10 @@ export class ModpackService {
   delete(id: string): void {
     const row = this.repo.getById(id);
     if (!row) throw new NotFoundError('Server Template');
-    const using = this.servers.listByModpack(id).filter((s) => s.modpack_mounted === 1);
+    const using = this.servers.listByModpack(id).filter((s) => s.lifecycle === 'active' && s.modpack_mounted === 1);
     if (using.length > 0) {
       throw new ConflictError(
-        `This modpack is in use by ${using.map((s) => s.name).join(', ')}. Switch them to their own mods first.`,
+        `${using.map((s) => s.name).join(', ')} ${using.length === 1 ? 'runs' : 'run'} on this template. Move ${using.length === 1 ? 'it' : 'them'} to another template first.`,
       );
     }
     if (row.builtin) throw new ConflictError('Built-in templates can’t be deleted.');
@@ -198,6 +205,7 @@ export class ModpackService {
       this.repo.delete(draft.id);
       this.packMods?.forget(draft.id);
     }
+    // Servers with their own copy keep it, and new-server drafts choose another template.
     // Clear the applied-pack pointer on any servers referencing it (no FK).
     for (const s of this.servers.listByModpack(id)) this.servers.setAppliedModpack(s.id, null);
     this.templates?.deleteByModpack(id);

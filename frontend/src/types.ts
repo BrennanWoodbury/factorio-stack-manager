@@ -535,6 +535,8 @@ export interface ModpackDetail {
   pack: Modpack;
   mods: ModpackMod[];
   usedBy: { id: string; name: string; mounted?: boolean }[];
+  /** New servers still being set up with it. */
+  newServerDrafts?: number;
   templates: MapGenTemplate[];
 }
 

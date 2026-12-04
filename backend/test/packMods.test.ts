@@ -97,7 +97,7 @@ test('servers share the pack folder, and the pack cannot be deleted under them',
   await h.modpacks.apply(PACK, 's1');
   assert.equal(serverFiles.modsDir('s1'), modsDir());
   assert.equal(h.servers.getById('s1')?.game_mode, 'modded_vanilla');
-  assert.throws(() => h.modpacks.delete(PACK), /in use by s1/);
+  assert.throws(() => h.modpacks.delete(PACK), /s1 runs on this template\. Move it to another template first/);
   const fallback = JSON.parse(fs.readFileSync(path.join(serverFiles.ownModsDir('s1'), 'mod-list.json'), 'utf8'));
   assert.ok(fallback.mods.some((m: { name: string }) => m.name === 'foo'), 'an older build can still find the mods');
   h.servers.delete('s1');
@@ -589,4 +589,14 @@ test('a new-server draft on a template is not listed as a server using it', asyn
   await h.modpacks.apply(PACK, 's1');
   assert.deepEqual(h.modpacks.get(PACK).usedBy.map((s) => s.id), ['s1']);
   assert.deepEqual((await h.modpacks.applyToAllUsing(PACK)).map((r) => r.serverId), ['s1']);
+});
+
+test('a template can be deleted under a new-server draft, which then needs another template', async () => {
+  const h = harness();
+  h.addServer('d1', 'draft');
+  await h.modpacks.useForDraft(PACK, 'd1');
+  assert.equal(h.modpacks.get(PACK).newServerDrafts, 1);
+  assert.deepEqual(h.modpacks.get(PACK).usedBy, []);
+  h.modpacks.delete(PACK);
+  assert.equal(h.servers.getById('d1')?.applied_modpack_id ?? null, null);
 });
