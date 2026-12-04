@@ -3,6 +3,7 @@ import { api } from '../api';
 import type { Modpack, TemplateChange } from '../types';
 import { toastError, toastSuccess } from '../ui';
 import { ConfirmDialog } from './ConfirmDialog';
+import { TemplateOptions } from './TemplateOptions';
 
 /** Give a server a Server Template, or another one, after showing what that changes. */
 export function ApplyModpack({ serverId, appliedModpackId, onApplied }: {
@@ -58,11 +59,7 @@ export function ApplyModpack({ serverId, appliedModpackId, onApplied }: {
       <div className="row" style={{ marginTop: 10 }}>
         <select className="grow" aria-label={title} value={selected} onChange={(e) => setSelected(e.target.value)}>
           <option value="">Choose a Server Template…</option>
-          {others.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name} ({p.modCount} mod{p.modCount === 1 ? '' : 's'})
-            </option>
-          ))}
+          <TemplateOptions templates={others} label={(p) => `${p.name} (${p.modCount} mod${p.modCount === 1 ? '' : 's'})`} />
         </select>
         <button className="primary" disabled={!selected || busy} onClick={() => void look()}>
           {busy ? 'Checking…' : `${title}…`}

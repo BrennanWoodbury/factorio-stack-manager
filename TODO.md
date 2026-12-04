@@ -33,3 +33,4 @@ Small jobs left for a later session.
   never causes a failure.
 - Make new-server drafts work like the other drafts (templates and presets),
   and stop them from expiring.
+- Refactor how Factorio image updates are handled.

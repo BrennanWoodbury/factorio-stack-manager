@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api';
 import type { Modpack } from '../types';
 import { toastError } from '../ui';
+import { TemplateOptions } from './TemplateOptions';
 
 /** Which published Server Template a new server uses. Starts on the default one. */
 export function TemplateSelect({ value, busy, onChange }: {
@@ -43,7 +44,7 @@ export function TemplateSelect({ value, busy, onChange }: {
         onChange={(e) => onChange(e.target.value)}
       >
         <option value="" disabled>Choose a Server Template…</option>
-        {templates?.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+        {templates && <TemplateOptions templates={templates} />}
       </select>
       <div className="small muted info-note">
         {busy

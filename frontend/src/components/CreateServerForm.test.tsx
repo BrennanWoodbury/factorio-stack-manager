@@ -50,6 +50,7 @@ beforeEach(() => {
   apiMocks.listModpacks.mockResolvedValue({ modpacks: [
     { id: 't1', name: 'Pack', baseGame: 'vanilla', modCount: 2, published: true, description: '' },
     { id: 't2', name: 'Other', baseGame: 'space_age', modCount: 0, published: true, description: '' },
+    { id: 't4', name: 'Base', baseGame: 'space_age', modCount: 0, published: true, description: '', builtin: true },
     { id: 't3', name: 'Unfinished', baseGame: 'vanilla', modCount: 0, published: false, description: '' },
   ] });
   apiMocks.getGlobalDefaults.mockResolvedValue({ defaults: { modpackId: null } });
@@ -148,7 +149,9 @@ describe('CreateServerForm: Server Template', () => {
     renderWizard({ templateId: '' });
     const select = (await screen.findByLabelText('Server Template *')) as HTMLSelectElement;
     await waitFor(() => expect(select.disabled).toBe(false));
-    expect([...select.options].map((o) => o.textContent)).toEqual(['Choose a Server Template…', 'Pack', 'Other']);
+    expect([...select.options].map((o) => o.textContent)).toEqual(['Choose a Server Template…', 'Base', 'Other', 'Pack']);
+    expect([...select.querySelectorAll('optgroup')].map((g) => [g.label, [...g.children].map((o) => o.textContent)]))
+      .toEqual([['Built-in', ['Base']], ['Custom', ['Other', 'Pack']]]);
     const start = screen.getByRole('button', { name: 'Test server' }) as HTMLButtonElement;
     expect(start.disabled).toBe(true);
     fireEvent.change(select, { target: { value: 't2' } });
