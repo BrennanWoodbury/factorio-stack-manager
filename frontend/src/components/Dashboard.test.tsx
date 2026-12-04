@@ -13,11 +13,16 @@ const apiMocks = vi.hoisted(() => ({
   systemStatus: vi.fn(),
   listModpacks: vi.fn(),
   discardDraft: vi.fn(),
+  createDraft: vi.fn(),
+  updateDraft: vi.fn(),
+  setDraftTemplate: vi.fn(),
+  getGlobalDefaults: vi.fn(),
 }));
+const navigate = vi.hoisted(() => vi.fn());
 
 vi.mock('../api', () => ({ api: apiMocks }));
 vi.mock('react-router-dom', () => ({
-  useNavigate: () => vi.fn(),
+  useNavigate: () => navigate,
   Link: ({ to, children }: { to: string; children: ReactNode }) => <a href={to}>{children}</a>,
 }));
 
@@ -153,4 +158,19 @@ test('reviews the available image on the dashboard before applying it to this se
   await screen.findByRole('button', { name: 'Check for update' });
   expect(apiMocks.applyImageUpdate).toHaveBeenCalledWith('server-1', 'new-id');
   expect(onOpen).not.toHaveBeenCalled();
+});
+
+test('a template\'s New server goes straight to a custom server on it, at the World step', async () => {
+  apiMocks.listModpacks.mockResolvedValue({ modpacks: [{ id: 'c', name: 'Spectrum', published: true, draftOf: null }] });
+  apiMocks.listServers.mockResolvedValue({ servers: [{ ...server, appliedModpackId: 'c' }] });
+  apiMocks.createDraft.mockResolvedValue({ draft: { id: 'd9' } });
+  apiMocks.updateDraft.mockResolvedValue({});
+  apiMocks.setDraftTemplate.mockResolvedValue({ missing: [] });
+  apiMocks.getGlobalDefaults.mockResolvedValue({ defaults: { modpackId: null } });
+  render(<Dashboard onOpen={vi.fn()} />);
+  fireEvent.click(await within(await screen.findByRole('region', { name: 'Spectrum' })).findByRole('button', { name: 'New server' }));
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith('/servers/new/d9'));
+  expect(apiMocks.createDraft).toHaveBeenCalledWith({ source: 'generate' });
+  expect(apiMocks.updateDraft).toHaveBeenCalledWith('d9', { flow: 'custom', step: 'world' });
+  expect(apiMocks.setDraftTemplate).toHaveBeenCalledWith('d9', 'c');
 });

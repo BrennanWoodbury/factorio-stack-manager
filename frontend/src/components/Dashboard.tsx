@@ -13,6 +13,7 @@ import { refreshRestarts } from '../useRestarts';
 import { ServerFolder } from './ServerFolder';
 import { CopyValue } from './CopyValue';
 import { playTime, uptime } from '../uptime';
+import { startNewServer } from './NewServerStart';
 
 const SOURCE_LABEL: Record<string, string> = {
   generate: 'New world',
@@ -120,7 +121,10 @@ export function Dashboard({ onOpen }: { onOpen: (id: string) => void }) {
             statuses={statuses}
             host={system?.dns.enabled && system.dns.hostRecord ? system.dns.hostRecord : null}
             onOpen={onOpen}
-            onNew={(id) => navigate(`/servers/new?template=${id}`)}
+            onNew={(id) => {
+              // A template's own New server goes straight to a custom server on that template.
+              startNewServer('custom', id, 'world').then((draft) => navigate(`/servers/new/${draft}`), (err: Error) => toastError(err.message));
+            }}
             onOpenTemplate={(id) => navigate(`/modpacks/${id}`)}
             onResume={(id) => navigate(`/servers/new/${id}`)}
             onChanged={() => void refresh()}
