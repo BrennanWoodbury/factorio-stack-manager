@@ -632,7 +632,7 @@ test('a new server tests the world it will have, and only an unchanged one count
   assert.deepEqual(kept, ['d1']);
 
   // An uploaded save is tested as it is.
-  h.servers.setDraftState('d1', '{"source":"save"}', null as never);
+  h.servers.setDraftState('d1', '{"source":"save"}');
   serverFiles.writeSave('d1', 'up', Buffer.from('world'));
   h.servers.update('d1', { save_name: 'up' } as never);
   const own = fs.mkdtempSync(path.join(os.tmpdir(), 'ftm-nst-'));

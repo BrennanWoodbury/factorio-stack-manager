@@ -95,9 +95,10 @@ export interface DraftDto {
   name: string;
   subdomain: string;
   gameMode: string;
+  /** The Server Template it will use, once chosen. */
+  templateId?: string | null;
   createdAt: string;
   updatedAt: string;
-  expiresAt: string | null;
 }
 
 export interface DraftResult {

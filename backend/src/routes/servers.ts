@@ -11,6 +11,7 @@ import { serverFiles } from '../services/serverFiles.js';
 import { getFactorioAccount, factorioAccountConfigured } from '../services/factorioAccount.js';
 import { getGlobalDefaults } from '../services/globalDefaults.js';
 import { getLogger } from '../lib/logger.js';
+import { hasSubdomain } from '../services/dnsSettings.js';
 
 const createLog = getLogger('create');
 const finalizeLog = getLogger('finalize');
@@ -32,7 +33,8 @@ const GAME_MODE_VALUES = z.enum([
 
 const createSchema = z.object({
   name: z.string().min(1).max(100),
-  subdomain: z.string().min(1).max(63),
+  // Empty or left out: no subdomain, so no DNS record.
+  subdomain: z.string().max(63).optional(),
   maxPlayers: z.number().int().min(0).max(500).optional(),
   description: z.string().max(1000).optional(),
   saveName: z.string().max(100).optional(),
@@ -51,7 +53,8 @@ const createSchema = z.object({
 
 const updateSchema = z.object({
   name: z.string().min(1).max(100).optional(),
-  subdomain: z.string().min(1).max(63).optional(),
+  // Empty removes the subdomain and its DNS record.
+  subdomain: z.string().max(63).optional(),
   maxPlayers: z.number().int().min(0).max(500).optional(),
   description: z.string().max(1000).optional(),
   saveName: z.never({ invalid_type_error: 'Use the save restore endpoint to change worlds.' }).optional(),
@@ -857,7 +860,7 @@ export function serversRouter(ctx: AppContext): Router {
       const row = manager.get(req.params.id);
       const manifest = mods.exportManifest(row.id);
       res.setHeader('Content-Type', 'application/json');
-      res.setHeader('Content-Disposition', `attachment; filename="${row.subdomain}-mods.json"`);
+      res.setHeader('Content-Disposition', `attachment; filename="${hasSubdomain(row.subdomain) ? row.subdomain : row.id}-mods.json"`);
       res.send(JSON.stringify(manifest, null, 2));
     }),
   );

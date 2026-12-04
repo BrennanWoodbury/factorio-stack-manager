@@ -9,6 +9,7 @@ import { ImageUpdateSchedulePanel } from './ImageUpdateSchedulePanel';
 import { DnsNamePreview } from './DnsNamePreview';
 import { OverridableField } from './OverridableField';
 import { askConfirm } from './ConfirmHost';
+import { useDnsActive } from '../useDnsActive';
 
 export function SettingsPanel({
   server,
@@ -25,6 +26,7 @@ export function SettingsPanel({
   const [subdomain, setSubdomain] = useState(server.subdomain);
   const [description, setDescription] = useState(server.description);
   const [dns, setDns] = useState<DnsSettings | null>(null);
+  const dnsOn = useDnsActive();
   const [defaults, setDefaults] = useState<GlobalDefaults | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -86,13 +88,17 @@ export function SettingsPanel({
         <label>Name</label>
         <input value={name} onChange={(e) => setName(e.target.value)} />
 
-        <label>Subdomain (changing this updates the SRV record)</label>
-        <input value={subdomain} onChange={(e) => setSubdomain(e.target.value.toLowerCase())} />
-        <DnsNamePreview
-          subdomain={subdomain}
-          baseDomain={dns?.baseDomain}
-          enabled={dns?.enabled ?? false}
-        />
+        {dnsOn && (
+          <>
+            <label>Subdomain (optional; changing it updates the DNS record)</label>
+            <input value={subdomain} onChange={(e) => setSubdomain(e.target.value.toLowerCase())} placeholder="none" />
+            <DnsNamePreview
+              subdomain={subdomain}
+              baseDomain={dns?.baseDomain}
+              enabled={dns?.enabled ?? false}
+            />
+          </>
+        )}
 
         {defaults && (
           <div style={{ marginTop: 14 }}>
@@ -145,7 +151,7 @@ export function SettingsPanel({
           </div>
         </div>
 
-        <div style={{ marginTop: 14 }}>
+        {dnsOn && <div style={{ marginTop: 14 }}>
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: 0 }}>
             <input
               type="checkbox"
@@ -163,10 +169,9 @@ export function SettingsPanel({
           <div className="small muted" style={{ marginTop: 4 }}>
             {server.dnsEnabled
               ? 'Players connect by hostname. Turning this off removes this server\'s Cloudflare record immediately; the server keeps running and stays reachable at its IP:port.'
-              : 'This server is excluded from Cloudflare — players connect by IP:port. Other servers are unaffected.'}{' '}
-            Only has an effect while DNS is configured on the Servers dashboard.
+              : 'This server is excluded from Cloudflare — players connect by IP:port. Other servers are unaffected.'}
           </div>
-        </div>
+        </div>}
 
         <div className="small muted" style={{ marginTop: 12 }}>
           Factorio.com credentials (mods & public listing) are a global setting on the Servers

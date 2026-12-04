@@ -10,7 +10,7 @@ import { ServersRepo } from '../db/serversRepo.js';
 import { PortAllocator } from './portAllocator.js';
 import { DockerService, containerStatusLabel, conflictingHostPorts, type ContainerStatus } from './dockerService.js';
 import { DnsService } from './dnsService.js';
-import { serverDnsEnabled } from './dnsSettings.js';
+import { hasSubdomain, noSubdomain, serverDnsEnabled } from './dnsSettings.js';
 import { RconService } from './rconService.js';
 import { deepMerge, DEFAULT_AUTOSAVE_SLOTS, serverFiles, sanitizeName, type ModEntry } from './serverFiles.js';
 import { SaveHistory } from './saveHistory.js';
@@ -133,7 +133,8 @@ function extractProbeErrors(logs: string): string[] {
 
 export interface CreateServerInput {
   name: string;
-  subdomain: string;
+  /** Empty for none. */
+  subdomain?: string;
   maxPlayers?: number;
   description?: string;
   saveName?: string;
@@ -318,6 +319,16 @@ export class ServerManager {
     serverFiles.writeModList(row.id, modList);
   }
 
+  /** The subdomain to store: a checked, free label, or a placeholder when there is none. */
+  private claimSubdomain(id: string, subdomain: string | undefined, current?: string): string {
+    const wanted = (subdomain ?? '').trim();
+    if (!wanted) return noSubdomain(id);
+    if (wanted === current) return wanted;
+    this.validateSubdomain(wanted);
+    if (this.repo.getBySubdomain(wanted)) throw new DuplicateSubdomainError(wanted);
+    return wanted;
+  }
+
   private validateSubdomain(subdomain: string): void {
     if (!SUBDOMAIN_RE.test(subdomain)) {
       throw new ValidationError(
@@ -353,12 +364,8 @@ export class ServerManager {
   }
 
   async create(input: CreateServerInput): Promise<ServerRow> {
-    this.validateSubdomain(input.subdomain);
-    if (this.repo.getBySubdomain(input.subdomain)) {
-      throw new DuplicateSubdomainError(input.subdomain);
-    }
-
     const id = randomUUID().slice(0, 8);
+    const subdomain = this.claimSubdomain(id, input.subdomain);
     const rconPassword = randomBytes(18).toString('base64url');
     const saveName = input.saveName?.trim() || 'default';
     // New servers inherit every cascading setting from the current global defaults
@@ -368,7 +375,7 @@ export class ServerManager {
     const baseRow: ServerRow = {
       id,
       name: input.name.trim(),
-      subdomain: input.subdomain,
+      subdomain,
       description: input.description?.trim() ?? '',
       max_players: input.maxPlayers ?? 0,
       game_port: 0,
@@ -452,16 +459,10 @@ export class ServerManager {
 
   // ---- Draft lifecycle (new-server wizard) ----
 
-  /** How long an untouched draft survives before the prune job removes it. */
-  private static readonly DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
-  private draftExpiry(): string {
-    return new Date(Date.now() + ServerManager.DRAFT_TTL_MS).toISOString();
-  }
-
   /**
    * Create a wizard draft — a persisted but inactive server row (no ports, no DNS)
    * that the new-server wizard fills in and later finalizes. Survives restarts, is
-   * hidden from every operational listing, and is pruned once its TTL passes. The
+   * hidden from every operational listing, and stays until it is created or discarded. The
    * intended subdomain lives in draft state (the row's `subdomain` column holds an
    * unusable placeholder) so two drafts can target the same name; uniqueness is only
    * enforced at finalize.
@@ -525,7 +526,7 @@ export class ServerManager {
       map_settings_json: null,
       game_mode: gameMode,
       lifecycle: 'draft',
-      expires_at: this.draftExpiry(),
+      expires_at: null,
       draft_state_json: JSON.stringify(state),
     };
     this.repo.insert(row);
@@ -553,8 +554,7 @@ export class ServerManager {
   }
 
   /**
-   * Merge wizard progress into a draft: persist the resume state, refresh the prune
-   * deadline, and mirror the fields that live on real columns (so finalize/start use
+   * Merge wizard progress into a draft: persist the resume state and mirror the fields that live on real columns (so finalize/start use
    * them). Returns the updated draft row.
    */
   async updateDraft(id: string, patch: Partial<DraftState>): Promise<ServerRow> {
@@ -602,7 +602,7 @@ export class ServerManager {
         draftLog.warn(`mod-list write failed for ${id}`, { error: err });
       }
     }
-    this.repo.setDraftState(id, JSON.stringify(next), this.draftExpiry());
+    this.repo.setDraftState(id, JSON.stringify(next));
     return this.repo.getById(id)!;
   }
 
@@ -815,9 +815,7 @@ export class ServerManager {
     const state: DraftState = draft.draft_state_json
       ? (JSON.parse(draft.draft_state_json) as DraftState)
       : { source: 'generate' };
-    const subdomain = (state.subdomain ?? '').trim();
-    this.validateSubdomain(subdomain);
-    if (this.repo.getBySubdomain(subdomain)) throw new DuplicateSubdomainError(subdomain);
+    const subdomain = this.claimSubdomain(id, state.subdomain);
 
     const inUse = await this.docker.hostPortsInUse();
     // Claim ports + flip active atomically.
@@ -840,7 +838,7 @@ export class ServerManager {
       await this.dns.createServerSrv(row);
     } catch (err) {
       this.allocator.releaseServerPorts(id);
-      this.repo.demoteToDraft(id, this.draftExpiry());
+      this.repo.demoteToDraft(id);
       throw err;
     }
     return row;
@@ -855,20 +853,6 @@ export class ServerManager {
     // Its display classification must never enroll it in restore-copy cleanup.
     recordSaveOrigin(this.db, id, name, 'generated');
     this.repo.update(id, { generate_new_save: 0, save_name: name } as never);
-  }
-
-  /** Delete drafts past their TTL (row + on-disk dir). Runs on an interval. */
-  pruneDrafts(): number {
-    const ids = this.repo.deleteExpiredDrafts(new Date().toISOString());
-    for (const id of ids) {
-      try {
-        serverFiles.removeAll(id);
-      } catch (err) {
-        draftLog.warn(`dir cleanup failed for ${id}`, { error: err });
-      }
-    }
-    if (ids.length > 0) draftLog.info(`pruned ${ids.length} expired draft(s)`);
-    return ids.length;
   }
 
   async update(id: string, input: UpdateServerInput): Promise<ServerRow> {
@@ -936,12 +920,9 @@ export class ServerManager {
     }
 
     let subdomainChanged = false;
-    if (input.subdomain !== undefined && input.subdomain !== current.subdomain) {
-      this.validateSubdomain(input.subdomain);
-      if (this.repo.getBySubdomain(input.subdomain)) {
-        throw new DuplicateSubdomainError(input.subdomain);
-      }
-      fields.subdomain = input.subdomain; // SRV record only — no game restart needed
+    const nextSubdomain = input.subdomain === undefined ? current.subdomain : this.claimSubdomain(id, input.subdomain, current.subdomain);
+    if (nextSubdomain !== current.subdomain) {
+      fields.subdomain = nextSubdomain; // SRV record only — no game restart needed
       subdomainChanged = true;
     }
 
@@ -2226,7 +2207,7 @@ export class ServerManager {
     const row = this.get(id);
     const active = this.activeSaveName(row);
     const working = active && this.db.prepare('SELECT 1 FROM history_working_saves WHERE server_id=? AND save_name=?').get(id, active);
-    const label = active && !working ? active : row.subdomain;
+    const label = active && !working ? active : hasSubdomain(row.subdomain) ? row.subdomain : sanitizeName(row.name) || row.id;
     if ((await this.docker.status(id)).running) {
       return withLiveSave(row, this.rcon, file => consume(file, label));
     }
@@ -2341,7 +2322,7 @@ export class ServerManager {
       if (now - last < row.backup_interval_minutes * 60_000) continue;
       try {
         const { name } = await this.backupNow(row.id, undefined, 'auto');
-        backupLog.info(`auto-backed up ${row.subdomain}: ${name}`);
+        backupLog.info(`auto-backed up ${row.name} (${row.id}): ${name}`);
       } catch (err) {
         backupLog.warn(`auto-backup of ${row.id} failed`, { error: err });
       }
@@ -2400,7 +2381,7 @@ export class ServerManager {
         if (resume && current.desired_state === 'running' && !state.running &&
             !this.hasBootIntent(row.id)) {
           await this.start(row.id);
-          startupLog.info(`resumed ${row.subdomain} (${row.id})`);
+          startupLog.info(`resumed ${row.name} (${row.id})`);
         }
       } catch (err) {
         startupLog.warn(`startup reconcile skipped for ${row.id}`, { error: err });

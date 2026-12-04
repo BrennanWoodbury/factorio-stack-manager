@@ -54,6 +54,14 @@ describe('ServerDetail overview', () => {
     expect(screen.getByText(id)).toBeTruthy();
   });
 
+  test('hides subdomain and connect host while DNS is not set up', async () => {
+    apiMocks.getServer.mockResolvedValue({ server: server(null) });
+    render(<ServerDetail id="server-1" onBack={vi.fn()} />);
+    expect(await screen.findByText('Container ID')).toBeTruthy();
+    expect(screen.queryByText('Subdomain')).toBeNull();
+    expect(screen.queryByText('Connect host')).toBeNull();
+  });
+
   test('identifies a server that has not created a container yet', async () => {
     apiMocks.getServer.mockResolvedValue({ server: server(null) });
 

@@ -15,6 +15,7 @@ import { ServerTemplateName, serverTemplateText } from './ServerTemplateName';
 import { RestartHistory, RestartStatus } from './RestartStatus';
 import { useRestarts } from '../useRestarts';
 import { toastError } from '../ui';
+import { useDnsActive } from '../useDnsActive';
 
 type Tab = 'overview' | 'console' | 'logs' | 'saves' | 'history' | 'mapgen' | 'mods' | 'settings';
 const TABS: Tab[] = ['overview', 'console', 'logs', 'saves', 'history', 'mapgen', 'mods', 'settings'];
@@ -126,10 +127,10 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
 }
 
 function Overview({ server, status }: { server: Server; status: ServerStatus | null }) {
+  const dnsOn = useDnsActive();
   const rows: [string, string][] = [
     ['Server Template', serverTemplateText(server)],
-    ['Subdomain', server.subdomain],
-    ['Connect host', server.connectHost ?? '(DNS off — use IP:port)'],
+    ...(dnsOn ? [['Subdomain', server.subdomain || '(none)'], ['Connect host', server.connectHost ?? '(not in DNS — use IP:port)']] as [string, string][] : []),
     ['Game port (UDP)', String(server.gamePort)],
     ['RCON port (loopback TCP)', String(server.rconPort)],
     ['Factorio image', server.factorioImage ?? '(default)'],

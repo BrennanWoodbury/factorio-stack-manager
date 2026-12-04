@@ -185,7 +185,6 @@ async function main() {
     void ctx.manager.scanHistory().catch(err => serverLog.warn('history capture failed', { error: err }));
   }, 10_000);
   ctx.backups.start();
-  ctx.draftPrune.start();
   ctx.templateUpdates.start();
   ctx.updateCheck.start();
   ctx.telemetry.start();
@@ -246,7 +245,6 @@ async function main() {
     await ctx.previews.stopAll().catch(() => {});
     ctx.ddns.stop();
     ctx.backups.stop();
-    ctx.draftPrune.stop();
     ctx.templateUpdates.stop();
     ctx.restarts.stop();
     const updatesDrained = ctx.serverUpdates.stop();

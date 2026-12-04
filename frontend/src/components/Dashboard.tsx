@@ -11,14 +11,6 @@ import { RestartAllButton, RestartStatus } from './RestartStatus';
 import { ServerTemplateName } from './ServerTemplateName';
 
 /** "expires in 22h" / "expires in 8 min" from an absolute deadline. */
-function expiresLabel(iso: string | null): string {
-  if (!iso) return '';
-  const ms = new Date(iso).getTime() - Date.now();
-  if (ms <= 0) return 'expiring…';
-  const h = Math.floor(ms / 3_600_000);
-  if (h >= 1) return `expires in ${h}h`;
-  return `expires in ${Math.max(1, Math.floor(ms / 60_000))} min`;
-}
 const SOURCE_LABEL: Record<string, string> = {
   generate: 'Generate',
   import: 'Import string',
@@ -146,7 +138,6 @@ export function Dashboard({ onOpen }: { onOpen: (id: string) => void }) {
                     <span style={{ fontWeight: 600 }}>{d.name || 'Untitled draft'}</span>
                     <span className="small muted" style={{ marginLeft: 8 }}>
                       {SOURCE_LABEL[d.source] ?? d.source}
-                      {d.expiresAt ? ` · ${expiresLabel(d.expiresAt)}` : ''}
                     </span>
                   </div>
                   <div className="row" style={{ flex: '0 0 auto' }}>

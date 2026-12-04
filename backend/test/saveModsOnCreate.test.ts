@@ -73,7 +73,7 @@ function harness() {
     // Finalize claims ports and a DNS record; neither is what these are about.
     { allocatePair: () => ({ gamePort: 34197, rconPort: 27015 }), releaseServerPorts: () => {} } as never,
     { hostPortsInUse: async () => [] } as never,
-    { createServerSrv: async () => {} } as never,
+    { createServerSrv: async () => {}, updateServerSrv: async () => {} } as never,
     undefined as never,
     undefined as never,
     { installedMods: () => [] } as never,
@@ -140,3 +140,21 @@ test('an unreadable save lists nothing as missing', async () => {
   repo.setAppliedModpack(draft.id, 't1');
   assert.deepEqual(manager.draftMissingMods(draft.id), []);
 });
+
+test('a server needs no subdomain, and two without one do not clash', async () => {
+  const { repo, manager } = harness();
+  const { toDto } = await import('../src/db/models.js');
+  const a = await draftFromSave(manager, VANILLA_SAVE, '');
+  const b = await draftFromSave(manager, VANILLA_SAVE, '  ');
+  await manager.finalize(a.id);
+  await manager.finalize(b.id);
+  for (const id of [a.id, b.id]) {
+    assert.equal(repo.getById(id)!.lifecycle, 'active');
+    assert.equal(toDto(repo.getById(id)!).subdomain, '', 'no subdomain shows as empty');
+  }
+  await manager.update(a.id, { subdomain: 'named' });
+  assert.equal(repo.getById(a.id)!.subdomain, 'named');
+  await manager.update(a.id, { subdomain: '' });
+  assert.equal(toDto(repo.getById(a.id)!).subdomain, '');
+});
+

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError } from '../api';
 import type { DnsReconcileResult, DnsSettings } from '../types';
 import { run, toastError, toastSuccess } from '../ui';
+import { dnsActiveChanged } from '../useDnsActive';
 import { askConfirm } from './ConfirmHost';
 
 /**
@@ -84,6 +85,7 @@ export function DnsSettingsPanel() {
     const ok = await run(async () => {
       try {
         const r = await api.setDns(patch);
+        dnsActiveChanged();
         setDns(r.dns);
         setReconciliation(r.reconciliation ?? null);
         setToken('');
@@ -100,7 +102,7 @@ export function DnsSettingsPanel() {
     const yes = await askConfirm({ title: 'Remove the Cloudflare API token?', body: 'This disables DNS automation.', confirmLabel: 'Remove token' });
     if (!yes) return;
     await run(
-      () => api.setDns({ cloudflareToken: '', expectedRevision: dns.revision }),
+      () => api.setDns({ cloudflareToken: '', expectedRevision: dns.revision }).finally(dnsActiveChanged),
       'Token cleared',
     );
     await load();

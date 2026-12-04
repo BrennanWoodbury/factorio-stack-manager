@@ -154,8 +154,21 @@ export function dnsEnabled(s: DnsSettings): boolean {
  * private or throwaway server can be kept out of public DNS while every other
  * server still gets records. Absent/legacy rows count as participating.
  */
-export function serverDnsEnabled(server: { dns_enabled?: number }): boolean {
-  return server.dns_enabled !== 0;
+export function serverDnsEnabled(server: { dns_enabled?: number; subdomain?: string }): boolean {
+  return server.dns_enabled !== 0 && (server.subdomain === undefined || hasSubdomain(server.subdomain));
+}
+
+/**
+ * A server without a subdomain stores a placeholder that can't be a DNS label (it starts
+ * with underscores), so the column stays unique. Drafts use the same trick.
+ */
+export function hasSubdomain(subdomain: string): boolean {
+  return subdomain !== '' && !subdomain.startsWith('__');
+}
+
+/** The placeholder a server without a subdomain stores. */
+export function noSubdomain(id: string): string {
+  return `__none_${id}`;
 }
 
 /** UI-facing view: token is never returned, only whether it's set. */

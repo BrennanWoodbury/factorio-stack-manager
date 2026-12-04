@@ -1,3 +1,4 @@
+import { hasSubdomain } from '../services/dnsSettings.js';
 /** Row shapes as stored in SQLite (snake_case columns). */
 export interface ServerRow {
   id: string;
@@ -124,10 +125,10 @@ export interface DraftDto {
   name: string;
   subdomain: string;
   gameMode: string;
+  /** The Server Template it will use, once chosen. */
+  templateId: string | null;
   createdAt: string;
   updatedAt: string;
-  /** ISO time this draft is pruned at (for an "expires in Nh" display). */
-  expiresAt: string | null;
 }
 
 export function toDraftDto(row: ServerRow): DraftDto {
@@ -144,9 +145,9 @@ export function toDraftDto(row: ServerRow): DraftDto {
     name: (state?.name ?? row.name ?? '').trim(),
     subdomain: (state?.subdomain ?? '').trim(),
     gameMode: state?.gameMode ?? row.game_mode ?? 'space_age',
+    templateId: row.applied_modpack_id ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    expiresAt: row.expires_at,
   };
 }
 
@@ -212,7 +213,7 @@ export function toDto(
   return {
     id: row.id,
     name: row.name,
-    subdomain: row.subdomain,
+    subdomain: hasSubdomain(row.subdomain) ? row.subdomain : '',
     description: row.description,
     maxPlayers: row.max_players,
     gamePort: row.game_port,
