@@ -102,6 +102,7 @@ function CreateServerRoute() {
       dnsEnabled={system?.dns.enabled ?? false}
       baseDomain={system?.dns.baseDomain ?? null}
       onOpenTemplate={(id) => navigate(`/modpacks/${id}`)}
+      onOpenDraft={(id) => navigate(`/servers/new/${id}`)}
       onClose={() => navigate('/servers')}
       onCreated={(id) => navigate(`/servers/${id}`)}
     />

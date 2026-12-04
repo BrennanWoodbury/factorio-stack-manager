@@ -11,6 +11,7 @@ import { TemplatePicker } from './TemplatePicker';
 import { DnsNamePreview } from './DnsNamePreview';
 import { ConfirmDialog } from './ConfirmDialog';
 import { SettingsPanel } from './SettingsPanel';
+import { startNewServer } from './NewServerStart';
 
 type Step = 'template' | 'world' | 'details' | 'create' | 'upload' | 'review' | 'mods';
 
@@ -46,6 +47,7 @@ export function CreateServerForm({
   onCreated,
   dnsEnabled,
   baseDomain,
+  onOpenDraft,
 }: {
   draftId: string;
   onClose: () => void;
@@ -54,6 +56,8 @@ export function CreateServerForm({
   baseDomain: string | null;
   /** Opens a template's page. */
   onOpenTemplate?: (id: string) => void;
+  /** Opens another new-server draft. */
+  onOpenDraft?: (id: string) => void;
 }) {
   const [loaded, setLoaded] = useState(false);
   const [flow, setFlow] = useState<NewServerFlow>('custom');
@@ -481,6 +485,19 @@ export function CreateServerForm({
               with that save&apos;s settings and seed. The save itself isn&apos;t used or kept. To run the save itself, or bring
               its mods along, go back to the first New server screen and choose Bring a server from elsewhere.
             </div>
+            {onOpenDraft && (
+              <button
+                className="small"
+                style={{ marginBottom: 12 }}
+                disabled={pulling}
+                onClick={() => {
+                  // This draft stays on the dashboard to come back to.
+                  startNewServer('import', null).then(onOpenDraft, (err: Error) => toastError(err.message));
+                }}
+              >
+                Bring a server from elsewhere instead
+              </button>
+            )}
             <label htmlFor="new-settings-save">Save file (.zip)</label>
             <input id="new-settings-save" type="file" accept=".zip" disabled={pulling} onChange={(e) => void pullFromSave(e)} />
             <div className="small muted" style={{ marginTop: 8 }}>

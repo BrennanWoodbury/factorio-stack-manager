@@ -207,6 +207,19 @@ describe('CreateServerForm: Server Template', () => {
     expect(await screen.findByText('world {"seed":42}')).toBeTruthy();
   });
 
+  test('From a save can start a Bring a server from elsewhere server instead, keeping this one', async () => {
+    apiMocks.createDraft.mockResolvedValue({ draft: { id: 'd2' } });
+    const onOpenDraft = vi.fn();
+    apiMocks.getDraft.mockResolvedValue({ state: { ...draftState, flow: 'custom', step: 'world' } });
+    render(<CreateServerForm onClose={vi.fn()} onCreated={vi.fn()} dnsEnabled={false} baseDomain={null} draftId="d1" onOpenDraft={onOpenDraft} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'From a save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Bring a server from elsewhere instead' }));
+    await waitFor(() => expect(onOpenDraft).toHaveBeenCalledWith('d2'));
+    expect(apiMocks.createDraft).toHaveBeenCalledWith({ source: 'save' });
+    expect(apiMocks.updateDraft).toHaveBeenCalledWith('d2', { flow: 'import' });
+    expect(apiMocks.discardDraft).not.toHaveBeenCalled();
+  });
+
   test('a draft that had a save as its world opens on From a save', async () => {
     renderWizard({ flow: 'custom', step: 'world', source: 'save', saveStaged: true, saveFileName: 'world' });
     const tab = await screen.findByRole('button', { name: 'From a save' });
