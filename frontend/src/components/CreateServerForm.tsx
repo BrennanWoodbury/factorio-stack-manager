@@ -1,71 +1,70 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
-import type { DraftSource, DraftState, DraftTest, MapGenSettings } from '../types';
+import type { DraftSource, DraftState, DraftTest, MapGenSettings, Modpack, NewServerFlow, PackDownloads, Server } from '../types';
 import { toastError, toastSuccess } from '../ui';
 import { defaultWorld } from '../defaultPreset';
+import { isBuiltin } from '../builtinMods';
 import { DraftTestPanel, type TestSource } from './DraftTestPanel';
 import { ServerWorld } from './ServerWorld';
 import { TemplateSelect } from './TemplateSelect';
+import { TemplatePicker } from './TemplatePicker';
 import { DnsNamePreview } from './DnsNamePreview';
 import { ConfirmDialog } from './ConfirmDialog';
-import { IconTerminal, IconUpload, IconWorld } from './icons';
+import { SettingsPanel } from './SettingsPanel';
 
-const MODES: {
-  source: DraftSource;
-  Icon: (props: { size?: number }) => JSX.Element;
-  title: string;
-  blurb: string;
-}[] = [
-  {
-    source: 'generate',
-    Icon: IconWorld,
-    title: 'Generate new world',
-    blurb: 'Pick a template and tune resources, water, and terrain. Preview before you commit.',
-  },
-  {
-    source: 'import',
-    Icon: IconTerminal,
-    title: 'Import map string',
-    blurb: 'Paste a Factorio map exchange string; we decode it and show exactly what it maps to.',
-  },
-  {
-    source: 'save',
-    Icon: IconUpload,
-    title: 'Load from save',
-    blurb: 'Upload an existing save file and start the server straight from it.',
-  },
-];
+type Step = 'template' | 'world' | 'details' | 'create' | 'upload' | 'review' | 'mods';
+
+const STEPS: Record<NewServerFlow, Step[]> = {
+  quick: ['create'],
+  custom: ['template', 'world', 'details', 'create'],
+  import: ['upload', 'review', 'mods', 'create'],
+};
+const STEP_LABEL: Record<Step, string> = {
+  template: 'Template',
+  world: 'World',
+  details: 'Details and settings',
+  create: 'Test and create',
+  upload: 'Save',
+  review: 'World',
+  mods: 'Mods',
+};
+const FLOW_TITLE: Record<NewServerFlow, string> = {
+  quick: 'Quick start',
+  import: 'Bring a server from elsewhere',
+  custom: 'New server',
+};
+const SOURCE_LABEL: Record<DraftSource, string> = { generate: 'New world', import: 'Map string', save: 'A save' };
 
 /**
- * New-server wizard. Picking a mode lazily creates a draft (a persisted, inactive
- * server row) that autosaves as you go and survives restarts; "Create" finalizes it
- * into a real server. Pass `resumeDraftId` to reopen an in-progress draft.
+ * Making a new server, from a draft that saves as you go and survives restarts. The flow it was
+ * started with decides the steps: a quick start is one page, an import and a custom server are a
+ * few steps each. Create turns the draft into a real server.
  */
 export function CreateServerForm({
+  draftId,
   onClose,
   onCreated,
   dnsEnabled,
   baseDomain,
-  resumeDraftId,
-  onOpenTemplate,
 }: {
+  draftId: string;
   onClose: () => void;
   onCreated: (id: string) => void;
   dnsEnabled: boolean;
   baseDomain: string | null;
-  resumeDraftId?: string;
   /** Opens a template's page. */
   onOpenTemplate?: (id: string) => void;
 }) {
-  const [phase, setPhase] = useState<'mode' | 'config'>(resumeDraftId ? 'config' : 'mode');
-  const [draftId, setDraftId] = useState<string | null>(resumeDraftId ?? null);
+  const [loaded, setLoaded] = useState(false);
+  const [flow, setFlow] = useState<NewServerFlow>('custom');
+  const [step, setStep] = useState<Step>('create');
   const [source, setSource] = useState<DraftSource>('generate');
 
   const [name, setName] = useState('');
   const [subdomain, setSubdomain] = useState('');
-  const [maxPlayers, setMaxPlayers] = useState(0);
   const [description, setDescription] = useState('');
   const [templateId, setTemplateId] = useState('');
+  const [templates, setTemplates] = useState<Modpack[]>([]);
   const [choosing, setChoosing] = useState(false);
   /** What the uploaded save uses that the template doesn't have. */
   const [missing, setMissing] = useState<string[]>([]);
@@ -76,71 +75,72 @@ export function CreateServerForm({
   const [importDecoded, setImportDecoded] = useState(false);
   const [decoding, setDecoding] = useState(false);
   const [savedSaveName, setSavedSaveName] = useState<string | null>(null);
-  // What the uploaded save's own header says it needs (read server-side, no boot).
-  const [saveInfo, setSaveInfo] = useState<{
-    gameVersion?: string;
-    mods?: { name: string; version: string }[];
-  } | null>(null);
+  const [saveInfo, setSaveInfo] = useState<{ gameVersion?: string; scenario?: string; mods?: { name: string; version: string }[] } | null>(null);
   const [uploading, setUploading] = useState(false);
 
-  const [busy, setBusy] = useState(false);
+  // Bringing a server from elsewhere.
+  const [templateName, setTemplateName] = useState('');
+  const [imported, setImported] = useState<Pick<DraftState, 'importTemplateId' | 'importDone' | 'importMissing' | 'importError'>>({});
+  const [importing, setImporting] = useState(false);
+  const [downloads, setDownloads] = useState<PackDownloads | null>(null);
+
+  const [draftServer, setDraftServer] = useState<Server | null>(null);
   const [creating, setCreating] = useState(false);
-  const [confirmChange, setConfirmChange] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
+  const [leavingSave, setLeavingSave] = useState<DraftSource | null>(null);
   const [startAfter, setStartAfter] = useState(false);
   const [test, setTest] = useState<DraftTest | null>(null);
   /** Goes up when the draft is saved, to see whether its test still fits. */
   const [savedRound, setSavedRound] = useState(0);
   const finalized = useRef(false);
 
-  // Whether the form holds anything worth warning about before discarding on "Change".
-  // (Loading map-gen defaults by opening the drawer doesn't count — only real edits.)
-  const isDirty =
-    name.trim() !== '' ||
-    subdomain.trim() !== '' ||
-    description.trim() !== '' ||
-    exchangeString.trim() !== '' ||
-    maxPlayers !== 0 ||
-    templateId !== '' ||
-    mapGenEdited ||
-    savedSaveName != null;
+  const hydrate = (state: DraftState) => {
+    setImported({ importTemplateId: state.importTemplateId, importDone: state.importDone, importMissing: state.importMissing, importError: state.importError });
+    if (state.templateId) setTemplateId(state.templateId);
+  };
 
-  // Resume an existing draft: hydrate the form from its saved state.
   useEffect(() => {
-    if (!resumeDraftId) return;
+    let stopped = false;
     void (async () => {
       try {
-        const { state } = await api.getDraft(resumeDraftId);
+        const [{ state }, list] = await Promise.all([api.getDraft(draftId), api.listModpacks().catch(() => null)]);
+        if (stopped) return;
+        if (list) setTemplates(list.modpacks);
+        const f = state.flow ?? 'custom';
+        setFlow(f);
+        setStep(STEPS[f].includes(state.step as Step) ? (state.step as Step) : STEPS[f][0]);
         setSource(state.source);
         setName(state.name ?? '');
         setSubdomain(state.subdomain ?? '');
-        setMaxPlayers(state.maxPlayers ?? 0);
         setDescription(state.description ?? '');
-        setTemplateId(state.templateId ?? '');
         if (state.mapGen) {
           setMapGen(state.mapGen);
           setMapGenEdited(true);
         }
         if (state.mapSettings) setMapSettings(state.mapSettings);
         if (state.exchangeString) setExchangeString(state.exchangeString);
-        // An import draft with both a string and decoded settings resumes at stage 2.
         if (state.source === 'import' && state.exchangeString && state.mapGen) setImportDecoded(true);
         if (state.saveStaged && state.saveFileName) {
           setSavedSaveName(state.saveFileName);
-          if (state.templateId) setMissing((await api.setDraftTemplate(resumeDraftId, state.templateId)).missing);
+          setTemplateName((n) => n || state.saveFileName!.replace(/\.zip$/i, ''));
+          if (state.templateId && f !== 'import') setMissing((await api.setDraftTemplate(draftId, state.templateId)).missing);
         }
-        if (state.saveGameVersion || state.saveMods)
-          setSaveInfo({ gameVersion: state.saveGameVersion, mods: state.saveMods });
+        if (state.saveGameVersion || state.saveMods) setSaveInfo({ gameVersion: state.saveGameVersion, scenario: state.saveScenario, mods: state.saveMods });
+        hydrate(state);
+        setLoaded(true);
       } catch (err) {
         toastError((err as Error).message);
       }
     })();
-  }, [resumeDraftId]);
+    return () => {
+      stopped = true;
+    };
+  }, [draftId]);
 
   const patch = useMemo<Partial<DraftState>>(
     () => ({
       name,
       subdomain,
-      maxPlayers,
       description,
       ...(source === 'generate' && mapGen ? { mapGen, mapSettings } : {}),
       ...(source === 'import'
@@ -151,34 +151,52 @@ export function CreateServerForm({
           }
         : {}),
     }),
-    [name, subdomain, maxPlayers, description, mapGen, mapSettings, exchangeString, importDecoded, source],
+    [name, subdomain, description, mapGen, mapSettings, exchangeString, importDecoded, source],
   );
 
-  // Debounced autosave to the draft as fields change.
+  // Save as fields change.
   useEffect(() => {
-    if (!draftId || phase !== 'config' || finalized.current) return;
+    if (!loaded || finalized.current) return;
     const t = setTimeout(() => void api.updateDraft(draftId, patch).then(() => setSavedRound((n) => n + 1), () => {}), 600);
     return () => clearTimeout(t);
-  }, [draftId, phase, patch]);
+  }, [draftId, loaded, patch]);
 
-  const pickMode = async (src: DraftSource) => {
-    setBusy(true);
-    try {
-      const { draft } = await api.createDraft({ source: src });
-      setSource(src);
-      setDraftId(draft.id);
-      setPhase('config');
-    } catch (err) {
-      toastError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
+  const goTo = (next: Step) => {
+    setStep(next);
+    void api.updateDraft(draftId, { step: next }).catch(() => {});
   };
 
-  // Import stage 1 -> 2: decode the exchange string into editable settings via the
-  // draft's own binary, then persist them so preview / Test & Create use them.
+  // The import's downloads, until they end.
+  const importRunning = flow === 'import' && !!imported.importTemplateId && !imported.importDone;
+  useEffect(() => {
+    if (!imported.importTemplateId || (!importRunning && step !== 'mods')) return;
+    let stopped = false;
+    const poll = async () => {
+      try {
+        const [{ state }, d] = await Promise.all([api.getDraft(draftId), api.packDownloads(imported.importTemplateId!)]);
+        if (stopped) return;
+        hydrate(state);
+        setDownloads(d);
+      } catch {
+        /* try again next time */
+      }
+    };
+    void poll();
+    const t = importRunning ? setInterval(() => void poll(), 2000) : undefined;
+    return () => {
+      stopped = true;
+      if (t) clearInterval(t);
+    };
+  }, [draftId, imported.importTemplateId, importRunning, step]);
+
+  // The draft as a server, for its settings.
+  const loadDraftServer = () => api.getServer(draftId).then((r) => setDraftServer(r.server), (err: Error) => toastError(err.message));
+  useEffect(() => {
+    if (step === 'details') void loadDraftServer();
+  }, [step, templateId]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const decodeString = async () => {
-    if (!draftId || !exchangeString.trim()) return;
+    if (!exchangeString.trim()) return;
     setDecoding(true);
     try {
       await api.updateDraft(draftId, { exchangeString });
@@ -188,12 +206,8 @@ export function CreateServerForm({
       setMapSettings(decodedSettings);
       setMapGenEdited(true);
       setImportDecoded(true);
-      await api.updateDraft(draftId, {
-        exchangeString,
-        mapGen: r.mapGen,
-        mapSettings: decodedSettings,
-      });
-      toastSuccess('Decoded — review and tweak below');
+      await api.updateDraft(draftId, { exchangeString, mapGen: r.mapGen, mapSettings: decodedSettings });
+      toastSuccess('Decoded. Review and change it below.');
     } catch (err) {
       toastError((err as Error).message);
     } finally {
@@ -201,17 +215,17 @@ export function CreateServerForm({
     }
   };
 
-  // Load-from-save: upload a .zip into the draft and make it the boot target.
   const uploadSave = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
     e.target.value = '';
-    if (!f || !draftId) return;
+    if (!f) return;
     setUploading(true);
     try {
       const { saveName, gameVersion, mods } = await api.uploadDraftSave(draftId, f);
       setSavedSaveName(saveName);
+      setTemplateName((n) => n || saveName.replace(/\.zip$/i, ''));
       setSaveInfo(gameVersion || mods ? { gameVersion, mods } : null);
-      if (templateId) setMissing((await api.setDraftTemplate(draftId, templateId)).missing);
+      if (templateId && flow !== 'import') setMissing((await api.setDraftTemplate(draftId, templateId)).missing);
       toastSuccess(`Uploaded “${saveName}”`);
     } catch (err) {
       toastError((err as Error).message);
@@ -220,45 +234,66 @@ export function CreateServerForm({
     }
   };
 
-  const discardIfDraft = async () => {
-    if (draftId && !finalized.current) await api.discardDraft(draftId).catch(() => {});
+  const switchSource = async (next: DraftSource) => {
+    setLeavingSave(null);
+    try {
+      await api.updateDraft(draftId, { source: next });
+      setSource(next);
+      if (next !== 'save') {
+        setSavedSaveName(null);
+        setSaveInfo(null);
+        setMissing([]);
+      }
+      if (next === 'import') setImportDecoded(false);
+      setMapGenEdited(false);
+      setMapGen(null);
+    } catch (err) {
+      toastError((err as Error).message);
+    }
   };
 
-  // "Change" mode discards the current draft. Confirm first only if there's content
-  // to lose; a pristine draft switches silently.
-  const back = () => {
-    if (isDirty) setConfirmChange(true);
-    else void doBack();
-  };
-  const doBack = async () => {
-    setConfirmChange(false);
-    await discardIfDraft();
-    setDraftId(null);
-    setMapGen(null);
-    setMapSettings(null);
-    setExchangeString('');
-    setImportDecoded(false);
-    setSavedSaveName(null);
-    setMapGenEdited(false);
-    setTemplateId('');
-    setMissing([]);
-    setPhase('mode');
+  const chooseTemplate = async (id: string) => {
+    if (!id) return;
+    const before = templateId;
+    setTemplateId(id);
+    setChoosing(true);
+    try {
+      setMissing((await api.setDraftTemplate(draftId, id)).missing);
+    } catch (err) {
+      setTemplateId(before);
+      toastError((err as Error).message);
+    } finally {
+      setChoosing(false);
+    }
   };
 
-  // Dismiss keeps the draft (resume later from "Continue new server").
-  const close = () => onClose();
+  const startImport = async () => {
+    if (imported.importTemplateId) return goTo('mods');
+    setImporting(true);
+    try {
+      await api.updateDraft(draftId, patch);
+      const { templateId: made } = await api.importDraft(draftId, templateName.trim());
+      setImported({ importTemplateId: made, importDone: false, importMissing: [] });
+      goTo('mods');
+    } catch (err) {
+      toastError((err as Error).message);
+    } finally {
+      setImporting(false);
+    }
+  };
 
-  // Explicit abandon — remove the draft.
   const discard = async () => {
-    await discardIfDraft();
+    setDiscarding(false);
+    await api.discardDraft(draftId).catch(() => {});
+    // A template made only for this import goes with it.
+    if (flow === 'import' && imported.importTemplateId) await api.deleteModpack(imported.importTemplateId).catch(() => {});
     onClose();
   };
 
   const create = async () => {
-    if (!draftId) return;
     setCreating(true);
     try {
-      await api.updateDraft(draftId, patch); // flush latest field values first
+      await api.updateDraft(draftId, patch); // the latest field values first
       const { server } = await api.finalizeDraft(draftId, startAfter);
       finalized.current = true;
       toastSuccess(`Created "${server.name}"`);
@@ -293,36 +328,6 @@ export function CreateServerForm({
     [source],
   );
 
-  const chooseTemplate = async (id: string) => {
-    if (!draftId || !id) return;
-    const before = templateId;
-    setTemplateId(id);
-    setChoosing(true);
-    try {
-      setMissing((await api.setDraftTemplate(draftId, id)).missing);
-    } catch (err) {
-      setTemplateId(before);
-      toastError((err as Error).message);
-    } finally {
-      setChoosing(false);
-    }
-  };
-
-  const makeTemplate = async () => {
-    if (!draftId) return;
-    setBusy(true);
-    try {
-      await api.updateDraft(draftId, patch);
-      const { id } = await api.templateFromSave(draftId, savedSaveName ?? 'From save');
-      toastSuccess('Template made. Test and publish it, then continue this server from the Servers page.');
-      onOpenTemplate?.(id);
-    } catch (err) {
-      toastError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
   // The default preset, until something is changed by hand.
   useEffect(() => {
     if (!templateId || source !== 'generate' || mapGenEdited) return;
@@ -340,285 +345,369 @@ export function CreateServerForm({
     };
   }, [templateId, source, mapGenEdited]);
 
-  // Generate is always ready; Import once decoded; Save once a file is uploaded.
-  const finalizeReady =
-    !!templateId &&
-    !choosing &&
-    (source === 'generate' || (source === 'import' && importDecoded) || (source === 'save' && !!savedSaveName));
-  const canCreate = finalizeReady && name.trim().length > 0 && subdomain.trim().length > 0;
-
+  const worldReady = source === 'generate' ? !!mapGen : source === 'import' ? importDecoded : !!savedSaveName;
+  const importReady = flow !== 'import' || (!!imported.importDone && !imported.importError);
+  const finalizeReady = !!templateId && !choosing && worldReady && importReady;
+  const canCreate = finalizeReady && name.trim().length > 0;
   const testing = test?.state === 'running';
   const tested = test?.state === 'passed' && test.current === true;
 
-  return (
+  const steps = STEPS[flow];
+  const at = steps.indexOf(step);
+  const ready: Record<Step, boolean> = {
+    template: !!templateId && !choosing,
+    world: worldReady,
+    details: name.trim().length > 0,
+    create: true,
+    upload: !!savedSaveName && !uploading,
+    review: templateName.trim().length > 0 && !importing,
+    mods: importReady,
+  };
+  // A step can be opened once every step before it is done.
+  const reachable = (i: number) => steps.slice(0, i).every((s) => ready[s]);
+  const templateOf = (id: string) => templates.find((t) => t.id === id);
+
+  if (!loaded) return <div className="muted">Loading…</div>;
+
+  const nameFields = (
+    <div className="new-server-fields">
+      <div>
+        <label htmlFor="new-name">Name *</label>
+        <input id="new-name" value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
+      </div>
+      {dnsEnabled && (
+        <div>
+          <label htmlFor="new-subdomain">Subdomain</label>
+          <input
+            id="new-subdomain"
+            value={subdomain}
+            onChange={(e) => setSubdomain(e.target.value.toLowerCase())}
+            placeholder="factory1"
+            title="Lowercase letters, numbers and hyphens. Leave empty for no DNS record."
+          />
+          <DnsNamePreview subdomain={subdomain} baseDomain={baseDomain} enabled={dnsEnabled} />
+        </div>
+      )}
+      <div className="new-server-description">
+        <label htmlFor="new-description">Description</label>
+        <input id="new-description" maxLength={1000} value={description} onChange={(e) => setDescription(e.target.value)} />
+      </div>
+    </div>
+  );
+
+  const worldEditor = mapGen && templateId && !choosing ? (
+    <ServerWorld
+      templateId={templateId}
+      value={mapGen}
+      mapSettings={mapSettings}
+      onChange={(v) => {
+        setMapGen(v);
+        setMapGenEdited(true);
+      }}
+      onSeed={(seed) => setMapGen((g) => g && { ...g, seed })}
+      onMapSettings={(v) => {
+        setMapSettings(v);
+        setMapGenEdited(true);
+      }}
+    />
+  ) : (
+    <div className="small muted">{choosing ? 'Getting the template ready…' : 'Loading the default preset…'}</div>
+  );
+
+  const saveUpload = (
     <>
-      <button className="ghost" onClick={close} style={{ marginBottom: 14 }}>
-        ← Back to Servers
-      </button>
-      {phase === 'mode' ? (
-          <div className="panel">
-            <h2 style={{ marginTop: 0 }}>New server</h2>
-            <div className="small muted" style={{ marginBottom: 14 }}>
-              How do you want to start this world?
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {MODES.map((m) => (
-                <button
-                  key={m.source}
-                  className="ghost"
-                  disabled={busy}
-                  onClick={() => void pickMode(m.source)}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: 12,
-                    textAlign: 'left',
-                    padding: '14px 16px',
-                    height: 'auto',
-                  }}
-                >
-                  <span style={{ color: 'var(--accent)', display: 'flex', flex: '0 0 auto', marginTop: 1 }}>
-                    <m.Icon size={22} />
-                  </span>
-                  <span>
-                    <span style={{ fontWeight: 600, display: 'block' }}>{m.title}</span>
-                    <span className="small muted">{m.blurb}</span>
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-        ) : (
+      <label htmlFor="new-save">Save file (.zip)</label>
+      <input id="new-save" type="file" accept=".zip" disabled={uploading} onChange={(e) => void uploadSave(e)} />
+      <div className="small muted" style={{ marginTop: 8 }}>
+        {uploading ? 'Uploading…' : savedSaveName ? <span style={{ color: 'var(--green)' }}>Uploaded “{savedSaveName}” ✓</span> : 'A Factorio save from your old server or your own computer.'}
+      </div>
+    </>
+  );
+
+  const stepBody: Record<Step, JSX.Element> = {
+    template: (
+      <div className="panel">
+        <h2>Template</h2>
+        <div className="small muted info-note" style={{ marginBottom: 12 }}>It decides the mods, the Factorio version and the starting settings.</div>
+        <TemplatePicker value={templateId} busy={choosing} onChange={(id) => void chooseTemplate(id)} />
+      </div>
+    ),
+    world: (
+      <div className="panel">
+        <h2>World</h2>
+        <nav className="tabs server-tabs" aria-label="Where the world comes from">
+          {(['generate', 'import', 'save'] as DraftSource[]).map((s) => (
+            <button
+              key={s}
+              type="button"
+              className={`tab ${source === s ? 'active' : ''}`}
+              aria-current={source === s ? 'page' : undefined}
+              onClick={() => s !== source && (source === 'save' && savedSaveName ? setLeavingSave(s) : void switchSource(s))}
+            >
+              {SOURCE_LABEL[s]}
+            </button>
+          ))}
+        </nav>
+        {source === 'generate' && worldEditor}
+        {source === 'import' && (
           <>
-          <div className="panel">
-            <div className="spread" style={{ marginBottom: 4 }}>
-              <h2 style={{ margin: 0 }}>
-                {MODES.find((m) => m.source === source)?.title ?? 'New server'}
-              </h2>
-              <button className="ghost small" onClick={back}>
-                ← Change
+            <label htmlFor="new-exchange">Map exchange string</label>
+            <textarea
+              id="new-exchange"
+              className="mono"
+              rows={4}
+              value={exchangeString}
+              onChange={(e) => {
+                setExchangeString(e.target.value);
+                setImportDecoded(false);
+              }}
+              placeholder=">>>eNpj..."
+            />
+            <div className="row" style={{ marginTop: 8, alignItems: 'center', gap: 10 }}>
+              <button disabled={decoding || !exchangeString.trim()} onClick={() => void decodeString()}>
+                {decoding ? 'Decoding…' : importDecoded ? 'Decode again' : 'Decode and preview'}
               </button>
+              {importDecoded && <span className="small" style={{ color: 'var(--green)' }}>Decoded ✓</span>}
             </div>
-
-            <div className="new-server-fields">
-              <div>
-                <label htmlFor="new-name">Name *</label>
-                <input id="new-name" value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
-              </div>
-              <div>
-                <label htmlFor="new-subdomain">Subdomain *</label>
-                <input
-                  id="new-subdomain"
-                  value={subdomain}
-                  onChange={(e) => setSubdomain(e.target.value.toLowerCase())}
-                  placeholder="factory1"
-                  title="Lowercase letters, numbers and hyphens"
-                  required
-                />
-                <DnsNamePreview subdomain={subdomain} baseDomain={baseDomain} enabled={dnsEnabled} />
-              </div>
-              <div>
-                <TemplateSelect value={templateId} busy={choosing} onChange={(id) => id !== templateId && void chooseTemplate(id)} />
-              </div>
-              <div>
-                <label htmlFor="new-players">Max players (0 = template or global default)</label>
-                <input id="new-players" type="number" min={0} value={maxPlayers} onChange={(e) => setMaxPlayers(Number(e.target.value))} />
-              </div>
-              <div className="new-server-description">
-                <label htmlFor="new-description">Description</label>
-                <input id="new-description" maxLength={1000} value={description} onChange={(e) => setDescription(e.target.value)} />
-              </div>
-            </div>
-          </div>
-
-            {source === 'generate' && (
-              <div className="panel">
-                <h2>World settings</h2>
-                {!templateId || choosing ? (
-                  <div className="small muted">{choosing ? 'Getting the template ready…' : 'Choose a Server Template first.'}</div>
-                ) : !mapGen ? (
-                  <div className="small muted">Loading the default preset…</div>
-                ) : (
-                  <ServerWorld
-                  templateId={templateId}
-                  value={mapGen}
-                  mapSettings={mapSettings}
-                  onChange={(v) => {
-                    setMapGen(v);
-                    setMapGenEdited(true);
-                  }}
-                  onSeed={(seed) => setMapGen((g) => g && { ...g, seed })}
-                  onMapSettings={(v) => {
-                    setMapSettings(v);
-                    setMapGenEdited(true);
-                  }}
-                />
-                )}
-              </div>
-            )}
-
-            {source === 'import' && (
-              <div className="panel">
-                <h2>World settings</h2>
-                <label>Map exchange string</label>
-                <textarea
-                  className="mono"
-                  rows={4}
-                  value={exchangeString}
-                  onChange={(e) => {
-                    setExchangeString(e.target.value);
-                    setImportDecoded(false); // editing invalidates the decoded stage
-                  }}
-                  placeholder=">>>eNpj..."
-                />
-                <div className="small muted" style={{ marginTop: 4 }}>
-                  Paste a string from Factorio's map-generation screen.{' '}
-                  <a
-                    href="https://wiki.factorio.com/Map_exchange_string_format"
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    What's a map exchange string?
-                  </a>
-                </div>
-                <div className="row" style={{ marginTop: 8, alignItems: 'center', gap: 10 }}>
-                  <button disabled={decoding || !exchangeString.trim()} onClick={() => void decodeString()}>
-                    {decoding ? 'Decoding…' : importDecoded ? 'Re-decode' : 'Decode & preview'}
-                  </button>
-                  {importDecoded && (
-                    <span className="small" style={{ color: 'var(--green)' }}>
-                      Decoded ✓
-                    </span>
-                  )}
-                </div>
-
-                {importDecoded && mapGen && (
-                  <div style={{ marginTop: 14, borderTop: '1px solid var(--border)', paddingTop: 14 }}>
-                    <div className="small muted" style={{ marginBottom: 10 }}>
-                      These are the settings your string maps to. Preview them and change what you like.
-                    </div>
-                    {templateId && !choosing ? (
-                      <ServerWorld
-                  templateId={templateId}
-                  value={mapGen}
-                  mapSettings={mapSettings}
-                  onChange={(v) => {
-                    setMapGen(v);
-                    setMapGenEdited(true);
-                  }}
-                  onSeed={(seed) => setMapGen((g) => g && { ...g, seed })}
-                  onMapSettings={(v) => {
-                    setMapSettings(v);
-                    setMapGenEdited(true);
-                  }}
-                />
-                    ) : (
-                      <div className="small muted">Choose a Server Template first.</div>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {source === 'save' && (
-              <div className="panel">
-                <h2>World</h2>
-                <label>Save file (.zip)</label>
-                <input type="file" accept=".zip" disabled={uploading} onChange={(e) => void uploadSave(e)} />
-                {uploading ? (
-                  <div className="small muted" style={{ marginTop: 8 }}>
-                    Uploading…
-                  </div>
-                ) : savedSaveName ? (
-                  <>
-                    <div className="small" style={{ marginTop: 8, color: 'var(--green)' }}>
-                      Uploaded “{savedSaveName}” ✓
-                    </div>
-                    {missing.length > 0 && (
-                      <div className="pack-warning" style={{ marginTop: 8 }} role="alert">
-                        This world uses mods the template doesn&apos;t have: {missing.join(', ')}. They will be left out of
-                        the world. It is backed up before its first start.
-                      </div>
-                    )}
-                    <div style={{ marginTop: 8 }}>
-                      <button className="small" disabled={busy} onClick={() => void makeTemplate()}>
-                        Make a template from this save
-                      </button>
-                    </div>
-                    {saveInfo && (
-                      <div className="panel" style={{ marginTop: 8, padding: '10px 12px' }}>
-                        <div className="small muted" style={{ marginBottom: 6 }}>
-                          Read from the save
-                          {saveInfo.gameVersion && <> · built with Factorio {saveInfo.gameVersion}</>}
-                        </div>
-                        {saveInfo.mods && saveInfo.mods.length > 0 ? (
-                          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-                            {saveInfo.mods.map((m) => (
-                              <span key={m.name} className="mod-chip mono">
-                                {m.name} <span className="muted">{m.version}</span>
-                              </span>
-                            ))}
-                          </div>
-                        ) : (
-                          <div className="small muted">No mods — this is a vanilla save.</div>
-                        )}
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <div className="small muted" style={{ marginTop: 8 }}>
-                    Upload an existing Factorio save. Its mods come from the Server Template.
-                  </div>
-                )}
-              </div>
-            )}
-
-            <div className="panel">
-              <h2>Test and create</h2>
-              {draftId && (
-                <DraftTestPanel
-                  key={draftId}
-                  id={draftId}
-                  source={testSource}
-                  blocked={finalizeReady ? null : templateId ? 'Finish the steps above' : 'Choose a Server Template'}
-                  reloadKey={`${templateId} ${savedRound} ${savedSaveName}`}
-                  onTest={setTest}
-                />
-              )}
-              <div className="new-server-actions">
-                <label className="mod-check">
-                  <input type="checkbox" checked={startAfter} onChange={(e) => setStartAfter(e.target.checked)} />
-                  Start server after creating
-                </label>
-                <div className="row">
-                  <button className="danger ghost" onClick={() => void discard()}>
-                    Discard
-                  </button>
-                  {!tested && (
-                    <button className="ghost" disabled={creating || testing || !canCreate} onClick={() => void create()}>
-                      Create without testing
-                    </button>
-                  )}
-                  <button className="primary" disabled={creating || !tested || !canCreate} onClick={() => void create()}>
-                    {creating ? 'Creating…' : 'Create server'}
-                  </button>
-                </div>
-              </div>
-              <div className="small muted info-note new-server-note">
-                {!name.trim() || !subdomain.trim()
-                  ? 'Add a name and subdomain before creating this server.'
-                  : 'Saved as a draft. Close this page to finish later.'}
-              </div>
-            </div>
+            {importDecoded && <div style={{ marginTop: 14 }}>{worldEditor}</div>}
           </>
         )}
-      {confirmChange && (
+        {source === 'save' && (
+          <>
+            {saveUpload}
+            {missing.length > 0 && (
+              <div className="pack-warning" style={{ marginTop: 8 }} role="alert">
+                This world uses mods the template doesn&apos;t have: {missing.join(', ')}. They will be left out of the world. It is
+                backed up before its first start. To bring its mods along, start with Bring a server from elsewhere instead.
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    ),
+    details: (
+      <>
+        <div className="panel">
+          <h2>Details</h2>
+          {nameFields}
+        </div>
+        {draftServer && (
+          <SettingsPanel key={draftServer.updatedAt} server={draftServer} newServer onChanged={() => void loadDraftServer()} onDeleted={() => {}} />
+        )}
+      </>
+    ),
+    upload: (
+      <div className="panel">
+        <h2>Save</h2>
+        {saveUpload}
+      </div>
+    ),
+    review: (
+      <div className="panel">
+        <h2>World</h2>
+        <dl className="new-server-review">
+          <dt>Save</dt>
+          <dd>{savedSaveName}</dd>
+          {saveInfo?.scenario && (<><dt>Scenario</dt><dd>{saveInfo.scenario}</dd></>)}
+          <dt>Last saved in</dt>
+          <dd>{saveInfo?.gameVersion ? `Factorio ${saveInfo.gameVersion}` : 'Unknown'}</dd>
+          <dt>Mods it uses</dt>
+          <dd>{saveInfo?.mods ? `${saveInfo.mods.filter((m) => !isBuiltin(m.name)).length} besides the game's own` : 'Unknown'}</dd>
+        </dl>
+        <label htmlFor="new-template-name">Name of the new template *</label>
+        <input
+          id="new-template-name"
+          value={templateName}
+          disabled={!!imported.importTemplateId}
+          onChange={(e) => setTemplateName(e.target.value)}
+        />
+        <div className="small muted info-note">
+          {imported.importTemplateId
+            ? 'The template is made.'
+            : 'A new Server Template is made from this save, on Stable unless the save is newer than Stable. Its mods download next.'}
+        </div>
+      </div>
+    ),
+    mods: (
+      <div className="panel">
+        <h2>Mods</h2>
+        {imported.importError ? (
+          <div className="pack-warning" role="alert">The template couldn&apos;t be set up: {imported.importError}</div>
+        ) : (
+          <>
+            <div className="small muted info-note" style={{ marginBottom: 10 }}>
+              {imported.importDone ? 'Downloads finished.' : 'Downloading this save\'s mods from the mod portal…'}
+            </div>
+            {downloads && (
+              <ul className="new-server-mods">
+                {downloads.mods.filter((m) => m.state !== 'included' && m.state !== 'disabled').map((m) => (
+                  <li key={m.name}>
+                    <span className="mono">{m.name}</span>
+                    <span className={`small ${m.state === 'downloaded' ? 'test-passed' : m.state === 'failed' || m.state === 'missing' ? 'mod-failed' : 'muted'}`}>
+                      {m.state === 'downloaded' ? `${m.version} ✓` : m.state === 'failed' || m.state === 'missing' ? 'not found' : 'downloading…'}
+                    </span>
+                  </li>
+                ))}
+                {(imported.importMissing ?? []).filter((n) => !downloads.mods.some((m) => m.name === n)).map((n) => (
+                  <li key={n}><span className="mono">{n}</span><span className="small mod-failed">not found</span></li>
+                ))}
+              </ul>
+            )}
+            {downloads && downloads.mods.every((m) => m.state === 'included' || m.state === 'disabled') && (imported.importMissing ?? []).length === 0 && imported.importDone && (
+              <div className="small muted">This save uses no mods beyond the game&apos;s own.</div>
+            )}
+            {imported.importDone && (imported.importMissing ?? []).length > 0 && (
+              <div className="pack-warning" style={{ marginTop: 10 }} role="alert">
+                {imported.importMissing!.length} mod{imported.importMissing!.length === 1 ? '' : 's'} couldn&apos;t be found on the mod
+                portal: {imported.importMissing!.join(', ')}. The server may not load this save without {imported.importMissing!.length === 1 ? 'it' : 'them'}.
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    ),
+    create: (
+      <>
+        {flow !== 'custom' && (
+          <div className="panel">
+            <h2>{flow === 'quick' ? 'Your server' : 'Details'}</h2>
+            {nameFields}
+            {flow === 'quick' && (
+              <div className="new-server-fields" style={{ marginTop: 8 }}>
+                <div>
+                  <TemplateSelect value={templateId} busy={choosing} onChange={(id) => id !== templateId && void chooseTemplate(id)} />
+                </div>
+                <div>
+                  <label>World</label>
+                  <div className="small muted info-note">A new world with the default preset.</div>
+                </div>
+              </div>
+            )}
+            {flow === 'quick' && (
+              <button
+                className="ghost small"
+                style={{ marginTop: 10 }}
+                onClick={() => {
+                  setFlow('custom');
+                  setStep('template');
+                  void api.updateDraft(draftId, { flow: 'custom', step: 'template' }).catch(() => {});
+                }}
+              >
+                Customize every step instead
+              </button>
+            )}
+          </div>
+        )}
+        <div className="panel">
+          <h2>Test and create</h2>
+          <DraftTestPanel
+            key={draftId}
+            id={draftId}
+            source={testSource}
+            blocked={finalizeReady ? null : 'Finish the steps before this one first.'}
+            reloadKey={`${templateId} ${savedRound} ${savedSaveName}`}
+            onTest={setTest}
+          />
+          <div className="new-server-actions">
+            <label className="mod-check">
+              <input type="checkbox" checked={startAfter} onChange={(e) => setStartAfter(e.target.checked)} />
+              Start server after creating
+            </label>
+            <div className="row">
+              {!tested && (
+                <button className="ghost" disabled={creating || testing || !canCreate} onClick={() => void create()}>
+                  Create without testing
+                </button>
+              )}
+              <button className="primary" disabled={creating || !tested || !canCreate} onClick={() => void create()}>
+                {creating ? 'Creating…' : 'Create server'}
+              </button>
+            </div>
+          </div>
+          <div className="small muted info-note new-server-note">
+            {!name.trim() ? 'Add a name before creating this server.' : 'Saved as you go. Close this page to finish later.'}
+          </div>
+        </div>
+      </>
+    ),
+  };
+
+  const summary: [string, string][] = [
+    ['Template', flow === 'import' ? (templateOf(templateId)?.name ?? (templateName || '—')) : (templateOf(templateId)?.name ?? '—')],
+    ['World', source === 'save' ? (savedSaveName ?? 'A save, not uploaded yet') : source === 'import' ? (importDecoded ? 'From a map string' : 'Map string, not decoded yet') : mapGenEdited ? 'New world, your settings' : 'New world, default preset'],
+    ['Name', name.trim() || '—'],
+    ...(dnsEnabled ? [['Subdomain', subdomain.trim() || 'none']] as [string, string][] : []),
+  ];
+
+  return (
+    <>
+      <div className="save-bar">
+        <button className="ghost" onClick={onClose}>← Back to Servers</button>
+        <span className="grow" />
+        <button className="danger ghost" onClick={() => setDiscarding(true)}>Discard</button>
+      </div>
+      <h1 className="page-title">{FLOW_TITLE[flow]}</h1>
+
+      {steps.length > 1 && (
+        <nav className="new-server-steps" aria-label="Steps">
+          {steps.map((s, i) => (
+            <button
+              key={s}
+              type="button"
+              className={`new-server-step ${s === step ? 'active' : ''} ${i < at ? 'done' : ''}`}
+              aria-current={s === step ? 'step' : undefined}
+              disabled={!reachable(i) || (flow === 'import' && i > steps.indexOf('review') && !imported.importTemplateId)}
+              onClick={() => goTo(s)}
+            >
+              <span className="new-server-step-n">{i + 1}</span> {STEP_LABEL[s]}
+            </button>
+          ))}
+        </nav>
+      )}
+
+      <div className={steps.length > 1 ? 'new-server-layout' : undefined}>
+        <div>
+          {stepBody[step]}
+          {steps.length > 1 && (
+            <div className="row new-server-nav">
+              {at > 0 && <button onClick={() => goTo(steps[at - 1])}>Back</button>}
+              <span className="grow" />
+              {step === 'review' ? (
+                <button className="primary" disabled={!ready.review} onClick={() => void startImport()}>
+                  {importing ? 'Making the template…' : imported.importTemplateId ? 'Next' : 'Make the template and get its mods'}
+                </button>
+              ) : at < steps.length - 1 ? (
+                <button className="primary" disabled={!ready[step]} onClick={() => goTo(steps[at + 1])}>Next</button>
+              ) : null}
+            </div>
+          )}
+        </div>
+        {steps.length > 1 && (
+          <aside className="panel new-server-summary" aria-label="Summary">
+            <h2>Summary</h2>
+            <dl className="new-server-review">
+              {summary.map(([k, v]) => (<Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>))}
+            </dl>
+          </aside>
+        )}
+      </div>
+
+      {discarding && (
         <ConfirmDialog
-          title="Discard this draft?"
-          body="Switching flow deletes this draft and everything you've entered."
-          confirmLabel="Discard & change"
-          onConfirm={() => void doBack()}
-          onCancel={() => setConfirmChange(false)}
+          title="Discard this new server?"
+          body={'Everything you set up for it is deleted.' + (flow === 'import' && imported.importTemplateId ? ' The template made from its save is deleted too.' : '')}
+          confirmLabel="Discard"
+          onCancel={() => setDiscarding(false)}
+          onConfirm={() => void discard()}
+        />
+      )}
+      {leavingSave && (
+        <ConfirmDialog
+          title="Remove the uploaded save?"
+          body="The world will come from the new choice instead, and the uploaded save is deleted."
+          confirmLabel="Remove it"
+          onCancel={() => setLeavingSave(null)}
+          onConfirm={() => void switchSource(leavingSave)}
         />
       )}
     </>

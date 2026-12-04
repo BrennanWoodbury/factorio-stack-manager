@@ -158,3 +158,15 @@ test('a server needs no subdomain, and two without one do not clash', async () =
   assert.equal(toDto(repo.getById(a.id)!).subdomain, '');
 });
 
+test('a draft can leave its save for a new world: the save goes and a world is generated again', async () => {
+  const { repo, manager } = harness();
+  const { id, staged } = await draftFromSave(manager, VANILLA_SAVE, 'switch');
+  assert.equal(repo.getById(id)!.generate_new_save, 0);
+  assert.ok(serverFiles.saveExists(id, staged.saveName));
+  await manager.updateDraft(id, { source: 'generate' });
+  assert.equal(repo.getById(id)!.generate_new_save, 1);
+  assert.equal(serverFiles.saveExists(id, staged.saveName), false);
+  const state = JSON.parse(repo.getById(id)!.draft_state_json!);
+  assert.equal(state.source, 'generate');
+  assert.equal(state.saveStaged, undefined);
+});

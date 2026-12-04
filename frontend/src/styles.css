@@ -648,6 +648,30 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-a
 .server-card.server-draft { border-style: dashed; background: transparent; }
 .badge.draft { background: rgba(245, 166, 35, .15); color: var(--accent); }
 
+/* Making a new server. */
+.new-server-ways { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 900px) { .new-server-ways { grid-template-columns: 1fr; } }
+.new-server-way { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left; padding: 16px 18px; height: auto; white-space: normal; }
+.new-server-steps { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+.new-server-step { display: inline-flex; align-items: center; gap: 8px; border-radius: 999px; padding: 6px 14px; background: transparent; }
+.new-server-step.active { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.new-server-step.done .new-server-step-n { background: var(--green); color: #0b1a10; }
+.new-server-step-n { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: var(--panel-2); font-size: 12px; font-weight: 700; }
+.new-server-step.active .new-server-step-n { background: var(--accent); color: #201400; }
+.new-server-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+@media (max-width: 1100px) { .new-server-layout { grid-template-columns: 1fr; } }
+.new-server-summary { position: sticky; top: 16px; }
+.new-server-review { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0 0 12px; }
+.new-server-review dt { color: var(--muted); font-size: 13px; }
+.new-server-review dd { margin: 0; overflow-wrap: anywhere; }
+.new-server-nav { margin: 4px 0 16px; }
+.new-server-mods { list-style: none; margin: 0; padding: 0; }
+.new-server-mods li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.template-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.template-option { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; padding: 12px 14px; height: auto; white-space: normal; background: var(--panel-2); }
+.template-option.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.template-option-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+
 /* Buttons tinted by what they do, so actions stand out from the dark panels. */
 button.tint-green { background: rgba(70, 194, 106, .16); border-color: rgba(70, 194, 106, .7); color: #7ee09b; font-weight: 600; }
 button.tint-red { background: rgba(229, 83, 60, .12); border-color: rgba(229, 83, 60, .6); color: #f08a78; }

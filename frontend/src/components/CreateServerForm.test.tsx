@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { CreateServerForm } from './CreateServerForm';
 
 const apiMocks = vi.hoisted(() => ({
@@ -23,8 +23,13 @@ const apiMocks = vi.hoisted(() => ({
   getMapGenTemplate: vi.fn(),
   listModpacks: vi.fn(),
   previewMap: vi.fn(),
+  importDraft: vi.fn(),
+  packDownloads: vi.fn(),
+  getServer: vi.fn(),
+  deleteModpack: vi.fn(),
 }));
 vi.mock('../api', () => ({ api: apiMocks }));
+vi.mock('./SettingsPanel', () => ({ SettingsPanel: () => <div>server settings</div> }));
 vi.mock('./ServerWorld', () => ({
   ServerWorld: ({ value, onChange }: { value: object; onChange: (v: object) => void }) => (
     <button onClick={() => onChange({ water: 9 })}>world {JSON.stringify(value)}</button>
@@ -35,7 +40,9 @@ const toasts = vi.hoisted(() => ({ toastError: vi.fn(), toastSuccess: vi.fn() })
 vi.mock('../ui', () => ({ ...toasts, run: vi.fn() }));
 
 const draftState = {
-  source: 'generate' as const,
+  source: 'generate' as 'generate' | 'save' | 'import',
+  flow: 'quick' as 'quick' | 'custom' | 'import',
+  step: undefined as string | undefined,
   name: 'Factory One',
   subdomain: 'factory1',
   templateId: 't1',
@@ -54,6 +61,7 @@ beforeEach(() => {
     { id: 't3', name: 'Unfinished', baseGame: 'vanilla', modCount: 0, published: false, description: '' },
   ] });
   apiMocks.getGlobalDefaults.mockResolvedValue({ defaults: { modpackId: null } });
+  apiMocks.getServer.mockResolvedValue({ server: { id: 'd1', updatedAt: '' } });
   apiMocks.setDraftTemplate.mockResolvedValue({ missing: [], state: {} });
   apiMocks.newServerTest.mockImplementation(async () => ({ test: current }));
   apiMocks.packWorldGen.mockResolvedValue({ planets: [] });
@@ -72,7 +80,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function renderWizard(overrides: Partial<typeof draftState> = {}) {
+function renderWizard(overrides: Partial<typeof draftState> & Record<string, unknown> = {}) {
   apiMocks.getDraft.mockResolvedValue({ state: { ...draftState, ...overrides } });
   const onCreated = vi.fn();
   render(
@@ -81,7 +89,7 @@ function renderWizard(overrides: Partial<typeof draftState> = {}) {
       onCreated={onCreated}
       dnsEnabled={false}
       baseDomain={null}
-      resumeDraftId="d1"
+      draftId="d1"
     />,
   );
   return { onCreated };
@@ -131,7 +139,14 @@ describe('CreateServerForm: testing', () => {
     const start = (await screen.findByRole('button', { name: 'Test server' })) as HTMLButtonElement;
     await waitFor(() => expect(start.disabled).toBe(false));
     expect((screen.getByRole('button', { name: 'Create without testing' }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText('Add a name and subdomain before creating this server.')).toBeTruthy();
+    expect(screen.getByText('Add a name before creating this server.')).toBeTruthy();
+  });
+
+  test('a name is enough: the subdomain is optional and hidden while DNS is off', async () => {
+    renderWizard({ subdomain: '' });
+    const create = (await screen.findByRole('button', { name: 'Create without testing' })) as HTMLButtonElement;
+    await waitFor(() => expect(create.disabled).toBe(false));
+    expect(screen.queryByLabelText(/Subdomain/)).toBeNull();
   });
 });
 
@@ -177,26 +192,19 @@ describe('CreateServerForm: Server Template', () => {
 
   test('reopening a draft warns about missing mods again', async () => {
     apiMocks.setDraftTemplate.mockResolvedValue({ missing: ['gone'], state: {} });
-    apiMocks.getDraft.mockResolvedValue({ state: { ...draftState, source: 'save', saveStaged: true, saveFileName: 'world' } });
-    render(<CreateServerForm onClose={vi.fn()} onCreated={vi.fn()} dnsEnabled={false} baseDomain={null} resumeDraftId="d1" />);
+    renderWizard({ flow: 'custom', step: 'world', source: 'save', saveStaged: true, saveFileName: 'world' });
     expect((await screen.findByRole('alert')).textContent).toMatch(/gone/);
   });
 
-  test('an uploaded save warns about mods the template lacks, and can become a template', async () => {
+  test('an uploaded save warns about mods the template lacks, and points to the import', async () => {
     apiMocks.uploadDraftSave.mockResolvedValue({ saveName: 'world', gameVersion: '2.1.25', mods: [] });
     apiMocks.setDraftTemplate.mockResolvedValue({ missing: ['gone'], state: {} });
-    apiMocks.templateFromSave.mockResolvedValue({ id: 'new' });
-    apiMocks.getDraft.mockResolvedValue({ state: { ...draftState, source: 'save' } });
-    const onOpenTemplate = vi.fn();
-    const { container } = render(
-      <CreateServerForm onClose={vi.fn()} onCreated={vi.fn()} dnsEnabled={false} baseDomain={null} resumeDraftId="d1" onOpenTemplate={onOpenTemplate} />,
-    );
+    renderWizard({ flow: 'custom', step: 'world', source: 'save' });
     await screen.findByText('Save file (.zip)');
-    fireEvent.change(container.querySelector('input[type=file]')!, { target: { files: [new File(['x'], 'world.zip')] } });
-    expect((await screen.findByRole('alert')).textContent).toMatch(/doesn't have: gone/);
-    fireEvent.click(screen.getByRole('button', { name: 'Make a template from this save' }));
-    await waitFor(() => expect(onOpenTemplate).toHaveBeenCalledWith('new'));
-    expect(apiMocks.templateFromSave).toHaveBeenCalledWith('d1', 'world');
+    fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [new File(['x'], 'world.zip')] } });
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toMatch(/doesn't have: gone/);
+    expect(alert.textContent).toMatch(/Bring a server from elsewhere/);
   });
 
   test.each([
@@ -206,20 +214,79 @@ describe('CreateServerForm: Server Template', () => {
     ['the global Default when no default is set', null, 'p1'],
   ])('the world starts with %s', async (_what, mapTemplateId, expected) => {
     apiMocks.getGlobalDefaults.mockResolvedValue({ defaults: { modpackId: null, mapTemplateId } });
-    renderWizard();
+    renderWizard({ flow: 'custom', step: 'world' });
     expect(await screen.findByText(`world {"preset":"${expected}"}`)).toBeTruthy();
   });
 
   test('another template brings its own preset, but never replaces a changed world', async () => {
     apiMocks.getGlobalDefaults.mockResolvedValue({ defaults: { modpackId: null, mapTemplateId: 'p4' } });
-    renderWizard();
-    await screen.findByText('world {"preset":"p2"}');
-    const select = screen.getByLabelText('Server Template *');
-    fireEvent.change(select, { target: { value: 't2' } });
+    renderWizard({ flow: 'custom', step: 'template' });
+    const step = (name: string) => fireEvent.click(screen.getByRole('button', { name: new RegExp(`^\\d ${name}$`) }));
+    fireEvent.click(await screen.findByRole('radio', { name: /^Other/ }));
+    await waitFor(() => expect(apiMocks.setDraftTemplate).toHaveBeenLastCalledWith('d1', 't2'));
+    step('World');
     fireEvent.click(await screen.findByText('world {"preset":"p3"}'));
     await screen.findByText('world {"water":9}');
-    fireEvent.change(select, { target: { value: 't1' } });
+    step('Template');
+    fireEvent.click(await screen.findByRole('radio', { name: /^Pack/ }));
     await waitFor(() => expect(apiMocks.setDraftTemplate).toHaveBeenLastCalledWith('d1', 't1'));
+    step('World');
     expect(await screen.findByText('world {"water":9}')).toBeTruthy();
+  });
+});
+
+describe('CreateServerForm: steps', () => {
+  test('a custom server goes Template, World, Details and settings, Test and create', async () => {
+    renderWizard({ flow: 'custom', name: '' });
+    const next = async () => {
+      const b = (await screen.findByRole('button', { name: 'Next' })) as HTMLButtonElement;
+      await waitFor(() => expect(b.disabled).toBe(false));
+      fireEvent.click(b);
+    };
+    expect(await screen.findByRole('heading', { name: 'Template' })).toBeTruthy();
+    expect(within(screen.getByRole('complementary', { name: 'Summary' })).getByText('Pack')).toBeTruthy();
+    await next();
+    expect(await screen.findByRole('heading', { name: 'World' })).toBeTruthy();
+    await next();
+    expect(await screen.findByText('server settings')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Name *'), { target: { value: 'Mine' } });
+    await next();
+    expect(await screen.findByRole('button', { name: 'Test server' })).toBeTruthy();
+    expect(apiMocks.updateDraft).toHaveBeenCalledWith('d1', { step: 'create' });
+  });
+
+  test('an import makes the template from the save and says which mods could not be found', async () => {
+    apiMocks.importDraft.mockResolvedValue({ templateId: 'new' });
+    apiMocks.packDownloads.mockResolvedValue({ mods: [{ name: 'flib', state: 'downloaded', version: '0.16.3' }] });
+    renderWizard({
+      flow: 'import', step: 'review', source: 'save', templateId: '', saveStaged: true, saveFileName: 'My Base.zip',
+      saveGameVersion: '2.1.20', saveMods: [{ name: 'base', version: '2.1.20' }, { name: 'flib', version: '0.16.3' }, { name: 'gone', version: '1.0.0' }],
+    });
+    expect(await screen.findByText('Factorio 2.1.20')).toBeTruthy();
+    expect((screen.getByLabelText('Name of the new template *') as HTMLInputElement).value).toBe('My Base');
+    apiMocks.getDraft.mockResolvedValue({ state: { ...draftState, flow: 'import', source: 'save', templateId: 'new', importTemplateId: 'new', importDone: true, importMissing: ['gone'] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Make the template and get its mods' }));
+    await waitFor(() => expect(apiMocks.importDraft).toHaveBeenCalledWith('d1', 'My Base'));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toMatch(/1 mod couldn't be found on the mod portal: gone/);
+    expect(screen.getByText('0.16.3 ✓')).toBeTruthy();
+    const next = screen.getByRole('button', { name: 'Next' }) as HTMLButtonElement;
+    await waitFor(() => expect(next.disabled).toBe(false));
+  });
+
+  test('discarding an import deletes the template made from its save', async () => {
+    const onClose = vi.fn();
+    apiMocks.getDraft.mockResolvedValue({ state: { ...draftState, flow: 'import', step: 'mods', source: 'save', importTemplateId: 'new', importDone: true } });
+    apiMocks.packDownloads.mockResolvedValue({ mods: [] });
+    apiMocks.discardDraft.mockResolvedValue({});
+    apiMocks.deleteModpack.mockResolvedValue({});
+    render(<CreateServerForm onClose={onClose} onCreated={vi.fn()} dnsEnabled={false} baseDomain={null} draftId="d1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+    expect(screen.getByText(/template made from its save is deleted too/)).toBeTruthy();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Discard' }).pop()!);
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(apiMocks.discardDraft).toHaveBeenCalledWith('d1');
+    expect(apiMocks.deleteModpack).toHaveBeenCalledWith('new');
   });
 });

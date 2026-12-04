@@ -67,11 +67,20 @@ export interface MapGen {
 export type DraftSource = 'generate' | 'import' | 'save';
 
 /** In-progress wizard state, persisted on the draft (resumable across restarts). */
+export type NewServerFlow = 'quick' | 'import' | 'custom';
+
 export interface DraftState {
   /** The Server Template the new server will use. */
   templateId?: string;
   source: DraftSource;
+  /** How the new-server flow was started. */
+  flow?: NewServerFlow;
   step?: string;
+  /** Import: the template made from the save; once its downloads end, the mods that couldn't be found. */
+  importTemplateId?: string;
+  importDone?: boolean;
+  importMissing?: string[];
+  importError?: string;
   name?: string;
   subdomain?: string;
   maxPlayers?: number;

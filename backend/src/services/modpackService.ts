@@ -318,9 +318,12 @@ export class ModpackService {
     this.packMods!.copyTo(id, serverFiles.ownModsDir(draftId));
     this.servers.setAppliedModpack(draftId, id);
     this.servers.update(draftId, {
+      // Its settings show what they inherit from the template.
+      template_config_json: pack.config_json ?? null,
       factorio_tag: runTag(pack),
       game_mode: pack.base_game === 'vanilla' ? 'modded_vanilla' : 'modded_space_age',
     } as never);
+    this.refreshConfig(draftId);
   }
 
   /** A new server uses the template its draft chose. */
@@ -329,7 +332,7 @@ export class ModpackService {
   }
 
   /** An unpublished template with the mods a save uses, at their newest fitting versions. */
-  createFromSave(savePath: string, name: string): ModpackRow {
+  createFromSave(savePath: string, name: string, factorioTag = 'stable'): ModpackRow {
     let header: SaveHeader;
     try {
       header = readSaveHeader(savePath);
@@ -338,7 +341,7 @@ export class ModpackService {
     }
     const names = new Set(header.mods.map((m) => m.name));
     const spaceAge = names.has('space-age');
-    const pack = this.create({ name, baseGame: spaceAge ? 'space_age' : 'vanilla', factorioTag: 'stable' }, true, false);
+    const pack = this.create({ name, baseGame: spaceAge ? 'space_age' : 'vanilla', factorioTag }, true, false);
     // Space Age brings its own expansions; a plain game may still use one, such as quality.
     const own = [...names].filter((n) => n !== 'base' && !(spaceAge && KNOWN_BUNDLED_MODS.has(n)));
     this.repo.replaceMods(pack.id, own.map((n) => ({ name: n, enabled: true })));

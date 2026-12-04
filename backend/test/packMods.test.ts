@@ -113,6 +113,9 @@ test('a new-server draft gets a copy of its template, and the new server shares 
   assert.equal(serverFiles.modsDir('d1'), serverFiles.ownModsDir('d1'));
   assert.deepEqual(h.mods.installedMods('d1').map((m) => m.name).sort(), ['bar', 'foo']);
   assert.equal(h.servers.getById('d1')!.game_mode, 'modded_vanilla');
+  h.packs.update(PACK, { config_json: JSON.stringify({ maxPlayers: 6 }) });
+  await h.modpacks.useForDraft(PACK, 'd1');
+  assert.equal(JSON.parse(h.servers.getById('d1')!.template_config_json!).maxPlayers, 6, 'its settings show the template\'s');
   // Changing its copy can't change the template.
   serverFiles.writeModList('d1', [{ name: 'foo', enabled: true }, { name: 'bar', enabled: false }]);
   assert.equal(serverFiles.readModList(`pack-${PACK}`).find((m) => m.name === 'bar')?.enabled, true);

@@ -563,6 +563,16 @@ export class ServerManager {
       ? (JSON.parse(row.draft_state_json) as DraftState)
       : { source: 'generate' };
     const next: DraftState = { ...prev, ...patch };
+    // Leaving a save behind: its file goes, and the world is generated again.
+    if (patch.source && patch.source !== prev.source && prev.source === 'save') {
+      try {
+        if (prev.saveStaged && row.save_name) serverFiles.deleteSave(id, row.save_name);
+      } catch (err) {
+        draftLog.warn(`${id}: could not drop the uploaded save`, { error: err });
+      }
+      this.repo.update(id, { generate_new_save: 1 } as never);
+      for (const k of ['saveStaged', 'saveFileName', 'saveGameVersion', 'saveScenario', 'saveMods'] as const) delete next[k];
+    }
 
     // A passing probe pins the save it generated, so what gets created is exactly
     // what was tested. Editing the world afterwards invalidates that save: drop it

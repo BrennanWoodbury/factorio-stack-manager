@@ -411,6 +411,9 @@ export const api = {
   stopNewServerTest: (id: string) => req<void>('DELETE', `/servers/draft/${id}/test`),
   setDraftTemplate: (id: string, templateId: string) =>
     req<{ missing: string[]; state: DraftState }>('PUT', `/servers/draft/${id}/template`, { templateId }),
+  /** Make and publish a template from the draft's save; its mods download in the background. */
+  importDraft: (id: string, name: string) =>
+    req<{ templateId: string }>('POST', `/servers/draft/${id}/import`, { name }),
   templateFromSave: (id: string, name: string) =>
     req<{ id: string }>('POST', `/servers/draft/${id}/template-from-save`, { name }),
   restarts: (opts: { after?: number; server?: string } = {}) =>

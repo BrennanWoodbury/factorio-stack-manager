@@ -14,6 +14,7 @@ import type { SystemStatus } from './types';
 import { Login } from './components/Login';
 import { Dashboard } from './components/Dashboard';
 import { CreateServerForm } from './components/CreateServerForm';
+import { NewServerStart } from './components/NewServerStart';
 import { ServerCounts } from './components/ServerCounts';
 import { ServerDetail } from './components/ServerDetail';
 import { TemplateDetail } from './components/TemplateDetail';
@@ -70,21 +71,36 @@ function ServerDetailRoute() {
   return <ServerDetail id={id} onBack={() => navigate('/servers')} />;
 }
 
-function CreateServerRoute() {
+function NewServerRoute() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const draftId = searchParams.get('draft') ?? undefined;
+  const resume = searchParams.get('draft');
+  if (resume) return <Navigate to={`/servers/new/${resume}`} replace />;
+  return (
+    <NewServerStart
+      templateId={searchParams.get('template')}
+      onStarted={(id) => navigate(`/servers/new/${id}`)}
+      onClose={() => navigate('/servers')}
+    />
+  );
+}
+
+function CreateServerRoute() {
+  const navigate = useNavigate();
+  const { draftId } = useParams();
   const [system, setSystem] = useState<SystemStatus | null>(null);
 
   useEffect(() => {
     void api.systemStatus().then(setSystem).catch(() => {});
   }, []);
 
+  if (!draftId) return <Navigate to="/servers/new" replace />;
   return (
     <CreateServerForm
+      key={draftId}
+      draftId={draftId}
       dnsEnabled={system?.dns.enabled ?? false}
       baseDomain={system?.dns.baseDomain ?? null}
-      resumeDraftId={draftId}
       onOpenTemplate={(id) => navigate(`/modpacks/${id}`)}
       onClose={() => navigate('/servers')}
       onCreated={(id) => navigate(`/servers/${id}`)}
@@ -196,11 +212,12 @@ function Shell({ version, onLoggedOut }: { version?: string; onLoggedOut: () => 
             </button>
           </div>
         </header>
-        <div className={location.pathname.startsWith('/modpacks') || location.pathname.startsWith('/presets') || location.pathname === '/servers/new' || location.pathname === '/servers' ? 'container wide' : 'container'}>
+        <div className={location.pathname.startsWith('/modpacks') || location.pathname.startsWith('/presets') || location.pathname.startsWith('/servers/new') || location.pathname === '/servers' ? 'container wide' : 'container'}>
           <Routes>
             <Route path="/" element={<Navigate to="/servers" replace />} />
             <Route path="/servers" element={<Dashboard onOpen={(id) => navigate(`/servers/${id}`)} />} />
-            <Route path="/servers/new" element={<CreateServerRoute />} />
+            <Route path="/servers/new" element={<NewServerRoute />} />
+            <Route path="/servers/new/:draftId" element={<CreateServerRoute />} />
             <Route path="/servers/:id" element={<ServerDetailRoute />} />
             <Route path="/modpacks" element={<ModpacksRoute />} />
             <Route path="/modpacks/:id" element={<ModpackRoute />}>

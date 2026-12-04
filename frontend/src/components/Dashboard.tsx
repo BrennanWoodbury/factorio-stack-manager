@@ -117,7 +117,7 @@ export function Dashboard({ onOpen }: { onOpen: (id: string) => void }) {
             onOpen={onOpen}
             onNew={(id) => navigate(`/servers/new?template=${id}`)}
             onOpenTemplate={(id) => navigate(`/modpacks/${id}`)}
-            onResume={(id) => navigate(`/servers/new?draft=${id}`)}
+            onResume={(id) => navigate(`/servers/new/${id}`)}
             onChanged={() => void refresh()}
           />
         ))}

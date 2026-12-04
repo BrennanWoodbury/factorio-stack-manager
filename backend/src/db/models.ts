@@ -92,8 +92,15 @@ export interface WorldWarning {
 export interface DraftState {
   /** The Server Template the new server will use. */
   templateId?: string;
-  /** Which wizard flow this draft is in. */
+  /** Where its world comes from. */
   source: 'generate' | 'import' | 'save';
+  /** How the new-server flow was started: a quick start, an import from a save, or every step. */
+  flow?: 'quick' | 'import' | 'custom';
+  /** Import: the template made from the save, and once its downloads end, the mods that couldn't be found. */
+  importTemplateId?: string;
+  importDone?: boolean;
+  importMissing?: string[];
+  importError?: string;
   /** Furthest wizard stage reached, so resume lands on the right step. */
   step?: string;
   /** Intended fields (mirrored onto the row where columns exist). */
