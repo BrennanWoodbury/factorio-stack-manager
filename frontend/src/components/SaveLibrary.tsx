@@ -161,7 +161,7 @@ export function SaveLibrary({ server, catalog, backups, stopped, running, onChan
             {server.autoBackup
               ? `Scheduled every ${server.backupIntervalMinutes} minutes. Newest ${server.backupKeep} kept.`
               : 'Scheduled backups are off.'}
-            {' '}<Link to="?tab=settings&section=backups">Backup settings</Link>
+            {' '}<Link to="?tab=config&section=backups">Backup settings</Link>
           </p>
         </div>
         <div className="row">

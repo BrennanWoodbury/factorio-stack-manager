@@ -602,6 +602,9 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-a
 .config-row.is-inherited input, .config-row.is-inherited select { opacity: .55; }
 .config-checks { display: flex; gap: 16px; }
 .config-checks label { display: flex; align-items: center; gap: 6px; }
+.password-input { display: inline-flex; align-items: center; gap: 4px; }
+.config-row .password-input input { width: 200px; }
+.password-input button { display: inline-flex; padding: 6px 8px; font-size: 18px; }
 .config-names { max-width: 480px; margin-top: 10px; }
 
 /* Why a server needs a restart, on its card between the name and the buttons. */

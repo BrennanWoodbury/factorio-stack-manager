@@ -488,6 +488,13 @@ export interface TemplateConfig {
   adminlist?: string[];
 }
 
+/** What a page of config sets: a template's, plus the restart choices servers and the global defaults have. */
+export interface ServerConfig extends TemplateConfig {
+  autoRestart?: boolean;
+  autoRestartTemplates?: boolean;
+  autoRestartUpdates?: boolean;
+}
+
 export interface TemplateConfigResult {
   config: TemplateConfig;
   globals: Required<TemplateConfig>;

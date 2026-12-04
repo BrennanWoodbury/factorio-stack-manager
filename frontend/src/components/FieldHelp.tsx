@@ -10,6 +10,7 @@ const descriptions = {
   'Scheduled backups to keep': 'After each scheduled backup, the manager deletes the oldest scheduled backups over this limit.',
   'List in public server browser': 'Players can find this server in Factorio’s public game list. Public listing uses the account under Manager config.',
   'Advertise on LAN': 'Players on the same local network can find this server in Factorio’s LAN browser.',
+  'Game password': 'Players type this to join. Leave it empty for no password.',
   'Require factorio.com verification': 'Players must sign in with a valid Factorio.com account to join.',
   'Allow Lua commands': 'Choose who can run Lua commands in the in-game console. These commands can change the world and its players.',
   'Autosave interval (min)': 'How often Factorio saves the running game. The manager’s backup schedule is set separately.',

@@ -189,7 +189,7 @@ export function ServerHistoryPanel({ server, view, stopped, running, onChanged }
               {history && <p className="muted small">Keeps the newest {history.keep} autosaves and any retained by a restore.</p>}
             </div>
             <div className="row checkpoint-actions">
-              <Link className="small" to="?tab=settings&section=autosaves">Configure autosaves</Link>
+              <Link className="small" to="?tab=config&section=autosaves">Configure autosaves</Link>
               {refresh}
             </div>
           </div>

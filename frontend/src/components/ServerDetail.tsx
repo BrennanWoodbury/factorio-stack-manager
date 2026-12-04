@@ -8,7 +8,8 @@ import { ContainerLogs } from './ContainerLogs';
 import { ServerHistoryPanel } from './ServerHistoryPanel';
 import { ModsPanel } from './ModsPanel';
 import { MapGenPanel } from './MapGenPanel';
-import { SettingsPanel } from './SettingsPanel';
+import { ServerConfigTab } from './ServerConfigTab';
+import { ServerGeneralTab } from './ServerGeneralTab';
 import { LifecycleControls } from './LifecycleControls';
 import { WorldWarning } from './WorldWarning';
 import { ServerTemplateName, serverTemplateText } from './ServerTemplateName';
@@ -18,8 +19,8 @@ import { toastError } from '../ui';
 import { useDnsActive } from '../useDnsActive';
 import { ServerFolder } from './ServerFolder';
 
-type Tab = 'overview' | 'console' | 'logs' | 'saves' | 'history' | 'mapgen' | 'mods' | 'settings';
-const TABS: Tab[] = ['overview', 'console', 'logs', 'saves', 'history', 'mapgen', 'mods', 'settings'];
+type Tab = 'overview' | 'console' | 'logs' | 'saves' | 'history' | 'mapgen' | 'mods' | 'config' | 'general';
+const TABS: Tab[] = ['overview', 'console', 'logs', 'saves', 'history', 'mapgen', 'mods', 'config', 'general'];
 const TAB_LABELS: Record<Tab, string> = {
   overview: 'Overview',
   console: 'Console',
@@ -28,7 +29,8 @@ const TAB_LABELS: Record<Tab, string> = {
   history: 'History',
   mapgen: 'Map gen',
   mods: 'Mods',
-  settings: 'Settings',
+  config: 'Config',
+  general: 'General',
 };
 
 export function ServerDetail({ id, onBack }: { id: string; onBack: () => void }) {
@@ -36,7 +38,8 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
   const [server, setServer] = useState<Server | null>(null);
   const [status, setStatus] = useState<ServerStatus | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
-  const requested = searchParams.get('tab');
+  // Links from when Config was called Settings.
+  const requested = searchParams.get('tab') === 'settings' ? 'config' : searchParams.get('tab');
   const tabs = TABS.filter((t) => t !== 'mapgen' || !server?.hasWorld);
   const tab: Tab = (tabs as string[]).includes(requested ?? '') ? (requested as Tab) : 'overview';
   const setTab = (t: Tab) => setSearchParams(t === 'overview' ? {} : { tab: t });
@@ -67,14 +70,15 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
         ← Back to Servers
       </button>
 
+      <div className="row" style={{ alignItems: 'center' }}>
+        <h1 className="page-title">{server.name}</h1>
+        <StatusBadge status={status?.status ?? server.status} />
+      </div>
+
       <div className="panel">
         <div className="spread">
           <div>
-            <div className="row" style={{ alignItems: 'center' }}>
-              <h2 style={{ margin: 0 }}>{server.name}</h2>
-              <StatusBadge status={status?.status ?? server.status} />
-            </div>
-            <div className="small muted mono" style={{ marginTop: 4 }}>
+            <div className="small muted mono">
               {server.connectHost ? (
                 <>connect: {server.connectHost} · </>
               ) : null}
@@ -125,7 +129,8 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
       )}
       {tab === 'mapgen' && <MapGenPanel server={server} />}
       {tab === 'mods' && <ModsPanel server={server} onChanged={() => void load()} />}
-      {tab === 'settings' && <SettingsPanel server={server} section={searchParams.get('section')} onChanged={load} onDeleted={onBack} />}
+      {tab === 'config' && <ServerConfigTab key={id} server={server} focus={searchParams.get('section')} onChanged={() => void load()} />}
+      {tab === 'general' && <ServerGeneralTab server={server} onChanged={() => void load()} onDeleted={onBack} />}
     </>
   );
 }

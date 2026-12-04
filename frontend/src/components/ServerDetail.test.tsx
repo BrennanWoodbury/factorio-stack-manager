@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import type { Server } from '../types';
 import { Toaster } from '../ui';
 import { ServerDetail } from './ServerDetail';
-import { SettingsPanel } from './SettingsPanel';
+import { ServerGeneralTab } from './ServerGeneralTab';
 
 const apiMocks = vi.hoisted(() => ({
   checkImageUpdate: vi.fn(),
@@ -124,7 +124,7 @@ test('saves the daily check time, time zone and online-player policy independent
     enabled: true, time: '06:45', timeZone: 'America/Los_Angeles', players: 'skip',
     nextCheck: '2026-12-01T14:45:00Z', lastResult: 'Image already current',
   });
-  render(<SettingsPanel server={server('container')} onChanged={vi.fn()} onDeleted={vi.fn()} />);
+  render(<ServerGeneralTab server={server('container')} onChanged={vi.fn()} onDeleted={vi.fn()} />);
 
   const enabled = await screen.findByRole('checkbox', { name: 'Keep up to date' });
   expect((enabled as HTMLInputElement).checked).toBe(false);
@@ -170,12 +170,12 @@ test('surfaces an image pull failure and allows another check', async () => {
   expect(screen.queryByRole('button', { name: 'Apply update' })).toBeNull();
 });
 
-test('the settings page shows the Factorio version without letting it be picked', async () => {
-  const { rerender } = render(<SettingsPanel server={{ ...server('container'), modpackMounted: true, factorioTag: '2.1.25' }} onChanged={vi.fn()} onDeleted={vi.fn()} />);
+test('the General tab shows the Factorio version without letting it be picked', async () => {
+  const { rerender } = render(<ServerGeneralTab server={{ ...server('container'), modpackMounted: true, factorioTag: '2.1.25' }} onChanged={vi.fn()} onDeleted={vi.fn()} />);
   expect(await screen.findByText('2.1.25')).toBeTruthy();
   expect(screen.getByText('Set by its Server Template.')).toBeTruthy();
   expect(screen.queryByRole('option', { name: /stable/i })).toBeNull();
-  rerender(<SettingsPanel server={server('container')} onChanged={vi.fn()} onDeleted={vi.fn()} />);
+  rerender(<ServerGeneralTab server={server('container')} onChanged={vi.fn()} onDeleted={vi.fn()} />);
   expect(screen.getByText(/has no Server Template/)).toBeTruthy();
 });
 

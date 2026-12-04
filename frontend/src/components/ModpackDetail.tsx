@@ -15,7 +15,7 @@ import { isLive, TemplateState } from './TemplateState';
 import { TemplateVersion } from './TemplateVersion';
 import { DeleteTemplateDialog } from './DeleteTemplateDialog';
 import { isCustomized, ResetTemplateDialog } from './ResetTemplateDialog';
-import { configProblem, TemplateConfigTab, tidyConfig } from './TemplateConfigTab';
+import { ConfigEditor, configProblem, tidyConfig } from './ConfigEditor';
 import { CloneDialog } from './CloneDialog';
 import { DraftBar, TemplateHistory } from './DraftBar';
 import { PackTemplates } from './PackTemplates';
@@ -586,7 +586,13 @@ export function ModpackDetail({
         </div>
       )}
       {shownTab === 'config' && id && (
-        <TemplateConfigTab config={config} globals={savedConfig?.globals ?? null} readOnly={live} onChange={setConfig} />
+        <ConfigEditor
+          scope="template"
+          config={config}
+          base={savedConfig && { config: savedConfig.globals, from: () => 'global', names: savedConfig.globals }}
+          readOnly={live}
+          onChange={setConfig}
+        />
       )}
       {shownTab === 'history' && id && <TemplateHistory key={detail?.pack.updatedAt} id={id} />}
       {turnOff && (

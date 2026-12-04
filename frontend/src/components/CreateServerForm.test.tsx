@@ -30,7 +30,7 @@ const apiMocks = vi.hoisted(() => ({
   deleteModpack: vi.fn(),
 }));
 vi.mock('../api', () => ({ api: apiMocks }));
-vi.mock('./SettingsPanel', () => ({ SettingsPanel: () => <div>server settings</div> }));
+vi.mock('./ServerConfigTab', () => ({ ServerConfigTab: () => <div>server settings</div> }));
 vi.mock('./ServerWorld', () => ({
   ServerWorld: ({ value, onChange }: { value: object; onChange: (v: object) => void }) => (
     <button onClick={() => onChange({ water: 9 })}>world {JSON.stringify(value)}</button>

@@ -10,7 +10,7 @@ import { TemplateSelect } from './TemplateSelect';
 import { TemplatePicker } from './TemplatePicker';
 import { DnsNamePreview } from './DnsNamePreview';
 import { ConfirmDialog } from './ConfirmDialog';
-import { SettingsPanel } from './SettingsPanel';
+import { ServerConfigTab } from './ServerConfigTab';
 import { SaveFileInput } from './SaveFileInput';
 import { usePublishedTemplates } from '../publishedTemplates';
 import { startNewServer } from './NewServerStart';
@@ -534,7 +534,7 @@ export function CreateServerForm({
           {nameFields}
         </div>
         {draftServer && (
-          <SettingsPanel key={draftServer.updatedAt} server={draftServer} newServer onChanged={() => void loadDraftServer()} onDeleted={() => {}} />
+          <ServerConfigTab key={draftServer.id} server={draftServer} autoSave onChanged={() => void loadDraftServer()} />
         )}
       </>
     ),
