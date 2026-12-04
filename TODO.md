@@ -13,6 +13,7 @@ Small jobs left for a later session.
   - `🔔` notifications: NotificationsCenter
   - `✓` results: CreateServerForm, ResultMessage, DnsSettingsPanel
   - `⚠` warnings: PackPreviews
+  - `👥` players: Dashboard server cards, ServerDetail, the header counts
 - Some icons sit slightly above their text, such as New template, New preset,
   Refresh and the running flag. The `icon-text` class in styles.css lines them up.
 
@@ -24,14 +25,10 @@ Small jobs left for a later session.
 ## Bigger work
 
 - Rework global settings and configuration.
-- Rework creating a new server so it uses the new systems better (Server
-  Templates, presets and Config).
-- Update the color scheme to be less monochrome.
-- Make better use of the space at the edges of the screen.
-- DNS: hide everything DNS-related while DNS isn't set up in FSM. Once it is,
-  servers without a subdomain aren't registered with Cloudflare, and that
-  never causes a failure.
-- Make new-server drafts work like the other drafts (templates and presets),
-  and stop them from expiring.
+- Update the color scheme to be less monochrome. The dashboard and server
+  controls have tinted buttons; the rest of the app still uses the flat ones.
+- Make better use of the space at the edges of the screen. The dashboard, new
+  server, templates and presets are full width; the server page and Settings
+  are still in the narrow column.
 - Refactor how Factorio image updates are handled.
-- Show each server's total in-game time on its card, read from its save.
+- Add a global Stop all servers button.
