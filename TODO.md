@@ -17,11 +17,6 @@ Small jobs left for a later session.
 - Some icons sit slightly above their text, such as New template, New preset,
   Refresh and the running flag. The `icon-text` class in styles.css lines them up.
 
-## Pop-ups
-
-- Two places still use the browser's plain text prompt: naming a manual save
-  (SaveLibrary) and saving a preset while creating a server (MapGenEditor).
-
 ## Bigger work
 
 - Rework global settings and configuration.

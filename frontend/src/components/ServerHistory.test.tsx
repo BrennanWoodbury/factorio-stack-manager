@@ -366,15 +366,20 @@ describe('server history', () => {
   });
 
   test('Back up now captures a distinct named manual save without changing the startup target', async () => {
-    const prompt = vi.fn().mockReturnValueOnce('world').mockReturnValueOnce('before-trains');
-    vi.stubGlobal('prompt', prompt);
+    render(<ConfirmHost />);
     openTab('saves');
     const current = within(await screen.findByRole('region', { name: 'Current Save' }));
-    const backup = screen.getByRole('button', { name: 'Back up now' });
-    fireEvent.click(backup);
+    fireEvent.click(screen.getByRole('button', { name: 'Back up now' }));
+    const name = (await screen.findByRole('textbox', { name: 'Name of the manual save' })) as HTMLInputElement;
+    expect(name.value).toMatch(/^world-/);
+    const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+    fireEvent.change(name, { target: { value: 'world' } });
     expect((await screen.findByRole('alert')).textContent).toMatch(/already exists/i);
+    expect(save.disabled).toBe(true);
     expect(writes).toEqual([]);
-    fireEvent.click(backup);
+    fireEvent.change(name, { target: { value: 'before-trains' } });
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
     const row = (await screen.findByText('before-trains')).closest('tr')!;
     expect(within(row).getByText('Manual save')).toBeTruthy();
     expect(within(row).getByRole('button', { name: 'Restore' })).toBeTruthy();

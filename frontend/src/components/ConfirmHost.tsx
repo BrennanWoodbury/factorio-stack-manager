@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ConfirmDialog } from './ConfirmDialog';
 
 interface Question {
@@ -7,27 +7,56 @@ interface Question {
   confirmLabel: string;
 }
 
-let show: ((q: Question, answer: (yes: boolean) => void) => void) | null = null;
+interface TextQuestion extends Question {
+  /** The text field's label. */
+  label: string;
+  initial?: string;
+  /** What's wrong with an answer, or null when it's fine. */
+  validate?: (value: string) => string | null;
+}
+
+type Open =
+  | { kind: 'confirm'; q: Question; answer: (yes: boolean) => void }
+  | { kind: 'text'; q: TextQuestion; answer: (value: string | null) => void };
+
+let show: ((open: Open) => void) | null = null;
 
 /** Ask before doing something that can't be undone. Answers false when nothing can ask. */
 export function askConfirm(q: Question): Promise<boolean> {
-  return new Promise((resolve) => (show ? show(q, resolve) : resolve(false)));
+  return new Promise((resolve) => (show ? show({ kind: 'confirm', q, answer: resolve }) : resolve(false)));
 }
 
-/** Shows what askConfirm asks. One for the whole app. */
+/** Ask for a line of text, such as a name. Answers null when cancelled or when nothing can ask. */
+export function askText(q: TextQuestion): Promise<string | null> {
+  return new Promise((resolve) => (show ? show({ kind: 'text', q, answer: resolve }) : resolve(null)));
+}
+
+/** Shows what askConfirm and askText ask. One for the whole app. */
 export function ConfirmHost() {
-  const [open, setOpen] = useState<{ q: Question; answer: (yes: boolean) => void } | null>(null);
+  const [open, setOpen] = useState<Open | null>(null);
   useEffect(() => {
-    show = (q, answer) =>
+    show = (next) =>
       setOpen((before) => {
-        before?.answer(false);
-        return { q, answer };
+        if (before?.kind === 'confirm') before.answer(false);
+        if (before?.kind === 'text') before.answer(null);
+        return next;
       });
     return () => {
       show = null;
     };
   }, []);
   if (!open) return null;
+  if (open.kind === 'text') {
+    return (
+      <TextDialog
+        q={open.q}
+        onDone={(value) => {
+          setOpen(null);
+          open.answer(value);
+        }}
+      />
+    );
+  }
   const done = (yes: boolean) => {
     setOpen(null);
     open.answer(yes);
@@ -39,6 +68,37 @@ export function ConfirmHost() {
       confirmLabel={open.q.confirmLabel}
       onCancel={() => done(false)}
       onConfirm={() => done(true)}
+    />
+  );
+}
+
+function TextDialog({ q, onDone }: { q: TextQuestion; onDone: (value: string | null) => void }) {
+  const [value, setValue] = useState(q.initial ?? '');
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => input.current?.select(), []);
+  const problem = q.validate?.(value) ?? (value.trim() ? null : 'Enter something.');
+  const submit = () => !problem && onDone(value);
+  return (
+    <ConfirmDialog
+      title={q.title}
+      danger={false}
+      confirmLabel={q.confirmLabel}
+      confirmDisabled={!!problem}
+      body={
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit();
+          }}
+        >
+          {q.body && <div style={{ marginBottom: 10 }}>{q.body}</div>}
+          <label htmlFor="ask-text">{q.label}</label>
+          <input id="ask-text" ref={input} value={value} onChange={(e) => setValue(e.target.value)} aria-invalid={!!problem} />
+          {problem && value && <div className="small mod-failed" role="alert" style={{ marginTop: 6 }}>{problem}</div>}
+        </form>
+      }
+      onCancel={() => onDone(null)}
+      onConfirm={submit}
     />
   );
 }

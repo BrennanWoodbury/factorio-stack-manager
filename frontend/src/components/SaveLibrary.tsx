@@ -5,7 +5,7 @@ import type { BackupInfo, SaveList, Server } from '../types';
 import { manualSaveNameError, manualSaveNames, normalizeSaveName, saveTimestamp } from '../manualSaveName';
 import { SaveRestoreDialog } from './CheckpointDialog';
 import { run, toastSuccess } from '../ui';
-import { askConfirm } from './ConfirmHost';
+import { askConfirm, askText } from './ConfirmHost';
 
 function fmtSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -101,7 +101,13 @@ export function SaveLibrary({ server, catalog, backups, stopped, running, onChan
   };
 
   const capture = async () => {
-    const input = prompt('Name this manual save', `world-${saveTimestamp()}`);
+    const input = await askText({
+      title: 'Save the world now',
+      label: 'Name of the manual save',
+      initial: `world-${saveTimestamp()}`,
+      confirmLabel: 'Save',
+      validate: (v) => manualSaveNameError(normalizeSaveName(v), saveNames),
+    });
     if (input === null) return;
     const name = normalizeSaveName(input);
     const invalid = manualSaveNameError(name, saveNames);
