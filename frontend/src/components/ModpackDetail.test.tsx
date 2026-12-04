@@ -5,6 +5,7 @@ import { ModpackDetail } from './ModpackDetail';
 
 const api = vi.hoisted(() => ({
   getModpack: vi.fn(),
+  discardTemplateDraft: vi.fn(),
   updateModpack: vi.fn(),
   setModpackMods: vi.fn(),
   searchModsFor: vi.fn(),
@@ -342,6 +343,22 @@ test('problems from the mod test show in the draft', async () => {
   fireEvent.click(start);
   expect(start.classList.contains('primary')).toBe(true);
   await waitFor(() => expect(api.startDraftTest).toHaveBeenCalledWith('p'));
+});
+
+test('a draft is discarded from the top bar, next to Update draft', async () => {
+  api.getModpack.mockResolvedValue({ pack: { ...pack, published: true, draftOf: 'live' }, mods: [], usedBy: [], templates: [] });
+  api.packDownloads.mockResolvedValue(ready);
+  api.discardTemplateDraft.mockResolvedValue({});
+  const go = vi.fn();
+  render(<ModpackDetail id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} onOpenTemplatePage={go} />);
+  const discard = await screen.findByRole('button', { name: 'Discard draft' });
+  expect(discard.closest('.save-bar')).toBeTruthy();
+  expect(discard.classList.contains('danger')).toBe(true);
+  expect(within(screen.getByRole('region', { name: 'Draft' })).queryByRole('button', { name: 'Discard draft' })).toBeNull();
+  fireEvent.click(discard);
+  fireEvent.click(screen.getAllByRole('button', { name: 'Discard draft' }).pop()!);
+  await waitFor(() => expect(api.discardTemplateDraft).toHaveBeenCalledWith('live'));
+  expect(go).toHaveBeenCalledWith('live');
 });
 
 test('the mod test stands out until it passes, then offers to test again', async () => {

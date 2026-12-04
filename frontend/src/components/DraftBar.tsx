@@ -3,10 +3,9 @@ import { api } from '../api';
 import type { DraftSummary, DraftTest, PackDownloads, TemplateEvent } from '../types';
 import { toastError, toastSuccess } from '../ui';
 import { DraftTestPanel } from './DraftTestPanel';
-import { ConfirmDialog } from './ConfirmDialog';
 
-/** Testing, publishing and discarding a draft. */
-export function DraftBar({ id, draftOf, unsaved, downloads, servers, reloadKey, onPublished, onDiscarded, onMissing, hasMod, onAddMod }: {
+/** Testing and publishing a draft. Discarding it is in the template's top bar. */
+export function DraftBar({ id, draftOf, unsaved, downloads, servers, reloadKey, onPublished, onMissing, hasMod, onAddMod }: {
   id: string;
   draftOf: string | null;
   unsaved: boolean;
@@ -16,7 +15,6 @@ export function DraftBar({ id, draftOf, unsaved, downloads, servers, reloadKey, 
   /** Changing this reads the changes again. */
   reloadKey: unknown;
   onPublished: (liveId: string) => void;
-  onDiscarded: () => void;
   /** The test found mods that have to be added. */
   onMissing: () => void;
   hasMod: (name: string) => boolean;
@@ -28,7 +26,6 @@ export function DraftBar({ id, draftOf, unsaved, downloads, servers, reloadKey, 
   /** What was typed; until then the suggestion is used. */
   const [typed, setTyped] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [discarding, setDiscarding] = useState(false);
   const revision = downloads?.revision;
 
   useEffect(() => {
@@ -117,30 +114,9 @@ export function DraftBar({ id, draftOf, unsaved, downloads, servers, reloadKey, 
           >
             {busy ? 'Publishing…' : 'Publish'}
           </button>
-          {draftOf && (
-            <button className="danger ghost" disabled={busy} onClick={() => setDiscarding(true)}>
-              Discard draft
-            </button>
-          )}
         </div>
         <div className="small muted draft-blocked">{blocked}</div>
       </div>
-      {discarding && draftOf && (
-        <ConfirmDialog
-          title="Discard this draft?"
-          body="Its downloads stop and all of its changes are deleted. The live version stays as it is."
-          confirmLabel="Discard draft"
-          onCancel={() => setDiscarding(false)}
-          onConfirm={() => {
-            setDiscarding(false);
-            void act(async () => {
-              await api.discardTemplateDraft(draftOf);
-              toastSuccess('Draft discarded');
-              onDiscarded();
-            });
-          }}
-        />
-      )}
     </section>
   );
 }

@@ -76,6 +76,7 @@ export function ModpackDetail({
   const [savedConfig, setSavedConfig] = useState<TemplateConfigResult | null>(null);
   const [leaving, setLeaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
 
   const show = useCallback((d: Detail | null) => {
     setName(d?.pack.name ?? '');
@@ -354,6 +355,11 @@ export function ModpackDetail({
           </button>
         ) : (
           <>
+            {detail?.pack.draftOf && (
+              <button className="danger ghost" disabled={saving} onClick={() => setDiscarding(true)}>
+                Discard draft
+              </button>
+            )}
             <button disabled={!dirty || saving} onClick={() => {
                 show(detail);
                 setConfig(savedConfig?.config ?? null);
@@ -390,7 +396,6 @@ export function ModpackDetail({
             setModTab('add');
             await addMod.current?.(n);
           }}
-          onDiscarded={() => onOpenTemplatePage?.(detail.pack.draftOf!)}
         />
       )}
       {builtin && (
@@ -638,6 +643,25 @@ export function ModpackDetail({
         />
       )}
 
+      {discarding && detail?.pack.draftOf && (
+        <ConfirmDialog
+          title="Discard this draft?"
+          body={'Its downloads stop and all of its changes are deleted' + (dirty ? ', including the ones not saved yet' : '') + '. The live version stays as it is.'}
+          confirmLabel="Discard draft"
+          onCancel={() => setDiscarding(false)}
+          onConfirm={async () => {
+            const live = detail.pack.draftOf!;
+            setDiscarding(false);
+            try {
+              await api.discardTemplateDraft(live);
+              toastSuccess('Draft discarded');
+              onOpenTemplatePage?.(live);
+            } catch (err) {
+              toastError((err as Error).message);
+            }
+          }}
+        />
+      )}
       {deleting && id && detail && (
         <DeleteTemplateDialog
           template={detail.pack}
