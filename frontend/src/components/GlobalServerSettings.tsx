@@ -97,7 +97,6 @@ export function GlobalServerSettings({ focus }: { focus?: string | null }) {
   return (
     <>
       <SaveChangesBar dirty={configDirty || newDirty} saving={saving} problem={problem} onSave={() => void save()} onUndo={undo} />
-      <ConfigEditor scope="global" config={config} base={null} raw focus={focus} onChange={setConfig} />
       {newServers && (
         <div className="panel">
           <h2>New servers</h2>
@@ -135,6 +134,7 @@ export function GlobalServerSettings({ focus }: { focus?: string | null }) {
           </select>
         </div>
       )}
+      <ConfigEditor scope="global" config={config} base={null} raw focus={focus} onChange={setConfig} />
     </>
   );
 }

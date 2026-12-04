@@ -29,7 +29,8 @@ interface Field {
   scopes?: ConfigScope[];
 }
 
-const GROUPS: { id: string; title: string; fields: Field[]; note?: string }[] = [
+/** `fsm` groups are what FSM does around the game; the rest go to Factorio. */
+const GROUPS: { id: string; title: string; fields: Field[]; note?: string; fsm?: boolean }[] = [
   {
     id: 'players',
     title: 'Players',
@@ -62,6 +63,7 @@ const GROUPS: { id: string; title: string; fields: Field[]; note?: string }[] = 
   {
     id: 'backups',
     title: 'Backups',
+    fsm: true,
     fields: [
       { key: 'autoBackup', label: 'Scheduled backups', kind: 'bool' },
       { key: 'backupIntervalMinutes', label: 'Backup every (minutes)', kind: 'number', min: 5 },
@@ -71,6 +73,7 @@ const GROUPS: { id: string; title: string; fields: Field[]; note?: string }[] = 
   {
     id: 'restarts',
     title: 'Restarts',
+    fsm: true,
     note: 'An empty server restarts right away. If players are online, they get a 5-minute countdown in chat.',
     fields: [
       { key: 'autoRestart', label: 'Auto-restart on settings change', kind: 'bool', scopes: ['global', 'server'] },
@@ -206,16 +209,8 @@ export function ConfigEditor({ scope, config, base, readOnly = false, raw = fals
 
   const sourceText = (f: Field) => (base?.from(f.key) === 'template' ? 'template' : 'global');
 
-  return (
-    <div className="panel" ref={root}>
-      <div className="mod-header">
-        <div className="mod-header-title">
-          <h2>Config</h2>
-          <div className="small muted info-note">{INTRO[scope]}</div>
-        </div>
-      </div>
-      {problem && <div className="small mod-failed" role="alert">{problem}</div>}
-      {fieldsFor(scope).map((g) => (
+  const groups = (fsm: boolean) =>
+    fieldsFor(scope).filter((g) => !!g.fsm === fsm).map((g) => (
         <section key={g.id} id={`config-group-${g.id}`} className="config-group" aria-label={g.title}>
           <strong>{g.title}</strong>
           {g.fields.map((f) => {
@@ -242,7 +237,19 @@ export function ConfigEditor({ scope, config, base, readOnly = false, raw = fals
           })}
           {g.note && <div className="small muted" style={{ marginTop: 4 }}>{g.note}</div>}
         </section>
-      ))}
+      ));
+
+  return (
+    <div ref={root}>
+      <div className="panel">
+        <div className="mod-header">
+          <div className="mod-header-title">
+            <h2>Factorio settings</h2>
+            <div className="small muted info-note">{INTRO[scope]} These go to the game in <span className="mono">server-settings.json</span>.</div>
+          </div>
+        </div>
+        {problem && <div className="small mod-failed" role="alert">{problem}</div>}
+        {groups(false)}
       {LISTS.map((l) => {
         const names = config[l.key] ?? [];
         const count = names.filter((n) => n.trim()).length;
@@ -269,6 +276,12 @@ export function ConfigEditor({ scope, config, base, readOnly = false, raw = fals
         );
       })}
       {raw && !readOnly && <RawSettings config={config} scope={scope} onChange={onChange} />}
+      </div>
+      <div className="panel">
+        <h2>FSM settings</h2>
+        <div className="small muted info-note">What FSM does around the game. Factorio never sees these.</div>
+        {groups(true)}
+      </div>
     </div>
   );
 }
