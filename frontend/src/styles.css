@@ -587,7 +587,9 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-a
   display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px;
   border-radius: 50%; background: var(--panel-2); border: 1px solid var(--border); font-size: 12px; color: var(--accent);
 }
-.dns-step-body { max-width: 720px; padding-left: 34px; }
+.dns-step .dns-step-body { max-width: 720px; padding-left: 34px; }
+.dns-step.is-locked .dns-step-body { opacity: .45; }
+.dns-step.is-locked .dns-step-body a { pointer-events: none; }
 .dns-note { margin: 6px 0 10px; padding: 10px; border: 1px solid var(--border); border-radius: 6px; }
 .password-input { display: inline-flex; align-items: center; gap: 4px; }
 .config-row .password-input input { width: 200px; }

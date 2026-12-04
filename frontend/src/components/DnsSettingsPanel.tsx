@@ -150,15 +150,70 @@ export function DnsSettingsPanel() {
     }
   };
 
-  const configurationComplete = Boolean(
-    baseDomain.trim() &&
-      zoneId.trim() &&
-      (token.trim() || dns.hasToken) &&
-      ipCheckUrl.trim(),
-  );
+  // Each step opens once the ones before it are done.
+  const done = [
+    DOMAIN.test(baseDomain.trim()),
+    ZONE_ID.test(zoneId.trim()),
+    Boolean(token.trim() || dns.hasToken),
+    /^https?:\/\/\S+$/.test(ipCheckUrl.trim()) && interval >= 30,
+  ];
+  /** The first step still to do before step `n`, or null when it's open. With DNS off, nothing is locked. */
+  const waitingOn = (n: number) => {
+    if (!enabled) return null;
+    const i = done.slice(0, n - 1).indexOf(false);
+    return i === -1 ? null : i + 1;
+  };
+  const configurationComplete = done.every(Boolean);
   const tested = configurationComplete && validatedFingerprint === fingerprint(dns.hasToken);
 
   return (
+    <>
+      {dns.active && (
+        <div className="panel" aria-label="DNS synchronization" role="region">
+          <div className="spread" style={{ alignItems: 'center' }}>
+            <div>
+              <h2 style={{ display: 'inline', margin: 0 }}>DNS synchronization</h2>
+              {reconciliation && (
+                <span
+                  className={`badge ${reconciliation.ok ? 'running' : 'stopped'}`}
+                  style={{ marginLeft: 8 }}
+                >
+                  {reconciliation.ok ? 'Healthy' : 'Errors'}
+                </span>
+              )}
+            </div>
+            <button onClick={() => void reconcile()} disabled={syncing}>
+              {syncing ? 'Syncing…' : 'Sync DNS now'}
+            </button>
+          </div>
+          {!reconciliation && (
+            <div className="small muted" style={{ marginTop: 8 }}>
+              No synchronization has run since the manager started.
+            </div>
+          )}
+          {reconciliation && (
+            <div className="small" style={{ marginTop: 8 }}>
+              <div className="muted">
+                Last run {new Date(reconciliation.lastRun).toLocaleString()}
+                {reconciliation.publicIp ? ` · public IP ${reconciliation.publicIp}` : ''}
+              </div>
+              <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                {reconciliation.records.map((record) => (
+                  <div
+                    key={`${record.type}:${record.serverId ?? record.name}`}
+                    style={{ color: record.ok ? 'var(--green)' : 'var(--red)' }}
+                  >
+                    {record.ok ? '✓' : '✗'} {record.type}{' '}
+                    <span className="mono">{record.name}</span>
+                    {record.action ? ` · ${record.action}` : ''}
+                    {record.error ? ` · ${record.error}` : ''}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     <div className="panel">
       <h2 style={{ marginTop: 0 }}>
         DNS / Cloudflare{' '}
@@ -203,7 +258,7 @@ export function DnsSettingsPanel() {
         <DnsRecordsPreview baseDomain={baseDomain} />
       </DnsStep>
 
-      <DnsStep n={2} title="Cloudflare zone">
+      <DnsStep n={2} waitingOn={waitingOn(2)} title="Cloudflare zone">
         <label htmlFor="dns-zone">Cloudflare Zone ID</label>
         <input
           id="dns-zone"
@@ -215,6 +270,11 @@ export function DnsSettingsPanel() {
             setZoneName('');
           }}
         />
+        {zoneId.trim() && !ZONE_ID.test(zoneId.trim()) && (
+          <div className="small" style={{ color: 'var(--red)', marginTop: 4 }}>
+            A Zone ID is 32 letters and numbers, from your domain&apos;s Overview page.
+          </div>
+        )}
         <div className="small muted dns-note">
           <strong>Finding your Zone ID:</strong> In Cloudflare, open your account and select the domain. On its
           Overview page, find the API section and click <strong>Click to copy</strong> beside <strong>Zone ID</strong>.
@@ -234,7 +294,7 @@ export function DnsSettingsPanel() {
         </div>
       </DnsStep>
 
-      <DnsStep n={3} title="Cloudflare API token">
+      <DnsStep n={3} waitingOn={waitingOn(3)} title="Cloudflare API token">
         <label htmlFor="dns-token">API token {dns.hasToken ? '(set — blank keeps it)' : '(not set)'}</label>
         <div className="row" style={{ alignItems: 'center' }}>
           <input
@@ -253,12 +313,20 @@ export function DnsSettingsPanel() {
             </button>
           )}
         </div>
-        <div className="small muted" style={{ marginTop: 4 }}>
-          Make a Cloudflare API token with <span className="mono">Zone:DNS:Edit</span> for this zone.
+        <div className="row" style={{ marginTop: 8, alignItems: 'center' }}>
+          <a className="button-link" href={TOKEN_TEMPLATE_URL} target="_blank" rel="noreferrer">
+            Create a token in Cloudflare
+          </a>
+        </div>
+        <div className="small muted" style={{ marginTop: 6 }}>
+          Opens Cloudflare with the <span className="mono">DNS:Edit</span> permission and a name filled in. Under{' '}
+          <strong>Zone Resources</strong>, choose <strong>Specific zone</strong> and the zone for{' '}
+          <span className="mono">{zoneName || baseDomain.trim() || 'your domain'}</span>, so the token can only change
+          that one. Create it, then paste the token here.
         </div>
       </DnsStep>
 
-      <DnsStep n={4} title="Public IP">
+      <DnsStep n={4} waitingOn={waitingOn(4)} title="Public IP">
         <div className="small muted">FSM checks your public IP and keeps the host record pointed at it.</div>
         <HelpLabel topic="Public-IP check URL" htmlFor="public-ip-url" />
         <input id="public-ip-url" className="mono" aria-label="Public-IP check URL" value={ipCheckUrl} onChange={(e) => setIpCheckUrl(e.target.value)} />
@@ -266,7 +334,7 @@ export function DnsSettingsPanel() {
         <input id="ddns-interval" type="number" aria-label="DDNS check interval" min={30} style={{ maxWidth: 160 }} value={interval} onChange={(e) => setIntervalSecs(Number(e.target.value))} />
       </DnsStep>
 
-      <DnsStep n={5} title="Test and save">
+      <DnsStep n={5} waitingOn={waitingOn(5)} title="Test and save">
         <div className="small muted">
           The test checks the zone and token with Cloudflare and finds your public IP. {enabled ? 'Saving turns DNS on once the current values have passed it.' : 'With DNS off, you can save without testing.'}
         </div>
@@ -282,79 +350,56 @@ export function DnsSettingsPanel() {
               {testResult}
             </span>
           )}
-          {!configurationComplete && enabled && <span className="small muted">Fill in steps 1–4 first.</span>}
           {!tested && configurationComplete && !testing && <span className="small muted">Test the current values before saving.</span>}
         </div>
       </DnsStep>
 
-      {dns.active && (
-        <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid var(--border)' }}>
-          <div className="spread" style={{ alignItems: 'center' }}>
-            <div>
-              <strong>DNS synchronization</strong>
-              {reconciliation && (
-                <span
-                  className={`badge ${reconciliation.ok ? 'running' : 'stopped'}`}
-                  style={{ marginLeft: 8 }}
-                >
-                  {reconciliation.ok ? 'Healthy' : 'Errors'}
-                </span>
-              )}
-            </div>
-            <button onClick={() => void reconcile()} disabled={syncing}>
-              {syncing ? 'Syncing…' : 'Sync DNS now'}
-            </button>
-          </div>
-          {!reconciliation && (
-            <div className="small muted" style={{ marginTop: 8 }}>
-              No synchronization has run since the manager started.
-            </div>
-          )}
-          {reconciliation && (
-            <div className="small" style={{ marginTop: 8 }}>
-              <div className="muted">
-                Last run {new Date(reconciliation.lastRun).toLocaleString()}
-                {reconciliation.publicIp ? ` · public IP ${reconciliation.publicIp}` : ''}
-              </div>
-              <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                {reconciliation.records.map((record) => (
-                  <div
-                    key={`${record.type}:${record.serverId ?? record.name}`}
-                    style={{ color: record.ok ? 'var(--green)' : 'var(--red)' }}
-                  >
-                    {record.ok ? '✓' : '✗'} {record.type}{' '}
-                    <span className="mono">{record.name}</span>
-                    {record.action ? ` · ${record.action}` : ''}
-                    {record.error ? ` · ${record.error}` : ''}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
 
       <div className="small muted dns-note" style={{ marginTop: 18 }}>
         <strong>Doesn&apos;t connect from your own network?</strong> If the domain works for players outside your
         network but times out for anyone on the same LAN as this host, that&apos;s <strong>NAT hairpinning</strong>: a
-        router limitation, not a DNS problem FSM can fix. See the README&apos;s{' '}
-        <span className="mono">Troubleshooting</span> section. Turn on NAT loopback/reflection on your router if it
-        supports it, or add one local DNS override for the generated host record. It&apos;s shared by every server, so
-        one override fixes them all.
+        router limitation, not a DNS problem FSM can fix. Turn on NAT loopback/reflection on your router if it supports
+        it, or add one local DNS override for the generated host record. It&apos;s shared by every server, so one
+        override fixes them all.{' '}
+        <a
+          href="https://github.com/BrennanWoodbury/factorio-stack-manager/blob/main/README.md#cant-connect-by-domain-name-from-the-same-network-as-the-host"
+          target="_blank"
+          rel="noreferrer"
+        >
+          How to fix it
+        </a>
+        .
       </div>
     </div>
+    </>
   );
 }
 
-/** One numbered step of setting up DNS. */
-function DnsStep({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
+/** A domain name with at least one dot, such as mydomain.com. */
+const DOMAIN = /^(?=.{1,253}\.?$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]\.?$/i;
+/** Cloudflare Zone IDs are 32 hex characters. */
+const ZONE_ID = /^[0-9a-f]{32}$/i;
+
+/**
+ * Cloudflare's create-token page with DNS edit and a name filled in. The link can't pick
+ * one zone (Cloudflare only takes all zones), so it leaves that for you to choose.
+ */
+export const TOKEN_TEMPLATE_URL = `https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=${encodeURIComponent(
+  JSON.stringify([{ key: 'dns', type: 'edit' }]),
+)}&accountId=*&name=${encodeURIComponent('Factorio Stack Manager')}`;
+
+/** One numbered step of setting up DNS, locked until the steps before it are done. */
+function DnsStep({ n, title, waitingOn = null, children }: { n: number; title: string; waitingOn?: number | null; children: React.ReactNode }) {
   return (
-    <section className="dns-step" aria-label={title}>
+    <section className={`dns-step ${waitingOn ? 'is-locked' : ''}`} aria-label={title} aria-disabled={waitingOn ? true : undefined}>
       <h3>
         <span className="dns-step-n">{n}</span>
         {title}
+        {waitingOn && <span className="small muted" style={{ fontWeight: 400 }}>Finish step {waitingOn} first</span>}
       </h3>
-      <div className="dns-step-body">{children}</div>
+      <fieldset className="plain dns-step-body" disabled={!!waitingOn}>
+        {children}
+      </fieldset>
     </section>
   );
 }
