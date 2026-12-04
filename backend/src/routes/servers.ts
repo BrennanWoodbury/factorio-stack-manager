@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { getHostServersDir } from '../config.js';
+import { getPlayTime, playTimeFits } from '../jobs/playTime.js';
 import { Router } from 'express';
 import { pipeline } from 'node:stream/promises';
 import multer from 'multer';
@@ -138,6 +139,19 @@ export function serversRouter(ctx: AppContext): Router {
   // Save files can be large; cap at 1 GiB and buffer in memory (single-host tool).
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 1024 * 1024 * 1024 } });
 
+  // The last play time read, unless the server's save has changed since.
+  const currentPlayTime = (id: string) => {
+    const time = getPlayTime(ctx.db, id);
+    if (!time) return null;
+    let world: { name: string; file: string } | null = null;
+    try {
+      world = manager.currentWorld(id);
+    } catch {
+      return null;
+    }
+    return playTimeFits(time, world) ? { seconds: time.seconds, at: time.at } : null;
+  };
+
   const dtoOf = (row: Parameters<typeof toDto>[0]) =>
     toDto(row, manager.connectHost(row), ctx.docker.imageFor(row), {
       // Credentials are a single global setting now; the same flag applies to every server.
@@ -145,6 +159,7 @@ export function serversRouter(ctx: AppContext): Router {
       hasWorld: !!serverFiles.latestSaveName(row.id),
       templateName: row.applied_modpack_id ? (ctx.modpacksRepo.getById(row.applied_modpack_id)?.name ?? null) : null,
       folder: path.join(getHostServersDir(), row.id),
+      playTime: currentPlayTime(row.id),
     });
 
   // ---- CRUD ----

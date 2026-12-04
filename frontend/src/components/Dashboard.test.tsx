@@ -100,12 +100,13 @@ describe('Dashboard', () => {
 
   test('shows players online on the right of a running server\'s card', async () => {
     apiMocks.status.mockResolvedValue({ id: 'server-1', status: 'running', running: true, factorioVersion: '2.0.99', players: { count: 3, names: [] }, startedAt: new Date(Date.now() - 125 * 60_000).toISOString() });
-    apiMocks.listServers.mockResolvedValue({ servers: [{ ...server, maxPlayers: 8, folder: '/mnt/user/appdata/fsm/servers/server-1' }] });
+    apiMocks.listServers.mockResolvedValue({ servers: [{ ...server, maxPlayers: 8, folder: '/mnt/user/appdata/fsm/servers/server-1', playTime: { seconds: 9000, at: '2026-12-04T12:00:00Z' } }] });
     render(<Dashboard onOpen={vi.fn()} />);
     const players = await screen.findByTitle('Players online');
     expect(screen.getByTitle('/mnt/user/appdata/fsm/servers/server-1').textContent).toMatch(/Folder: servers\/server-1/);
     expect(players.textContent).toBe('👥 3 / 8');
     expect(screen.getByTitle('Time since it started').textContent).toBe('Up 2h 5m');
+    expect(screen.getByText('Played 2h 30m')).toBeTruthy();
     expect(screen.getByText('Port:').textContent).toBe('Port: 34197');
     expect(screen.queryByRole('button', { name: 'Copy address' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Copy subdomain' })).toBeNull();

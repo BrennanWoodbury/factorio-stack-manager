@@ -24,6 +24,7 @@ import { ImageProfileService } from './services/imageProfile.js';
 import { DdnsJob } from './jobs/ddns.js';
 import { ServerUpdateJob } from './jobs/serverUpdates.js';
 import { BackupJob } from './jobs/backup.js';
+import { PlayTimeJob } from './jobs/playTime.js';
 import { UpdateCheckJob } from './jobs/updateCheck.js';
 import { TelemetryJob } from './jobs/telemetry.js';
 import { refreshInherited } from './services/globalDefaults.js';
@@ -54,6 +55,7 @@ export interface AppContext {
   manager: ServerManager;
   ddns: DdnsJob;
   backups: BackupJob;
+  playTime: PlayTimeJob;
   serverUpdates: ServerUpdateJob;
   restarts: RestartJob;
   templateChange: (serverId: string, templateId: string) => Promise<TemplateChange>;
@@ -115,6 +117,12 @@ export function buildContext(config: AppConfig): AppContext {
   };
   const ddns = new DdnsJob(dns);
   const backups = new BackupJob(manager);
+  const playTime = new PlayTimeJob(db, {
+    servers: () => manager.list(),
+    running: async (id) => (await docker.status(id)).running,
+    time: (server) => rcon.send(server, '/time'),
+    world: (id) => manager.currentWorld(id),
+  });
   const serverUpdates = new ServerUpdateJob(db, manager, {
     image: id => docker.imageFor(manager.get(id)),
     status: id => docker.status(id),
@@ -138,5 +146,5 @@ export function buildContext(config: AppConfig): AppContext {
   };
   const updateCheck = new UpdateCheckJob(config);
   const telemetry = new TelemetryJob(config, db, repo);
-  return { config, db, repo, allocator, docker, dns, rcon, mods, modpacks, modpacksRepo, templateUpdates, draftTests, newServerTests, drafts, mapGenTemplates, packMods, previews, packWorldGen, manager, ddns, backups, serverUpdates, restarts, templateChange, updateCheck, telemetry };
+  return { config, db, repo, allocator, docker, dns, rcon, mods, modpacks, modpacksRepo, templateUpdates, draftTests, newServerTests, drafts, mapGenTemplates, packMods, previews, packWorldGen, manager, ddns, backups, playTime, serverUpdates, restarts, templateChange, updateCheck, telemetry };
 }

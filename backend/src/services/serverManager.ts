@@ -665,6 +665,11 @@ export class ServerManager {
   }
 
   /** The world a start loads, if it loads one. */
+  /** The save a server loads: its name and file, or null before it has one. */
+  currentWorld(id: string): { name: string; file: string } | null {
+    return this.worldFile(this.get(id));
+  }
+
   private worldFile(row: ServerRow): { name: string; file: string } | null {
     // Set to make a world, it still loads the one it made before under that name.
     const names = row.generate_new_save !== 0 ? [row.save_name] : [this.activeSaveName(row), row.save_name, serverFiles.latestSaveName(row.id)];

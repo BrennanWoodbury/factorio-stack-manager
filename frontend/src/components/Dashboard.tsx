@@ -12,7 +12,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { refreshRestarts } from '../useRestarts';
 import { ServerFolder } from './ServerFolder';
 import { CopyValue } from './CopyValue';
-import { uptime } from '../uptime';
+import { playTime, uptime } from '../uptime';
 
 const SOURCE_LABEL: Record<string, string> = {
   generate: 'New world',
@@ -243,7 +243,14 @@ function ServerCard({ server: s, status: st, inTemplate, host, onOpen, onChanged
           )}
           <ServerFolder folder={s.folder} short />
         </div>
-        {running && uptime(st?.startedAt) && <span className="small muted" title="Time since it started">Up {uptime(st?.startedAt)}</span>}
+        <div className="small muted server-times">
+          {running && uptime(st?.startedAt) && <span title="Time since it started">Up {uptime(st?.startedAt)}</span>}
+          {s.playTime && (
+            <span title={`In-game time, read every 10 minutes while it runs. Last read ${new Date(s.playTime.at).toLocaleString()}.`}>
+              Played {playTime(s.playTime.seconds)}
+            </span>
+          )}
+        </div>
       </div>
       {/* A template's group already says which Factorio version it runs. */}
       {!inTemplate && <div className="small muted">Factorio {st?.factorioVersion ?? 'unavailable'}</div>}

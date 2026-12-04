@@ -180,6 +180,8 @@ export interface ServerDto {
   templateName?: string | null;
   /** Where its files are on the host: saves, mods and settings. */
   folder?: string;
+  /** In-game time as last read with `/time`, and when; null until it has run. */
+  playTime?: { seconds: number; at: string } | null;
   /** The server runs on the pack's shared folder rather than its own copy. */
   modpackMounted: boolean;
   /** Per-server image tag ('' = global default). */
@@ -217,7 +219,7 @@ export function toDto(
   row: ServerRow,
   connectHost?: string,
   factorioImage?: string,
-  opts?: { hasFactorioCredentials?: boolean; hasWorld?: boolean; templateName?: string | null; folder?: string },
+  opts?: { hasFactorioCredentials?: boolean; hasWorld?: boolean; templateName?: string | null; folder?: string; playTime?: { seconds: number; at: string } | null },
 ): ServerDto {
   return {
     id: row.id,
@@ -238,6 +240,7 @@ export function toDto(
     appliedModpackId: row.applied_modpack_id ?? null,
     templateName: opts?.templateName,
     folder: opts?.folder,
+    playTime: opts?.playTime,
     modpackMounted: row.modpack_mounted === 1,
     factorioTag: row.factorio_tag ?? '',
     autoRestart: row.auto_restart === 1,
