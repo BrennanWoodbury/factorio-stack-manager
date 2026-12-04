@@ -107,10 +107,15 @@ export function Dashboard({ onOpen }: { onOpen: (id: string) => void }) {
         <div className="panel muted">No servers yet. Create one to get started.</div>
       )}
 
+      {/* Two columns that stack on their own, so a long group doesn't push the next row down.
+          Groups alternate left and right; on a narrow screen `order` keeps them in sequence. */}
       <div className="server-groups">
-        {groups.map((g) => (
+        {[0, 1].map((col) => (
+        <div key={col} className="server-group-column">
+        {groups.map((g, i) => i % 2 === col && (
           <TemplateGroup
             key={g.key}
+            order={i}
             group={g}
             statuses={statuses}
             host={system?.dns.enabled && system.dns.hostRecord ? system.dns.hostRecord : null}
@@ -121,13 +126,17 @@ export function Dashboard({ onOpen }: { onOpen: (id: string) => void }) {
             onChanged={() => void refresh()}
           />
         ))}
+        </div>
+        ))}
       </div>
     </>
   );
 }
 
-function TemplateGroup({ group, statuses, host, onOpen, onNew, onOpenTemplate, onResume, onChanged }: {
+function TemplateGroup({ group, order, statuses, host, onOpen, onNew, onOpenTemplate, onResume, onChanged }: {
   group: Group;
+  /** Its place among the groups, for one-column layouts. */
+  order: number;
   host: string | null;
   statuses: Record<string, ServerStatus>;
   onOpen: (id: string) => void;
@@ -151,7 +160,7 @@ function TemplateGroup({ group, statuses, host, onOpen, onNew, onOpenTemplate, o
     onChanged();
   };
   return (
-    <section className="server-group" aria-label={template?.name ?? 'No template'}>
+    <section className="server-group" style={{ order }} aria-label={template?.name ?? 'No template'}>
       <div className="server-group-head">
         <div>
           <h3>

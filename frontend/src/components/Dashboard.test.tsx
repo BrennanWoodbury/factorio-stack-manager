@@ -71,7 +71,11 @@ describe('Dashboard', () => {
     apiMocks.listDrafts.mockResolvedValue({ drafts: [{ id: 'd1', source: 'save', name: '', templateId: 'c' }] });
     render(<Dashboard onOpen={vi.fn()} />);
     await screen.findByText('Base one');
-    const groups = screen.getAllByRole('region');
+    const groups = screen.getAllByRole('region').sort((a, b) => Number(a.style.order) - Number(b.style.order));
+    // Alternating columns: the first and third groups on the left, the second on the right.
+    const columns = [...document.querySelectorAll('.server-group-column')];
+    expect(columns.map((c) => [...c.querySelectorAll('section')].map((g) => g.getAttribute('aria-label'))))
+      .toEqual([['Space Age (Stable)', 'No template'], ['Spectrum']]);
     expect(groups.map((g) => g.getAttribute('aria-label'))).toEqual(['Space Age (Stable)', 'Spectrum', 'No template']);
     expect(within(groups[1]).getByText('Nauvis')).toBeTruthy();
     expect(within(groups[1]).getByText('Unnamed new server')).toBeTruthy();

@@ -636,7 +636,11 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-a
 .system-bar .stat { padding: 6px 12px; min-width: 0; }
 .system-bar .stat .n { font-size: 16px; }
 .server-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
-@media (max-width: 1000px) { .server-groups { grid-template-columns: 1fr; } }
+.server-group-column { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+@media (max-width: 1000px) {
+  .server-groups { display: flex; flex-direction: column; align-items: stretch; gap: 16px; }
+  .server-group-column { display: contents; }
+}
 .server-group { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px 6px; }
 .server-group-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 .server-group-head h3 { margin: 0 0 2px; font-size: 16px; }
