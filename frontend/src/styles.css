@@ -636,7 +636,7 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-a
 .server-group-head h3 a:hover { color: var(--accent); }
 .server-card.server-row { display: flex; flex-direction: column; align-items: stretch; gap: 4px; background: var(--panel-2); }
 .server-row .restart-status { margin: 6px 0 0; flex: none; }
-.server-row-actions { margin-top: 8px; }
+.server-row-actions { margin-top: 8px; justify-content: flex-end; }
 .server-card.server-draft { border-style: dashed; background: transparent; }
 .badge.draft { background: rgba(245, 166, 35, .15); color: var(--accent); }
 
@@ -690,3 +690,10 @@ button.icon-button { padding: 2px 5px; line-height: 0; }
 .restore-history h3:focus { outline: none; }
 .mod-updates-flag { border-color: var(--accent); }
 .mod-updates-badge { color: var(--accent); }
+/* Every line on a server card is as tall as one with a copy button, so they're evenly spaced. */
+.server-addresses > span { display: flex; align-items: center; gap: 4px; min-height: 22px; }
+.server-addresses .copy-value .mono { min-width: 0; }
+/* A stopped server's card: one line, the height of its name. */
+.server-card.server-row.server-collapsed { flex-direction: row; align-items: center; justify-content: space-between; padding-top: 8px; padding-bottom: 8px; }
+.server-collapsed strong { font-size: 15px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.server-collapsed .lifecycle button { padding: 2px 10px; line-height: 18px; }

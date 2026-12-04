@@ -261,6 +261,18 @@ function ServerCard({ server: s, status: st, inTemplate, host, onOpen, onChanged
 }) {
   const status = st?.status ?? s.status;
   const running = st?.running ?? s.status === 'running';
+  // A stopped server is one line: its name and Start. One that needs looking at keeps its card.
+  if (status === 'stopped' && !running && !s.worldWarning) {
+    return (
+      <div className="server-card server-row server-collapsed" onClick={() => onOpen(s.id)}>
+        <strong>{s.name}</strong>
+        <span className="row" style={{ alignItems: 'center', gap: 10 }}>
+          <StatusBadge status={status} />
+          <LifecycleControls id={s.id} running={false} onChanged={onChanged} small />
+        </span>
+      </div>
+    );
+  }
   return (
     <div className="server-card server-row" onClick={() => onOpen(s.id)}>
       <div className="spread">
@@ -277,14 +289,8 @@ function ServerCard({ server: s, status: st, inTemplate, host, onOpen, onChanged
       </div>
       <div className="spread" style={{ alignItems: 'flex-start' }}>
         <div className="small muted server-addresses">
-          {host ? (
-            <>
-              <CopyValue label="Address" value={`${host}:${s.gamePort}`} />
-              {s.connectHost && <CopyValue label="Subdomain" value={s.connectHost} />}
-            </>
-          ) : (
-            <span>Port: <span className="mono">{s.gamePort}</span></span>
-          )}
+          {host && s.connectHost && <CopyValue label="Subdomain" value={s.connectHost} />}
+          <span>Port: <span className="mono">{s.gamePort}</span></span>
           <ServerFolder folder={s.folder} short />
         </div>
         <div className="small muted server-times">

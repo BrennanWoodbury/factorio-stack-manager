@@ -116,15 +116,16 @@ describe('Dashboard', () => {
     expect(screen.queryByRole('button', { name: 'Copy subdomain' })).toBeNull();
   });
 
-  test('with DNS on, the address uses the DNS host, and the subdomain shows without a port', async () => {
+  test('with DNS on, the subdomain shows with a copy button, and the port below it', async () => {
     apiMocks.systemStatus.mockResolvedValue({
       version: 'dev', docker: { ok: true }, dns: { enabled: true, baseDomain: 'games.example.com', hostRecord: 'fsm.games.example.com' },
       ddns: {}, ports: { game: { used: 0, external: 0, total: 1 }, rcon: { used: 0, external: 0, total: 1 } },
     });
     apiMocks.listServers.mockResolvedValue({ servers: [{ ...server, connectHost: 'nauvis.games.example.com' }] });
     render(<Dashboard onOpen={vi.fn()} />);
-    expect(await screen.findByTitle('fsm.games.example.com:34197')).toBeTruthy();
-    expect(screen.getByTitle('nauvis.games.example.com').textContent).toMatch(/^Subdomain: nauvis.games.example.com/);
+    expect((await screen.findByTitle('nauvis.games.example.com')).textContent).toMatch(/^Subdomain: nauvis.games.example.com/);
+    expect(screen.queryByTitle('fsm.games.example.com:34197')).toBeNull();
+    expect(screen.getByText('Port:').textContent).toBe('Port: 34197');
   });
 
   test('shows the running game version without repeating overview-only details', async () => {
@@ -173,4 +174,20 @@ test('Stop all is hidden when nothing is running', async () => {
   render(<Dashboard onOpen={vi.fn()} />);
   await screen.findByText('Nauvis');
   expect(screen.queryByRole('button', { name: /^Stop all/ })).toBeNull();
+});
+
+test('a stopped server is one line with only Start; one with a world warning keeps its card', async () => {
+  apiMocks.listServers.mockResolvedValue({ servers: [{ ...server, status: 'stopped' }] });
+  apiMocks.status.mockResolvedValue({ id: 'server-1', status: 'stopped', running: false });
+  const { unmount } = render(<Dashboard onOpen={vi.fn()} />);
+  const card = (await screen.findByRole('button', { name: 'Start' })).closest('.server-card')!;
+  expect(card.classList.contains('server-collapsed')).toBe(true);
+  expect(card.textContent).not.toMatch(/Port:/);
+  expect(card.querySelectorAll('button')).toHaveLength(1);
+  unmount();
+
+  apiMocks.listServers.mockResolvedValue({ servers: [{ ...server, status: 'stopped', worldWarning: { at: '', missing: ['foo'], backup: null } }] });
+  render(<Dashboard onOpen={vi.fn()} />);
+  const full = (await screen.findByRole('button', { name: 'Start' })).closest('.server-card')!;
+  expect(full.classList.contains('server-collapsed')).toBe(false);
 });
