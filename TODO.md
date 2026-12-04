@@ -34,3 +34,4 @@ Small jobs left for a later session.
 - Make new-server drafts work like the other drafts (templates and presets),
   and stop them from expiring.
 - Refactor how Factorio image updates are handled.
+- Show each server's total in-game time on its card, read from its save.
