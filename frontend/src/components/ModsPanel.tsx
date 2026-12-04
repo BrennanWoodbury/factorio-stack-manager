@@ -4,7 +4,6 @@ import type { ModEntry, ModProblem, Server } from '../types';
 import { run, toastError, toastSuccess } from '../ui';
 import { ModSearchBox } from './ModSearchBox';
 import { ApplyModpack } from './ApplyModpack';
-import { ConfirmDialog } from './ConfirmDialog';
 import { askConfirm } from './ConfirmHost';
 
 export function ModsPanel({ server, onChanged }: { server: Server; onChanged: () => void }) {
@@ -17,7 +16,6 @@ function SharedMods({ server, onChanged }: { server: Server; onChanged: () => vo
   const [mods, setMods] = useState<ModEntry[]>([]);
   const [problems, setProblems] = useState<ModProblem[]>([]);
   const [packName, setPackName] = useState('its modpack');
-  const [asking, setAsking] = useState(false);
   const packId = server.appliedModpackId;
 
   useEffect(() => {
@@ -31,7 +29,6 @@ function SharedMods({ server, onChanged }: { server: Server; onChanged: () => vo
       <div className="spread" style={{ marginBottom: 12 }}>
         <h2 style={{ margin: 0 }}>Mods</h2>
         <div className="row">
-          <button onClick={() => setAsking(true)}>Use its own mods instead</button>
           <a href={`/modpacks/${packId}`}><button className="primary">Open {packName}</button></a>
         </div>
       </div>
@@ -51,20 +48,7 @@ function SharedMods({ server, onChanged }: { server: Server; onChanged: () => vo
           ))}
         </tbody>
       </table>
-      <ApplyModpack serverId={server.id} appliedModpackId={packId} shared onApplied={onChanged} />
-      {asking && (
-        <ConfirmDialog
-          title="Stop sharing this Server Template?"
-          body="The server gets its own copy of these mods. Later changes to the Server Template won't reach it."
-          confirmLabel="Use its own mods"
-          danger={false}
-          onCancel={() => setAsking(false)}
-          onConfirm={() => {
-            setAsking(false);
-            void run(() => api.detachModpack(server.id), 'This server now has its own mods').then(onChanged);
-          }}
-        />
-      )}
+      <ApplyModpack serverId={server.id} appliedModpackId={packId} onApplied={onChanged} />
     </div>
   );
 }
@@ -265,7 +249,6 @@ function OwnMods({ server, onChanged }: { server: Server; onChanged: () => void 
       <ApplyModpack
         serverId={server.id}
         appliedModpackId={server.appliedModpackId}
-        shared
         onApplied={() => {
           void load();
           onChanged();

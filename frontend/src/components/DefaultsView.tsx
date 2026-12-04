@@ -154,7 +154,16 @@ export function DefaultsView() {
         <label>Default Server Template</label>
         <select
           value={d.modpackId ?? ''}
-          onChange={(e) => set('modpackId', e.target.value || null)}
+          onChange={(e) => {
+            // Keep the preset's name, in the new template.
+            const modpackId = e.target.value || null;
+            const name = templates.find((t) => t.id === d.mapTemplateId)?.name;
+            const was = templates.find((t) => t.id === d.mapTemplateId);
+            const same = templates.find((t) => t.modpackId === modpackId && t.name === name);
+            // A global preset works with every template.
+            const keep = !was || was.modpackId === null;
+            setD({ ...d, modpackId, mapTemplateId: keep ? d.mapTemplateId : (same?.id ?? null) });
+          }}
           style={{ maxWidth: 320 }}
         >
           <option value="">None</option>
@@ -172,7 +181,7 @@ export function DefaultsView() {
           style={{ maxWidth: 320 }}
         >
           <option value="">None (game defaults)</option>
-          <PresetOptions presets={templates} />
+          <PresetOptions presets={templates} templateId={d.modpackId} />
         </select>
       </div>
     </>

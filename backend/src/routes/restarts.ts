@@ -16,6 +16,10 @@ export function restartsRouter(ctx: AppContext): Router {
     await restarts.restartNow(req.params.id);
     res.status(204).end();
   }));
+  r.post('/:id/countdown', asyncHandler(async (req, res) => {
+    await restarts.startCountdown(req.params.id);
+    res.status(204).end();
+  }));
   r.post('/:id/delay', asyncHandler(async (req, res) => {
     await restarts.delay(req.params.id);
     res.status(204).end();

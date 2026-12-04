@@ -10,8 +10,13 @@ import { ModsPanel } from './ModsPanel';
 import { MapGenPanel } from './MapGenPanel';
 import { SettingsPanel } from './SettingsPanel';
 import { LifecycleControls } from './LifecycleControls';
+import { WorldWarning } from './WorldWarning';
+import { ServerTemplateName, serverTemplateText } from './ServerTemplateName';
 import { RestartHistory, RestartStatus } from './RestartStatus';
+import { useRestarts } from '../useRestarts';
 import { toastError } from '../ui';
+import { useDnsActive } from '../useDnsActive';
+import { ServerFolder } from './ServerFolder';
 
 type Tab = 'overview' | 'console' | 'logs' | 'saves' | 'history' | 'mapgen' | 'mods' | 'settings';
 const TABS: Tab[] = ['overview', 'console', 'logs', 'saves', 'history', 'mapgen', 'mods', 'settings'];
@@ -27,11 +32,13 @@ const TAB_LABELS: Record<Tab, string> = {
 };
 
 export function ServerDetail({ id, onBack }: { id: string; onBack: () => void }) {
+  const restarts = useRestarts();
   const [server, setServer] = useState<Server | null>(null);
   const [status, setStatus] = useState<ServerStatus | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const requested = searchParams.get('tab');
-  const tab: Tab = (TABS as string[]).includes(requested ?? '') ? (requested as Tab) : 'overview';
+  const tabs = TABS.filter((t) => t !== 'mapgen' || !server?.hasWorld);
+  const tab: Tab = (tabs as string[]).includes(requested ?? '') ? (requested as Tab) : 'overview';
   const setTab = (t: Tab) => setSearchParams(t === 'overview' ? {} : { tab: t });
 
   const load = useCallback(async () => {
@@ -52,6 +59,7 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
 
   if (!server) return <div className="muted">Loading…</div>;
   const running = status?.running ?? server.status === 'running';
+  const restarting = restarts[id]?.state === 'counting' || restarts[id]?.state === 'restarting';
 
   return (
     <>
@@ -72,9 +80,16 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
               ) : null}
               game port {server.gamePort} · rcon 127.0.0.1:{server.rconPort} (loopback)
             </div>
+            <div className="small muted" style={{ marginTop: 4 }}>
+              <ServerTemplateName server={server} link />
+            </div>
+            <div className="small muted" style={{ marginTop: 2 }}>
+              <ServerFolder folder={server.folder} />
+            </div>
           </div>
+          <WorldWarning server={server} onChanged={() => void load()} />
           <RestartStatus id={id} onChanged={() => void load()} />
-          <LifecycleControls key={id} id={id} running={running} onChanged={load} />
+          <LifecycleControls key={id} id={id} running={running} onChanged={load} countdown={!restarting} />
         </div>
         {running && status?.players && (
           <div className="small muted" style={{ marginTop: 10 }}>
@@ -90,7 +105,7 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
       </div>
 
       <nav className="tabs server-tabs" aria-label="Server sections">
-        {TABS.map((t) => (
+        {tabs.map((t) => (
           <button key={t} type="button" className={`tab ${tab === t ? 'active' : ''}`} aria-current={tab === t ? 'page' : undefined} onClick={() => setTab(t)}>
             {TAB_LABELS[t]}
           </button>
@@ -116,9 +131,11 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
 }
 
 function Overview({ server, status }: { server: Server; status: ServerStatus | null }) {
+  const dnsOn = useDnsActive();
   const rows: [string, string][] = [
-    ['Subdomain', server.subdomain],
-    ['Connect host', server.connectHost ?? '(DNS off — use IP:port)'],
+    ['Server Template', serverTemplateText(server)],
+    ...(server.folder ? [['Folder', server.folder]] as [string, string][] : []),
+    ...(dnsOn ? [['Subdomain', server.subdomain || '(none)'], ['Connect host', server.connectHost ?? '(not in DNS — use IP:port)']] as [string, string][] : []),
     ['Game port (UDP)', String(server.gamePort)],
     ['RCON port (loopback TCP)', String(server.rconPort)],
     ['Factorio image', server.factorioImage ?? '(default)'],

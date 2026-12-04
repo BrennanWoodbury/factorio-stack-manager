@@ -203,7 +203,7 @@ describe('App navigation', () => {
     window.history.replaceState(null, '', '/settings#settings/modpacks');
     render(<App />);
     fireEvent.click(await screen.findByText('Base pack'));
-    await screen.findByRole('heading', { name: 'Server Template' });
+    await screen.findByRole('heading', { level: 1, name: 'Base pack' });
     expect(window.location.pathname).toBe('/modpacks/base');
     expect(screen.getByRole('button', { name: 'Server Templates' }).classList.contains('primary')).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: /Back to Server Templates/ }));
@@ -221,6 +221,13 @@ describe('App navigation', () => {
     },
   );
 
+  test('a new template has no title until it is saved', async () => {
+    window.history.replaceState(null, '', '/modpacks/new');
+    render(<App />);
+    await screen.findByRole('heading', { name: 'New Server Template' });
+    expect(screen.queryAllByRole('heading', { level: 1 }).map((h) => h.textContent)).toEqual(['Factorio Stack Manager']);
+  });
+
   test('a built-in preset in a draft is locked and can be cloned', async () => {
     const before = apiMocks.getMapGenTemplate.getMockImplementation();
     const live = apiMocks.getModpack;
@@ -236,14 +243,16 @@ describe('App navigation', () => {
     window.history.replaceState(null, '', '/modpacks/draft/templates/rich');
     render(<App />);
     await screen.findByText(/Built-in preset/);
+    expect(screen.getByRole('heading', { level: 1, name: 'Rich resources' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Save preset' })).toBeNull();
     expect((document.querySelector('#template-name') as HTMLInputElement).matches(':disabled')).toBe(true);
     fireEvent.click(screen.getAllByRole('button', { name: 'Clone' }).pop()!);
     fireEvent.change(screen.getByLabelText('Name of the copy'), { target: { value: 'Mine' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Clone' }).pop()!);
     await waitFor(() => expect(window.location.pathname).toBe('/modpacks/draft/templates/mine'));
-    expect(clone).toHaveBeenCalledWith('rich', 'Mine');
+    expect(clone).toHaveBeenCalledWith('rich', 'Mine', 'draft');
     await screen.findByRole('button', { name: 'Save preset' });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Mine' })).toBeTruthy();
     expect((document.querySelector('#template-name') as HTMLInputElement).matches(':disabled')).toBe(false);
     apiMocks.getMapGenTemplate.mockImplementation(before!);
     apiMocks.getModpack = live;

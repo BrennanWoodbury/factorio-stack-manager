@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { CreateServerForm } from './CreateServerForm';
 
 const apiMocks = vi.hoisted(() => ({
@@ -10,64 +10,68 @@ const apiMocks = vi.hoisted(() => ({
   createDraft: vi.fn(),
   mapGenDefaults: vi.fn(),
   factorioImageInfo: vi.fn(),
-  getMods: vi.fn(),
-  putMods: vi.fn(),
+  setDraftTemplate: vi.fn(),
+  newServerTest: vi.fn(),
+  startNewServerTest: vi.fn(),
+  approveNewServerTest: vi.fn(),
+  stopNewServerTest: vi.fn(),
+  templateFromSave: vi.fn(),
+  uploadDraftSave: vi.fn(),
+  packWorldGen: vi.fn(),
+  getGlobalDefaults: vi.fn(),
+  listMapGenTemplates: vi.fn(),
+  getMapGenTemplate: vi.fn(),
   listModpacks: vi.fn(),
-  planModpack: vi.fn(),
-  applyModpack: vi.fn(),
-  resolveModDependencies: vi.fn(),
-  searchMods: vi.fn(),
   previewMap: vi.fn(),
+  importDraft: vi.fn(),
+  packDownloads: vi.fn(),
+  getServer: vi.fn(),
+  deleteModpack: vi.fn(),
 }));
 vi.mock('../api', () => ({ api: apiMocks }));
+vi.mock('./SettingsPanel', () => ({ SettingsPanel: () => <div>server settings</div> }));
+vi.mock('./ServerWorld', () => ({
+  ServerWorld: ({ value, onChange }: { value: object; onChange: (v: object) => void }) => (
+    <button onClick={() => onChange({ water: 9 })}>world {JSON.stringify(value)}</button>
+  ),
+}));
 
 const toasts = vi.hoisted(() => ({ toastError: vi.fn(), toastSuccess: vi.fn() }));
 vi.mock('../ui', () => ({ ...toasts, run: vi.fn() }));
 
-/** jsdom has no EventSource; a stub makes the probe stream deterministic. */
-class FakeEventSource {
-  static instances: FakeEventSource[] = [];
-  onerror: ((e: unknown) => void) | null = null;
-  closed = false;
-  private readonly listeners = new Map<string, ((e: unknown) => void)[]>();
-
-  constructor(readonly url: string) {
-    FakeEventSource.instances.push(this);
-  }
-
-  addEventListener(type: string, fn: (e: unknown) => void) {
-    this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn]);
-  }
-
-  close() {
-    this.closed = true;
-  }
-
-  emit(type: string, data: unknown) {
-    for (const fn of this.listeners.get(type) ?? []) fn({ data: JSON.stringify(data) });
-  }
-
-  static get latest() {
-    return FakeEventSource.instances[FakeEventSource.instances.length - 1];
-  }
-}
-
 const draftState = {
-  source: 'generate' as const,
+  source: 'generate' as 'generate' | 'save' | 'import',
+  flow: 'quick' as 'quick' | 'custom' | 'import',
+  step: undefined as string | undefined,
   name: 'Factory One',
   subdomain: 'factory1',
-  gameMode: 'space_age',
+  templateId: 't1',
 };
 
 beforeEach(() => {
-  FakeEventSource.instances = [];
-  vi.stubGlobal('EventSource', FakeEventSource);
+  current = null;
   apiMocks.getDraft.mockResolvedValue({ state: draftState });
   apiMocks.updateDraft.mockResolvedValue({});
   apiMocks.finalizeDraft.mockResolvedValue({ server: { id: 'srv1', name: 'Factory One' } });
   apiMocks.factorioImageInfo.mockResolvedValue({ known: false });
-  apiMocks.getMods.mockResolvedValue({ mods: [] });
-  apiMocks.listModpacks.mockResolvedValue({ modpacks: [] });
+  apiMocks.listModpacks.mockResolvedValue({ modpacks: [
+    { id: 't1', name: 'Pack', baseGame: 'vanilla', modCount: 2, published: true, description: '' },
+    { id: 't2', name: 'Other', baseGame: 'space_age', modCount: 0, published: true, description: '' },
+    { id: 't4', name: 'Base', baseGame: 'space_age', modCount: 0, published: true, description: '', builtin: true },
+    { id: 't3', name: 'Unfinished', baseGame: 'vanilla', modCount: 0, published: false, description: '' },
+  ] });
+  apiMocks.getGlobalDefaults.mockResolvedValue({ defaults: { modpackId: null } });
+  apiMocks.getServer.mockResolvedValue({ server: { id: 'd1', updatedAt: '' } });
+  apiMocks.setDraftTemplate.mockResolvedValue({ missing: [], state: {} });
+  apiMocks.newServerTest.mockImplementation(async () => ({ test: current }));
+  apiMocks.packWorldGen.mockResolvedValue({ planets: [] });
+  apiMocks.mapGenDefaults.mockResolvedValue({ settings: { water: 0 } });
+  apiMocks.listMapGenTemplates.mockResolvedValue({ templates: [
+    { id: 'p1', name: 'Default', modpackId: null, builtin: true }, { id: 'p2', name: 'Island', modpackId: 't1' },
+    { id: 'p3', name: 'Island', modpackId: 't2' }, { id: 'p4', name: 'Island', modpackId: 'elsewhere' },
+    { id: 'p5', name: 'Mine', modpackId: null },
+  ] });
+  apiMocks.getMapGenTemplate.mockImplementation(async (id: string) => ({ settings: { preset: id }, mapSettings: null }));
 });
 
 afterEach(() => {
@@ -76,7 +80,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function renderWizard(overrides: Partial<typeof draftState> = {}) {
+function renderWizard(overrides: Partial<typeof draftState> & Record<string, unknown> = {}) {
   apiMocks.getDraft.mockResolvedValue({ state: { ...draftState, ...overrides } });
   const onCreated = vi.fn();
   render(
@@ -85,173 +89,204 @@ function renderWizard(overrides: Partial<typeof draftState> = {}) {
       onCreated={onCreated}
       dnsEnabled={false}
       baseDomain={null}
-      resumeDraftId="d1"
+      draftId="d1"
     />,
   );
   return { onCreated };
 }
 
-/** The probe stream the last click opened, with act-wrapped server events. */
-async function stream() {
-  await waitFor(() => expect(FakeEventSource.latest).toBeTruthy());
-  const es = FakeEventSource.latest;
-  return {
-    url: es.url,
-    get closed() {
-      return es.closed;
-    },
-    emit: (type: string, data: unknown) => act(() => es.emit(type, data)),
-  };
-}
+/** The test as the manager reports it. */
+let current: object | null = null;
+const testIs = (state: string, more = {}) =>
+  (current = { state, step: 'Loading', ready: false, problems: [], log: 'the log', current: true, factorioVersion: '2.1.25', ...more });
 
-describe('CreateServerForm: Test button', () => {
-  test('tests the draft without creating a server', async () => {
-    // The gap this closes: the only way to check a configuration booted was
-    // Test & Create, which committed the server the moment the test passed.
+describe('CreateServerForm: testing', () => {
+  test('uses the template test: what is on screen is saved, tested, and called good', async () => {
+    apiMocks.startNewServerTest.mockImplementation(async () => void testIs('running', { ready: true, wait: 0 }));
+    apiMocks.approveNewServerTest.mockImplementation(async () => void testIs('passed'));
     const { onCreated } = renderWizard();
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Test' }));
-
-    const es = await stream();
-    expect(es.url).toContain('create=0');
-    es.emit('log', { line: 'Loading mods' });
-    es.emit('passed', { message: 'Test passed — this configuration boots.' });
-
-    expect(await screen.findByText('Test passed ✓')).toBeTruthy();
-    expect(screen.getByText('Loading mods')).toBeTruthy();
-    expect(apiMocks.finalizeDraft).not.toHaveBeenCalled();
-    expect(onCreated).not.toHaveBeenCalled();
-    expect(es.closed).toBe(true);
-  });
-
-  test('a passing test leads into creating the server it just verified', async () => {
-    const { onCreated } = renderWizard();
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Test' }));
-    (await stream()).emit('passed', { message: 'Test passed' });
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Create server' }));
-
-    await waitFor(() => expect(apiMocks.finalizeDraft).toHaveBeenCalledWith('d1', false));
-    expect(onCreated).toHaveBeenCalledWith('srv1');
-  });
-
-  test('errors from a failed test are shown, and Re-test stays test-only', async () => {
-    const { onCreated } = renderWizard();
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Test' }));
-    (await stream()).emit('failed', { errors: ['Mod "flib" is missing.'] });
-
-    expect(await screen.findByText('Mod "flib" is missing.')).toBeTruthy();
-    expect(onCreated).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Re-test' }));
-
-    await waitFor(() => expect(FakeEventSource.instances.length).toBe(2));
-    expect(FakeEventSource.latest.url).toContain('create=0');
-  });
-
-  test('Test & Create still creates as soon as the probe passes', async () => {
-    const { onCreated } = renderWizard();
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Test & Create' }));
-
-    const es = await stream();
-    expect(es.url).toContain('create=1');
-    es.emit('done', { server: { id: 'srv1', name: 'Factory One' } });
-
+    const start = (await screen.findByRole('button', { name: 'Test server' })) as HTMLButtonElement;
+    await waitFor(() => expect(start.disabled).toBe(false));
+    expect((screen.getByRole('button', { name: 'Create server' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(start);
+    await waitFor(() => expect(apiMocks.startNewServerTest).toHaveBeenCalledWith('d1'));
+    expect(apiMocks.updateDraft.mock.invocationCallOrder.slice(-1)[0]).toBeLessThan(apiMocks.startNewServerTest.mock.invocationCallOrder[0]);
+    expect(await screen.findByText('the log')).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Looks good' }));
+    expect(await screen.findByText('Passed')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Create without testing' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Create server' }));
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith('srv1'));
   });
 
+  test('a result from before a change does not count', async () => {
+    testIs('passed', { current: false });
+    renderWizard();
+    expect(await screen.findByText(/Something changed after this test/)).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Create server' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Create without testing' })).toBeTruthy();
+  });
+
+  test('a failed test shows what went wrong', async () => {
+    testIs('failed', { problems: [{ mod: 'foo', text: 'it broke', serious: true, missing: 'bar' }] });
+    renderWizard();
+    expect(await screen.findByText(/it broke/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /bar/ })).toBeNull();
+  });
+
   test('a half-filled draft can be tested but not created', async () => {
-    // Testing a map doesn't need a name or a subdomain — only creating does.
     renderWizard({ name: '', subdomain: '' });
+    const start = (await screen.findByRole('button', { name: 'Test server' })) as HTMLButtonElement;
+    await waitFor(() => expect(start.disabled).toBe(false));
+    expect((screen.getByRole('button', { name: 'Create without testing' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('Add a name before creating this server.')).toBeTruthy();
+  });
 
-    const testBtn = await screen.findByRole('button', { name: 'Test' });
-    expect(testBtn.hasAttribute('disabled')).toBe(false);
-    expect(screen.getByRole('button', { name: 'Test & Create' }).hasAttribute('disabled')).toBe(true);
-
-    fireEvent.click(testBtn);
-    (await stream()).emit('passed', { message: 'Test passed' });
-
-    expect(await screen.findByText('Add a name and subdomain before creating this server.')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Create server' }).hasAttribute('disabled')).toBe(true);
+  test('a name is enough: the subdomain is optional and hidden while DNS is off', async () => {
+    renderWizard({ subdomain: '' });
+    const create = (await screen.findByRole('button', { name: 'Create without testing' })) as HTMLButtonElement;
+    await waitFor(() => expect(create.disabled).toBe(false));
+    expect(screen.queryByLabelText(/Subdomain/)).toBeNull();
   });
 });
 
-describe('CreateServerForm: mods not applied on create', () => {
-  // The gap this closes: mods added in the wizard only ever get downloaded when
-  // "Save & download" is pressed. Clicking Create straight after adding a mod used to
-  // finalize the draft with whatever mod list it already had, silently dropping the
-  // addition (or falling back to a default modpack) instead of asking first.
-  test('adding a mod without saving it prompts before creating, and applies it on confirm', async () => {
-    apiMocks.resolveModDependencies.mockResolvedValue({
-      required: [],
-      optional: [],
-      missing: [],
-      incompatible: [],
-    });
-    apiMocks.searchMods.mockResolvedValue({
-      results: [{ name: 'flib', title: 'Flib', owner: 'raiguard', summary: '', downloadsCount: 1000 }],
-    });
-    apiMocks.putMods.mockResolvedValue({
-      mods: [{ name: 'flib', enabled: true }],
-      downloaded: [{ name: 'flib', version: '1.0.0' }],
-      errors: [],
-    });
+describe('CreateServerForm: Server Template', () => {
+  test('a server can be created without testing', async () => {
     const { onCreated } = renderWizard();
-
-    fireEvent.change(await screen.findByPlaceholderText(/e.g. space exploration/), {
-      target: { value: 'flib' },
-    });
-    fireEvent.click(await screen.findByRole('button', { name: 'Add' }));
-    await screen.findByText('flib');
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Create without testing' }));
-
-    expect(await screen.findByText('Mods not applied')).toBeTruthy();
-    expect(apiMocks.finalizeDraft).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Apply & continue' }));
-
-    await waitFor(() => expect(apiMocks.putMods).toHaveBeenCalledWith('d1', [{ name: 'flib', enabled: true }]));
+    const create = (await screen.findByRole('button', { name: 'Create without testing' })) as HTMLButtonElement;
+    await waitFor(() => expect(create.disabled).toBe(false));
+    fireEvent.click(create);
     await waitFor(() => expect(apiMocks.finalizeDraft).toHaveBeenCalledWith('d1', false));
     expect(onCreated).toHaveBeenCalledWith('srv1');
   });
 
-  test('cancelling the prompt leaves the draft uncreated', async () => {
-    apiMocks.resolveModDependencies.mockResolvedValue({
-      required: [],
-      optional: [],
-      missing: [],
-      incompatible: [],
-    });
-    apiMocks.searchMods.mockResolvedValue({
-      results: [{ name: 'flib', title: 'Flib', owner: 'raiguard', summary: '', downloadsCount: 1000 }],
-    });
-    renderWizard();
-
-    fireEvent.change(await screen.findByPlaceholderText(/e.g. space exploration/), {
-      target: { value: 'flib' },
-    });
-    fireEvent.click(await screen.findByRole('button', { name: 'Add' }));
-    await screen.findByText('flib');
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Create without testing' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
-
-    await act(async () => {});
-    expect(apiMocks.putMods).not.toHaveBeenCalled();
-    expect(apiMocks.finalizeDraft).not.toHaveBeenCalled();
+  test('nothing can be tested or created until a published template is chosen', async () => {
+    renderWizard({ templateId: '' });
+    const select = (await screen.findByLabelText('Server Template *')) as HTMLSelectElement;
+    await waitFor(() => expect(select.disabled).toBe(false));
+    expect([...select.options].map((o) => o.textContent)).toEqual(['Choose a Server Template…', 'Base', 'Other', 'Pack']);
+    expect([...select.querySelectorAll('optgroup')].map((g) => [g.label, [...g.children].map((o) => o.textContent)]))
+      .toEqual([['Built-in', ['Base']], ['Custom', ['Other', 'Pack']]]);
+    const start = screen.getByRole('button', { name: 'Test server' }) as HTMLButtonElement;
+    expect(start.disabled).toBe(true);
+    fireEvent.change(select, { target: { value: 't2' } });
+    await waitFor(() => expect(start.disabled).toBe(false));
+    expect(apiMocks.setDraftTemplate).toHaveBeenCalledWith('d1', 't2');
   });
 
-  test('creating without touching mods does not prompt', async () => {
-    const { onCreated } = renderWizard();
+  test('a new server starts on the default template', async () => {
+    apiMocks.getGlobalDefaults.mockResolvedValue({ defaults: { modpackId: 't1' } });
+    renderWizard({ templateId: '' });
+    await waitFor(() => expect(apiMocks.setDraftTemplate).toHaveBeenCalledWith('d1', 't1'));
+  });
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Create without testing' }));
+  test('a template that cannot be used is not kept', async () => {
+    apiMocks.setDraftTemplate.mockRejectedValue(new Error('mods are missing'));
+    renderWizard({ templateId: '' });
+    const select = (await screen.findByLabelText('Server Template *')) as HTMLSelectElement;
+    await waitFor(() => expect(select.disabled).toBe(false));
+    fireEvent.change(select, { target: { value: 't2' } });
+    await waitFor(() => expect(toasts.toastError).toHaveBeenCalledWith('mods are missing'));
+    expect(select.value).toBe('');
+  });
 
-    await waitFor(() => expect(apiMocks.finalizeDraft).toHaveBeenCalledWith('d1', false));
-    expect(apiMocks.putMods).not.toHaveBeenCalled();
-    expect(onCreated).toHaveBeenCalledWith('srv1');
+  test('reopening a draft warns about missing mods again', async () => {
+    apiMocks.setDraftTemplate.mockResolvedValue({ missing: ['gone'], state: {} });
+    renderWizard({ flow: 'custom', step: 'world', source: 'save', saveStaged: true, saveFileName: 'world' });
+    expect((await screen.findByRole('alert')).textContent).toMatch(/gone/);
+  });
+
+  test('an uploaded save warns about mods the template lacks, and points to the import', async () => {
+    apiMocks.uploadDraftSave.mockResolvedValue({ saveName: 'world', gameVersion: '2.1.25', mods: [] });
+    apiMocks.setDraftTemplate.mockResolvedValue({ missing: ['gone'], state: {} });
+    renderWizard({ flow: 'custom', step: 'world', source: 'save' });
+    await screen.findByText('Save file (.zip)');
+    fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [new File(['x'], 'world.zip')] } });
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toMatch(/doesn't have: gone/);
+    expect(alert.textContent).toMatch(/Bring a server from elsewhere/);
+  });
+
+  test.each([
+    ['a global default preset', 'p5', 'p5'],
+    ['the default preset of this template', 'p2', 'p2'],
+    ['its own preset of the same name', 'p4', 'p2'],
+    ['the global Default when no default is set', null, 'p1'],
+  ])('the world starts with %s', async (_what, mapTemplateId, expected) => {
+    apiMocks.getGlobalDefaults.mockResolvedValue({ defaults: { modpackId: null, mapTemplateId } });
+    renderWizard({ flow: 'custom', step: 'world' });
+    expect(await screen.findByText(`world {"preset":"${expected}"}`)).toBeTruthy();
+  });
+
+  test('another template brings its own preset, but never replaces a changed world', async () => {
+    apiMocks.getGlobalDefaults.mockResolvedValue({ defaults: { modpackId: null, mapTemplateId: 'p4' } });
+    renderWizard({ flow: 'custom', step: 'template' });
+    const step = (name: string) => fireEvent.click(screen.getByRole('button', { name: new RegExp(`^\\d ${name}$`) }));
+    fireEvent.click(await screen.findByRole('radio', { name: /^Other/ }));
+    await waitFor(() => expect(apiMocks.setDraftTemplate).toHaveBeenLastCalledWith('d1', 't2'));
+    step('World');
+    fireEvent.click(await screen.findByText('world {"preset":"p3"}'));
+    await screen.findByText('world {"water":9}');
+    step('Template');
+    fireEvent.click(await screen.findByRole('radio', { name: /^Pack/ }));
+    await waitFor(() => expect(apiMocks.setDraftTemplate).toHaveBeenLastCalledWith('d1', 't1'));
+    step('World');
+    expect(await screen.findByText('world {"water":9}')).toBeTruthy();
+  });
+});
+
+describe('CreateServerForm: steps', () => {
+  test('a custom server goes Template, World, Details and settings, Test and create', async () => {
+    renderWizard({ flow: 'custom', name: '' });
+    const next = async () => {
+      const b = (await screen.findByRole('button', { name: 'Next' })) as HTMLButtonElement;
+      await waitFor(() => expect(b.disabled).toBe(false));
+      fireEvent.click(b);
+    };
+    expect(await screen.findByRole('heading', { name: 'Template' })).toBeTruthy();
+    expect(within(screen.getByRole('complementary', { name: 'Summary' })).getByText('Pack')).toBeTruthy();
+    await next();
+    expect(await screen.findByRole('heading', { name: 'World' })).toBeTruthy();
+    await next();
+    expect(await screen.findByText('server settings')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Name *'), { target: { value: 'Mine' } });
+    await next();
+    expect(await screen.findByRole('button', { name: 'Test server' })).toBeTruthy();
+    expect(apiMocks.updateDraft).toHaveBeenCalledWith('d1', { step: 'create' });
+  });
+
+  test('an import makes the template from the save and says which mods could not be found', async () => {
+    apiMocks.importDraft.mockResolvedValue({ templateId: 'new' });
+    apiMocks.packDownloads.mockResolvedValue({ mods: [{ name: 'flib', state: 'downloaded', version: '0.16.3' }] });
+    renderWizard({
+      flow: 'import', step: 'review', source: 'save', templateId: '', saveStaged: true, saveFileName: 'My Base.zip',
+      saveGameVersion: '2.1.20', saveMods: [{ name: 'base', version: '2.1.20' }, { name: 'flib', version: '0.16.3' }, { name: 'gone', version: '1.0.0' }],
+    });
+    expect(await screen.findByText('Factorio 2.1.20')).toBeTruthy();
+    expect((screen.getByLabelText('Name of the new template *') as HTMLInputElement).value).toBe('My Base');
+    apiMocks.getDraft.mockResolvedValue({ state: { ...draftState, flow: 'import', source: 'save', templateId: 'new', importTemplateId: 'new', importDone: true, importMissing: ['gone'] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Make the template and get its mods' }));
+    await waitFor(() => expect(apiMocks.importDraft).toHaveBeenCalledWith('d1', 'My Base'));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toMatch(/1 mod couldn't be found on the mod portal: gone/);
+    expect(screen.getByText('0.16.3 ✓')).toBeTruthy();
+    const next = screen.getByRole('button', { name: 'Next' }) as HTMLButtonElement;
+    await waitFor(() => expect(next.disabled).toBe(false));
+  });
+
+  test('discarding an import deletes the template made from its save', async () => {
+    const onClose = vi.fn();
+    apiMocks.getDraft.mockResolvedValue({ state: { ...draftState, flow: 'import', step: 'mods', source: 'save', importTemplateId: 'new', importDone: true } });
+    apiMocks.packDownloads.mockResolvedValue({ mods: [] });
+    apiMocks.discardDraft.mockResolvedValue({});
+    apiMocks.deleteModpack.mockResolvedValue({});
+    render(<CreateServerForm onClose={onClose} onCreated={vi.fn()} dnsEnabled={false} baseDomain={null} draftId="d1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+    expect(screen.getByText(/template made from its save is deleted too/)).toBeTruthy();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Discard' }).pop()!);
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(apiMocks.discardDraft).toHaveBeenCalledWith('d1');
+    expect(apiMocks.deleteModpack).toHaveBeenCalledWith('new');
   });
 });

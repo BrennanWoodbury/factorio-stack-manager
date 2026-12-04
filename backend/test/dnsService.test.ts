@@ -837,3 +837,21 @@ test('host-label migration retries on the next call after a partial SRV failure'
   assert.deepEqual(deleted, ['old-a']);
   db.close();
 });
+
+test('servers without a subdomain, or opted out, get no record, even from a full sync', async () => {
+  const db = openDb(':memory:');
+  configureDns(db);
+  insertServer(db, 'pub', 'public', 34197);
+  insertServer(db, 'none', '__none_none', 34198);
+  insertServer(db, 'off', 'private', 34199);
+  db.prepare('UPDATE servers SET dns_enabled = 0 WHERE id = ?').run('off');
+  const dns = new DnsService(db);
+  const { writes } = captureCloudflare();
+  await dns.createServerSrv(serverRow(db, 'none'));
+  assert.deepEqual(writes, [], 'nothing is sent for a server without a subdomain');
+
+  const result = await dns.reconcile();
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.records.filter((r) => r.type === 'SRV').map((r) => r.name), ['_factorio._udp.public.games.example.com']);
+  db.close();
+});

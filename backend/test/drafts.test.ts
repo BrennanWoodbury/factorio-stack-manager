@@ -92,27 +92,14 @@ test('promoteToActive claims subdomain + ports and clears draft state', () => {
   assert.equal(repo.listDrafts().length, 0);
 });
 
-test('deleteExpiredDrafts removes only past-deadline drafts', () => {
-  const repo = new ServersRepo(openDb(':memory:'));
-  repo.insert(row({ id: 'stale', subdomain: '__draft_stale', lifecycle: 'draft', expires_at: '2000-01-01T00:00:00Z' }));
-  repo.insert(row({ id: 'fresh', subdomain: '__draft_fresh', lifecycle: 'draft', expires_at: '2999-01-01T00:00:00Z' }));
-  repo.insert(row({ id: 'active', subdomain: 'a' })); // never pruned
-
-  const pruned = repo.deleteExpiredDrafts(new Date().toISOString());
-  assert.deepEqual(pruned, ['stale']);
-  assert.equal(repo.getById('stale'), undefined);
-  assert.ok(repo.getById('fresh'));
-  assert.ok(repo.getById('active'));
-});
-
 test('demoteToDraft reverts a finalize (back to draft, ports cleared)', () => {
   const repo = new ServersRepo(openDb(':memory:'));
   repo.insert(row({ id: 'd', subdomain: 'claimed', lifecycle: 'active', game_port: 34197, rcon_port: 27015 }));
-  repo.demoteToDraft('d', '2999-01-01T00:00:00Z');
+  repo.demoteToDraft('d');
 
   const r = repo.getById('d')!;
   assert.equal(r.lifecycle, 'draft');
   assert.equal(r.game_port, 0);
   assert.equal(r.rcon_port, 0);
-  assert.equal(r.expires_at, '2999-01-01T00:00:00Z');
+  assert.equal(r.expires_at, null, 'drafts never expire');
 });

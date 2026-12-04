@@ -1,3 +1,4 @@
+import { hasSubdomain } from '../services/dnsSettings.js';
 /** Row shapes as stored in SQLite (snake_case columns). */
 export interface ServerRow {
   id: string;
@@ -42,6 +43,8 @@ export interface ServerRow {
   /** Manual-backup retention (separate from auto). Migration v11. */
   backup_keep_manual: number;
   /** Per-setting override flags (0 = inherits global default). Migration v12. */
+  /** The last start left out mods its world used (WorldWarning). */
+  world_warning_json?: string | null;
   /** What the running game was started with (Applied). */
   applied_json?: string | null;
   auto_restart_templates?: number;
@@ -73,6 +76,13 @@ export interface ServerRow {
   draft_state_json: string | null;
 }
 
+/** A world was started without mods it used; the backup is from before that. */
+export interface WorldWarning {
+  at: string;
+  missing: string[];
+  backup: string | null;
+}
+
 /**
  * A new-server wizard's in-progress state, persisted on the draft row so the flow
  * survives restarts and is resumable ("Continue new server"). The intended subdomain
@@ -80,8 +90,17 @@ export interface ServerRow {
  * satisfy the NOT NULL/UNIQUE constraint) — real uniqueness is validated at finalize.
  */
 export interface DraftState {
-  /** Which wizard flow this draft is in. */
+  /** The Server Template the new server will use. */
+  templateId?: string;
+  /** Where its world comes from. */
   source: 'generate' | 'import' | 'save';
+  /** How the new-server flow was started: a quick start, an import from a save, or every step. */
+  flow?: 'quick' | 'import' | 'custom';
+  /** Import: the template made from the save, and once its downloads end, the mods that couldn't be found. */
+  importTemplateId?: string;
+  importDone?: boolean;
+  importMissing?: string[];
+  importError?: string;
   /** Furthest wizard stage reached, so resume lands on the right step. */
   step?: string;
   /** Intended fields (mirrored onto the row where columns exist). */
@@ -113,10 +132,10 @@ export interface DraftDto {
   name: string;
   subdomain: string;
   gameMode: string;
+  /** The Server Template it will use, once chosen. */
+  templateId: string | null;
   createdAt: string;
   updatedAt: string;
-  /** ISO time this draft is pruned at (for an "expires in Nh" display). */
-  expiresAt: string | null;
 }
 
 export function toDraftDto(row: ServerRow): DraftDto {
@@ -133,9 +152,9 @@ export function toDraftDto(row: ServerRow): DraftDto {
     name: (state?.name ?? row.name ?? '').trim(),
     subdomain: (state?.subdomain ?? '').trim(),
     gameMode: state?.gameMode ?? row.game_mode ?? 'space_age',
+    templateId: row.applied_modpack_id ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    expiresAt: row.expires_at,
   };
 }
 
@@ -157,6 +176,10 @@ export interface ServerDto {
   createdAt: string;
   updatedAt: string;
   appliedModpackId: string | null;
+  /** The Server Template's name, or null when it has none. */
+  templateName?: string | null;
+  /** Where its files are on the host: saves, mods and settings. */
+  folder?: string;
   /** The server runs on the pack's shared folder rather than its own copy. */
   modpackMounted: boolean;
   /** Per-server image tag ('' = global default). */
@@ -164,6 +187,9 @@ export interface ServerDto {
   autoRestart: boolean;
   autoRestartTemplates: boolean;
   autoRestartUpdates: boolean;
+  worldWarning: WorldWarning | null;
+  /** Its world is made already, so map generation settings no longer do anything. */
+  hasWorld?: boolean;
   /** Whether this server gets Cloudflare records at all. */
   dnsEnabled: boolean;
   autoBackup: boolean;
@@ -191,12 +217,12 @@ export function toDto(
   row: ServerRow,
   connectHost?: string,
   factorioImage?: string,
-  opts?: { hasFactorioCredentials?: boolean },
+  opts?: { hasFactorioCredentials?: boolean; hasWorld?: boolean; templateName?: string | null; folder?: string },
 ): ServerDto {
   return {
     id: row.id,
     name: row.name,
-    subdomain: row.subdomain,
+    subdomain: hasSubdomain(row.subdomain) ? row.subdomain : '',
     description: row.description,
     maxPlayers: row.max_players,
     gamePort: row.game_port,
@@ -210,11 +236,15 @@ export function toDto(
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     appliedModpackId: row.applied_modpack_id ?? null,
+    templateName: opts?.templateName,
+    folder: opts?.folder,
     modpackMounted: row.modpack_mounted === 1,
     factorioTag: row.factorio_tag ?? '',
     autoRestart: row.auto_restart === 1,
     autoRestartTemplates: row.auto_restart_templates === 1,
     autoRestartUpdates: row.auto_restart_updates === 1,
+    hasWorld: opts?.hasWorld,
+    worldWarning: row.world_warning_json ? (JSON.parse(row.world_warning_json) as WorldWarning) : null,
     dnsEnabled: row.dns_enabled !== 0,
     autoBackup: row.auto_backup === 1,
     backupIntervalMinutes: row.backup_interval_minutes,

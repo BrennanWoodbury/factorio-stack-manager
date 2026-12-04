@@ -30,6 +30,7 @@ export function ModListBuilder({
   onCancelDownload,
   actions,
   readOnly = false,
+  onlyBuiltin = false,
   tab,
   onTab,
   addRef,
@@ -57,6 +58,8 @@ export function ModListBuilder({
   /** Which part is showing; null picks one. */
   /** Kept mods with unsaved changes. */
   changed: number;
+  /** A built-in template: only its official mods, which never change. */
+  onlyBuiltin?: boolean;
   /** The built-in mods tab, which shows for live templates too. */
   builtin: ReactNode;
   builtinChanged: number;
@@ -86,7 +89,7 @@ export function ModListBuilder({
     onQueued([...queued, ...picked.filter((m) => !have.has(m.name) && !inPack.has(m.name))]);
   }, factorioTag);
   if (addRef) addRef.current = search.add;
-  const active: ModTab = readOnly && tab === 'add' ? 'pack' : (tab ?? (mods.length === 0 && !readOnly ? 'add' : 'pack'));
+  const active: ModTab = onlyBuiltin ? 'builtin' : readOnly && tab === 'add' ? 'pack' : (tab ?? (mods.length === 0 && !readOnly ? 'add' : 'pack'));
   const states = new Map(downloads?.mods.map((m) => [m.name, m]));
 
   const status = (name: string) =>
@@ -361,11 +364,15 @@ export function ModListBuilder({
       <div className="mod-header">
         <div className="mod-header-title">
           <h2>Mods</h2>
-          <div className="small muted info-note">Mods for this template. Servers that use it get these mods.</div>
+          <div className="small muted info-note">
+            {onlyBuiltin
+              ? "The official mods this built-in template uses. They can't change; clone it to add or change mods."
+              : 'Mods for this template. Servers that use it get these mods.'}
+          </div>
         </div>
         {actions && <div className="mod-header-actions">{actions}</div>}
       </div>
-      <nav className="tabs server-tabs" aria-label="Mod sections">
+      {!onlyBuiltin && <nav className="tabs server-tabs" aria-label="Mod sections">
         <button className={`tab ${active === 'pack' ? 'active' : ''}`} aria-current={active === 'pack' ? 'page' : undefined} onClick={() => onTab('pack')}>
           Current Mods{updates(leaving.length + changed)}
         </button>
@@ -380,7 +387,7 @@ export function ModListBuilder({
         <button className={`tab ${active === 'custom' ? 'active' : ''}`} aria-current={active === 'custom' ? 'page' : undefined} onClick={() => onTab('custom')}>
           Custom Mods
         </button>
-      </nav>
+      </nav>}
       <div hidden={active !== 'builtin'}>{builtin}</div>
       <div hidden={active !== 'custom'}>{custom}</div>
       <div hidden={active !== 'pack'}>{packSection}</div>

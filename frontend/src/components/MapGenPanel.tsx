@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
 import type { MapGenSettings, Server } from '../types';
 import { run, toastError, toastSuccess } from '../ui';
+import { ServerWorld } from './ServerWorld';
 import { ServerMapGenEditor } from './ServerMapGenEditor';
 import { GameModeSelect } from './GameModeSelect';
 import { Collapsible } from './Collapsible';
@@ -122,10 +123,7 @@ export function MapGenPanel({ server }: { server: Server }) {
         </button>
       </div>
       <div className="small muted" style={{ marginBottom: 14 }}>
-        These apply to the <strong>next new map generated</strong>, such as the first start with no
-        save. Current selected
-        save: <span className="mono">{server.saveName}</span>. Manage reusable presets under{' '}
-        <strong>Server Templates</strong>.
+        These are used when this server&apos;s world is made, at its first start. After that they can&apos;t be changed.
         {mapSettings && (
           <>
             {' '}
@@ -168,20 +166,33 @@ export function MapGenPanel({ server }: { server: Server }) {
         )}
       </Collapsible>
 
-      <div style={{ marginBottom: 12 }}>
-        <GameModeSelect value={mode} onChange={(m) => void changeMode(m)} modeIssues={imageInfo?.modeIssues} />
-        {mode === 'modded' && (
-          <div className="row" style={{ marginTop: 8, alignItems: 'center', gap: 10 }}>
-            <button disabled={busy} onClick={() => void detectResources()}>
-              {busy ? 'Detecting…' : 'Detect resources from mods'}
-            </button>
-            <span className="small muted">
-              Runs this server's mods once to load their resource controls into the sliders.
-            </span>
+      {server.modpackMounted && server.appliedModpackId ? (
+        <ServerWorld
+          templateId={server.appliedModpackId}
+          value={mapGen}
+          mapSettings={mapSettings}
+          onChange={setMapGen}
+          onSeed={(seed) => setMapGen((g) => g && { ...g, seed })}
+          onMapSettings={setMapSettings}
+        />
+      ) : (
+        <>
+          <div style={{ marginBottom: 12 }}>
+            <GameModeSelect value={mode} onChange={(m) => void changeMode(m)} modeIssues={imageInfo?.modeIssues} />
+            {mode === 'modded' && (
+              <div className="row" style={{ marginTop: 8, alignItems: 'center', gap: 10 }}>
+                <button disabled={busy} onClick={() => void detectResources()}>
+                  {busy ? 'Detecting…' : 'Detect resources from mods'}
+                </button>
+                <span className="small muted">
+                  Runs this server's mods once to load their resource controls into the sliders.
+                </span>
+              </div>
+            )}
           </div>
-        )}
-      </div>
-      <ServerMapGenEditor mapSettings={mapSettings} onMapSettings={setMapSettings} serverId={server.id} value={mapGen} onChange={setMapGen} mode={mode} />
+          <ServerMapGenEditor mapSettings={mapSettings} onMapSettings={setMapSettings} serverId={server.id} value={mapGen} onChange={setMapGen} mode={mode} />
+        </>
+      )}
 
       {/* Advanced raw-JSON escape hatch */}
       <Collapsible
