@@ -388,21 +388,14 @@ export class PackModsService {
     return { updates: updates.sort((a, b) => a.name.localeCompare(b.name)), unchecked: unchecked.sort(), notDownloaded: notDownloaded.sort() };
   }
 
-  /** Start a copy with another pack's files. Zips are never changed in place, so they are shared. */
-  linkFiles(fromId: string, toId: string): void {
+  /** Start a copy with another pack's files, so nothing is downloaded again. */
+  copyFiles(fromId: string, toId: string): void {
     const from = serverFiles.modsDir(this.storageId(fromId));
     const to = serverFiles.modsDir(this.storageId(toId));
     fs.mkdirSync(to, { recursive: true });
     if (!fs.existsSync(from)) return;
     for (const f of fs.readdirSync(from)) {
-      const [a, b] = [path.join(from, f), path.join(to, f)];
-      if (f.endsWith('.zip')) {
-        try {
-          fs.linkSync(a, b);
-        } catch {
-          fs.copyFileSync(a, b);
-        }
-      } else if (/\.(dat|json)$/.test(f)) fs.copyFileSync(a, b);
+      if (/\.(zip|dat|json)$/.test(f)) fs.copyFileSync(path.join(from, f), path.join(to, f));
     }
   }
 

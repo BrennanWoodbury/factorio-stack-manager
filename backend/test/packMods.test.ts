@@ -233,6 +233,9 @@ test('a clone is independent, unpublished, and reuses downloaded files', async (
   const clone = h.drafts.clone(PACK, 'Copy');
   await h.packMods.sync(clone.id);
   assert.equal(h.fetched.length, before, 'nothing downloaded again');
+  const zip = (id: string) => path.join(process.env.DATA_DIR!, 'ModPacks', h.packs.getById(id)!.folder ?? id, 'mods', 'foo_1.0.0.zip');
+  assert.equal(fs.statSync(zip(clone.id)).nlink, 1, 'a copy, not a hard link');
+  assert.equal(fs.statSync(zip(PACK)).nlink, 1);
   assert.equal(clone.published, 0);
   assert.equal(h.presets.listByModpack(clone.id)[0].name, 'Rich', 'the same preset name is fine in another template');
   h.packs.replaceMods(clone.id, []);

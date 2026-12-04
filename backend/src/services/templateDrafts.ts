@@ -111,7 +111,7 @@ export class TemplateDraftService {
         this.presets.insert({ ...presetFields(p), id: randomUUID().slice(0, 8), modpack_id: id, origin_id: as.draft_of ? p.id : null });
       }
     })();
-    this.packMods.linkFiles(from.id, id);
+    this.packMods.copyFiles(from.id, id);
     return this.row(id);
   }
 
