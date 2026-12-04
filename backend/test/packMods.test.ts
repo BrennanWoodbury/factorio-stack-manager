@@ -245,10 +245,33 @@ test('a clone is independent, unpublished, and reuses downloaded files', async (
   assert.equal(h.packs.getById(clone.id)!.published, 1);
 });
 
+test('a draft needs a test only when what Factorio loads changed', async () => {
+  const h = harness();
+  await h.packMods.sync(PACK);
+  h.packs.update(PACK, { published: 1 });
+  const draft = h.drafts.open(PACK);
+  await h.packMods.sync(draft.id);
+  assert.equal(h.drafts.needsTest(draft.id), false, 'a fresh draft loads the same as live');
+  h.drafts.setConfig(draft.id, { maxPlayers: 8 });
+  h.presets.insert({ id: 'pp', name: 'Mine', description: '', settings_json: '{}', modpack_id: draft.id });
+  assert.equal(h.drafts.summary(draft.id).needsTest, false, 'config and presets need no test');
+  await h.drafts.publish(draft.id, 'more players');
+  assert.equal(h.drafts.config(PACK).maxPlayers, 8, 'published without a test');
+  const next = h.drafts.open(PACK);
+  h.packs.replaceMods(next.id, [{ name: 'foo', enabled: true }]);
+  await h.packMods.sync(next.id);
+  assert.equal(h.drafts.needsTest(next.id), true, 'a mod change needs a test');
+  h.drafts.testPassed = () => false;
+  await assert.rejects(() => h.drafts.publish(next.id, 'x'), /Test the mods first/);
+});
+
 test('publishing needs a note and a passed test of the draft as it is now', async () => {
   const h = harness();
   await h.packMods.sync(PACK);
   const draft = h.drafts.open(PACK);
+  // A mod change, so a test is needed.
+  h.packs.replaceMods(draft.id, [{ name: 'foo', enabled: true }]);
+  await h.packMods.sync(draft.id);
   const tests = new DraftTestService(h.packs, h.packMods, h.mods, {} as never);
   h.drafts.testPassed = (id) => tests.passed(id);
   const result = (state: string, revision = h.packMods.revision(draft.id)) => h.packs.setTest(draft.id, JSON.stringify({ state, revision, problems: [] }));
@@ -274,7 +297,7 @@ test('a note is suggested only when every change is a mod or game update', async
   await h.packMods.sync(PACK);
   h.packs.replaceMods(PACK, [{ name: 'foo', enabled: true, version: '1.0.0' }, { name: 'bar', enabled: true, version: '1.0.0' }]);
   const draft = h.drafts.open(PACK);
-  assert.deepEqual(h.drafts.summary(draft.id), { changed: false, suggestedNote: '', warning: null });
+  assert.deepEqual(h.drafts.summary(draft.id), { changed: false, suggestedNote: '', warning: null, needsTest: false });
   h.packs.replaceMods(draft.id, [{ name: 'foo', enabled: true, version: '1.1.0' }, { name: 'bar', enabled: true, version: '1.0.0' }]);
   h.packs.update(draft.id, { factorio_tag: '2.1.26' });
   assert.equal(h.drafts.summary(draft.id).suggestedNote, 'Factorio stable → 2.1.26, foo 1.0.0 → 1.1.0');

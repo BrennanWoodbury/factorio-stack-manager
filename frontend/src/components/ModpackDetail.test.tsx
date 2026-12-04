@@ -279,11 +279,11 @@ test('publish shows its servers, and waits for mods, a passed test and a note', 
   api.packDownloads.mockResolvedValue(ready);
   api.publishTemplate.mockResolvedValue({ id: 'live', servers: [] });
   render(<ModpackDetail id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} onOpenTemplatePage={go} />);
-  await screen.findByText('Test the mods first. The test has to pass.');
+  await screen.findByText('Test the mods first. The mods, their settings or the Factorio version changed, so a passed test is needed.');
   cleanup();
   api.draftTest.mockImplementation(async () => ({ test: { ...passed.test, current: false } }));
   render(<ModpackDetail id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} onOpenTemplatePage={go} />);
-  await screen.findByText('Test the mods first. The test has to pass.');
+  await screen.findByText('Test the mods first. The mods, their settings or the Factorio version changed, so a passed test is needed.');
   cleanup();
   api.draftTest.mockImplementation(async () => passed);
   render(<ModpackDetail id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} onOpenTemplatePage={go} />);
@@ -344,6 +344,22 @@ test('problems from the mod test show in the draft', async () => {
   fireEvent.click(start);
   expect(start.classList.contains('primary')).toBe(true);
   await waitFor(() => expect(api.startDraftTest).toHaveBeenCalledWith('p'));
+});
+
+test('a draft whose mods are as live needs no test, and says why', async () => {
+  for (const builtin of [false, true]) {
+    api.getModpack.mockResolvedValue({ pack: { ...pack, published: true, draftOf: 'live', builtin }, mods: [], usedBy: [], templates: [] });
+    api.packDownloads.mockResolvedValue(ready);
+    api.draftChanges.mockResolvedValue({ changed: true, suggestedNote: '', warning: null, needsTest: false });
+    api.draftTest.mockResolvedValue({ test: null });
+    render(<ModpackDetail id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
+    expect(await screen.findByText('No test needed')).toBeTruthy();
+    expect(screen.getByText(builtin ? /built-in template's mods and Factorio version never change/ : /Only presets or config differ from the live version/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Test mods' })).toBeNull();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Publish note' }), { target: { value: 'more players' } });
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Publish' }) as HTMLButtonElement).disabled).toBe(false));
+    cleanup();
+  }
 });
 
 test('a draft is discarded from the top bar, next to Update draft', async () => {

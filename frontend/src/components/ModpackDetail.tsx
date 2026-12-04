@@ -397,6 +397,7 @@ export function ModpackDetail({
         <DraftBar
           id={id}
           draftOf={detail.pack.draftOf ?? null}
+          builtin={builtin}
           unsaved={dirty}
           downloads={downloads}
           servers={liveServers}

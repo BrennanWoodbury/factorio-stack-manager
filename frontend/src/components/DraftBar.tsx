@@ -5,9 +5,11 @@ import { toastError, toastSuccess } from '../ui';
 import { DraftTestPanel } from './DraftTestPanel';
 
 /** Testing and publishing a draft. Discarding it is in the template's top bar. */
-export function DraftBar({ id, draftOf, unsaved, downloads, servers, reloadKey, onPublished, onMissing, hasMod, onAddMod }: {
+export function DraftBar({ id, draftOf, builtin = false, unsaved, downloads, servers, reloadKey, onPublished, onMissing, hasMod, onAddMod }: {
   id: string;
   draftOf: string | null;
+  /** A built-in template, whose mods never change. */
+  builtin?: boolean;
   unsaved: boolean;
   downloads: PackDownloads | null;
   /** Servers using the live version. */
@@ -68,8 +70,8 @@ export function DraftBar({ id, draftOf, unsaved, downloads, servers, reloadKey, 
         ? `${downloads.done} of ${downloads.total} mods are ready.`
         : draftOf && summary && !summary.changed
           ? 'Nothing has changed yet.'
-          : test?.state !== 'passed' || !test.current
-            ? test?.state === 'running' ? 'Waiting for the mod test. Click Looks good when it is.' : 'Test the mods first. The test has to pass.'
+          : summary?.needsTest !== false && (test?.state !== 'passed' || !test.current)
+            ? test?.state === 'running' ? 'Waiting for the mod test. Click Looks good when it is.' : draftOf ? 'Test the mods first. The mods, their settings or the Factorio version changed, so a passed test is needed.' : 'Test the mods first. A new template needs a passed test.'
             : !note.trim()
               ? 'Write a note about what changed.'
               : null;
@@ -82,7 +84,16 @@ export function DraftBar({ id, draftOf, unsaved, downloads, servers, reloadKey, 
           {draftOf ? 'Servers keep using the live version until you publish.' : 'Servers can use this after you publish it.'}
         </div>
       </div>
-      <DraftTestPanel
+      {summary?.needsTest === false ? (
+        <section className="draft-test" aria-label="Mod test">
+          <strong>No test needed</strong>
+          <div className="small muted info-note" style={{ marginBottom: 8 }}>
+            {builtin
+              ? "A built-in template's mods and Factorio version never change, so its drafts never need a test."
+              : 'Only presets or config differ from the live version, and they don\'t change what Factorio loads. Change a mod, its settings or the Factorio version and a test is needed again.'}
+          </div>
+        </section>
+      ) : <DraftTestPanel
         id={id}
         revision={revision}
         reloadKey={reloadKey}
@@ -90,7 +101,7 @@ export function DraftBar({ id, draftOf, unsaved, downloads, servers, reloadKey, 
         hasMod={hasMod}
         onAddMod={onAddMod}
         blocked={unsaved ? 'Update the draft first.' : !downloads?.ready ? 'Wait for every mod to download.' : null}
-      />
+      />}
       <div className="draft-publish">
         {summary?.warning && <div className="small mod-failed">{summary.warning}</div>}
         {failed && <div className="small mod-failed" style={{ whiteSpace: 'pre-wrap' }} role="alert">{failed}</div>}

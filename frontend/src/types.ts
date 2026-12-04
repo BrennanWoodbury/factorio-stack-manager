@@ -509,6 +509,8 @@ export interface DraftSummary {
   /** Filled in when the draft only updates mods or the game. */
   suggestedNote: string;
   warning: string | null;
+  /** What Factorio loads changed, so publishing needs a passed test. */
+  needsTest?: boolean;
 }
 
 export interface DraftTest {
