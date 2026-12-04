@@ -246,7 +246,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
   **Download** saves the same snapshot, even after you clear the viewer. Scripts can read it with
   `GET /api/servers/:id/logs/active` with an API key or FSM session cookie. Refresh for newer
   entries. `HEAD` checks availability without reading log lines or reporting a byte count.
-- **Manager logs:** Open **Settings → Manager config → Manager logs** to follow the last 500
+- **Manager logs:** Open **FSM Settings → Logs** to follow the last 500
   lines or download the active file or an older ZIP. **View full log** opens the entire active
   file as plain text in a new tab. For troubleshooting scripts, send
   `GET /api/system/manager-logs/active` with an API key or FSM session cookie.
@@ -258,17 +258,19 @@ It applies the `unraid` label automatically so reports remain searchable in this
   whichever comes first, and keeps three ZIP archives. **Advanced logging** lets you change
   the rotation age, file size, and archive count. Sizes over 100 MB display a warning and
   can still be saved. Set saved archives to zero to keep only the active file.
-- **Factorio.com account:** one global account (username + token), set on the Servers dashboard,
+- **Factorio.com account:** one global account (username + token), set under **FSM Settings**,
   used by **every** server for mod-portal downloads and the public server listing. There are no
   per-server credentials.
-- **Settings page:** the **Settings** tab groups shared server defaults and access lists,
-  and manager configuration. Find the Factorio.com account, DNS / Cloudflare,
-  API keys, and manager logs under **Manager config**. Each section has a direct link using
-  `#settings/<key>`.
-- **Server defaults (cascade):** the **Defaults** section sets global defaults for auto-restart and backup
-  config. These **cascade**: saving pushes the new value to every server that hasn't overridden it;
-  a server that overrode a setting keeps its own value until you click **"Reset to global default"**
-  on that field. New servers start out inheriting everything. Also sets a default **modpack** and
+- **Global Config and FSM Settings:** **Global Config** holds what every server starts from, in
+  the same Config editor that Server Templates and servers use (`/config`, or `/config#<group>`
+  such as `#whitelist`). **FSM Settings** holds the Factorio.com account, DNS / Cloudflare,
+  API keys and logs, each with a direct link: `/settings#settings/<account|dns|api-keys|logs>`.
+- **Config (cascade):** the global settings, a Server Template's **Config** tab and a server's
+  **Config** tab show the same groups: players (including the game password), gameplay, autosaves,
+  backups, restarts (global and servers only), and the whitelist and admin lists. A server uses its own
+  value, then its template's, then the global one. Grey rows are inherited, and a row you set has a
+  **Revert** button. Saving Global Config pushes each value to every server that hasn't set
+  its own. Exported templates leave out the player lists and the game password. New servers start out inheriting everything. Also sets a default **modpack** and
   **world generation template** applied to new servers at creation (changeable in the wizard).
 - **Lifecycle:** start / stop / restart / delete. Delete removes the container, DNS record,
   releases the ports and deletes the data dir.
@@ -348,12 +350,10 @@ It applies the `unraid` label automatically so reports remain searchable in this
   **exportable/importable** as JSON. "Rich
   resources" and "Peaceful" are seeded by default. "Save as template" in a server's map-gen editor
   saves to the plain-game pack matching its game mode.
-- **Server settings:** edit the full `server-settings.json` (visibility, game password, autosave,
-  `allow_commands`, AFK kick, pause rules, non-blocking saving, …) via a structured form plus a
-  raw-JSON escape hatch. Each field **inherits the global default** (set in the
-  **Settings → Server defaults → Advanced defaults** drawer)
-  until you change it; a changed field shows a **reset-to-global** button, and only the overridden
-  fields are stored — so untouched fields keep tracking the global default.
+- **Server settings:** the Config tab's form covers the common `server-settings.json` fields, and
+  **Advanced → Edit game settings as JSON** covers the rest (the password stays out of the JSON).
+  Only the fields a server sets are stored, so the rest keep tracking its template and the global
+  settings. A server's name, description, DNS, image updates and delete are on its **General** tab.
 - **Auto-restart on change:** an optional per-server toggle — when on, saving a change that only
   takes effect at start (version/tag, server settings, mods, whitelist) automatically restarts the
   server in the background if it's running (only when a value actually changed); otherwise changes
@@ -636,7 +636,7 @@ prune job) deletes the row and releases its ports.
 
 ### API keys for agents
 
-In **Settings → Manager config → API keys**, choose a name and access level. Copy the
+In **FSM Settings → API keys**, choose a name and access level. Copy the
 secret when it appears. FSM stores its hash and lists only the key’s name, access,
 ID, and creation time. Each key applies to every active server in this manager.
 

@@ -35,7 +35,7 @@ Manager log history begins with the first build that writes to `DATA_DIR/logs`. 
 same data volume when replacing the manager container to keep the active log and archives.
 Each build writes its version at startup. Existing `LOG_LEVEL` settings continue to control
 manager console output. Debug capture for the retained log starts off. You can enable it in
-**Settings → Manager config → Manager logs**. Later upgrades preserve the saved mode and
+**FSM Settings → Logs**. Later upgrades preserve the saved mode and
 expiry time. If SQLite cannot open or migrate, the container console shows the full startup
 error. FSM saves a short record of the latest failed startup, including
 its build version, in `DATA_DIR/logs/startup-failure.log` when that directory is writable.

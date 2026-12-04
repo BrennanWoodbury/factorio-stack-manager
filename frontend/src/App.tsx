@@ -20,7 +20,7 @@ import { ServerDetail } from './components/ServerDetail';
 import { TemplateDetail } from './components/TemplateDetail';
 import { ModpacksView } from './components/ModpacksView';
 import { ModpackDetail } from './components/ModpackDetail';
-import { SettingsView } from './components/SettingsView';
+import { GlobalConfigView, SettingsView } from './components/SettingsView';
 import { TempContainersFlag } from './components/TempContainersFlag';
 import { NotificationsCenter } from './components/NotificationsCenter';
 import { BrandMark } from './components/BrandMark';
@@ -172,7 +172,8 @@ const TABS = [
   { path: '/servers', label: 'Servers' },
   { path: '/modpacks', label: 'Server Templates' },
   { path: '/presets', label: 'Presets' },
-  { path: '/settings', label: 'Settings' },
+  { path: '/config', label: 'Global Config' },
+  { path: '/settings', label: 'FSM Settings' },
 ];
 
 function Shell({ version, onLoggedOut }: { version?: string; onLoggedOut: () => void }) {
@@ -213,7 +214,7 @@ function Shell({ version, onLoggedOut }: { version?: string; onLoggedOut: () => 
             </button>
           </div>
         </header>
-        <div className={location.pathname.startsWith('/modpacks') || location.pathname.startsWith('/presets') || location.pathname.startsWith('/servers/new') || location.pathname === '/servers' ? 'container wide' : 'container'}>
+        <div className={location.pathname.startsWith('/modpacks') || location.pathname.startsWith('/presets') || location.pathname.startsWith('/servers') || location.pathname.startsWith('/settings') || location.pathname.startsWith('/config') ? 'container wide' : 'container'}>
           <Routes>
             <Route path="/" element={<Navigate to="/servers" replace />} />
             <Route path="/servers" element={<Dashboard onOpen={(id) => navigate(`/servers/${id}`)} />} />
@@ -227,6 +228,7 @@ function Shell({ version, onLoggedOut }: { version?: string; onLoggedOut: () => 
             <Route path="/templates" element={<Navigate to="/modpacks" replace />} />
             <Route path="/presets" element={<PresetsRoute />} />
             <Route path="/presets/:presetId" element={<PresetsRoute />} />
+            <Route path="/config" element={<GlobalConfigView />} />
             <Route path="/settings" element={<SettingsView />} />
             <Route path="*" element={<Navigate to="/servers" replace />} />
           </Routes>

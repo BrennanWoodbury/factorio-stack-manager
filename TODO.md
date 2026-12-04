@@ -8,7 +8,7 @@ Small jobs left for a later session.
   (see "Frontend icons" in README.md). Typed symbols to replace:
   - `←` back buttons: CreateServerForm, ServerDetail, ModpackDetail, TemplateDetail
   - `+ New server`: Dashboard
-  - `✕` remove buttons: Dashboard, ModsPanel, WhitelistPanel, WizardMods
+  - `✕` remove buttons: Dashboard, ModsPanel, NameRows, WizardMods
   - `×` close button: ui.tsx
   - `🔔` notifications: NotificationsCenter
   - `✓` results: CreateServerForm, ResultMessage, DnsSettingsPanel
@@ -19,10 +19,8 @@ Small jobs left for a later session.
 
 ## Bigger work
 
-- Rework global settings and configuration.
 - Update the color scheme to be less monochrome. The dashboard and server
   controls have tinted buttons; the rest of the app still uses the flat ones.
-- Make better use of the space at the edges of the screen. The dashboard, new
-  server, templates and presets are full width; the server page and Settings
-  are still in the narrow column.
+- Iterate on the FSM Settings tabs (account, DNS, API keys, logs).
+- Copy and paste whitelist and admin lists as text, to move them to another FSM.
 - Refactor how Factorio image updates are handled.

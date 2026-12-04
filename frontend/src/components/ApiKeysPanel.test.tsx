@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { SettingsView } from './SettingsView';
 import * as clipboard from '../clipboard';
@@ -11,17 +11,15 @@ const observer = { id: 'key-1', name: 'Monitor', access: 'read', createdAt: '202
 
 function openKeys() {
   render(
-    <MemoryRouter initialEntries={['/settings#settings/whitelist']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <MemoryRouter initialEntries={['/settings#settings/api-keys']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <SettingsView />
       <Toaster />
     </MemoryRouter>,
   );
-  const manager = screen.getByRole('group', { name: 'Manager config' });
-  fireEvent.click(within(manager).getByRole('button', { name: 'API keys' }));
 }
 
 function mockRequests() {
-  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ whitelist: [] }));
+  const fetch = vi.fn();
   vi.stubGlobal('fetch', fetch);
   return fetch;
 }
