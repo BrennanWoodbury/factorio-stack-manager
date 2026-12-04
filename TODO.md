@@ -6,14 +6,16 @@ Small jobs left for a later session.
 
 - Some icons are typed symbols and some are MUI icons. Use MUI icons everywhere
   (see "Frontend icons" in README.md). Typed symbols to replace:
-  - `←` back buttons: CreateServerForm, ServerDetail, ModpackDetail, TemplateDetail
+  - `←` back buttons: CreateServerForm, NewServerStart, ServerDetail, ModpackDetail, TemplateDetail
   - `+ New server`: Dashboard
-  - `✕` remove buttons: Dashboard, ModsPanel, NameRows, WizardMods
+  - `✕` remove buttons: ModsPanel, NameRows
   - `×` close button: ui.tsx
   - `🔔` notifications: NotificationsCenter
-  - `✓` results: CreateServerForm, ResultMessage, DnsSettingsPanel
+  - `✓` / `✗` results: CreateServerForm, ResultMessage, DnsSettingsPanel
   - `⚠` warnings: PackPreviews
-  - `👥` players: Dashboard server cards, ServerDetail, the header counts
+  - `👥` players: Dashboard server cards, ServerDetail
+  - `▸` drawer chevron: Collapsible
+  (`→` in text such as "1.0 → 1.1" stays as text.)
 - Some icons sit slightly above their text, such as New template, New preset,
   Refresh and the running flag. The `icon-text` class in styles.css lines them up.
 
