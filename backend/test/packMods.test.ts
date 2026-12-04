@@ -591,14 +591,17 @@ test('published settings reach a server at its next start', async () => {
   assert.equal(h.servers.getById('srv')!.max_players, 3);
 });
 
-test('clones keep settings; exported files leave out player names and passwords are refused', () => {
+test('clones keep settings; exported files leave out player names and the password', () => {
   const h = configHarness();
-  h.packs.update(PACK, { config_json: storeConfig({ maxPlayers: 3, whitelist: ['ann'], adminlist: ['bob'] }) });
-  assert.deepEqual(h.drafts.config(h.drafts.clone(PACK, 'Copy').id).whitelist, ['ann']);
+  h.packs.update(PACK, { config_json: storeConfig({ maxPlayers: 3, whitelist: ['ann'], adminlist: ['bob'], settings: { game_password: 'pw', auto_pause: false } }) });
+  const copy = h.drafts.config(h.drafts.clone(PACK, 'Copy').id);
+  assert.deepEqual(copy.whitelist, ['ann']);
+  assert.equal(copy.settings?.game_password, 'pw');
   const file = h.modpacks.exportManifest(PACK);
-  assert.deepEqual(file.config, { maxPlayers: 3 });
-  assert.deepEqual(h.drafts.config(h.modpacks.importManifest({ ...file, name: 'In' }).id), { maxPlayers: 3 });
-  assert.equal(templateConfigSchema.safeParse({ settings: { game_password: 'x' } }).success, false);
+  assert.deepEqual(file.config, { maxPlayers: 3, settings: { auto_pause: false } });
+  assert.deepEqual(h.drafts.config(h.modpacks.importManifest({ ...file, name: 'In' }).id), { maxPlayers: 3, settings: { auto_pause: false } });
+  h.packs.update(PACK, { config_json: storeConfig({ maxPlayers: 3, settings: { game_password: 'pw' } }) });
+  assert.deepEqual(h.modpacks.exportManifest(PACK).config, { maxPlayers: 3 });
   assert.equal(templateConfigSchema.safeParse({ settings: { autosave_interval: 0 } }).success, false);
 });
 

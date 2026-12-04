@@ -2,9 +2,10 @@ import { z } from 'zod';
 
 const name = z.string().trim().min(1).max(100);
 
-/** Game settings a template can set. Names, passwords and ports belong to each server. */
+/** Game settings a template can set. Names and ports belong to each server. */
 const gameSettings = z
   .object({
+    game_password: z.string().max(255),
     visibility: z.object({ public: z.boolean(), lan: z.boolean() }).strict(),
     require_user_verification: z.boolean(),
     allow_commands: z.enum(['true', 'false', 'admins-only']),

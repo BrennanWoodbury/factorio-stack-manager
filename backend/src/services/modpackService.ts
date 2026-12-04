@@ -410,6 +410,9 @@ export class ModpackService {
 }
 
 /** Player names stay here; everything else can go in a file. */
+/** What an exported template carries: not its players, admins or password. */
 function shareable({ whitelist: _w, adminlist: _a, ...config }: TemplateConfig): TemplateConfig {
-  return config;
+  if (!config.settings?.game_password) return config;
+  const { game_password: _p, ...settings } = config.settings;
+  return Object.keys(settings).length > 0 ? { ...config, settings } : (({ settings: _s, ...rest }) => rest)(config);
 }
