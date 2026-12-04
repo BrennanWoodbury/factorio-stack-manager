@@ -1,4 +1,4 @@
-"""Verify an Actions artifact and emit a sanitized OCI tar and its root digest."""
+"""Verify an Actions artifact and emit a validated OCI directory and its root digest."""
 import hashlib
 import json
 import os
@@ -37,7 +37,7 @@ def unique_keys(pairs):
 
 
 def repack(source, output):
-    """Copy only regular OCI files into fresh ustar headers for Skopeo's unpacker."""
+    """Copy only regular OCI files into fresh ustar headers for validation."""
     seen = set()
     with tarfile.open(fileobj=output, mode="w", format=tarfile.USTAR_FORMAT) as archive:
         while True:
@@ -205,17 +205,18 @@ def validate(artifact, expected_digest, revision, output):
             require(entry.file_size <= MAX_BYTES and stat.S_IFMT(entry.external_attr >> 16) in
                     {0, stat.S_IFREG} and entry.compress_type in {zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED},
                     "invalid image.tar ZIP entry")
-            with tempfile.NamedTemporaryFile(dir=Path(output).parent, delete=False) as temp:
-                try:
-                    with archive.open(entry) as source:
-                        repack(source, temp)
-                    temp.seek(0)
-                    with tarfile.open(fileobj=temp, mode="r:") as sanitized:
-                        digest = Layout(sanitized).validate(revision)
-                    os.replace(temp.name, output)
+            with tempfile.TemporaryFile(dir=Path(output).parent) as temp:
+                with archive.open(entry) as source:
+                    repack(source, temp)
+                temp.seek(0)
+                with tarfile.open(fileobj=temp, mode="r:") as sanitized:
+                    digest = Layout(sanitized).validate(revision)
+                    # Skopeo reads the directory without restoring tar ownership.
+                    with tempfile.TemporaryDirectory(dir=Path(output).parent) as staging:
+                        layout = Path(staging, "layout")
+                        sanitized.extractall(layout, filter="data")
+                        layout.rename(output)
                     return digest
-                finally:
-                    Path(temp.name).unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
