@@ -84,7 +84,7 @@ export function ModpacksView({
       </div>
 
       <nav className="tabs server-tabs" aria-label="Template kinds">
-        {([['custom', 'Custom'], ['builtin', 'Built-in']] as const).map(([key, label]) => (
+        {([['builtin', 'Built-in'], ['custom', 'Custom']] as const).map(([key, label]) => (
           <button
             key={key}
             className={`tab ${active === key ? 'active' : ''}`}

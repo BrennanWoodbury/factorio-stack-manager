@@ -20,6 +20,7 @@ test('built-in and custom templates have their own tabs, and a draft sits beside
   expect(screen.queryByText('Base')).toBeNull();
   const group = mine.closest('.template-group')!;
   expect(group.querySelector('.template-draft')!.parentElement).toBe(group);
+  expect(screen.getAllByRole('button', { name: /^(Built-in|Custom) \(/ }).map((b) => b.textContent)).toEqual(['Built-in (1)', 'Custom (1)']);
   fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
   expect(onOpen).toHaveBeenCalledWith('d');
   fireEvent.click(screen.getByRole('button', { name: 'Built-in (1)' }));

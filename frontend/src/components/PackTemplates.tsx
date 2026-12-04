@@ -26,8 +26,10 @@ export function PackTemplates({
 }) {
   const global = packId === null;
   const own = templates.filter((t) => t.modpackId === packId);
-  const [tab, setTab] = useState<'builtin' | 'global'>('builtin');
+  const [picked, setTab] = useState<'builtin' | 'global' | null>(null);
   const lists = { builtin: templates.filter((t) => t.builtin), global: templates.filter((t) => !t.builtin) };
+  // Opens on your own presets when there are any, like Server Templates.
+  const tab = picked ?? (lists.global.length > 0 ? 'global' : 'builtin');
   const shown = global ? lists[tab] : own;
   const [cloning, setCloning] = useState<MapGenTemplate | null>(null);
   const [removing, setRemoving] = useState<MapGenTemplate | null>(null);
