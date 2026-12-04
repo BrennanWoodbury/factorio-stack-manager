@@ -1,31 +1,20 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
-import type { Modpack } from '../types';
+import type { Modpack, TemplateChange } from '../types';
 import { toastError, toastSuccess } from '../ui';
 import { ConfirmDialog } from './ConfirmDialog';
 
-/**
- * Apply a Server Template to a server or to a new-server wizard draft — both are
- * server rows as far as the API is concerned, so this takes an id rather than a
- * whole Server, which a draft doesn't have.
- */
-export function ApplyModpack({
-  serverId,
-  appliedModpackId,
-  shared = false,
-  onApplied,
-}: {
+/** Give a server a Server Template, or another one, after showing what that changes. */
+export function ApplyModpack({ serverId, appliedModpackId, onApplied }: {
   serverId: string;
-  /** Shown as "currently applied" when known; a draft doesn't track it. */
+  /** The template it uses now, if any. */
   appliedModpackId?: string | null;
-  /** A real server shares the pack's folder; a draft gets a copy. */
-  shared?: boolean;
   onApplied: () => void;
 }) {
   const [packs, setPacks] = useState<Modpack[]>([]);
   const [selected, setSelected] = useState('');
   const [busy, setBusy] = useState(false);
-  const [confirmMissing, setConfirmMissing] = useState<string[] | null>(null);
+  const [change, setChange] = useState<TemplateChange | null>(null);
 
   useEffect(() => {
     void api
@@ -34,109 +23,82 @@ export function ApplyModpack({
       .catch(() => {});
   }, []);
 
-  const applied = packs.find((p) => p.id === appliedModpackId);
-
-  /**
-   * Ask before applying when mods would have to be fetched. Applying writes the
-   * mod list and only then downloads, so a failure part-way leaves a server whose
-   * list names mods it doesn't have — worth a question rather than a surprise.
-   */
-  const start = async () => {
-    if (!selected) return;
+  const work = async (fn: () => Promise<void>) => {
     setBusy(true);
     try {
-      const { missing } = await api.planModpack(selected, serverId);
-      if (missing.length > 0) {
-        setConfirmMissing(missing);
-        return;
-      }
-      await apply();
+      await fn();
     } catch (err) {
       toastError((err as Error).message);
     } finally {
       setBusy(false);
     }
   };
-
-  const apply = async () => {
-    setBusy(true);
-    try {
+  const look = () => work(async () => setChange(await api.templateChange(serverId, selected)));
+  const apply = () =>
+    work(async () => {
+      setChange(null);
       const r = await api.applyModpack(selected, serverId);
       if (r.errors.length > 0) {
-        // The reason, not just the count: "applied with errors" over a list of
-        // names is what left a broken mod set with nothing to act on.
-        toastError(
-          `Applied, but ${r.errors.length} mod(s) failed to download — ` +
-            r.errors.map((e) => `${e.name}: ${e.error}`).join('; '),
-        );
-      } else {
-        toastSuccess(`Applied Server Template (${r.downloaded.length} mods downloaded)`);
-      }
+        toastError(`Changed, but ${r.errors.length} mod(s) failed to download: ${r.errors.map((e) => `${e.name}: ${e.error}`).join('; ')}`);
+      } else toastSuccess('Template changed. It is used from the next start.');
+      setSelected('');
       onApplied();
-    } catch (err) {
-      toastError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
+    });
 
-  if (packs.length === 0) return null;
+  const others = packs.filter((p) => p.id !== appliedModpackId);
+  if (others.length === 0) return null;
+  const title = appliedModpackId ? 'Change template' : 'Use a Server Template';
 
   return (
     <div style={{ marginTop: 16, borderTop: '1px solid var(--border)', paddingTop: 14 }}>
-      <div className="spread">
-        <div>
-          <strong>Apply a Server Template</strong>
-          {applied && (
-            <span className="small muted" style={{ marginLeft: 8 }}>
-              currently applied: <span className="badge running">{applied.name}</span>
-            </span>
-          )}
-        </div>
+      <strong>{title}</strong>
+      <div className="small muted info-note">
+        You see what changes first. Nothing changes until the next start, and a server can&apos;t go back to its own mods.
       </div>
       <div className="row" style={{ marginTop: 10 }}>
-        <select className="grow" value={selected} onChange={(e) => setSelected(e.target.value)}>
+        <select className="grow" aria-label={title} value={selected} onChange={(e) => setSelected(e.target.value)}>
           <option value="">Choose a Server Template…</option>
-          {packs.map((p) => (
+          {others.map((p) => (
             <option key={p.id} value={p.id}>
-              {p.name} ({p.modCount} mods)
+              {p.name} ({p.modCount} mod{p.modCount === 1 ? '' : 's'})
             </option>
           ))}
         </select>
-        <button className="primary" disabled={!selected || busy} onClick={() => void start()}>
-          {busy ? 'Applying…' : 'Apply & download'}
+        <button className="primary" disabled={!selected || busy} onClick={() => void look()}>
+          {busy ? 'Checking…' : `${title}…`}
         </button>
       </div>
-      <div className="small muted" style={{ marginTop: 6 }}>
-        {shared
-          ? "The server will share this template's mods and its base game, from the next start. Its current mod list is no longer used."
-          : "Applying replaces the mod list with the template's, then downloads the mods. Takes effect on next start."}
-      </div>
-
-      {confirmMissing && (
+      {change && (
         <ConfirmDialog
-          title="Download missing mods?"
-          danger={false}
-          confirmLabel="Download & apply"
-          body={
-            <>
-              {confirmMissing.length} mod(s) in this template aren&apos;t downloaded yet:{' '}
-              <span className="mono">{confirmMissing.join(', ')}</span>. They&apos;ll be fetched
-              from the mod portal now.
-            </>
-          }
-          onCancel={() => {
-            setConfirmMissing(null);
-            toastError(
-              `Server Template not applied. ${confirmMissing.length} mod(s) still need downloading.`,
-            );
-          }}
-          onConfirm={() => {
-            setConfirmMissing(null);
-            void apply();
-          }}
+          title={change.blocked ? "This template can't be used" : `Use ${change.to}?`}
+          danger={change.opens || change.missing.length > 0}
+          confirmLabel={change.blocked ? 'OK' : title}
+          body={<Changes change={change} />}
+          onCancel={() => setChange(null)}
+          onConfirm={() => (change.blocked ? setChange(null) : void apply())}
         />
       )}
+    </div>
+  );
+}
+
+function Changes({ change: c }: { change: TemplateChange }) {
+  if (c.blocked) return <div className="mod-failed">{c.blocked}</div>;
+  const nothing = !c.version && c.missing.length + c.settings.length + c.whitelistLost.length + c.adminsLost.length === 0;
+  return (
+    <div className="template-change">
+      {c.opens && <div className="mod-failed"><strong>Anyone could join.</strong> The whitelist would be empty.</div>}
+      {c.missing.length > 0 && (
+        <div className="mod-failed">
+          The world would lose what these mods added: {c.missing.join(', ')}. It is backed up first.
+        </div>
+      )}
+      {c.version && <div>Factorio: {c.version.from} → {c.version.to}</div>}
+      {c.whitelistLost.length > 0 && <div>Off the whitelist: {c.whitelistLost.join(', ')}</div>}
+      {c.adminsLost.length > 0 && <div>No longer admins: {c.adminsLost.join(', ')}</div>}
+      {c.settings.map((s) => <div key={s.what}>{s.what}: {s.from} → {s.to}</div>)}
+      {nothing && <div>The mods come from the new template. Nothing else changes.</div>}
+      <div className="muted">Nothing changes until the next start.</div>
     </div>
   );
 }

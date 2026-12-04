@@ -1,9 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { getHostServersDir, serversDir } from '../config.js';
-import type { ModpacksRepo } from '../db/modpacksRepo.js';
-import { ConflictError, NotFoundError } from '../lib/errors.js';
+import { kvGet, kvSet, type DB } from '../db/index.js';
+import type { ServerRow } from '../db/models.js';
+import type { ModpackRow, ModpacksRepo } from '../db/modpacksRepo.js';
+import { ConflictError, NotFoundError, ValidationError } from '../lib/errors.js';
 import type { DockerService } from './dockerService.js';
 import { runTag } from './factorioVersions.js';
 import { validateModSet } from './modCompat.js';
@@ -79,7 +81,7 @@ export function readProblems(log: string): TestProblem[] {
 const UNANSWERED = 20;
 
 const FAILED: Record<number, string> = {
-  10: "Factorio couldn't make a test world with these mods.",
+  10: "Factorio couldn't make the world with these mods.",
   11: 'The server stopped while loading.',
   12: 'The server took too long to load.',
   13: 'The server crashed while running.',
@@ -94,22 +96,42 @@ interface Run {
   stop: () => void;
 }
 
-/** Boots a throwaway Factorio server with a draft's mods and reports what goes wrong. */
-export class DraftTestService {
+/** What is being tested, and where its result is kept. */
+interface Subject {
+  /** The template whose mods are used. */
+  template: ModpackRow;
+  /** Shown while it runs. */
+  what: string;
+  why: string;
+  saved: string | null;
+}
+
+/** Boots a throwaway Factorio server and reports what goes wrong. */
+abstract class BootTests {
   private readonly running = new Map<string, Run>();
 
   constructor(
-    private readonly packs: ModpacksRepo,
-    private readonly packMods: PackModsService,
+    protected readonly packs: ModpacksRepo,
+    protected readonly packMods: PackModsService,
     private readonly mods: ModService,
     private readonly docker: DockerService,
   ) {}
 
+  /** Throws when there is nothing to test. */
+  protected abstract subject(id: string): Subject;
+  protected abstract exists(id: string): boolean;
+  protected abstract keep(id: string, result: string | null): void;
+  /** Changes whenever a passed test stops counting. */
+  protected abstract revision(id: string): string;
+  /** Put what the world is made from in the test's folder. */
+  protected async prepare(_id: string, _dir: string): Promise<void> {}
+  /** It was called good; its world is still in the folder. */
+  protected passedWith(_id: string, _dir: string): void {}
+
   get(id: string): (DraftTest & { current: boolean }) | null {
-    const row = this.packs.getById(id);
-    if (!row) throw new NotFoundError('Server Template');
-    const test = this.running.get(id)?.test ?? (row.test_json ? (JSON.parse(row.test_json) as DraftTest) : null);
-    return test && { ...test, current: test.revision === this.packMods.revision(id) };
+    const { saved } = this.subject(id);
+    const test = this.running.get(id)?.test ?? (saved ? (JSON.parse(saved) as DraftTest) : null);
+    return test && { ...test, current: test.revision === this.revision(id) };
   }
 
   stop(id: string): void {
@@ -125,7 +147,7 @@ export class DraftTestService {
     run.stop();
   }
 
-  /** The draft was updated: stop its test server and drop the result and log. */
+  /** What was tested changed: stop its test server and drop the result and log. */
   clear(id: string): void {
     const run = this.running.get(id);
     if (run) {
@@ -133,7 +155,7 @@ export class DraftTestService {
       this.running.delete(id);
       run.stop();
     }
-    this.packs.setTest(id, null);
+    this.keep(id, null);
   }
 
   passed(id: string): boolean {
@@ -142,9 +164,7 @@ export class DraftTestService {
   }
 
   async start(id: string): Promise<DraftTest> {
-    const row = this.packs.getById(id);
-    if (!row) throw new NotFoundError('Server Template');
-    if (row.published && !row.draft_of) throw new ConflictError('This template is live. Test its draft.');
+    const subject = this.subject(id);
     if (this.running.has(id)) throw new ConflictError('A test is already running.');
     const test: DraftTest = {
       state: 'running', step: 'Starting the container', ready: false, wait: READY_SECONDS, startedAt: new Date().toISOString(), finishedAt: null,
@@ -154,9 +174,9 @@ export class DraftTestService {
     const run: Run = { test, stop: () => void (early = true) };
     this.running.set(id, run);
     try {
-      if (!(await this.packMods.status(id)).ready) throw new ConflictError('Every mod has to be downloaded before they can be tested.');
-      await this.packMods.ensure(id);
-      test.revision = this.packMods.revision(id);
+      if (!(await this.packMods.status(subject.template.id)).ready) throw new ConflictError('Every mod has to be downloaded before they can be tested.');
+      await this.packMods.ensure(subject.template.id);
+      test.revision = this.revision(id);
     } catch (err) {
       this.running.delete(id);
       throw err;
@@ -165,7 +185,7 @@ export class DraftTestService {
       if (this.running.get(id) === run) this.running.delete(id);
       throw new ConflictError('The test was stopped.');
     }
-    void this.run(id, run)
+    void this.run(id, run, subject)
       .catch((err: Error) => {
         test.state = 'failed';
         test.problems = [{ mod: null, text: `The test couldn't run: ${err.message}`, serious: true }];
@@ -173,18 +193,18 @@ export class DraftTestService {
       .finally(() => {
         test.finishedAt = new Date().toISOString();
         if (this.running.get(id) === run) this.running.delete(id);
-        // The draft may be gone by now.
-        if (!run.dropped && this.packs.getById(id)) this.packs.setTest(id, JSON.stringify(test));
+        // It may be gone by now.
+        if (!run.dropped && this.exists(id)) this.keep(id, JSON.stringify(test));
       });
     return test;
   }
 
-  private async run(id: string, run: Run): Promise<void> {
+  private async run(id: string, run: Run, subject: Subject): Promise<void> {
     const { test } = run;
     let stopped = false;
     run.stop = () => void (stopped = true);
-    const row = this.packs.getById(id)!;
-    const storage = this.packMods.storageId(id);
+    const row = subject.template;
+    const storage = this.packMods.storageId(row.id);
     const profile = await this.packMods.profile(row);
     test.factorioVersion = profile.gameVersion;
     if (run.dropped) return;
@@ -224,21 +244,25 @@ export class DraftTestService {
         name: 'test', description: '', max_players: 0, visibility: { public: false, lan: false }, require_user_verification: false,
         auto_pause: false, // the mods have to run with nobody online
       }));
+      await this.prepare(id, dir);
       const container = await this.docker.startIdle(this.docker.imageFor({ factorio_tag: runTag(row) }), [
-        `${serverFiles.hostPackModsDir(id)}:/packmods:ro`,
+        `${serverFiles.hostPackModsDir(row.id)}:/packmods:ro`,
         `${path.join(getHostServersDir(), scratch)}:/work`,
       ]);
       remove = container.remove;
       if (stopped) await remove();
-      temp = this.docker.temp.add({ what: 'Testing a draft', why: `Template: ${row.name}`, loses: 'The test will stop.' }, halt);
+      temp = this.docker.temp.add({ what: subject.what, why: subject.why, loses: 'The test will stop.' }, halt);
       const { exitCode } = stopped ? { exitCode: -1 } : await this.docker.execIn(container.id, SCRIPT).catch((err: unknown) => {
         if (stopped) return { exitCode: -1 };
         throw err;
       });
       test.log = read('log').slice(-LOG_BYTES);
       test.problems = readProblems(read('log'));
-      if (run.approved) test.state = 'passed';
-      else if (stopped || exitCode === UNANSWERED) test.state = 'stopped';
+      if (run.approved) {
+        // What is kept has to be what was tested.
+        if (!run.dropped && this.exists(id) && test.revision === this.revision(id)) this.passedWith(id, dir);
+        test.state = 'passed';
+      } else if (stopped || exitCode === UNANSWERED) test.state = 'stopped';
       else {
         test.state = 'failed';
         test.problems.unshift({ mod: null, text: FAILED[exitCode] ?? `The test stopped with code ${exitCode}.`, serious: true });
@@ -252,17 +276,126 @@ export class DraftTestService {
   }
 }
 
+/** Tests a template draft's mods, with a throwaway world. */
+export class DraftTestService extends BootTests {
+  protected subject(id: string): Subject {
+    const template = this.packs.getById(id);
+    if (!template) throw new NotFoundError('Server Template');
+    return { template, what: 'Testing a draft', why: `Template: ${template.name}`, saved: template.test_json ?? null };
+  }
+
+  protected exists(id: string): boolean {
+    return !!this.packs.getById(id);
+  }
+
+  protected keep(id: string, result: string | null): void {
+    this.packs.setTest(id, result);
+  }
+
+  protected revision(id: string): string {
+    return this.packMods.revision(id);
+  }
+
+  override async start(id: string): Promise<DraftTest> {
+    const { template } = this.subject(id);
+    if (template.published && !template.draft_of) throw new ConflictError('This template is live. Test its draft.');
+    return super.start(id);
+  }
+}
+
+interface NewServers {
+  getDraft(id: string): ServerRow;
+  fullMapSettings(row: ServerRow): Promise<Record<string, unknown> | null>;
+  keepTestedWorld(id: string, file: string): void;
+}
+
+const key = (id: string) => `new-server-test:${id}`;
+
+/** Tests a new server: its template's mods with the world it will really have. */
+export class NewServerTestService extends BootTests {
+  constructor(
+    private readonly db: DB,
+    private readonly servers: NewServers,
+    ...rest: ConstructorParameters<typeof DraftTestService>
+  ) {
+    super(...rest);
+  }
+
+  protected subject(id: string): Subject {
+    const row = this.servers.getDraft(id);
+    const template = row.applied_modpack_id ? this.packs.getById(row.applied_modpack_id) : undefined;
+    if (!template || template.draft_of || !template.published) throw new ValidationError('Choose a published Server Template.');
+    return { template, what: 'Testing a new server', why: row.name || 'Not named yet', saved: kvGet(this.db, key(id)) ?? null };
+  }
+
+  protected exists(id: string): boolean {
+    try {
+      return !!this.servers.getDraft(id);
+    } catch {
+      return false;
+    }
+  }
+
+  protected keep(id: string, result: string | null): void {
+    if (result === null) this.db.prepare('DELETE FROM kv WHERE key = ?').run(key(id));
+    else kvSet(this.db, key(id), result);
+  }
+
+  /** An uploaded save is the world itself; otherwise the settings make it. */
+  private upload(row: ServerRow): string | null {
+    const { source } = JSON.parse(row.draft_state_json ?? '{}') as { source?: string };
+    return source === 'save' && serverFiles.saveExists(row.id, row.save_name) ? serverFiles.savePath(row.id, row.save_name) : null;
+  }
+
+  protected revision(id: string): string {
+    const row = this.servers.getDraft(id);
+    const upload = this.upload(row);
+    const stat = upload ? fs.statSync(upload) : null;
+    return createHash('sha1')
+      .update(JSON.stringify([
+        row.applied_modpack_id, row.applied_modpack_id ? this.packMods.revision(row.applied_modpack_id) : '',
+        upload ? [row.save_name, stat!.size, stat!.mtimeMs] : [row.map_gen_settings_json, row.map_settings_json],
+      ]))
+      .digest('hex')
+      .slice(0, 16);
+  }
+
+  protected override async prepare(id: string, dir: string): Promise<void> {
+    const row = this.servers.getDraft(id);
+    const upload = this.upload(row);
+    if (upload) return void fs.copyFileSync(upload, path.join(dir, 'given.zip'));
+    if (row.map_gen_settings_json) {
+      fs.writeFileSync(path.join(dir, 'map-gen-settings.json'), JSON.stringify(serverFiles.getMapGenSettings(row)));
+    }
+    const mapSettings = await this.servers.fullMapSettings(row);
+    if (mapSettings) fs.writeFileSync(path.join(dir, 'map-settings.json'), JSON.stringify(mapSettings));
+  }
+
+  protected override passedWith(id: string, dir: string): void {
+    const made = path.join(dir, 'made.zip');
+    if (fs.existsSync(made)) this.servers.keepTestedWorld(id, made);
+  }
+}
+
 const SCRIPT = `
 d=/tmp/test; mkdir -p $d/mods $d/data; log=/work/log; : > $log
 for f in /packmods/*.zip; do [ -e "$f" ] && ln -s "$f" $d/mods/; done
 cp /packmods/mod-list.json /packmods/mod-settings.dat $d/mods/ 2>/dev/null
 printf '[path]\\nread-data=/opt/factorio/data\\nwrite-data=%s\\n' $d/data > $d/config.ini
 fac="/opt/factorio/bin/x64/factorio -c $d/config.ini --mod-directory $d/mods"
-echo 'Loading mods and making a test world' > /work/step
-timeout ${LOAD_SECONDS} $fac --create $d/world.zip >> $log 2>&1
-code=$?
-[ $code -eq 124 ] && exit 12
-[ $code -eq 0 ] && [ -f $d/world.zip ] || exit 10
+if [ -f /work/given.zip ]; then
+  cp /work/given.zip $d/world.zip || exit 10
+else
+  echo 'Loading mods and making the world' > /work/step
+  set --
+  [ -f /work/map-gen-settings.json ] && set -- "$@" --map-gen-settings /work/map-gen-settings.json
+  [ -f /work/map-settings.json ] && set -- "$@" --map-settings /work/map-settings.json
+  timeout ${LOAD_SECONDS} $fac --create $d/world.zip "$@" >> $log 2>&1
+  code=$?
+  [ $code -eq 124 ] && exit 12
+  [ $code -eq 0 ] && [ -f $d/world.zip ] || exit 10
+  cp $d/world.zip /work/made.zip && chmod a+r /work/made.zip
+fi
 echo 'Starting the server' > /work/step
 start=$(wc -c < $log)
 $fac --start-server $d/world.zip --server-settings /work/server-settings.json >> $log 2>&1 &

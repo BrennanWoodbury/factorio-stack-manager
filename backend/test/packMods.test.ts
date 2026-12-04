@@ -12,7 +12,7 @@ import { StoppedByUserError, TempContainers } from '../src/services/tempContaine
 
 process.env.ADMIN_PASSWORD ??= 'test-only';
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ftm-packmods-'));
-const { DraftTestService } = await import('../src/services/draftTest.js');
+const { DraftTestService, NewServerTestService } = await import('../src/services/draftTest.js');
 const { ModService } = await import('../src/services/modService.js');
 const { PackModsService } = await import('../src/services/packMods.js');
 const { ensureBuiltins } = await import('../src/services/builtinTemplates.js');
@@ -100,25 +100,26 @@ test('servers share the pack folder, and the pack cannot be deleted under them',
   assert.throws(() => h.modpacks.delete(PACK), /in use by s1/);
   const fallback = JSON.parse(fs.readFileSync(path.join(serverFiles.ownModsDir('s1'), 'mod-list.json'), 'utf8'));
   assert.ok(fallback.mods.some((m: { name: string }) => m.name === 'foo'), 'an older build can still find the mods');
-  h.modpacks.detach('s1');
-  assert.equal(serverFiles.modsDir('s1'), serverFiles.ownModsDir('s1'));
-  assert.deepEqual(h.mods.installedMods('s1').map((m) => m.name).sort(), ['bar', 'foo']);
+  h.servers.delete('s1');
   h.modpacks.delete(PACK);
   assert.equal(fs.existsSync(modsDir()), false);
 });
 
-test('a draft gets a copy, and only shares the pack later if it is unchanged', async () => {
+test('a new-server draft gets a copy of its template, and the new server shares it', async () => {
   const h = harness();
-  for (const id of ['d1', 'd2']) {
-    h.addServer(id, 'draft');
-    await h.modpacks.apply(PACK, id);
-    assert.equal(serverFiles.modsDir(id), serverFiles.ownModsDir(id));
-  }
-  serverFiles.writeModList('d2', [{ name: 'foo', enabled: true }, { name: 'bar', enabled: false }]);
+  h.addServer('d1', 'draft');
+  assert.throws(() => h.modpacks.linkNew('d1'), /Choose a published Server Template/);
+  await h.modpacks.useForDraft(PACK, 'd1');
+  assert.equal(serverFiles.modsDir('d1'), serverFiles.ownModsDir('d1'));
+  assert.deepEqual(h.mods.installedMods('d1').map((m) => m.name).sort(), ['bar', 'foo']);
+  assert.equal(h.servers.getById('d1')!.game_mode, 'modded_vanilla');
+  // Changing its copy can't change the template.
+  serverFiles.writeModList('d1', [{ name: 'foo', enabled: true }, { name: 'bar', enabled: false }]);
   assert.equal(serverFiles.readModList(`pack-${PACK}`).find((m) => m.name === 'bar')?.enabled, true);
-  for (const id of ['d1', 'd2']) h.modpacks.linkIfUnchanged(id);
+  h.modpacks.linkNew('d1');
   assert.equal(h.servers.linkedPack('d1'), PACK);
-  assert.equal(h.servers.linkedPack('d2'), null);
+  const draft = h.drafts.open(PACK);
+  await assert.rejects(() => h.modpacks.useForDraft(draft.id, 'd1'), /published/);
 });
 
 test('replacing a mod never removes another mod whose name starts the same', () => {
@@ -517,21 +518,6 @@ test('published settings reach a server at its next start', async () => {
   assert.equal(h.servers.getById('srv')!.max_players, 3);
 });
 
-test('a server that leaves its template keeps the settings it had', async () => {
-  const h = configHarness();
-  h.packs.update(PACK, { config_json: storeConfig({ maxPlayers: 3, whitelist: ['ann'], settings: { autosave_interval: 3, auto_pause: false } }) });
-  await h.modpacks.apply(PACK, 'srv');
-  h.servers.setWhitelistJson('srv', '["bob"]');
-  h.servers.setSettingsJson('srv', '{"auto_pause":true}');
-  h.modpacks.detach('srv');
-  globals.refreshInherited(h.db);
-  const srv = h.servers.getById('srv')!;
-  assert.equal(srv.max_players, 3);
-  assert.deepEqual(JSON.parse(srv.whitelist_json!), ['bob', 'ann']);
-  assert.deepEqual(JSON.parse(srv.settings_json!), { autosave_interval: 3, auto_pause: true });
-  assert.equal(srv.template_config_json, null);
-});
-
 test('clones keep settings; exported files leave out player names and passwords are refused', () => {
   const h = configHarness();
   h.packs.update(PACK, { config_json: storeConfig({ maxPlayers: 3, whitelist: ['ann'], adminlist: ['bob'] }) });
@@ -541,4 +527,49 @@ test('clones keep settings; exported files leave out player names and passwords 
   assert.deepEqual(h.drafts.config(h.modpacks.importManifest({ ...file, name: 'In' }).id), { maxPlayers: 3 });
   assert.equal(templateConfigSchema.safeParse({ settings: { game_password: 'x' } }).success, false);
   assert.equal(templateConfigSchema.safeParse({ settings: { autosave_interval: 0 } }).success, false);
+});
+
+test('a new server tests the world it will have, and only an unchanged one counts', async () => {
+  const h = harness();
+  await h.packMods.sync(PACK);
+  h.addServer('d1', 'draft');
+  const kept: string[] = [];
+  const getDraft = (id: string) => h.servers.getById(id)!;
+  const tests = new NewServerTestService(h.db, {
+    getDraft, fullMapSettings: async () => null, keepTestedWorld: (id) => void kept.push(id),
+  }, h.packs, h.packMods, h.mods, {} as never);
+  assert.throws(() => tests.get('d1'), /Choose a published Server Template/);
+  await h.modpacks.useForDraft(PACK, 'd1');
+  assert.equal(tests.get('d1'), null);
+  const raw = tests as unknown as { revision(id: string): string; keep(id: string, r: string | null): void; prepare(id: string, dir: string): Promise<void>; passedWith(id: string, dir: string): void };
+  const pass = () => raw.keep('d1', JSON.stringify({ state: 'passed', revision: raw.revision('d1'), problems: [] }));
+  pass();
+  assert.equal(tests.passed('d1'), true);
+  // The world pinned by a passed test isn't a change; other settings are.
+  h.servers.update('d1', { generate_new_save: 0 } as never);
+  assert.equal(tests.passed('d1'), true);
+  h.servers.setMapGenSettingsJson('d1', '{"water":2}');
+  assert.equal(tests.passed('d1'), false);
+  pass();
+  h.packs.replaceMods(PACK, [{ name: 'foo', enabled: true }]);
+  assert.equal(tests.passed('d1'), false);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ftm-nst-'));
+  await raw.prepare('d1', dir);
+  assert.deepEqual(fs.readdirSync(dir), ['map-gen-settings.json']);
+  raw.passedWith('d1', dir);
+  assert.deepEqual(kept, []);
+  fs.writeFileSync(path.join(dir, 'made.zip'), 'x');
+  raw.passedWith('d1', dir);
+  assert.deepEqual(kept, ['d1']);
+
+  // An uploaded save is tested as it is.
+  h.servers.setDraftState('d1', '{"source":"save"}', null as never);
+  serverFiles.writeSave('d1', 'up', Buffer.from('world'));
+  h.servers.update('d1', { save_name: 'up' } as never);
+  const own = fs.mkdtempSync(path.join(os.tmpdir(), 'ftm-nst-'));
+  await raw.prepare('d1', own);
+  assert.deepEqual(fs.readdirSync(own), ['given.zip']);
+  tests.clear('d1');
+  assert.equal(tests.get('d1'), null);
 });

@@ -6,6 +6,7 @@ import type { DraftDto, PortCapacity, Server, ServerStatus, SystemStatus } from 
 import { toastError } from '../ui';
 import { StatusBadge } from './StatusBadge';
 import { LifecycleControls } from './LifecycleControls';
+import { WorldWarning } from './WorldWarning';
 import { RestartAllButton, RestartStatus } from './RestartStatus';
 
 /** "expires in 22h" / "expires in 8 min" from an absolute deadline. */
@@ -109,6 +110,7 @@ export function Dashboard({ onOpen }: { onOpen: (id: string) => void }) {
                 Game Version: {st?.factorioVersion ?? 'unavailable'}
               </div>
             </div>
+            <WorldWarning server={s} onChanged={() => void refresh()} />
             <RestartStatus id={s.id} onChanged={() => void refresh()} />
             <div className="row" style={{ alignItems: 'center' }}>
               {running && st?.players && (

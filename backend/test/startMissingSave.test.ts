@@ -46,12 +46,6 @@ function harness(bootLog: string | Error = 'Hosting game at IP ADDR', running = 
     { allocatePair: () => ({ gamePort: 34197, rconPort: 27015 }), reallocate: () => 27016, releaseServerPorts: () => {} } as never,
     {
       ensureNetwork: async () => {},
-      runProbe: async (row: { id: string }, _hostDir: string, args: string[]) => {
-        if (args[0] === '--create') {
-          serverFiles.writeSave(row.id, path.basename(args[1], '.zip'), Buffer.from('generated baseline'));
-        }
-        return { exitCode: 0, matched: true };
-      },
       runOneShot: async (row: { id: string }, _hostDir: string, args: string[]) => {
         serverFiles.writeSave(row.id, path.basename(args[1], '.zip'), Buffer.from('manual map'));
         return { exitCode: 0, logs: '' };
@@ -665,7 +659,9 @@ test('wizard-generated baselines stay on disk after restoring a manually created
   const { db, repo, manager } = harness();
   const draft = await manager.createDraft({ source: 'generate' });
   const id = draft.id;
-  assert.deepEqual(await manager.probeDraft(id), { ok: true, errors: [] });
+  const made = path.join(process.env.DATA_DIR!, 'made.zip');
+  fs.writeFileSync(made, 'generated baseline');
+  manager.keepTestedWorld(id, made);
   repo.update(id, { lifecycle: 'active', subdomain: 'factory', dns_enabled: 0 } as never);
   await manager.createSave(id, 'another-map');
   const listing = manager.listSaves(id);
@@ -1469,4 +1465,99 @@ test('a running server knows what its next start would change, and undoing it cl
   note = 'fewer players';
   assert.deepEqual(manager.restartReasons(id), [{ kind: 'template', text: 'New version of Pack: fewer players' }]);
   db.close();
+});
+
+/** A save whose header lists these mods. */
+async function worldWith(names: string[]): Promise<Buffer> {
+  const { default: AdmZip } = await import('adm-zip');
+  const str = (t: string) => Buffer.concat([Buffer.from([t.length]), Buffer.from(t)]);
+  const version = Buffer.alloc(8);
+  [2, 0, 77, 0].forEach((n, i) => version.writeUInt16LE(n, i * 2));
+  const zip = new AdmZip();
+  zip.addFile('w/level-init.dat', Buffer.concat([
+    version, Buffer.from([0]), str(''), str('freeplay'), str('base'), Buffer.alloc(20), Buffer.from([names.length]),
+    ...names.flatMap((n) => [str(n), Buffer.from([1, 0, 0]), Buffer.alloc(4)]), Buffer.alloc(64, 0xab),
+  ]));
+  return zip.toBuffer();
+}
+
+async function templateServer(t: ReturnType<typeof harness>, subdomain: string, mods: string[]) {
+  const id = await activeServer(t.repo, t.manager, subdomain);
+  t.repo.update(id, { modpack_mounted: 1, applied_modpack_id: 'tpl', mods_folder: 'tpl' } as never);
+  serverFiles.writeModList('pack-tpl', [{ name: 'base', enabled: true }, ...mods.map((name) => ({ name, enabled: true }))]);
+  t.manager.packMods = { ensure: async () => {} } as never;
+  t.manager.templates = {
+    nextStart: () => ({ template: 'tpl', name: 'T', folder: 'tpl', tag: '', config: null }),
+    publishNote: () => '', useNewest() {}, nextVersion: () => null, releaseFolder() {},
+  } as never;
+  return id;
+}
+
+test('a world that loses mods is backed up first, started, and says so until dismissed', async () => {
+  const t = harness();
+  const id = await templateServer(t, 'loses', ['kept']);
+  serverFiles.writeSave(id, 'my-world', await worldWith(['base', 'kept', 'gone']));
+  await t.manager.start(id);
+  const warning = JSON.parse(t.repo.getById(id)!.world_warning_json!);
+  assert.deepEqual(warning.missing, ['gone']);
+  assert.ok(serverFiles.listBackups(id).some((b) => b.name === warning.backup));
+  assert.match(t.db.prepare<{ message: string }>('SELECT message FROM restart_events').get()!.message, /without mods its world uses: gone/);
+  t.manager.dismissWorldWarning(id);
+  assert.equal(t.repo.getById(id)!.world_warning_json, null);
+});
+
+test('a world with all its mods starts without a backup or warning', async () => {
+  const t = harness();
+  const id = await templateServer(t, 'complete', ['kept']);
+  serverFiles.writeSave(id, 'my-world', await worldWith(['base', 'kept']));
+  await t.manager.start(id);
+  assert.equal(t.repo.getById(id)!.world_warning_json ?? null, null);
+  assert.deepEqual(serverFiles.listBackups(id), []);
+});
+
+test('without a backup, a world that would lose mods is not started', async () => {
+  const t = harness();
+  const id = await templateServer(t, 'nobackup', []);
+  serverFiles.writeSave(id, 'my-world', await worldWith(['base', 'gone']));
+  const real = serverFiles.backupSave;
+  serverFiles.backupSave = () => {
+    throw new Error('disk full');
+  };
+  try {
+    await assert.rejects(() => t.manager.start(id), /gone.*couldn't be backed up.*disk full/s);
+  } finally {
+    serverFiles.backupSave = real;
+  }
+  assert.equal(t.createContainerCalls.length, 0);
+});
+
+test('a world made without testing is still checked for missing mods', async () => {
+  const t = harness();
+  const id = await templateServer(t, 'untested', []);
+  serverFiles.writeSave(id, 'my-world', await worldWith(['base', 'gone']));
+  t.repo.update(id, { generate_new_save: 1 } as never);
+  await t.manager.start(id);
+  assert.deepEqual(JSON.parse(t.repo.getById(id)!.world_warning_json!).missing, ['gone']);
+});
+
+test('changing templates says what is lost, and refuses an older Factorio', async () => {
+  const t = harness();
+  const id = await templateServer(t, 'switch', ['kept']);
+  serverFiles.writeSave(id, 'my-world', await worldWith(['base', 'kept', 'gone']));
+  t.repo.update(id, { template_config_json: JSON.stringify({ maxPlayers: 5, whitelist: ['ann'], adminlist: ['bob'], settings: { autosave_interval: 3 } }) } as never);
+  const to = (version: string, config: object | null = null) =>
+    t.manager.templateChange(id, { id: 'tpl', name: 'New', version, config_json: config && JSON.stringify(config) }, 'Old');
+  const c = await to('2.1.0');
+  assert.equal(c.blocked, null);
+  assert.deepEqual([c.missing, c.version], [['gone'], { from: '2.0.77', to: '2.1.0' }]);
+  assert.deepEqual([c.whitelistLost, c.adminsLost, c.opens], [['ann'], ['bob'], true]);
+  assert.ok(c.settings.some((x) => x.what === 'Minutes between autosaves' && x.from === '3' && x.to === '10'));
+  assert.equal((await to('2.1.0', { whitelist: ['eve'] })).opens, false);
+  // What the server sets itself doesn't change.
+  t.repo.update(id, { max_players: 2, max_players_overridden: 1 } as never);
+  assert.ok(!(await to('2.1.0')).settings.some((x) => x.what === 'Max players'));
+  assert.match((await to('2.0.60')).blocked!, /last used in Factorio 2.0.77/);
+  assert.equal((await to('stable')).blocked, null, 'an unknown version blocks nothing');
+  serverFiles.deleteSave(id, 'my-world');
+  assert.equal((await to('2.0.60')).blocked, null, 'no world, nothing to open');
 });

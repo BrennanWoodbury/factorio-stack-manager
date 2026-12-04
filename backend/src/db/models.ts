@@ -42,6 +42,8 @@ export interface ServerRow {
   /** Manual-backup retention (separate from auto). Migration v11. */
   backup_keep_manual: number;
   /** Per-setting override flags (0 = inherits global default). Migration v12. */
+  /** The last start left out mods its world used (WorldWarning). */
+  world_warning_json?: string | null;
   /** What the running game was started with (Applied). */
   applied_json?: string | null;
   auto_restart_templates?: number;
@@ -73,6 +75,13 @@ export interface ServerRow {
   draft_state_json: string | null;
 }
 
+/** A world was started without mods it used; the backup is from before that. */
+export interface WorldWarning {
+  at: string;
+  missing: string[];
+  backup: string | null;
+}
+
 /**
  * A new-server wizard's in-progress state, persisted on the draft row so the flow
  * survives restarts and is resumable ("Continue new server"). The intended subdomain
@@ -80,6 +89,8 @@ export interface ServerRow {
  * satisfy the NOT NULL/UNIQUE constraint) — real uniqueness is validated at finalize.
  */
 export interface DraftState {
+  /** The Server Template the new server will use. */
+  templateId?: string;
   /** Which wizard flow this draft is in. */
   source: 'generate' | 'import' | 'save';
   /** Furthest wizard stage reached, so resume lands on the right step. */
@@ -164,6 +175,9 @@ export interface ServerDto {
   autoRestart: boolean;
   autoRestartTemplates: boolean;
   autoRestartUpdates: boolean;
+  worldWarning: WorldWarning | null;
+  /** Its world is made already, so map generation settings no longer do anything. */
+  hasWorld?: boolean;
   /** Whether this server gets Cloudflare records at all. */
   dnsEnabled: boolean;
   autoBackup: boolean;
@@ -191,7 +205,7 @@ export function toDto(
   row: ServerRow,
   connectHost?: string,
   factorioImage?: string,
-  opts?: { hasFactorioCredentials?: boolean },
+  opts?: { hasFactorioCredentials?: boolean; hasWorld?: boolean },
 ): ServerDto {
   return {
     id: row.id,
@@ -215,6 +229,8 @@ export function toDto(
     autoRestart: row.auto_restart === 1,
     autoRestartTemplates: row.auto_restart_templates === 1,
     autoRestartUpdates: row.auto_restart_updates === 1,
+    hasWorld: opts?.hasWorld,
+    worldWarning: row.world_warning_json ? (JSON.parse(row.world_warning_json) as WorldWarning) : null,
     dnsEnabled: row.dns_enabled !== 0,
     autoBackup: row.auto_backup === 1,
     backupIntervalMinutes: row.backup_interval_minutes,

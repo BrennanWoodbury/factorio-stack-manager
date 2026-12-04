@@ -174,3 +174,24 @@ test('restart all takes every server that is waiting', async () => {
   assert.equal(h.restarts, 1);
   assert.ok(h.said[0].startsWith('Server restarts now.'));
 });
+
+test('a countdown started by hand runs to the end, with nothing changed and every switch off', async () => {
+  const { h, job, run } = harness();
+  h.reasons = [];
+  h.players = 0;
+  await job.startCountdown('s');
+  assert.deepEqual([job.pending().s.state, job.pending().s.reasons], ['counting', ['Started from the server page']]);
+  await assert.rejects(() => job.startCountdown('s'), /already on its way/);
+  await job.check();
+  await run(250);
+  assert.equal(h.restarts, 0, 'an empty server waits too');
+  await job.delay('s');
+  await job.cancel('s');
+  assert.equal(job.pending().s, undefined);
+  await job.startCountdown('s');
+  await run(301);
+  assert.equal(h.restarts, 1);
+  assert.equal(h.said[0], 'Server restarts in 5 minutes. Started from the server page.');
+  h.running = [];
+  await assert.rejects(() => job.startCountdown('s'), /not running/);
+});

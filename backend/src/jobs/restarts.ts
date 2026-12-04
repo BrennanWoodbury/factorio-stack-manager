@@ -11,6 +11,9 @@ const DELAY = 15 * 60 * SECOND;
 /** Seconds left when players are told. */
 const MARKS = [300, 60, 10];
 const KEEP_EVENTS = 200;
+/** Marks a countdown someone started by hand: it runs whatever changed, and to the end. */
+const BY_HAND = 'by-hand:';
+const byHand = (r?: Row) => r?.state === 'counting' && r.change.startsWith(BY_HAND);
 
 interface Row {
   server_id: string;
@@ -28,7 +31,7 @@ export interface RestartEvent {
   serverId: string;
   server: string;
   at: string;
-  kind: 'countdown' | 'delayed' | 'canceled' | 'restarted' | 'failed';
+  kind: 'countdown' | 'delayed' | 'canceled' | 'restarted' | 'failed' | 'warning';
   message: string;
 }
 
@@ -137,9 +140,10 @@ export class RestartJob {
       }
       const r = rows.get(id);
       // A server that failed to come back isn't running, but still needs to say why.
-      if (r?.state !== 'failed' && (reasons.length === 0 || !this.running.has(id))) continue;
+      if (r?.state !== 'failed' && !byHand(r) && (reasons.length === 0 || !this.running.has(id))) continue;
+      if (byHand(r) && !this.running.has(id)) continue;
       out[id] = {
-        reasons,
+        reasons: reasons.length > 0 || !byHand(r) ? reasons : ['Started from the server page'],
         state: this.busy.has(id) ? 'restarting' : (r?.state ?? 'pending'),
         at: r?.state === 'counting' && r.at ? new Date(r.at).toISOString() : null,
         error: r?.error ?? null,
@@ -183,6 +187,7 @@ export class RestartJob {
     if (server.lifecycle !== 'active') return;
     const reasons = this.manager.restartReasons(id);
     const r = this.row(id);
+    if (byHand(r)) return this.countDown();
     if (reasons.length === 0) {
       if (r) this.clear(id);
       return;
@@ -216,7 +221,8 @@ export class RestartJob {
   }
 
   private why(id: string): string {
-    return this.manager.restartReasons(id).map((r) => r.text.replace(/\s+/g, ' ').trim()).join('. ');
+    const why = this.manager.restartReasons(id).map((r) => r.text.replace(/\s+/g, ' ').trim()).join('. ');
+    return why || (byHand(this.row(id)) ? 'Started from the server page.' : '');
   }
 
   private async tell(id: string, message: string): Promise<void> {
@@ -250,8 +256,8 @@ export class RestartJob {
       this.save(id, r);
       left = 60;
     }
-    // Everyone left. A delay was asked for, so that one is kept.
-    if (!r.delayed && left > 0 && left % 10 === 0 && (await this.players(id)) === 0) return this.restart(id, r.change, r);
+    // Everyone left. A delay was asked for, or it was started by hand, so that one is kept.
+    if (!r.delayed && !r.change.startsWith(BY_HAND) && left > 0 && left % 10 === 0 && (await this.players(id)) === 0) return this.restart(id, r.change, r);
     if (left <= 0) return this.restart(id, r.change, r);
     const mark = MARKS.filter((m) => left <= m).pop();
     if (mark === undefined || (r.announced !== 0 && r.announced <= mark)) return;
@@ -310,6 +316,17 @@ export class RestartJob {
     const r = this.row(id);
     if (r?.state !== 'counting' || this.busy.has(id)) throw new ConflictError('This server has no restart counting down.');
     return r;
+  }
+
+  /** The same countdown as an automatic restart, started by hand. */
+  async startCountdown(id: string): Promise<void> {
+    this.manager.get(id);
+    this.running = new Set(await this.manager.runningIds());
+    if (!this.running.has(id)) throw new ConflictError('The server is not running.');
+    if (this.busy.has(id) || this.row(id)?.state === 'counting') throw new ConflictError('A restart is already on its way.');
+    this.save(id, { state: 'counting', change: BY_HAND + this.manager.nextStartKey(id), at: this.now() + COUNTDOWN, announced: 0, delayed: 0, error: null });
+    this.event(id, 'countdown', `Restarts in 5 minutes. ${this.why(id)}`);
+    await this.countDown();
   }
 
   async delay(id: string): Promise<void> {

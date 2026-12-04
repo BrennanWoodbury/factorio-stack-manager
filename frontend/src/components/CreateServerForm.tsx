@@ -1,14 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
-import type { DraftSource, DraftState, MapGenSettings } from '../types';
+import type { DraftSource, DraftState, DraftTest, MapGenSettings } from '../types';
 import { toastError, toastSuccess } from '../ui';
-import { FactorioTagSelect } from './FactorioTagSelect';
-import { useFactorioImage } from '../useFactorioImage';
-import { ServerMapGenEditor } from './ServerMapGenEditor';
-import { WizardMods, type WizardModsHandle } from './WizardMods';
+import { defaultWorld } from '../defaultPreset';
+import { DraftTestPanel, type TestSource } from './DraftTestPanel';
+import { ServerWorld } from './ServerWorld';
+import { TemplateSelect } from './TemplateSelect';
 import { DnsNamePreview } from './DnsNamePreview';
-import { GameModeSelect } from './GameModeSelect';
-import { Collapsible } from './Collapsible';
 import { ConfirmDialog } from './ConfirmDialog';
 import { IconTerminal, IconUpload, IconWorld } from './icons';
 
@@ -22,7 +20,7 @@ const MODES: {
     source: 'generate',
     Icon: IconWorld,
     title: 'Generate new world',
-    blurb: 'Pick a game mode and tune resources, water, and terrain. Preview before you commit.',
+    blurb: 'Pick a template and tune resources, water, and terrain. Preview before you commit.',
   },
   {
     source: 'import',
@@ -49,12 +47,15 @@ export function CreateServerForm({
   dnsEnabled,
   baseDomain,
   resumeDraftId,
+  onOpenTemplate,
 }: {
   onClose: () => void;
   onCreated: (id: string) => void;
   dnsEnabled: boolean;
   baseDomain: string | null;
   resumeDraftId?: string;
+  /** Opens a template's page. */
+  onOpenTemplate?: (id: string) => void;
 }) {
   const [phase, setPhase] = useState<'mode' | 'config'>(resumeDraftId ? 'config' : 'mode');
   const [draftId, setDraftId] = useState<string | null>(resumeDraftId ?? null);
@@ -64,19 +65,13 @@ export function CreateServerForm({
   const [subdomain, setSubdomain] = useState('');
   const [maxPlayers, setMaxPlayers] = useState(0);
   const [description, setDescription] = useState('');
-  const [factorioTag, setFactorioTag] = useState('stable');
-  // Which game modes the chosen Factorio version can actually run (hint only).
-  const imageInfo = useFactorioImage(factorioTag);
-  const [gameMode, setGameMode] = useState('space_age');
+  const [templateId, setTemplateId] = useState('');
+  const [choosing, setChoosing] = useState(false);
+  /** What the uploaded save uses that the template doesn't have. */
+  const [missing, setMissing] = useState<string[]>([]);
   const [mapGen, setMapGen] = useState<MapGenSettings | null>(null);
   const [mapSettings, setMapSettings] = useState<MapGenSettings | null>(null);
   const [mapGenEdited, setMapGenEdited] = useState(false);
-  const [modsEdited, setModsEdited] = useState(false);
-  const [modsUnapplied, setModsUnapplied] = useState(false);
-  // Set while waiting on the "mods not applied" confirm; holds the create/test action to
-  // resume once the user confirms applying the pending mod changes (or null if idle).
-  const [pendingAction, setPendingAction] = useState<(() => void | Promise<void>) | null>(null);
-  const wizardModsRef = useRef<WizardModsHandle>(null);
   const [exchangeString, setExchangeString] = useState('');
   const [importDecoded, setImportDecoded] = useState(false);
   const [decoding, setDecoding] = useState(false);
@@ -92,25 +87,10 @@ export function CreateServerForm({
   const [creating, setCreating] = useState(false);
   const [confirmChange, setConfirmChange] = useState(false);
   const [startAfter, setStartAfter] = useState(false);
-  const [probe, setProbe] = useState<{
-    phase: 'idle' | 'running' | 'passed' | 'failed';
-    // Whether this run finalizes the draft on success ("Test & Create") or just
-    // reports back ("Test") — also what "Re-test" repeats.
-    create: boolean;
-    status: string;
-    log: string[];
-    errors: string[];
-  }>({ phase: 'idle', create: true, status: '', log: [], errors: [] });
+  const [test, setTest] = useState<DraftTest | null>(null);
+  /** Goes up when the draft is saved, to see whether its test still fits. */
+  const [savedRound, setSavedRound] = useState(0);
   const finalized = useRef(false);
-  const esRef = useRef<EventSource | null>(null);
-  const logBoxRef = useRef<HTMLDivElement>(null);
-
-  // Close the probe stream if the wizard unmounts mid-test.
-  useEffect(() => () => esRef.current?.close(), []);
-  // Auto-scroll the probe log as lines arrive.
-  useEffect(() => {
-    logBoxRef.current?.scrollTo(0, logBoxRef.current.scrollHeight);
-  }, [probe.log]);
 
   // Whether the form holds anything worth warning about before discarding on "Change".
   // (Loading map-gen defaults by opening the drawer doesn't count — only real edits.)
@@ -120,10 +100,8 @@ export function CreateServerForm({
     description.trim() !== '' ||
     exchangeString.trim() !== '' ||
     maxPlayers !== 0 ||
-    gameMode !== 'space_age' ||
-    factorioTag !== 'stable' ||
+    templateId !== '' ||
     mapGenEdited ||
-    modsEdited ||
     savedSaveName != null;
 
   // Resume an existing draft: hydrate the form from its saved state.
@@ -137,14 +115,19 @@ export function CreateServerForm({
         setSubdomain(state.subdomain ?? '');
         setMaxPlayers(state.maxPlayers ?? 0);
         setDescription(state.description ?? '');
-        setFactorioTag(state.factorioTag ?? 'stable');
-        setGameMode(state.gameMode ?? 'space_age');
-        if (state.mapGen) setMapGen(state.mapGen);
+        setTemplateId(state.templateId ?? '');
+        if (state.mapGen) {
+          setMapGen(state.mapGen);
+          setMapGenEdited(true);
+        }
         if (state.mapSettings) setMapSettings(state.mapSettings);
         if (state.exchangeString) setExchangeString(state.exchangeString);
         // An import draft with both a string and decoded settings resumes at stage 2.
         if (state.source === 'import' && state.exchangeString && state.mapGen) setImportDecoded(true);
-        if (state.saveStaged && state.saveFileName) setSavedSaveName(state.saveFileName);
+        if (state.saveStaged && state.saveFileName) {
+          setSavedSaveName(state.saveFileName);
+          if (state.templateId) setMissing((await api.setDraftTemplate(resumeDraftId, state.templateId)).missing);
+        }
         if (state.saveGameVersion || state.saveMods)
           setSaveInfo({ gameVersion: state.saveGameVersion, mods: state.saveMods });
       } catch (err) {
@@ -159,8 +142,6 @@ export function CreateServerForm({
       subdomain,
       maxPlayers,
       description,
-      factorioTag,
-      gameMode,
       ...(source === 'generate' && mapGen ? { mapGen, mapSettings } : {}),
       ...(source === 'import'
         ? {
@@ -170,20 +151,20 @@ export function CreateServerForm({
           }
         : {}),
     }),
-    [name, subdomain, maxPlayers, description, factorioTag, gameMode, mapGen, mapSettings, exchangeString, importDecoded, source],
+    [name, subdomain, maxPlayers, description, mapGen, mapSettings, exchangeString, importDecoded, source],
   );
 
   // Debounced autosave to the draft as fields change.
   useEffect(() => {
     if (!draftId || phase !== 'config' || finalized.current) return;
-    const t = setTimeout(() => void api.updateDraft(draftId, patch).catch(() => {}), 600);
+    const t = setTimeout(() => void api.updateDraft(draftId, patch).then(() => setSavedRound((n) => n + 1), () => {}), 600);
     return () => clearTimeout(t);
   }, [draftId, phase, patch]);
 
   const pickMode = async (src: DraftSource) => {
     setBusy(true);
     try {
-      const { draft } = await api.createDraft({ source: src, gameMode });
+      const { draft } = await api.createDraft({ source: src });
       setSource(src);
       setDraftId(draft.id);
       setPhase('config');
@@ -191,15 +172,6 @@ export function CreateServerForm({
       toastError((err as Error).message);
     } finally {
       setBusy(false);
-    }
-  };
-
-  const initMapGen = async () => {
-    if (mapGen) return;
-    try {
-      setMapGen((await api.mapGenDefaults()).settings);
-    } catch (err) {
-      toastError((err as Error).message);
     }
   };
 
@@ -218,7 +190,6 @@ export function CreateServerForm({
       setImportDecoded(true);
       await api.updateDraft(draftId, {
         exchangeString,
-        gameMode,
         mapGen: r.mapGen,
         mapSettings: decodedSettings,
       });
@@ -237,13 +208,10 @@ export function CreateServerForm({
     if (!f || !draftId) return;
     setUploading(true);
     try {
-      const { saveName, gameVersion, mods, gameMode: detected } = await api.uploadDraftSave(draftId, f);
+      const { saveName, gameVersion, mods } = await api.uploadDraftSave(draftId, f);
       setSavedSaveName(saveName);
       setSaveInfo(gameVersion || mods ? { gameVersion, mods } : null);
-      // Adopt the mode read from the save. Without this the autosave below would
-      // push the wizard's default (Space Age) straight back over it, and the world
-      // would come up with an expansion it was never built with.
-      if (detected) setGameMode(detected);
+      if (templateId) setMissing((await api.setDraftTemplate(draftId, templateId)).missing);
       toastSuccess(`Uploaded “${saveName}”`);
     } catch (err) {
       toastError((err as Error).message);
@@ -272,9 +240,8 @@ export function CreateServerForm({
     setImportDecoded(false);
     setSavedSaveName(null);
     setMapGenEdited(false);
-    setModsEdited(false);
-    setModsUnapplied(false);
-    setPendingAction(null);
+    setTemplateId('');
+    setMissing([]);
     setPhase('mode');
   };
 
@@ -303,104 +270,93 @@ export function CreateServerForm({
     }
   };
 
-  // Stream a pre-flight boot probe. `create` picks the two flavours: Test & Create
-  // finalizes the draft the moment the probe passes; Test reports the result and
-  // leaves the draft alone, so you can fix things and run it again.
-  const runProbe = async (create: boolean) => {
-    if (!draftId) return;
+  const latestPatch = useRef(patch);
+  latestPatch.current = patch;
+  const testSource = useMemo<TestSource>(
+    () => ({
+      get: (id) => api.newServerTest(id),
+      start: async (id) => {
+        await api.updateDraft(id, latestPatch.current); // what is on screen is what gets tested
+        return api.startNewServerTest(id);
+      },
+      approve: (id) => api.approveNewServerTest(id),
+      stop: (id) => api.stopNewServerTest(id),
+      label: 'Server test',
+      button: 'Test server',
+      notes: [
+        "Starts a temporary server with this world and the template's mods.",
+        'Check the log for any problems, then click Looks good.',
+        ...(source === 'save' ? [] : ['The tested world becomes the world of your new server.']),
+      ],
+      changed: 'Something changed after this test. Run it again.',
+    }),
+    [source],
+  );
+
+  const chooseTemplate = async (id: string) => {
+    if (!draftId || !id) return;
+    const before = templateId;
+    setTemplateId(id);
+    setChoosing(true);
     try {
-      await api.updateDraft(draftId, patch); // flush latest field values first
+      setMissing((await api.setDraftTemplate(draftId, id)).missing);
+    } catch (err) {
+      setTemplateId(before);
+      toastError((err as Error).message);
+    } finally {
+      setChoosing(false);
+    }
+  };
+
+  const makeTemplate = async () => {
+    if (!draftId) return;
+    setBusy(true);
+    try {
+      await api.updateDraft(draftId, patch);
+      const { id } = await api.templateFromSave(draftId, savedSaveName ?? 'From save');
+      toastSuccess('Template made. Test and publish it, then continue this server from the Servers page.');
+      onOpenTemplate?.(id);
     } catch (err) {
       toastError((err as Error).message);
-      return;
+    } finally {
+      setBusy(false);
     }
-    setProbe({ phase: 'running', create, status: 'Starting test…', log: [], errors: [] });
-    const es = new EventSource(
-      `/api/servers/draft/${draftId}/test-create?create=${create ? 1 : 0}&start=${startAfter ? 1 : 0}`,
-      { withCredentials: true },
+  };
+
+  // The default preset, until something is changed by hand.
+  useEffect(() => {
+    if (!templateId || source !== 'generate' || mapGenEdited) return;
+    let stopped = false;
+    defaultWorld(templateId).then(
+      (w) => {
+        if (stopped) return;
+        setMapGen(w.settings);
+        setMapSettings(w.mapSettings);
+      },
+      (err: Error) => !stopped && toastError(err.message),
     );
-    esRef.current = es;
-    es.addEventListener('status', (e) => {
-      const { message } = JSON.parse((e as MessageEvent).data) as { message: string };
-      setProbe((p) => ({ ...p, status: message }));
-    });
-    es.addEventListener('log', (e) => {
-      const { line } = JSON.parse((e as MessageEvent).data) as { line: string };
-      setProbe((p) => ({ ...p, log: [...p.log, line].slice(-600) }));
-    });
-    es.addEventListener('failed', (e) => {
-      const { errors } = JSON.parse((e as MessageEvent).data) as { errors: string[] };
-      setProbe((p) => ({ ...p, phase: 'failed', status: 'Test failed', errors }));
-      es.close();
-    });
-    // Test-only run: the draft is still a draft, waiting on you to create it.
-    es.addEventListener('passed', (e) => {
-      const { message } = JSON.parse((e as MessageEvent).data) as { message: string };
-      setProbe((p) => ({ ...p, phase: 'passed', status: message }));
-      es.close();
-    });
-    es.addEventListener('done', (e) => {
-      const { server } = JSON.parse((e as MessageEvent).data) as { server: { id: string; name: string } };
-      finalized.current = true;
-      es.close();
-      toastSuccess(`Created "${server.name}"`);
-      onCreated(server.id);
-    });
-    es.onerror = () => {
-      es.close();
-      setProbe((p) =>
-        p.phase === 'running'
-          ? { ...p, phase: 'failed', status: 'Connection lost', errors: [...p.errors, 'Lost connection to the test stream.'] }
-          : p,
-      );
+    return () => {
+      stopped = true;
     };
-  };
-
-  const resetProbe = () => setProbe({ phase: 'idle', create: true, status: '', log: [], errors: [] });
-
-  // Gate anything that finalizes the draft on mods added/edited in the wizard but never
-  // "Save & download"ed — otherwise they're silently missing from the created server (or
-  // masked by falling back to the default modpack). If there's nothing pending, or this
-  // action doesn't create anything (e.g. a plain Test), just run it.
-  const guardCreate = (willCreate: boolean, fn: () => void | Promise<void>) => {
-    if (willCreate && modsUnapplied) {
-      setPendingAction(() => fn);
-      return;
-    }
-    void fn();
-  };
-
-  // User confirmed "apply on create": save & download the pending mods, then resume
-  // whichever create/test action was waiting on them.
-  const confirmApplyMods = () => {
-    const fn = pendingAction;
-    setPendingAction(null);
-    if (!fn) return;
-    void (async () => {
-      try {
-        await wizardModsRef.current?.save();
-      } catch {
-        return; // save() already surfaced the error via toast
-      }
-      await fn();
-    })();
-  };
+  }, [templateId, source, mapGenEdited]);
 
   // Generate is always ready; Import once decoded; Save once a file is uploaded.
   const finalizeReady =
-    source === 'generate' ||
-    (source === 'import' && importDecoded) ||
-    (source === 'save' && !!savedSaveName);
+    !!templateId &&
+    !choosing &&
+    (source === 'generate' || (source === 'import' && importDecoded) || (source === 'save' && !!savedSaveName));
   const canCreate = finalizeReady && name.trim().length > 0 && subdomain.trim().length > 0;
+
+  const testing = test?.state === 'running';
+  const tested = test?.state === 'passed' && test.current === true;
 
   return (
     <>
       <button className="ghost" onClick={close} style={{ marginBottom: 14 }}>
         ← Back to Servers
       </button>
-      <div className="panel">
-        {phase === 'mode' ? (
-          <>
+      {phase === 'mode' ? (
+          <div className="panel">
             <h2 style={{ marginTop: 0 }}>New server</h2>
             <div className="small muted" style={{ marginBottom: 14 }}>
               How do you want to start this world?
@@ -431,9 +387,10 @@ export function CreateServerForm({
                 </button>
               ))}
             </div>
-          </>
+          </div>
         ) : (
           <>
+          <div className="panel">
             <div className="spread" style={{ marginBottom: 4 }}>
               <h2 style={{ margin: 0 }}>
                 {MODES.find((m) => m.source === source)?.title ?? 'New server'}
@@ -443,90 +400,66 @@ export function CreateServerForm({
               </button>
             </div>
 
-            <label>Name *</label>
-            <input value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
-
-            <label>Subdomain * (DNS label — lowercase, digits, hyphens)</label>
-            <input
-              value={subdomain}
-              onChange={(e) => setSubdomain(e.target.value.toLowerCase())}
-              placeholder="factory1"
-              required
-            />
-            <DnsNamePreview subdomain={subdomain} baseDomain={baseDomain} enabled={dnsEnabled} />
-
-            <label>Max players (0 = template or global default)</label>
-            <input
-              type="number"
-              min={0}
-              value={maxPlayers}
-              onChange={(e) => setMaxPlayers(Number(e.target.value))}
-            />
-
-            <label>Description</label>
-            <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} />
-
-            <FactorioTagSelect value={factorioTag} onChange={setFactorioTag} />
-            <div className="small muted" style={{ marginTop: 4 }}>
-              Mods & public listing use the global <strong>Factorio.com account</strong> (Settings) —
-              one account for every server.
+            <div className="new-server-fields">
+              <div>
+                <label htmlFor="new-name">Name *</label>
+                <input id="new-name" value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
+              </div>
+              <div>
+                <label htmlFor="new-subdomain">Subdomain *</label>
+                <input
+                  id="new-subdomain"
+                  value={subdomain}
+                  onChange={(e) => setSubdomain(e.target.value.toLowerCase())}
+                  placeholder="factory1"
+                  title="Lowercase letters, numbers and hyphens"
+                  required
+                />
+                <DnsNamePreview subdomain={subdomain} baseDomain={baseDomain} enabled={dnsEnabled} />
+              </div>
+              <div>
+                <TemplateSelect value={templateId} busy={choosing} onChange={(id) => id !== templateId && void chooseTemplate(id)} />
+              </div>
+              <div>
+                <label htmlFor="new-players">Max players (0 = template or global default)</label>
+                <input id="new-players" type="number" min={0} value={maxPlayers} onChange={(e) => setMaxPlayers(Number(e.target.value))} />
+              </div>
+              <div className="new-server-description">
+                <label htmlFor="new-description">Description</label>
+                <input id="new-description" maxLength={1000} value={description} onChange={(e) => setDescription(e.target.value)} />
+              </div>
             </div>
+          </div>
 
             {source === 'generate' && (
-              <>
-                <div style={{ marginTop: 12 }}>
-                  <GameModeSelect value={gameMode} onChange={setGameMode} modeIssues={imageInfo?.modeIssues} />
-                </div>
-                <Collapsible
-                  title="Map generation"
-                  hint="Optional — tune ore, water & terrain. Expand to review settings."
-                  onOpenChange={(open) => {
-                    if (open) void initMapGen();
+              <div className="panel">
+                <h2>World settings</h2>
+                {!templateId || choosing ? (
+                  <div className="small muted">{choosing ? 'Getting the template ready…' : 'Choose a Server Template first.'}</div>
+                ) : !mapGen ? (
+                  <div className="small muted">Loading the default preset…</div>
+                ) : (
+                  <ServerWorld
+                  templateId={templateId}
+                  value={mapGen}
+                  mapSettings={mapSettings}
+                  onChange={(v) => {
+                    setMapGen(v);
+                    setMapGenEdited(true);
                   }}
-                  style={{ marginTop: 12 }}
-                >
-                  <div className="small muted" style={{ marginBottom: 10 }}>
-                    Applied when this server generates its first map.
-                  </div>
-                  {mapGen ? (
-                    <ServerMapGenEditor
-                      serverId={draftId}
-                      value={mapGen}
-                      onChange={(v) => {
-                        setMapGen(v);
-                        setMapGenEdited(true);
-                      }}
-                      mode={gameMode}
-                      mapSettings={mapSettings}
-                      onMapSettings={setMapSettings}
-                    />
-                  ) : (
-                    <div className="muted small">Loading defaults…</div>
-                  )}
-                </Collapsible>
-
-                <Collapsible
-                  title="Mods"
-                  hint="Optional — add mods from the portal. Included in the pre-flight test."
-                  style={{ marginTop: 12 }}
-                >
-                  {draftId && (
-                    <WizardMods
-                      ref={wizardModsRef}
-                      draftId={draftId}
-                      onSaved={(mods) => {
-                        setModsEdited(true);
-                        void api.updateDraft(draftId, { mods }).catch(() => {});
-                      }}
-                      onDirtyChange={setModsUnapplied}
-                    />
-                  )}
-                </Collapsible>
-              </>
+                  onSeed={(seed) => setMapGen((g) => g && { ...g, seed })}
+                  onMapSettings={(v) => {
+                    setMapSettings(v);
+                    setMapGenEdited(true);
+                  }}
+                />
+                )}
+              </div>
             )}
 
             {source === 'import' && (
-              <div style={{ marginTop: 12 }}>
+              <div className="panel">
+                <h2>World settings</h2>
                 <label>Map exchange string</label>
                 <textarea
                   className="mono"
@@ -562,30 +495,34 @@ export function CreateServerForm({
                 {importDecoded && mapGen && (
                   <div style={{ marginTop: 14, borderTop: '1px solid var(--border)', paddingTop: 14 }}>
                     <div className="small muted" style={{ marginBottom: 10 }}>
-                      These are the settings your string maps to. Pick the matching game mode,
-                      preview, and tweak — then Test &amp; Create.
+                      These are the settings your string maps to. Preview them and change what you like.
                     </div>
-                    <GameModeSelect value={gameMode} onChange={setGameMode} modeIssues={imageInfo?.modeIssues} />
-                    <div style={{ marginTop: 12 }}>
-                      <ServerMapGenEditor
-                        serverId={draftId}
-                        value={mapGen}
-                        onChange={(v) => {
-                          setMapGen(v);
-                          setMapGenEdited(true);
-                        }}
-                        mode={gameMode}
-                        mapSettings={mapSettings}
-                        onMapSettings={setMapSettings}
-                      />
-                    </div>
+                    {templateId && !choosing ? (
+                      <ServerWorld
+                  templateId={templateId}
+                  value={mapGen}
+                  mapSettings={mapSettings}
+                  onChange={(v) => {
+                    setMapGen(v);
+                    setMapGenEdited(true);
+                  }}
+                  onSeed={(seed) => setMapGen((g) => g && { ...g, seed })}
+                  onMapSettings={(v) => {
+                    setMapSettings(v);
+                    setMapGenEdited(true);
+                  }}
+                />
+                    ) : (
+                      <div className="small muted">Choose a Server Template first.</div>
+                    )}
                   </div>
                 )}
               </div>
             )}
 
             {source === 'save' && (
-              <div style={{ marginTop: 12 }}>
+              <div className="panel">
+                <h2>World</h2>
                 <label>Save file (.zip)</label>
                 <input type="file" accept=".zip" disabled={uploading} onChange={(e) => void uploadSave(e)} />
                 {uploading ? (
@@ -596,6 +533,17 @@ export function CreateServerForm({
                   <>
                     <div className="small" style={{ marginTop: 8, color: 'var(--green)' }}>
                       Uploaded “{savedSaveName}” ✓
+                    </div>
+                    {missing.length > 0 && (
+                      <div className="pack-warning" style={{ marginTop: 8 }} role="alert">
+                        This world uses mods the template doesn&apos;t have: {missing.join(', ')}. They will be left out of
+                        the world. It is backed up before its first start.
+                      </div>
+                    )}
+                    <div style={{ marginTop: 8 }}>
+                      <button className="small" disabled={busy} onClick={() => void makeTemplate()}>
+                        Make a template from this save
+                      </button>
                     </div>
                     {saveInfo && (
                       <div className="panel" style={{ marginTop: 8, padding: '10px 12px' }}>
@@ -614,175 +562,56 @@ export function CreateServerForm({
                         ) : (
                           <div className="small muted">No mods — this is a vanilla save.</div>
                         )}
-                        <div className="small muted" style={{ marginTop: 8 }}>
-                          Game mode:{' '}
-                          <strong>{gameMode === 'modded_space_age' ? 'Space Age + modded' : 'Vanilla + modded'}</strong>{' '}
-                          — read from the save, so its own mod set is what runs.
-                        </div>
-                        <div className="small muted" style={{ marginTop: 6 }}>
-                          These are installed at these exact versions when the server is created,
-                          and Test boots the save to verify them.
-                        </div>
                       </div>
                     )}
                   </>
                 ) : (
                   <div className="small muted" style={{ marginTop: 8 }}>
-                    Upload an existing Factorio save. Its mods and game mode are read from the file
-                    itself, and installed when the server is created.
+                    Upload an existing Factorio save. Its mods come from the Server Template.
                   </div>
                 )}
               </div>
             )}
 
-            {probe.phase !== 'idle' ? (
-              <div style={{ marginTop: 16 }}>
-                {probe.phase === 'passed' && (
-                  <div className="panel" style={{ borderColor: 'var(--green)', marginBottom: 10 }}>
-                    <div style={{ fontWeight: 600, color: 'var(--green)', marginBottom: 6 }}>
-                      Test passed ✓
-                    </div>
-                    <div className="small muted">
-                      This configuration generated its map and reached “hosting” in a throwaway
-                      container — no server was created. Create it now, or keep editing and test
-                      again.
-                    </div>
-                  </div>
-                )}
-                {probe.phase === 'failed' && probe.errors.length > 0 && (
-                  <div className="panel" style={{ borderColor: 'var(--red)', marginBottom: 10 }}>
-                    <div style={{ fontWeight: 600, color: 'var(--red)', marginBottom: 6 }}>
-                      Test failed — fix and try again
-                    </div>
-                    <ul style={{ margin: 0, paddingLeft: 18 }}>
-                      {probe.errors.map((e, i) => (
-                        <li key={i} className="small mono" style={{ color: 'var(--red)' }}>
-                          {e}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-                <div className="row" style={{ alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                  {probe.phase === 'running' && <span className="spinner" />}
-                  <span className="small" style={{ fontWeight: 600 }}>
-                    {probe.status}
-                  </span>
-                </div>
-                <div className="console" ref={logBoxRef} style={{ height: 200 }}>
-                  {probe.log.join('\n') || 'Waiting for the server…'}
-                </div>
-                {probe.phase === 'failed' && (
-                  <div className="row" style={{ marginTop: 10, justifyContent: 'flex-end' }}>
-                    <button className="ghost" onClick={resetProbe}>
-                      Back to editing
-                    </button>
-                    <button
-                      className="ghost"
-                      disabled={creating || !canCreate}
-                      onClick={() => guardCreate(true, create)}
-                    >
-                      Create anyway
-                    </button>
-                    <button
-                      className="primary"
-                      onClick={() => guardCreate(probe.create, () => runProbe(probe.create))}
-                    >
-                      Re-test
-                    </button>
-                  </div>
-                )}
-                {probe.phase === 'passed' && (
-                  <>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12 }}>
-                      <input
-                        type="checkbox"
-                        style={{ width: 'auto' }}
-                        checked={startAfter}
-                        onChange={(e) => setStartAfter(e.target.checked)}
-                      />
-                      Start server after creating
-                    </label>
-                    {!canCreate && (
-                      <div className="small muted" style={{ marginTop: 8 }}>
-                        Add a name and subdomain before creating this server.
-                      </div>
-                    )}
-                    <div className="row" style={{ marginTop: 10, justifyContent: 'flex-end' }}>
-                      <button className="ghost" onClick={resetProbe}>
-                        Back to editing
-                      </button>
-                      <button className="ghost" onClick={() => void runProbe(false)}>
-                        Re-test
-                      </button>
-                      <button
-                        className="primary"
-                        disabled={creating || !canCreate}
-                        onClick={() => guardCreate(true, create)}
-                      >
-                        {creating ? 'Creating…' : 'Create server'}
-                      </button>
-                    </div>
-                  </>
-                )}
-              </div>
-            ) : (
-              <>
-                <label
-                  style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 16 }}
-                >
-                  <input
-                    type="checkbox"
-                    style={{ width: 'auto' }}
-                    checked={startAfter}
-                    onChange={(e) => setStartAfter(e.target.checked)}
-                  />
+            <div className="panel">
+              <h2>Test and create</h2>
+              {draftId && (
+                <DraftTestPanel
+                  key={draftId}
+                  id={draftId}
+                  source={testSource}
+                  blocked={finalizeReady ? null : templateId ? 'Finish the steps above' : 'Choose a Server Template'}
+                  reloadKey={`${templateId} ${savedRound} ${savedSaveName}`}
+                  onTest={setTest}
+                />
+              )}
+              <div className="new-server-actions">
+                <label className="mod-check">
+                  <input type="checkbox" checked={startAfter} onChange={(e) => setStartAfter(e.target.checked)} />
                   Start server after creating
                 </label>
-                <div className="row" style={{ marginTop: 12, justifyContent: 'space-between' }}>
-                  <span className="small muted" style={{ alignSelf: 'center' }}>
-                    Saved as a draft — close to resume later.
-                  </span>
-                  <div className="row">
-                    <button className="danger ghost" onClick={() => void discard()}>
-                      Discard
+                <div className="row">
+                  <button className="danger ghost" onClick={() => void discard()}>
+                    Discard
+                  </button>
+                  {!tested && (
+                    <button className="ghost" disabled={creating || testing || !canCreate} onClick={() => void create()}>
+                      Create without testing
                     </button>
-                    {finalizeReady ? (
-                      <>
-                        <button
-                          className="ghost"
-                          title="Boot this configuration once in a throwaway container and report back — nothing is created"
-                          onClick={() => void runProbe(false)}
-                        >
-                          Test
-                        </button>
-                        <button
-                          className="ghost"
-                          disabled={creating || !canCreate}
-                          onClick={() => guardCreate(true, create)}
-                        >
-                          {creating ? 'Creating…' : 'Create without testing'}
-                        </button>
-                        <button
-                          className="primary"
-                          disabled={!canCreate}
-                          onClick={() => guardCreate(true, () => runProbe(true))}
-                        >
-                          Test &amp; Create
-                        </button>
-                      </>
-                    ) : (
-                      <button className="primary" disabled title="Available once this flow is wired up">
-                        Create server
-                      </button>
-                    )}
-                  </div>
+                  )}
+                  <button className="primary" disabled={creating || !tested || !canCreate} onClick={() => void create()}>
+                    {creating ? 'Creating…' : 'Create server'}
+                  </button>
                 </div>
-              </>
-            )}
+              </div>
+              <div className="small muted info-note new-server-note">
+                {!name.trim() || !subdomain.trim()
+                  ? 'Add a name and subdomain before creating this server.'
+                  : 'Saved as a draft. Close this page to finish later.'}
+              </div>
+            </div>
           </>
         )}
-      </div>
       {confirmChange && (
         <ConfirmDialog
           title="Discard this draft?"
@@ -790,16 +619,6 @@ export function CreateServerForm({
           confirmLabel="Discard & change"
           onConfirm={() => void doBack()}
           onCancel={() => setConfirmChange(false)}
-        />
-      )}
-      {pendingAction && (
-        <ConfirmDialog
-          title="Mods not applied"
-          body="You've added or changed mods but haven't hit Save & download yet, so they won't be included. Apply them now and continue?"
-          confirmLabel="Apply & continue"
-          danger={false}
-          onConfirm={confirmApplyMods}
-          onCancel={() => setPendingAction(null)}
         />
       )}
     </>

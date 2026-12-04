@@ -13,6 +13,7 @@ const apiMocks = vi.hoisted(() => ({
   getDns: vi.fn().mockResolvedValue({ dns: null }),
   getGlobalDefaults: vi.fn().mockResolvedValue({ defaults: null }),
   restarts: vi.fn().mockResolvedValue({ pending: {}, events: [] }),
+  startRestartCountdown: vi.fn().mockResolvedValue(undefined),
   getSettings: vi.fn().mockResolvedValue({ settings: null }),
   getAdminlist: vi.fn().mockResolvedValue({ adminlist: [] }),
   getWhitelist: vi.fn().mockResolvedValue({ whitelist: [] }),
@@ -168,4 +169,25 @@ test('the settings page shows the Factorio version without letting it be picked'
   expect(screen.queryByRole('option', { name: /stable/i })).toBeNull();
   rerender(<SettingsPanel server={server('container')} onChanged={vi.fn()} onDeleted={vi.fn()} />);
   expect(screen.getByText(/has no Server Template/)).toBeTruthy();
+});
+
+test('the Map gen tab is only there until the server has a world', async () => {
+  const tabs = async (hasWorld: boolean) => {
+    apiMocks.getServer.mockResolvedValue({ server: { ...server('container'), hasWorld } });
+    render(<ServerDetail id="srv1" onBack={vi.fn()} />);
+    await screen.findByRole('button', { name: 'Overview' });
+    const there = screen.queryByRole('button', { name: 'Map gen' }) !== null;
+    cleanup();
+    return there;
+  };
+  expect(await tabs(false)).toBe(true);
+  expect(await tabs(true)).toBe(false);
+});
+
+test('a running server can start the 5-minute restart countdown from its page', async () => {
+  apiMocks.getServer.mockResolvedValue({ server: server('container') });
+  apiMocks.status.mockResolvedValue({ status: 'running', running: true });
+  render(<ServerDetail id="srv1" onBack={vi.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Restart in 5 minutes' }));
+  await vi.waitFor(() => expect(apiMocks.startRestartCountdown).toHaveBeenCalledWith('srv1'));
 });

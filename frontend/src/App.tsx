@@ -83,6 +83,7 @@ function CreateServerRoute() {
       dnsEnabled={system?.dns.enabled ?? false}
       baseDomain={system?.dns.baseDomain ?? null}
       resumeDraftId={draftId}
+      onOpenTemplate={(id) => navigate(`/modpacks/${id}`)}
       onClose={() => navigate('/servers')}
       onCreated={(id) => navigate(`/servers/${id}`)}
     />
@@ -172,7 +173,7 @@ function Shell({ version, onLoggedOut }: { version?: string; onLoggedOut: () => 
             </button>
           </div>
         </header>
-        <div className={location.pathname.startsWith('/modpacks') ? 'container wide' : 'container'}>
+        <div className={location.pathname.startsWith('/modpacks') || location.pathname === '/servers/new' ? 'container wide' : 'container'}>
           <Routes>
             <Route path="/" element={<Navigate to="/servers" replace />} />
             <Route path="/servers" element={<Dashboard onOpen={(id) => navigate(`/servers/${id}`)} />} />

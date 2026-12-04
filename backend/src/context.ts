@@ -8,7 +8,7 @@ import { ModpackService } from './services/modpackService.js';
 import { MapGenTemplateService } from './services/mapGenTemplateService.js';
 import { DownloadLog } from './db/downloadLog.js';
 import { TemplateUpdateJob } from './jobs/templateUpdates.js';
-import { DraftTestService } from './services/draftTest.js';
+import { DraftTestService, NewServerTestService } from './services/draftTest.js';
 import { TemplateDraftService } from './services/templateDrafts.js';
 import { PackModsService } from './services/packMods.js';
 import { PreviewPool } from './services/previewPool.js';
@@ -29,6 +29,8 @@ import { UpdateCheckJob } from './jobs/updateCheck.js';
 import { TelemetryJob } from './jobs/telemetry.js';
 import { refreshInherited } from './services/globalDefaults.js';
 import { RestartJob } from './jobs/restarts.js';
+import type { TemplateChange } from './services/serverManager.js';
+import { runTag } from './services/factorioVersions.js';
 
 /** Wires up all singletons from config. Built once at startup. */
 export interface AppContext {
@@ -45,6 +47,7 @@ export interface AppContext {
   packMods: PackModsService;
   drafts: TemplateDraftService;
   draftTests: DraftTestService;
+  newServerTests: NewServerTestService;
   modpacksRepo: ModpacksRepo;
   templateUpdates: TemplateUpdateJob;
   previews: PreviewPool;
@@ -54,6 +57,7 @@ export interface AppContext {
   backups: BackupJob;
   serverUpdates: ServerUpdateJob;
   restarts: RestartJob;
+  templateChange: (serverId: string, templateId: string) => Promise<TemplateChange>;
   draftPrune: DraftPruneJob;
   updateCheck: UpdateCheckJob;
   telemetry: TelemetryJob;
@@ -104,6 +108,7 @@ export function buildContext(config: AppConfig): AppContext {
     testLoad: (id, image) => packWorldGen.testLoad(id, image),
   });
   const draftTests = new DraftTestService(modpacksRepo, packMods, mods, docker);
+  const newServerTests = new NewServerTestService(db, manager, modpacksRepo, packMods, mods, docker);
   drafts.testPassed = (id) => draftTests.passed(id);
   drafts.onClosing = (id) => draftTests.stop(id);
   drafts.onPublished = () => {
@@ -123,8 +128,18 @@ export function buildContext(config: AppConfig): AppContext {
     announce: (id, message) => rcon.announce(manager.get(id), message),
   });
   manager.onRestartNeeded = () => void restarts.check();
+  const templateChange = async (serverId: string, templateId: string): Promise<TemplateChange> => {
+    const to = modpacks.requirePublished(templateId);
+    await packMods.ensure(to.id);
+    await packMods.learnVersion(to.id);
+    const tag = runTag(to);
+    const version = /^\d+\.\d+\.\d+$/.test(tag) ? tag : packMods.describe(to.id).factorioVersion;
+    const server = manager.get(serverId);
+    const now = server.modpack_mounted === 1 && server.applied_modpack_id ? modpacksRepo.getById(server.applied_modpack_id) : undefined;
+    return manager.templateChange(serverId, { id: to.id, name: to.name, config_json: to.config_json, version }, now?.name ?? null);
+  };
   const draftPrune = new DraftPruneJob(manager);
   const updateCheck = new UpdateCheckJob(config);
   const telemetry = new TelemetryJob(config, db, repo);
-  return { config, db, repo, allocator, docker, dns, rcon, mods, modpacks, modpacksRepo, templateUpdates, draftTests, drafts, mapGenTemplates, packMods, previews, packWorldGen, manager, ddns, backups, serverUpdates, restarts, draftPrune, updateCheck, telemetry };
+  return { config, db, repo, allocator, docker, dns, rcon, mods, modpacks, modpacksRepo, templateUpdates, draftTests, newServerTests, drafts, mapGenTemplates, packMods, previews, packWorldGen, manager, ddns, backups, serverUpdates, restarts, templateChange, draftPrune, updateCheck, telemetry };
 }

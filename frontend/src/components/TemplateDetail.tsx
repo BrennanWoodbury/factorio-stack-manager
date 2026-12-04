@@ -22,9 +22,9 @@ interface Form {
 /** An unlocked seed only steers the preview; it is never saved, so it isn't a change. */
 const comparable = (f: Form) => (f.seedLocked ? f : { ...f, settings: { ...f.settings, seed: undefined } });
 
-const newViewer = () => Math.random().toString(36).slice(2);
+export const newViewer = () => Math.random().toString(36).slice(2);
 
-const toPlanets = (world: PackWorldGen): Planet[] =>
+export const toPlanets = (world: PackWorldGen): Planet[] =>
   world.planets.map((p) => ({
     key: p.key,
     label: prettify(p.key),

@@ -5,7 +5,7 @@ import { setImmediate } from 'node:timers/promises';
 import { createHash, randomUUID, randomBytes } from 'node:crypto';
 import type { AppConfig } from '../config.js';
 import { kvGet, kvSet, type DB } from '../db/index.js';
-import type { ServerRow, DraftState } from '../db/models.js';
+import type { WorldWarning, ServerRow, DraftState } from '../db/models.js';
 import { ServersRepo } from '../db/serversRepo.js';
 import { PortAllocator } from './portAllocator.js';
 import { DockerService, containerStatusLabel, conflictingHostPorts, type ContainerStatus } from './dockerService.js';
@@ -29,7 +29,7 @@ import {
   KNOWN_BUNDLED_MODS,
   type ImageProfile,
 } from './imageProfile.js';
-import { describeProblems, validateModSet, type ModProblem } from './modCompat.js';
+import { describeProblems, validateModSet, type ModProblem, compareVersions } from './modCompat.js';
 import type { ModService } from './modService.js';
 import {
   CASCADE,
@@ -64,6 +64,30 @@ export interface NextStart {
   tag: string;
   config: string | null;
 }
+
+/** What a server would get from another template. */
+export interface TemplateChange {
+  /** Why it can't be done. */
+  blocked: string | null;
+  from: string | null;
+  to: string;
+  /** Mods the world uses that the template doesn't have. */
+  missing: string[];
+  version: { from: string; to: string } | null;
+  settings: { what: string; from: string; to: string }[];
+  /** Players who could join or admin only because of the old template. */
+  whitelistLost: string[];
+  adminsLost: string[];
+  /** Nobody is on the whitelist any more, so anyone could join. */
+  opens: boolean;
+}
+
+const SETTING_NAMES: Record<string, string> = {
+  maxPlayers: 'Max players', autoBackup: 'Scheduled backups', backupIntervalMinutes: 'Minutes between backups', backupKeep: 'Backups to keep',
+  visibility: 'Visibility', require_user_verification: 'Require factorio.com verification', allow_commands: 'Lua commands',
+  autosave_interval: 'Minutes between autosaves', autosave_slots: 'Autosaves to keep', afk_autokick_interval: 'AFK autokick minutes',
+  auto_pause: 'Pause when empty', only_admins_can_pause_the_game: 'Only admins can pause', non_blocking_saving: 'Non-blocking saving',
+};
 
 export interface RestartReason {
   /** Which automatic restart switch it belongs to. */
@@ -561,8 +585,10 @@ export class ServerManager {
       cols.max_players = patch.maxPlayers;
       cols.max_players_overridden = patch.maxPlayers > 0 ? 1 : 0;
     }
-    if (patch.factorioTag !== undefined) cols.factorio_tag = this.cleanTag(patch.factorioTag);
-    if (patch.gameMode !== undefined) cols.game_mode = cleanGameMode(patch.gameMode);
+    // Its template decides these.
+    const own = !row.applied_modpack_id;
+    if (own && patch.factorioTag !== undefined) cols.factorio_tag = this.cleanTag(patch.factorioTag);
+    if (own && patch.gameMode !== undefined) cols.game_mode = cleanGameMode(patch.gameMode);
     if (Object.keys(cols).length > 0) this.repo.update(id, cols as never);
     refreshInherited(this.db, id);
     if (patch.mapGen !== undefined) this.repo.setMapGenSettingsJson(id, JSON.stringify(patch.mapGen));
@@ -597,7 +623,133 @@ export class ServerManager {
     )
       return true;
     // Game mode drives which bundled mods are on, and those generate the map.
-    return patch.gameMode !== undefined && cleanGameMode(patch.gameMode) !== row.game_mode;
+    return !row.applied_modpack_id && patch.gameMode !== undefined && cleanGameMode(patch.gameMode) !== row.game_mode;
+  }
+
+  /** The draft runs on something else now, so a world made for the test no longer fits. */
+  dropTestedWorld(id: string): void {
+    const row = this.getDraft(id);
+    const { source } = JSON.parse(row.draft_state_json ?? '{"source":"generate"}') as DraftState;
+    if (source === 'save' || row.generate_new_save !== 0) return;
+    if (row.save_name) serverFiles.deleteSave(id, row.save_name);
+    this.repo.update(id, { generate_new_save: 1 } as never);
+  }
+
+  /** The mods a world uses that a template doesn't have on. Empty when it can't be read. */
+  missingMods(savePath: string, templateId: string): string[] {
+    let header: SaveHeader;
+    try {
+      header = readSaveHeader(savePath);
+    } catch {
+      return [];
+    }
+    const on = new Set(serverFiles.readModList(`pack-${templateId}`).filter((m) => m.enabled).map((m) => m.name));
+    return header.mods.map((m) => m.name).filter((n) => n !== 'base' && !on.has(n)).sort();
+  }
+
+  /** What a new server's uploaded save uses that its template doesn't have. */
+  draftMissingMods(id: string): string[] {
+    const row = this.getDraft(id);
+    if (!row.applied_modpack_id || row.generate_new_save !== 0 || !serverFiles.saveExists(id, row.save_name)) return [];
+    return this.missingMods(serverFiles.savePath(id, row.save_name), row.applied_modpack_id);
+  }
+
+  /** The world a start loads, if it loads one. */
+  private worldFile(row: ServerRow): { name: string; file: string } | null {
+    // Set to make a world, it still loads the one it made before under that name.
+    const names = row.generate_new_save !== 0 ? [row.save_name] : [this.activeSaveName(row), row.save_name, serverFiles.latestSaveName(row.id)];
+    const name = names.find((n) => n && serverFiles.saveExists(row.id, n));
+    return name ? { name, file: serverFiles.savePath(row.id, name) } : null;
+  }
+
+  /**
+   * The game quietly drops what a world made with mods it can't find. Keep a copy of the
+   * world first; without one the server isn't started.
+   */
+  private async backupBeforeMissingMods(id: string): Promise<WorldWarning | null> {
+    const next = this.templates?.nextStart(id);
+    const world = next && this.worldFile(this.get(id));
+    if (!next?.template || !world) return null;
+    await this.packMods?.ensure(next.template);
+    const missing = this.missingMods(world.file, next.template);
+    if (missing.length === 0) return null;
+    const keep = (file: string, source: string) => serverFiles.backupSave(id, source, 'manual', file);
+    try {
+      const running = (await this.docker.status(id)).running;
+      const backup = running
+        ? await this.withCurrentWorld(id, keep)
+        // Never started, or stopped: the file is the world.
+        : await this.withCurrentWorld(id, keep).catch(() => keep(world.file, world.name));
+      return { at: new Date().toISOString(), missing, backup };
+    } catch (err) {
+      throw new AppError(
+        `Its world uses mods its template doesn't have (${missing.join(', ')}), and it couldn't be backed up first, so the server wasn't started: ${(err as Error).message}`,
+        409, 'BACKUP_FAILED',
+      );
+    }
+  }
+
+  /** What a server would get from another template. `version` is the Factorio it runs. */
+  async templateChange(
+    id: string,
+    template: { id: string; name: string; config_json?: string | null; version: string },
+    from: string | null,
+  ): Promise<TemplateChange> {
+    const row = this.get(id);
+    const world = this.worldFile(row);
+    let saved: string | null = null;
+    try {
+      saved = world && readSaveHeader(world.file).gameVersion;
+    } catch {
+      /* an unreadable world says nothing about its version */
+    }
+    const ran = (await this.docker.status(id).catch(() => null))?.factorioVersion ?? saved;
+    const exact = /^\d+\.\d+/;
+    const known = (v: string | null): v is string => !!v && exact.test(v);
+    // The newest version that has had the world open.
+    const newest = [saved, ran].filter(known).sort(compareVersions).pop() ?? null;
+    const blocked = world && newest && known(template.version) && compareVersions(template.version, newest) < 0
+      ? `The world was last used in Factorio ${newest}. ${template.name} runs ${template.version}, and Factorio can't open worlds from a newer version.`
+      : null;
+
+    const next = { ...row, template_config_json: template.config_json ?? null };
+    const settings: TemplateChange['settings'] = [];
+    const show = (v: unknown) =>
+      v === true ? 'on' : v === false ? 'off' : typeof v === 'object' && v !== null
+        ? Object.entries(v).map(([k, x]) => `${k} ${x ? 'on' : 'off'}`).join(', ') : String(v ?? 'not set');
+    const compare = (what: string, a: unknown, b: unknown) => {
+      if (JSON.stringify(a) !== JSON.stringify(b)) settings.push({ what, from: show(a), to: show(b) });
+    };
+    for (const def of CASCADE) {
+      if ((row as unknown as Record<string, unknown>)[def.ovr] === 1) continue; // the server's own
+      const [a, b] = [row, next].map((r) => inheritedValue(this.db, def, r).value);
+      compare(SETTING_NAMES[def.key] ?? def.key, def.type === 'bool' ? a === 1 : a, def.type === 'bool' ? b === 1 : b);
+    }
+    const game = [row, next].map((r) => serverFiles.getAdvancedSettings(r, inheritedSettings(this.db, r)));
+    for (const key of new Set([...Object.keys(game[0]), ...Object.keys(game[1])])) {
+      compare(SETTING_NAMES[key] ?? key, game[0][key], game[1][key]);
+    }
+    const names = (list: 'whitelist' | 'adminlist', r: ServerRow) => {
+      const [global, own] = list === 'whitelist'
+        ? [this.getGlobalWhitelist(), this.getServerWhitelist(id)] : [this.getGlobalAdminlist(), this.getServerAdminlist(id)];
+      return this.sanitizeNames([...global, ...(serverConfig(r)[list] ?? []), ...own]);
+    };
+    const lost = (list: 'whitelist' | 'adminlist') => {
+      const after = new Set(names(list, next));
+      return names(list, row).filter((n) => !after.has(n));
+    };
+    return {
+      blocked, from, to: template.name,
+      missing: world ? this.missingMods(world.file, template.id) : [],
+      version: known(newest) && known(template.version) && newest !== template.version ? { from: newest, to: template.version } : null,
+      settings, whitelistLost: lost('whitelist'), adminsLost: lost('adminlist'),
+      opens: names('whitelist', row).length > 0 && names('whitelist', next).length === 0,
+    };
+  }
+
+  dismissWorldWarning(id: string): void {
+    this.get(id);
+    this.repo.update(id, { world_warning_json: null } as never);
   }
 
   /** Store an uploaded save into a Load-from-save draft and make it the boot target. */
@@ -653,15 +805,12 @@ export class ServerManager {
   }
 
   /**
-   * Finalize a draft into a real server: install what an uploaded save needs,
+   * Finalize a draft into a real server:
    * validate + claim its subdomain, allocate ports, flip it active, and create its
    * DNS record. ("Create without testing" calls this directly; the boot probe calls
    * it once the probe passes.)
    */
-  async finalize(
-    id: string,
-    hooks: { downloadMod?: (name: string, version?: string) => Promise<void> } = {},
-  ): Promise<ServerRow> {
+  async finalize(id: string): Promise<ServerRow> {
     const draft = this.getDraft(id);
     const state: DraftState = draft.draft_state_json
       ? (JSON.parse(draft.draft_state_json) as DraftState)
@@ -669,16 +818,6 @@ export class ServerManager {
     const subdomain = (state.subdomain ?? '').trim();
     this.validateSubdomain(subdomain);
     if (this.repo.getBySubdomain(subdomain)) throw new DuplicateSubdomainError(subdomain);
-
-    // An uploaded save's mods have to be installed on every path that creates a
-    // server from it, not just the one that boots a test first. Factorio does not
-    // error on a save whose mods are missing — it drops them and hosts a gutted
-    // world — so this fails creation loudly instead, before anything is claimed.
-    const saveName = sanitizeName(draft.save_name || 'default');
-    if (state.source === 'save' && serverFiles.saveExists(id, saveName)) {
-      const failures = await this.resolveSaveMods(draft, saveName, {}, hooks);
-      if (failures.length > 0) throw new ValidationError(failures.join('\n'));
-    }
 
     const inUse = await this.docker.hostPortsInUse();
     // Claim ports + flip active atomically.
@@ -707,182 +846,15 @@ export class ServerManager {
     return row;
   }
 
-  /**
-   * Pre-flight "Test & Create" boot probe for a Generate draft: generate the map with
-   * the real mods (catches map-gen + mod-load failures), then boot `--start-server`
-   * isolated (public listing off, no host ports) and watch for the hosting-ready line
-   * (catches runtime/mod-conflict failures). Streams log lines + coarse status via
-   * `emit`. On success, pins the tested save so start() loads exactly what was verified.
-   */
-  async probeDraft(
-    id: string,
-    emit: { line?: (l: string) => void; status?: (s: string) => void } = {},
-    hooks: { downloadMod?: (name: string, version?: string) => Promise<void> } = {},
-  ): Promise<{ ok: boolean; errors: string[] }> {
+  /** The world a test made and was called good becomes the new server's. */
+  keepTestedWorld(id: string, file: string): void {
     const row = this.getDraft(id);
-    let source: DraftState['source'] = 'generate';
-    try {
-      if (row.draft_state_json) source = (JSON.parse(row.draft_state_json) as DraftState).source;
-    } catch {
-      /* default generate */
-    }
+    const name = sanitizeName(row.save_name || 'default');
     serverFiles.ensureDirs(id);
-    serverFiles.writeServerSettings(row, inheritedSettings(this.db, row), getFactorioAccount(this.db));
-    // Apply the game mode's bundled-mod enablement to the mod list (as start() does).
-    // An impossible mode is reported here rather than thrown: the caller is streaming
-    // this to the wizard, where it belongs in the result list like any other failure.
-    try {
-      await this.applyGameModeMods(row);
-    } catch (err) {
-      return { ok: false, errors: [(err as Error).message] };
-    }
-    serverFiles.writeMapGenSettings(row, await this.fullMapSettings(row));
-
-    const saveName = sanitizeName(row.save_name || 'default');
-    const savePath = `/factorio/saves/${saveName}.zip`;
-    const probeSettings = serverFiles.writeProbeServerSettings(id);
-    const onLine = emit.line;
-
-    // 0) Load-from-save: resolve the save's mods from its own header BEFORE booting.
-    // The boot log can't tell us — a headless server silently drops mods it doesn't
-    // have and reports success — so an uploaded save is inspected directly and its
-    // mods fetched at the exact versions the world was built with.
-    if (source === 'save' && serverFiles.saveExists(id, saveName)) {
-      const resolved = await this.resolveSaveMods(row, saveName, emit, hooks);
-      if (resolved.length > 0) return { ok: false, errors: resolved };
-    }
-
-    // 1) Generate the map with the real mods — catches map-gen + mod-load failures.
-    if (!serverFiles.saveExists(id, saveName)) {
-      emit.status?.('Generating map…');
-      const genArgs = ['--create', savePath, '--mod-directory', '/factorio/mods'];
-      if (row.map_gen_settings_json)
-        genArgs.push('--map-gen-settings', '/factorio/config/map-gen-settings.json');
-      if (row.map_settings_json)
-        genArgs.push('--map-settings', '/factorio/config/map-settings.json');
-      const gen = await this.docker.runProbe(row, serverFiles.hostDir(id), genArgs, { onLine, purpose: { what: 'Testing a server: making its map', why: row.name, loses: 'This test will have to be run again.' } });
-      if (gen.exitCode !== 0 || !serverFiles.saveExists(id, saveName)) {
-        const errs = extractProbeErrors(gen.logs);
-        return {
-          ok: false,
-          errors: errs.length ? errs : [`Map generation failed (exit ${gen.exitCode ?? '?'}).`],
-        };
-      }
-      // This is an original world. Its display classification must never enroll it in restore-copy cleanup.
-      recordSaveOrigin(this.db, id, saveName, 'generated');
-    }
-
-    // 2) Boot the save — catches hosting/runtime failures.
-    emit.status?.('Booting server to test…');
-    const bootArgs = ['--start-server', savePath, '--server-settings', probeSettings, '--mod-directory', '/factorio/mods'];
-    const readyPatterns = [...hostingPatterns, /Starting RCON/i];
-    const boot = await this.docker.runProbe(row, serverFiles.hostDir(id), bootArgs, {
-      readyPatterns, onLine, purpose: { what: 'Testing a server: starting it', why: row.name, loses: 'This test will have to be run again.' },
-    });
-    if (!boot.matched) {
-      if (boot.timedOut)
-        return { ok: false, errors: ['Timed out waiting for the server to reach "hosting" — see the log above.'] };
-      const errs = extractProbeErrors(boot.logs);
-      return {
-        ok: false,
-        errors: errs.length ? errs : [`Server exited (code ${boot.exitCode ?? '?'}) before it started hosting.`],
-      };
-    }
-
-    // Success: pin the tested save so start() loads exactly what we verified.
-    this.repo.update(id, { generate_new_save: 0, save_name: saveName } as never);
-    return { ok: true, errors: [] };
-  }
-
-  /**
-   * Make the installed mod set match what an uploaded save actually needs, reading
-   * the requirement from the save's own header rather than from a boot log.
-   *
-   * The header is authoritative for the bundled expansion mods — they're switched on
-   * or off in mod-list.json to match it exactly, so a vanilla world doesn't run with
-   * Space Age forced on. Everything else is fetched from the portal pinned to the
-   * version recorded in the save. Returns the list of failures (empty means the
-   * save's mods are satisfied) — a mod we can't fetch is fatal, because booting
-   * anyway would silently drop it and report a healthy server built on a gutted world.
-   *
-   * Safe to call more than once: a mod already installed at the version the save
-   * wants isn't downloaded again, so the probe and finalize don't duplicate work.
-   */
-  private async resolveSaveMods(
-    row: ServerRow,
-    saveName: string,
-    emit: { line?: (l: string) => void; status?: (s: string) => void },
-    hooks: { downloadMod?: (name: string, version?: string) => Promise<void> },
-  ): Promise<string[]> {
-    const id = row.id;
-    let header: SaveHeader;
-    try {
-      header = readSaveHeader(serverFiles.savePath(id, saveName));
-    } catch (err) {
-      // An unreadable header shouldn't block creation — fall through to the probe,
-      // which still catches anything that actually stops the server booting.
-      emit.line?.(`Could not read the save's mod list: ${(err as Error).message}`);
-      return [];
-    }
-
-    // Split against what this image actually ships, so a save from a newer Factorio
-    // doesn't send a newly-bundled mod (2.1's `recycler`) to the mod portal.
-    let profile: ImageProfile | null = null;
-    try {
-      profile = await this.imageProfiles.forServer(row);
-    } catch {
-      /* fall back to the cross-version superset */
-    }
-    const bundledNames = profile ? new Set(profile.mods.keys()) : undefined;
-    const bundled = bundledModsFor(header, bundledNames);
-    const portal = portalModsFor(header, bundledNames);
-    emit.status?.(
-      `Save was built with Factorio ${header.gameVersion} and ${header.mods.length} mod(s)`,
-    );
-
-    const modList = serverFiles.readModList(id);
-    const setEnabled = (name: string, enabled = true) => {
-      const e = modList.find((m) => m.name === name);
-      if (e) e.enabled = enabled;
-      else modList.push({ name, enabled });
-    };
-
-    // Bundled expansion mods ship in the image, so matching the save is purely a
-    // matter of enablement — including switching off the ones it doesn't use.
-    const wanted = new Set(bundled);
-    for (const name of bundledNames ?? KNOWN_BUNDLED_MODS) {
-      if (name === 'base') continue; // always enabled, never toggled
-      if (wanted.has(name)) emit.line?.(`Enabling bundled mod "${name}" (required by the save)`);
-      setEnabled(name, wanted.has(name));
-    }
-
-    // What's already on disk at the version the save asks for. Resolution runs on
-    // both the probe and the create path, and mod zips are big.
-    const installed = new Map(this.mods.installedMods(id).map((m) => [m.name, m.version]));
-
-    const failures: string[] = [];
-    for (const mod of portal) {
-      if (installed.get(mod.name) === mod.version) {
-        setEnabled(mod.name);
-        continue;
-      }
-      if (!hooks.downloadMod) {
-        failures.push(`The save needs "${mod.name}" ${mod.version}, which isn't installed.`);
-        continue;
-      }
-      try {
-        emit.status?.(`Fetching "${mod.name}" ${mod.version} required by the save…`);
-        await hooks.downloadMod(mod.name, mod.version);
-        setEnabled(mod.name);
-      } catch (err) {
-        failures.push(
-          `Could not fetch "${mod.name}" ${mod.version} that the save needs: ${(err as Error).message}`,
-        );
-      }
-    }
-
-    serverFiles.writeModList(id, modList);
-    return failures;
+    serverFiles.writeSave(id, name, fs.readFileSync(file));
+    // Its display classification must never enroll it in restore-copy cleanup.
+    recordSaveOrigin(this.db, id, name, 'generated');
+    this.repo.update(id, { generate_new_save: 0, save_name: name } as never);
   }
 
   /** Delete drafts past their TTL (row + on-disk dir). Runs on an interval. */
@@ -1119,7 +1091,7 @@ export class ServerManager {
    * Factorio refuses a map-settings file with anything missing, and what it needs depends
    * on the version. A preset's few changes are laid over the server image's own example.
    */
-  private async fullMapSettings(row: ServerRow): Promise<Record<string, unknown> | null> {
+  async fullMapSettings(row: ServerRow): Promise<Record<string, unknown> | null> {
     const stored = serverFiles.storedMapSettings(row);
     if (!stored || 'path_finder' in stored) return stored;
     const image = this.docker.imageFor(row);
@@ -1764,12 +1736,22 @@ export class ServerManager {
 
   private async startServer(id: string, restore?: RestoreTarget, preRestoreSaveName?: string): Promise<void> {
     // An image update or restore keeps the version the server already runs.
+    let warning: WorldWarning | null = null;
     if (!restore) {
       await this.backupBeforeGameUpdate(id);
+      warning = await this.backupBeforeMissingMods(id);
       this.templates?.useNewest(id);
+    } else if (this.get(id).modpack_mounted === 1) {
+      // The save being restored is kept as it is, so there is nothing to copy.
+      const missing = this.missingMods(serverFiles.savePath(id, restore.saveName), this.get(id).applied_modpack_id!);
+      if (missing.length > 0) warning = { at: new Date().toISOString(), missing, backup: null };
     }
     const row = this.get(id);
-    return logStage(managerLog, row.id, 'server start', () => this.bootServer(row, restore, preRestoreSaveName));
+    await logStage(managerLog, row.id, 'server start', () => this.bootServer(row, restore, preRestoreSaveName));
+    if (!warning) return;
+    this.repo.update(id, { world_warning_json: JSON.stringify(warning) } as never);
+    this.db.prepare("INSERT INTO restart_events (server_id, at, kind, message) VALUES (?, ?, 'warning', ?)")
+      .run(id, warning.at, `Started without mods its world uses: ${warning.missing.join(', ')}.${warning.backup ? ` Backup: ${warning.backup}.` : ''}`);
   }
 
   private async bootServer(row: ServerRow, restore?: RestoreTarget, preRestoreSaveName?: string): Promise<void> {

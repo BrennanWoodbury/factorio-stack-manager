@@ -104,24 +104,3 @@ test('a draft is excluded from the operational listing it would pollute', () => 
 /* ------------------------------------------------------------------ *
  * Downloading on demand
  * ------------------------------------------------------------------ */
-
-test('plan reports which of a pack\'s mods are not downloaded yet', () => {
-  // Applying writes the mod list and only then downloads, so a failure part-way
-  // leaves a list naming mods the server does not have. Asking first is what
-  // stops that state being created by surprise.
-  const h = harness();
-  insertRow(h.db, 'srv1', 'active');
-  h.missing = ['flib', 'Milestones'];
-
-  const plan = h.service.plan('pack1', 'srv1');
-
-  assert.deepEqual(plan.mods, ['flib', 'space-exploration']);
-  assert.deepEqual(plan.missing, ['flib', 'Milestones']);
-});
-
-test('plan refuses an unknown pack or server rather than reporting nothing missing', () => {
-  const h = harness();
-  insertRow(h.db, 'srv1', 'active');
-  assert.throws(() => h.service.plan('nope', 'srv1'), /Server Template/);
-  assert.throws(() => h.service.plan('pack1', 'nope'), /Server/);
-});

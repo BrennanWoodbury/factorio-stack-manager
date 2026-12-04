@@ -9,7 +9,7 @@ import { templateConfigSchema } from '../services/templateConfig.js';
 import { MAX_NOTE } from '../services/templateDrafts.js';
 import type { AppContext } from '../context.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
-import { ValidationError } from '../lib/errors.js';
+import { ConflictError, ValidationError } from '../lib/errors.js';
 
 const modSchema = z.object({
   name: z.string().min(1),
@@ -327,19 +327,14 @@ export function modpacksRouter(ctx: AppContext): Router {
     }),
   );
 
-  r.get(
-    '/:id/plan',
-    asyncHandler(async (req, res) => {
-      const serverId = String(req.query.serverId ?? '');
-      if (!serverId) throw new ValidationError('serverId is required');
-      res.json(modpacks.plan(req.params.id, serverId));
-    }),
-  );
-
   r.post(
     '/:id/apply',
     asyncHandler(async (req, res) => {
       const body = parse(z.object({ serverId: z.string().min(1) }), req.body);
+      if (ctx.manager.get(body.serverId).lifecycle === 'active') {
+        const { blocked } = await ctx.templateChange(body.serverId, req.params.id);
+        if (blocked) throw new ConflictError(blocked);
+      }
       const result = await modpacks.apply(req.params.id, body.serverId);
       await ctx.manager.maybeAutoRestart(body.serverId, true);
       res.json(result);

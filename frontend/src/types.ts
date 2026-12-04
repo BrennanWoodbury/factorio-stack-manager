@@ -28,6 +28,10 @@ export interface Server {
   autoRestart: boolean;
   autoRestartTemplates: boolean;
   autoRestartUpdates: boolean;
+  /** Its world is made, so map generation settings no longer do anything. */
+  hasWorld?: boolean;
+  /** Its last start left out mods its world uses. */
+  worldWarning?: { at: string; missing: string[]; backup: string | null } | null;
   /** Whether this server gets Cloudflare DNS records at all. */
   dnsEnabled: boolean;
   autoBackup: boolean;
@@ -60,6 +64,8 @@ export type DraftSource = 'generate' | 'import' | 'save';
 
 /** In-progress wizard state, persisted on the draft (resumable across restarts). */
 export interface DraftState {
+  /** The Server Template the new server will use. */
+  templateId?: string;
   source: DraftSource;
   step?: string;
   name?: string;
@@ -414,6 +420,23 @@ export interface TempContainer {
   stopsAt: string | null;
 }
 
+/** What a server would get from another template. */
+export interface TemplateChange {
+  /** Why it can't be done. */
+  blocked: string | null;
+  from: string | null;
+  to: string;
+  /** Mods the world uses that the template doesn't have. */
+  missing: string[];
+  version: { from: string; to: string } | null;
+  settings: { what: string; from: string; to: string }[];
+  /** Players who could join or admin only because of the old template. */
+  whitelistLost: string[];
+  adminsLost: string[];
+  /** Nobody is on the whitelist any more, so anyone could join. */
+  opens: boolean;
+}
+
 export interface PendingRestart {
   reasons: string[];
   state: 'pending' | 'counting' | 'canceled' | 'failed' | 'restarting';
@@ -427,7 +450,7 @@ export interface RestartEvent {
   serverId: string;
   server: string;
   at: string;
-  kind: 'countdown' | 'delayed' | 'canceled' | 'restarted' | 'failed';
+  kind: 'countdown' | 'delayed' | 'canceled' | 'restarted' | 'failed' | 'warning';
   message: string;
 }
 
