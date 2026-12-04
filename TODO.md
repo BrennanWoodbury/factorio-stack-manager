@@ -23,8 +23,5 @@ Small jobs left for a later session.
   controls have tinted buttons; the rest of the app still uses the flat ones.
 - Review for reusability: pop-ups, buttons, tabs, test servers and the like should
   each be one reusable module, used everywhere they appear.
-- Remove the leftover per-server image update recovery code in serverManager.ts
-  (pending_image_updates, prepareFinalImage and friends) once no install can still be
-  mid-update from an older build.
 - Review the code for hard-coded times and other settings, and move them to a new
   FSM Settings → Advanced tab.

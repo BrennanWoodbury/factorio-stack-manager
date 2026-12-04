@@ -9,8 +9,7 @@ import {
   runMigrations,
   schemaVersion,
   LATEST_SCHEMA_VERSION,
-  SchemaTooNewError,
-} from '../src/db/migrations.js';
+  SchemaTooNewError, INTERRUPTED_IMAGE_UPDATE } from '../src/db/migrations.js';
 
 function tmpDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'ftm-mig-'));
@@ -231,7 +230,7 @@ test('opening v17 cancels staged loads across upgrades and keeps interrupted res
   }
 });
 
-test('opening v18 moves only image boots and converts occupied-server countdowns to waiting', t => {
+test('an image update an older build left unfinished leaves its server stopped with a warning', t => {
   const dir = tmpDir();
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'manager.db');
@@ -258,33 +257,24 @@ test('opening v18 moves only image boots and converts occupied-server countdowns
 
   const db = openDb(file);
   try {
-    assert.deepEqual({ ...db.prepare('SELECT server_id, container_id, phase, target_json FROM pending_image_updates').get() },
-      { server_id: 'factory', container_id: 'replacement', phase: 'booting', target_json: image });
+    assert.equal(db.prepare('SELECT 1 FROM pending_image_updates').get(), undefined);
     assert.deepEqual({ ...db.prepare('SELECT * FROM history_boot_intents').get() },
       { server_id: 'other', container_id: 'manual-container', target_json: restore });
-    assert.deepEqual({ ...db.prepare("SELECT time, time_zone, enabled, players, phase, target_id, image_ref, wait_notified FROM server_update_schedules WHERE server_id='factory'").get() },
-      { time: '04:00', time_zone: 'America/Los_Angeles', enabled: 1, players: 'wait', phase: 'wait',
-        target_id: 'sha256:new', image_ref: 'repo:stable', wait_notified: 0 });
-    assert.deepEqual({ ...db.prepare("SELECT players, phase, next_check FROM server_update_schedules WHERE server_id='other'").get() },
-      { players: 'wait', phase: 'daily', next_check: 999 });
-    assert.equal(db.prepare("SELECT value FROM kv WHERE key='schema_min_compatible'").get()?.value, '3');
-    assert.equal(db.prepare("SELECT value FROM kv WHERE key='active-save:factory'").get()?.value, '');
-    assert.equal(db.prepare("SELECT value FROM kv WHERE key='active-save:other'").get(), undefined);
-    // An older build can accept a new restore for the same server after a downgrade.
-    db.prepare('INSERT INTO history_boot_intents VALUES (?, ?, ?)').run('factory', 'later-container', restore);
-    db.exec("UPDATE server_update_schedules SET players='warn' WHERE server_id='other'");
+    assert.equal(db.prepare("SELECT desired_state FROM servers WHERE id='factory'").get()?.desired_state, 'stopped');
+    assert.deepEqual(db.prepare('SELECT server_id, kind, message FROM restart_events').all().map((r) => ({ ...r })),
+      [{ server_id: 'factory', kind: 'warning', message: INTERRUPTED_IMAGE_UPDATE }]);
+    // An older build can write one again after a rollback.
+    db.prepare('INSERT INTO pending_image_updates (server_id, phase, container_id, target_json) VALUES (?, ?, ?, ?)')
+      .run('other', 'booting', 'replacement', image);
+    db.prepare("INSERT INTO kv (key, value) VALUES ('image-update-recovery:other', '{}')").run();
   } finally {
     db.close();
   }
   const reopened = openDb(file);
   try {
     assert.equal(reopened.prepare('SELECT 1 FROM pending_image_updates').get(), undefined);
-    assert.equal(reopened.prepare("SELECT target_json FROM history_boot_intents WHERE server_id='factory'").get()?.target_json, restore);
-    assert.equal(reopened.prepare("SELECT players FROM server_update_schedules WHERE server_id='other'").get()?.players, 'wait');
-    reopened.prepare('INSERT INTO pending_image_updates (server_id, phase, container_id, target_json) VALUES (?, ?, ?, ?)')
-      .run('other', 'booting', 'replacement', image);
-    reopened.exec("DELETE FROM servers WHERE id='other'");
-    assert.equal(reopened.prepare('SELECT 1 FROM pending_image_updates').get(), undefined);
+    assert.equal(reopened.prepare("SELECT 1 FROM kv WHERE key LIKE 'image-update-recovery:%'").get(), undefined);
+    assert.equal(reopened.prepare("SELECT COUNT(*) AS n FROM restart_events WHERE kind = 'warning'").get()?.n, 2);
   } finally {
     reopened.close();
   }

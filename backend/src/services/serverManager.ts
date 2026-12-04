@@ -170,12 +170,6 @@ export interface UpdateServerInput {
 }
 
 class RestoreLoadFailed extends DockerError {}
-class ImageWorldUnverified extends DockerError {
-  constructor(expected: string, readonly loaded?: string) {
-    super(loaded ? `Factorio loaded "${loaded}" instead of the verified world "${expected}"`
-      : `Could not verify that Factorio loaded "${expected}" from its boot logs`);
-  }
-}
 
 interface RestoreSelection {
   retain: number[];
@@ -196,25 +190,6 @@ interface RestoreTarget {
   selection?: RestoreSelection;
   preRestoreSave?: SaveReference;
   continueRun?: boolean;
-  imageId?: string;
-  imageUpdateId?: string;
-  finalRevision?: string;
-  recoverySave?: SaveReference;
-  resumeAfterShutdown?: boolean;
-}
-
-interface StoppingImageUpdate extends RestoreTarget {
-  outgoingImage: string;
-  startedAt?: string;
-  beforeRevision?: string;
-  selectedSave: string;
-  generateNewSave: number;
-}
-
-interface PendingImageUpdate {
-  phase: 'stopping' | 'prepared' | 'booting';
-  container_id: string;
-  target_json: string;
 }
 
 const SUBDOMAIN_RE = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -1255,39 +1230,18 @@ export class ServerManager {
     return typeof slots === 'number' && Number.isSafeInteger(slots) && slots >= 0 ? slots : DEFAULT_AUTOSAVE_SLOTS;
   }
 
-  private pendingImage(id: string): PendingImageUpdate | undefined {
-    return this.db.prepare<PendingImageUpdate>(
-      'SELECT phase, container_id, target_json FROM pending_image_updates WHERE server_id = ?',
-    ).get(id);
-  }
-
-  private requireImagePhase(id: string, target: RestoreTarget, phase: PendingImageUpdate['phase'], containerId?: string): void {
-    const pending = this.pendingImage(id);
-    if (pending?.phase !== phase || (containerId && pending.container_id !== containerId) ||
-        (JSON.parse(pending.target_json) as RestoreTarget).imageUpdateId !== target.imageUpdateId) {
-      throw new AppError('The image update was superseded.', 409, 'IMAGE_CHANGED');
-    }
-  }
-
   private hasBootIntent(id: string): boolean {
-    return !!(this.db.prepare('SELECT 1 FROM history_boot_intents WHERE server_id = ?').get(id) || this.pendingImage(id));
+    return !!this.db.prepare('SELECT 1 FROM history_boot_intents WHERE server_id = ?').get(id);
   }
 
-  private clearImageUpdate(id: string): void {
-    this.db.prepare('DELETE FROM pending_image_updates WHERE server_id = ?').run(id);
-  }
-
-  private requireIdle(id: string, allowPendingImage = false): void {
+  private requireIdle(id: string): void {
     if (this.lifecycleBusy.has(id) || this.db.prepare('SELECT 1 FROM history_boot_intents WHERE server_id = ?').get(id)) {
       throw new AppError('A server operation is in progress. Try again once it finishes.', 409, 'SERVER_BUSY');
     }
-    if (!allowPendingImage && this.pendingImage(id)) {
-      throw new AppError('An image update is in progress. To cancel recovery, stop the server or restore a save.', 409, 'SERVER_BUSY');
-    }
   }
 
-  private async withLifecycle<T>(id: string, action: () => Promise<T>, allowPendingImage = false): Promise<T> {
-    this.requireIdle(id, allowPendingImage);
+  private async withLifecycle<T>(id: string, action: () => Promise<T>): Promise<T> {
+    this.requireIdle(id);
     this.lifecycleBusy.add(id);
     try {
       return await action();
@@ -1308,8 +1262,7 @@ export class ServerManager {
   }
 
   private interruptedServers(): Set<string> {
-    const intents = this.db.prepare<{ server_id: string }>(`SELECT server_id FROM history_boot_intents
-      UNION SELECT server_id FROM pending_image_updates`).all();
+    const intents = this.db.prepare<{ server_id: string }>('SELECT server_id FROM history_boot_intents').all();
     return new Set(intents.map(row => row.server_id));
   }
 
@@ -1335,16 +1288,6 @@ export class ServerManager {
   stopHistoryScans(): void {
     this.historyStopping = true;
     this.pendingHistoryRecoveries.clear();
-    if (this.config.stopServersOnShutdown) {
-      this.db.prepare(`UPDATE pending_image_updates SET target_json = json_set(target_json, '$.resumeAfterShutdown', 1)
-        WHERE phase = 'booting'`).run();
-    }
-  }
-
-  private checkImageUpdateShutdown(): void {
-    if (this.historyStopping && this.config.stopServersOnShutdown) {
-      throw new AppError('The manager is shutting down. The verified image boot can resume on startup.', 409, 'SHUTTING_DOWN');
-    }
   }
 
   private async startTracked(id: string, containerId?: string): Promise<void> {
@@ -1414,12 +1357,6 @@ export class ServerManager {
       'SELECT container_id, target_json FROM history_boot_intents WHERE server_id = ?',
     );
     const boot = intent.get(id);
-    const image = this.pendingImage(id);
-    if (image) {
-      // An explicit v17 restore may be pending itself.
-      if (boot) this.clearImageUpdate(id);
-      else return this.recoverImageUpdate(id, image);
-    }
     if (!boot) return;
     // Docker may reply after shutdown begins or after this attempt was replaced.
     const stillCurrent = () => {
@@ -1571,7 +1508,6 @@ export class ServerManager {
   }
 
   private cleanWorkingSaves(id: string): void {
-    if (this.pendingImage(id)) return;
     const selected = this.get(id).save_name;
     const stale = this.db.prepare<{ save_name: string }>(
       'SELECT save_name FROM history_working_saves WHERE server_id = ? AND save_name <> ?',
@@ -1652,7 +1588,7 @@ export class ServerManager {
         source: `Autosave #${serial}`, sourceSerial: serial, selection,
       }, preRestoreSaveName);
       return this.saveHistory.view(id, this.historyKeep(id));
-    }, true);
+    });
   }
 
   private activeSaveName(row: ServerRow): string | undefined {
@@ -1665,25 +1601,12 @@ export class ServerManager {
     return this.withLifecycle(id, () => this.startServer(id));
   }
 
-  private async waitForRestore(id: string, target?: RestoreTarget, containerId?: string): Promise<void> {
+  private async waitForRestore(id: string): Promise<void> {
     const deadline = Date.now() + 180_000;
     while (Date.now() < deadline) {
-      const boot = target?.imageId ? await this.docker.status(id) : undefined;
-      const logs = await this.docker.logs(id, boot ? 2000 : 200, boot);
-      const hosted = hostingPatterns.some(pattern => pattern.test(logs));
-      if (hosted && !target?.imageId) return;
+      const logs = await this.docker.logs(id, 200);
+      if (hostingPatterns.some(pattern => pattern.test(logs))) return;
       const state = await this.docker.status(id);
-      if (target?.imageId) {
-        this.checkImageUpdateShutdown();
-        this.requireImagePhase(id, target, 'booting', containerId);
-      }
-      if (target?.imageId && (boot?.containerId !== containerId || boot?.startedAt !== state.startedAt || state.containerId !== containerId || state.imageId !== target.imageId)) {
-        throw new DockerError('The replacement container changed before hosting could be verified');
-      }
-      if (hosted && target?.imageId && state.running && !state.restartCount) {
-        this.verifyHostedWorld(logs, target.saveName);
-        return;
-      }
       if (!state.running || state.restartCount) {
         const details = extractProbeErrors(logs).join('\n');
         throw new RestoreLoadFailed(`Restored server exited before hosting. ${details}`.trim());
@@ -1691,28 +1614,6 @@ export class ServerManager {
       await new Promise(resolve => setTimeout(resolve, 1_000));
     }
     throw new AppError('Factorio is still loading the restored world. History will update once it starts hosting.', 409, 'RESTORE_PENDING');
-  }
-
-  private verifyHostedWorld(logs: string, saveName: string): void {
-    const loaded = [...logs.matchAll(/^\s*\d+\.\d+ Loading map \/factorio\/saves\/([^\r\n]+?)\.zip(?=[:\s]|$)/gm)].at(-1)?.[1];
-    if (loaded !== saveName) throw new ImageWorldUnverified(saveName, loaded);
-  }
-
-  private async handleUnverifiedWorld(id: string, containerId: string, failure: ImageWorldUnverified): Promise<void> {
-    try {
-      // A rotated startup log is insufficient evidence to interrupt a live game.
-      if (failure.loaded) {
-        await this.docker.stopForImageUpdate(containerId);
-        const state = await this.docker.status(id);
-        if (state.containerId === containerId && state.running) {
-          throw new DockerError('The replacement is still running after the graceful stop');
-        }
-        this.repo.setStatus(id, containerStatusLabel(state), state.containerId ?? null);
-      }
-    } finally {
-      // The selected final ZIP and the independent recovery capture remain available.
-      this.clearImageUpdate(id);
-    }
   }
 
   /** Keep a copy of the world before a template moves this server to another Factorio version. */
@@ -1869,22 +1770,18 @@ export class ServerManager {
   }
 
   private finishStart(id: string, containerId: string, restore: RestoreTarget | undefined, running: boolean): void {
-    const previous = restore?.recoverySave && kvGet(this.db, 'image-update-recovery:' + id);
     this.db.transaction(() => {
-      if (restore?.imageId) this.requireImagePhase(id, restore, 'booting', containerId);
       if (restore) {
-        if (restore.recoverySave) kvSet(this.db, 'image-update-recovery:' + id, JSON.stringify(restore.recoverySave));
         this.repo.update(id, { save_name: restore.saveName, generate_new_save: 0 });
         if (!restore.continueRun) {
           this.saveHistory.recordRestore(
             id, restore.source, restore.sourceSerial, restore.selection?.retain ?? [], this.historyKeep(id), restore.preRestoreSave,
           );
         }
-        if (restore.imageId) this.clearImageUpdate(id);
-        else this.clearBootIntent(id);
+        this.clearBootIntent(id);
       }
       kvSet(this.db, 'active-save:' + id, this.get(id).save_name);
-      this.db.prepare('DELETE FROM kv WHERE key IN (?, ?)').run('replaced-active:' + id, 'pending-stopped-image:' + id);
+      this.db.prepare('DELETE FROM kv WHERE key = ?').run('replaced-active:' + id);
       this.repo.setStatus(id, running ? 'running' : 'stopped', containerId);
       this.repo.setDesiredState(id, 'running');
       const applied = this.starting.get(id);
@@ -1894,13 +1791,6 @@ export class ServerManager {
       }
       this.starting.delete(id);
     })();
-    if (previous) {
-      const prior = JSON.parse(previous) as SaveReference;
-      if (prior.revision === saveRevision(id, prior.name)) {
-        serverFiles.deleteSave(id, prior.name);
-        recordSaveOrigin(this.db, id, prior.name, null);
-      }
-    }
   }
 
   /**
@@ -1921,7 +1811,7 @@ export class ServerManager {
    * at this point (removed further down, in this same loop), so without the
    * exclusion its own ports would look "taken" and get moved on every restart.
    */
-  private async startWithFreePorts(id: string, restore?: RestoreTarget, outgoingContainerId?: string): Promise<string> {
+  private async startWithFreePorts(id: string, restore?: RestoreTarget): Promise<string> {
     const blocked = new Set(await this.docker.hostPortsInUse(id));
     let retrySelection: RestoreSelection | undefined;
     for (let attempt = 1; ; attempt++) {
@@ -1945,14 +1835,7 @@ export class ServerManager {
       }
       // An archive-copy failure must surface while the outgoing game can still run.
       if (!restore?.selection) this.saveHistory.sync(id, this.historyKeep(id));
-      if (restore?.imageId) {
-        this.checkImageUpdateShutdown();
-        this.requireImagePhase(id, restore, 'prepared');
-        if (outgoingContainerId && attempt === 1) await this.docker.removeStopped(outgoingContainerId);
-      } else {
-        if (restore) this.clearImageUpdate(id);
-        await this.docker.remove(id);
-      }
+      await this.docker.remove(id);
       this.repo.setStatus(id, 'stopped');
       // Attribute any last slot rotation to the outgoing run before a named restore.
       if (restore) {
@@ -1962,33 +1845,20 @@ export class ServerManager {
         }
         row = { ...row, save_name: restore.saveName, generate_new_save: 0 };
       }
-      const containerId = await this.docker.createContainer(row, serverFiles.hostDir(id), restore?.imageId, restore?.imageUpdateId);
-      if (restore?.imageId) {
-        this.requireImagePhase(id, restore, 'prepared');
-        this.recordImageBoot(id, containerId, restore);
-      } else if (restore) {
+      const containerId = await this.docker.createContainer(row, serverFiles.hostDir(id));
+      if (restore) {
         this.db.prepare('INSERT INTO history_boot_intents (server_id, container_id, target_json) VALUES (?, ?, ?)')
           .run(id, containerId, JSON.stringify(restore));
       }
       try {
-        if (restore?.imageId) {
-          this.checkImageUpdateShutdown();
-          await this.startTracked(id, containerId);
-          this.checkImageUpdateShutdown();
-        } else {
-          await this.docker.start(id);
-        }
+        await this.docker.start(id);
         return containerId;
       } catch (err) {
         const conflicts = conflictingHostPorts(err);
         // A lost response may mean Docker started the game. Recovery inspects
         // that container before deciding whether to commit or discard the restore.
         if (conflicts.length === 0) throw err;
-        if (restore?.imageId) {
-          // Persist the retry before removing this rejected container.
-          this.db.prepare("UPDATE pending_image_updates SET phase = 'prepared' WHERE server_id = ?").run(id);
-          await this.docker.removeStopped(containerId);
-        } else if (restore) await this.discardFailedRestore(id);
+        if (restore) await this.discardFailedRestore(id);
         if (attempt >= MAX_PORT_ATTEMPTS) throw err;
         for (const port of conflicts) blocked.add(port);
         managerLog.warn(
@@ -2075,7 +1945,7 @@ export class ServerManager {
       const name = sanitizeName(saveName);
       await this.startServer(id, { saveName: name, source: `Save ${name}`, sourceSerial: null }, preRestoreSaveName);
       return this.get(id);
-    }, true);
+    });
   }
 
   /**
@@ -2365,7 +2235,7 @@ export class ServerManager {
       const backup = serverFiles.backupPath(id, name);
       if (!fs.existsSync(backup)) throw new NotFoundError(`Backup "${name}"`);
       return this.startArchivedWorld(id, backup, 'backup-restore', { source: `Backup ${name}`, sourceSerial: null }, preRestoreSaveName);
-    }, true);
+    });
   }
 
   /** Run scheduled backups for any auto-backup server whose interval has elapsed. */
@@ -2387,21 +2257,12 @@ export class ServerManager {
   async stop(id: string): Promise<void> {
     return this.withLifecycle(id, async () => {
       this.get(id);
-      const interrupted = this.pendingImage(id);
-      if (interrupted) {
-        // Persist cancellation before Docker can stop the game or lose its reply.
-        this.db.transaction(() => {
-          this.clearImageUpdate(id);
-          this.repo.setDesiredState(id, 'stopped');
-        })();
-      }
       await this.rcon.disconnect(id);
-      const state = interrupted && await this.docker.status(id);
-      if (!state || state.exists) await this.docker.stop(id);
-      this.repo.setStatus(id, 'stopped', state ? state.containerId ?? null : undefined);
-      if (!interrupted) this.repo.setDesiredState(id, 'stopped');
+      await this.docker.stop(id);
+      this.repo.setStatus(id, 'stopped');
+      this.repo.setDesiredState(id, 'stopped');
       this.saveHistory.sync(id, this.historyKeep(id));
-    }, true);
+    });
   }
 
   /** Ordinary servers can resume while interrupted restores are being reconciled. */
@@ -2444,169 +2305,13 @@ export class ServerManager {
     }
   }
 
-  private async prepareFinalImage(id: string, containerId: string, stopped: ContainerStatus, intent: StoppingImageUpdate): Promise<RestoreTarget> {
-    if (stopped.containerId !== containerId || stopped.imageId !== intent.outgoingImage || stopped.running ||
-        stopped.state !== 'exited' || stopped.startedAt !== intent.startedAt) {
-      throw new DockerError('Could not verify a clean shutdown of the original container');
-    }
-    const logs = await this.docker.logs(id, 2000, stopped);
-    const signal = /^\s*\d+\.\d+ Quitting: signal\.\s*$/gm;
-    const lastSignal = [...logs.matchAll(signal)].at(-1)?.index;
-    const shutdown = lastSignal === undefined ? '' : logs.slice(lastSignal);
-    const save = [...shutdown.matchAll(/^\s*\d+\.\d+ Info MainLoop\.cpp:\d+: Saving map as \/factorio\/saves\/(.+)\.zip\s*$/gm)].at(-1);
-    const afterSave = save ? shutdown.slice(save.index + save[0].length) : '';
-    // The entrypoint can terminate the process during multiplayer teardown, after the save
-    // has finished but before Goodbye. Require both game milestones in order for that case.
-    const progress = /^\s*\d+\.\d+ Info MainLoop\.cpp:\d+: Saving progress: 100(?:\.0+)?%\s*$/m.exec(afterSave);
-    const disconnected = /^\s*\d+\.\d+ Info ServerMultiplayerManager\.cpp:\d+: Disconnecting multiplayer connection\.\s*$/m.exec(afterSave);
-    const finishedSaving = progress && disconnected && progress.index < disconnected.index &&
-      !/^\s*\d+\.\d+ Error /m.test(afterSave.slice(0, disconnected.index));
-    const goodbye = /^\s*\d+\.\d+ Goodbye\s*$/m.test(afterSave);
-    const cleanExit = !stopped.oomKilled && (stopped.exitCode === 0 || (stopped.exitCode === 143 && (goodbye || finishedSaving)));
-    await this.rcon.disconnect(id);
-    this.requireImagePhase(id, intent, 'stopping', containerId);
-    const active = intent.saveName;
-    const after = saveRevision(id, active);
-    if (!cleanExit || save?.[1] !== sanitizeName(active) || !after || intent.beforeRevision === after ||
-        !isCompleteZip(serverFiles.savePath(id, active))) {
-      throw new DockerError(`Could not verify the shutdown save "${active}"`);
-    }
-    const saveName = this.copyWorkingSave(id, serverFiles.savePath(id, active), 'world');
-    const target: RestoreTarget = {
-      saveName, source: 'Image update', sourceSerial: null, continueRun: true, imageId: intent.imageId,
-      recoverySave: intent.recoverySave, imageUpdateId: intent.imageUpdateId, finalRevision: saveRevision(id, saveName),
-    };
-    this.db.transaction(() => {
-      this.repo.setStatus(id, 'stopped', containerId);
-      this.repo.update(id, { save_name: saveName, generate_new_save: 0 });
-      this.db.prepare("UPDATE pending_image_updates SET phase = 'prepared', target_json = ? WHERE server_id = ?")
-        .run(JSON.stringify(target), id);
-    })();
-    return target;
-  }
-
-  private recordImageBoot(id: string, containerId: string, target: RestoreTarget): void {
-    if (this.historyStopping && this.config.stopServersOnShutdown) target.resumeAfterShutdown = true;
-    this.db.prepare(`UPDATE pending_image_updates SET phase = 'booting', container_id = ?, target_json = ?
-      WHERE server_id = ?`).run(containerId, JSON.stringify(target), id);
-  }
-
-  private async recoverImageUpdate(id: string, pending: PendingImageUpdate): Promise<void> {
-    let target = JSON.parse(pending.target_json) as RestoreTarget;
-    const row = this.get(id);
-    const outgoing = target as StoppingImageUpdate;
-    const selected = pending.phase === 'stopping' ? outgoing.selectedSave : target.saveName;
-    const generate = pending.phase === 'stopping' ? outgoing.generateNewSave : 0;
-    // A v17 operator may restore another world, change the next boot selection, or
-    // upload new bytes under the same filename. Factorio's writes invalidate a
-    // file's recorded upload revision, so a current upload is distinguishable.
-    const uploaded = knownSaveOrigins(this.db, id).get(target.saveName) === 'uploaded' &&
-      (pending.phase !== 'stopping' || saveRevision(id, target.saveName) !== outgoing.beforeRevision);
-    if (row.desired_state !== 'stopped' || row.save_name !== selected || row.generate_new_save !== generate || uploaded) {
-      this.clearImageUpdate(id);
-      return;
-    }
-    const state = await this.docker.status(id);
-    if (this.historyStopping) return;
-    this.requireImagePhase(id, target, pending.phase, pending.container_id);
-    if (pending.phase === 'booting') {
-      await this.recoverImageBoot(id, pending, target, state);
-      return;
-    }
-    if (pending.phase === 'stopping') {
-      if (state.containerId !== pending.container_id) {
-        this.clearImageUpdate(id);
-        return;
-      }
-      // A stop request can still be in flight. Reissuing it could disconnect players
-      // who joined after a scheduled update checked the server was empty.
-      if (state.running) return;
-      target = await this.prepareFinalImage(id, pending.container_id, state, target as StoppingImageUpdate);
-    }
-    if (this.historyStopping) return;
-    if (state.exists && state.containerId !== pending.container_id) {
-      // Docker may have accepted create just before the process lost its response.
-      // A container created by an operator on v17 has no matching operation label.
-      if (target.imageUpdateId && state.imageUpdateId === target.imageUpdateId &&
-          state.imageId === target.imageId && state.saveName === target.saveName && state.containerId) {
-        this.recordImageBoot(id, state.containerId, target);
-        await this.recoverHistoryBoot(id);
-      } else {
-        this.clearImageUpdate(id);
-      }
-      return;
-    }
-    if (state.running || !target.finalRevision || target.finalRevision !== saveRevision(id, target.saveName)) {
-      throw new DockerError('The verified shutdown world or container changed. Stop the server or restore a save to cancel recovery.');
-    }
-    await this.startWithFreePorts(id, target, state.containerId);
-    if (!this.historyStopping) await this.recoverHistoryBoot(id);
-  }
-
-  private async recoverImageBoot(id: string, pending: PendingImageUpdate, target: RestoreTarget, state: ContainerStatus): Promise<void> {
-    if (state.containerId !== pending.container_id || state.imageId !== target.imageId) {
-      this.clearImageUpdate(id);
-      return;
-    }
-    const resumed = target.resumeAfterShutdown && state.state === 'exited' &&
-      (state.exitCode === 0 || state.exitCode === 143);
-    if (state.state === 'created' || resumed) {
-      if (state.startError || (state.saveName && state.saveName !== target.saveName) ||
-          !serverFiles.saveExists(id, target.saveName) ||
-          (state.state === 'created' && target.finalRevision && saveRevision(id, target.saveName) !== target.finalRevision)) {
-        throw new DockerError('Cannot verify the replacement boot file. Stop the server or restore a save to cancel recovery.');
-      }
-      if (resumed) {
-        const logs = await this.docker.logs(id, 2000, state);
-        if (this.historyStopping) return;
-        this.requireImagePhase(id, target, 'booting', state.containerId);
-        try {
-          this.verifyHostedWorld(logs, target.saveName);
-        } catch (err) {
-          this.clearImageUpdate(id);
-          throw err;
-        }
-      }
-      await this.startTracked(id, state.containerId);
-      if (resumed && !this.historyStopping) {
-        this.requireImagePhase(id, target, 'booting', state.containerId);
-        delete target.resumeAfterShutdown;
-        this.recordImageBoot(id, state.containerId, target);
-      }
-      return;
-    }
-    if (!state.running || state.restartCount) {
-      this.clearImageUpdate(id);
-      managerLog.warn(`Image update for ${id} did not reach hosting. Recovery save: ${target.recoverySave?.name}`);
-      return;
-    }
-    const logs = await this.docker.logs(id, 2000, state);
-    if (this.historyStopping) return;
-    this.requireImagePhase(id, target, 'booting', state.containerId);
-    if (!hostingPatterns.some(pattern => pattern.test(logs))) {
-      const started = Date.parse(state.startedAt ?? '');
-      if (Number.isFinite(started) && Date.now() - started < 180_000) return;
-      this.clearImageUpdate(id);
-      managerLog.warn(`Cannot verify the hosted world for ${id}. Recovery save: ${target.recoverySave?.name}`);
-      return;
-    }
-    try {
-      this.verifyHostedWorld(logs, target.saveName);
-    } catch (err) {
-      if (err instanceof ImageWorldUnverified) await this.handleUnverifiedWorld(id, state.containerId, err);
-      throw err;
-    }
-    this.finishStart(id, state.containerId, target, true);
-    this.cleanWorkingSaves(id);
-  }
-
   async restart(id: string): Promise<void> {
     // Full recreate to pick up any config changes.
     await this.start(id);
   }
 
   async delete(id: string): Promise<void> {
-    return this.withLifecycle(id, () => this.deleteServer(id), true);
+    return this.withLifecycle(id, () => this.deleteServer(id));
   }
 
   private async deleteServer(id: string): Promise<void> {
@@ -2631,9 +2336,6 @@ export class ServerManager {
   /** DB + filesystem teardown. Ports/dns rows cascade from the servers delete. */
   private hardDelete(id: string): void {
     this.db.transaction(() => {
-      this.db.prepare('DELETE FROM kv WHERE key IN (?, ?)').run(
-        'pending-stopped-image:' + id, 'image-update-recovery:' + id,
-      );
       this.allocator.releaseServerPorts(id);
       this.repo.delete(id);
     })();

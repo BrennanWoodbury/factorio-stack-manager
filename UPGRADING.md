@@ -53,15 +53,15 @@ Servers update through their Server Template instead: a template on **Stable** o
 according to their **Auto-restart for game updates** setting. Saved schedules are
 ignored, and nothing needs doing. To keep a server on one version, give its template
 an exact version. A server with no template stays on its current version until you
-apply one. An image update that was mid-way when you upgraded still finishes.
+apply one. If the manager stopped partway through an image update, FSM no longer
+finishes it: that server is left as it was, kept stopped on the next start, and shows a
+warning. Check it runs the world you expect (a copy from before the update is in Saves),
+then start it.
 
 ## Rolling back
 
-If you roll the manager back during a Factorio server image update, the older
-manager leaves a stopped replacement stopped. Returning to the newer manager
-lets it verify the replacement and the saved world. If you stop the server,
-change its image tag, restore another world, or upload a replacement for the
-selected save in the older manager, FSM honors that action on re-upgrade.
+If you roll back to a manager with per-server image updates and one is under way when
+you upgrade again, FSM handles it as above: the server stays stopped with a warning.
 
 Set the image tag to the version you want — on Unraid, edit the container's Repository
 field to e.g. `brennanwoodbury/factorio-stack-manager:1.4.2` and apply.
