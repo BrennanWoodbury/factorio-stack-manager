@@ -346,6 +346,91 @@ test('failed activation preserves stored settings and removes newly-created reco
   db.close();
 });
 
+function cloudflareExists(code: number, message: string): Response {
+  return new Response(
+    JSON.stringify({ success: false, errors: [{ code, message }], result: null }),
+    { status: 400, headers: { 'Content-Type': 'application/json' } },
+  );
+}
+
+test('turning DNS on takes over records Cloudflare already has, instead of failing', async () => {
+  const db = openDb(':memory:');
+  insertServer(db, 'alpha', 'alpha', 34197);
+  const writes: string[] = [];
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    const method = init?.method ?? 'GET';
+    if (url.endsWith('/zones/zone-123')) {
+      return cloudflareResult({ id: 'zone-123', name: 'example.com', status: 'active' });
+    }
+    if (url === 'https://ip.example.test') return new Response('203.0.113.42');
+    if (url.includes('/dns_records?')) {
+      const type = new URL(url).searchParams.get('type');
+      if (type === 'A') return cloudflareResult([{ id: 'left-a', type: 'A', name: 'x', content: '198.51.100.1' }]);
+      if (type === 'SRV') return cloudflareResult([{ id: 'left-srv', type: 'SRV', name: 'x', content: '' }]);
+      return cloudflareResult([]);
+    }
+    if (url.endsWith('/dns_records') && method === 'POST') {
+      const body = JSON.parse(String(init?.body)) as { type: string };
+      writes.push(`POST ${body.type}`);
+      return body.type === 'A'
+        ? cloudflareExists(81057, 'Record already exists.')
+        : cloudflareExists(81058, 'An identical record already exists.');
+    }
+    if (method === 'PUT') {
+      writes.push(`PUT ${url.split('/').at(-1)}`);
+      return cloudflareResult({ id: url.split('/').at(-1) });
+    }
+    throw new Error(`Unexpected request: ${method} ${url}`);
+  };
+
+  const { reconciliation } = await new DnsService(db).activateSettings({
+    baseDomain: 'games.example.com',
+    cloudflareZoneId: 'zone-123',
+    cloudflareToken: 'token-123',
+    ipCheckUrl: 'https://ip.example.test',
+  });
+
+  assert.equal(reconciliation?.ok, true);
+  assert.deepEqual(writes, ['POST A', 'PUT left-a', 'POST SRV', 'PUT left-srv']);
+  assert.equal(getDnsSettings(db).cloudflareZoneId, 'zone-123');
+  assert.equal(kvGet(db, 'host_a_record_id'), 'left-a');
+  assert.deepEqual(
+    db.prepare<{ id: string }>('SELECT cloudflare_record_id AS id FROM dns_records').all().map((r) => r.id),
+    ['left-srv'],
+  );
+  db.close();
+});
+
+test('a new server takes over an SRV record left at its name', async () => {
+  const db = openDb(':memory:');
+  configureDns(db);
+  insertServer(db, 'alpha', 'alpha', 34197);
+  const writes: string[] = [];
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    const method = init?.method ?? 'GET';
+    if (url.endsWith('/dns_records') && method === 'POST') {
+      writes.push('POST');
+      return cloudflareExists(81057, 'Record already exists.');
+    }
+    if (url.includes('/dns_records?')) return cloudflareResult([{ id: 'left-srv', type: 'SRV', name: 'x', content: '' }]);
+    if (method === 'PUT') {
+      writes.push(`PUT ${url.split('/').at(-1)}`);
+      return cloudflareResult({ id: 'left-srv' });
+    }
+    throw new Error(`Unexpected request: ${method} ${url}`);
+  };
+  const server = db.prepare<never>("SELECT * FROM servers WHERE id = 'alpha'").get();
+  await new DnsService(db).createServerSrv(server as never);
+  assert.deepEqual(writes, ['POST', 'PUT left-srv']);
+  assert.deepEqual(
+    db.prepare<{ id: string }>('SELECT cloudflare_record_id AS id FROM dns_records').all().map((r) => r.id),
+    ['left-srv'],
+  );
+  db.close();
+});
+
 test('successful topology change swaps bookkeeping and removes old-zone records', async () => {
   const db = openDb(':memory:');
   configureDns(db);
