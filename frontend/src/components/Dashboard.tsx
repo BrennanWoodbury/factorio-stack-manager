@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import type { DraftDto, Modpack, PortCapacity, Server, ServerStatus, SystemStatus } from '../types';
-import { run, toastError } from '../ui';
+import { run, toastError, toastSuccess } from '../ui';
 import { StatusBadge } from './StatusBadge';
 import { LifecycleControls } from './LifecycleControls';
 import { WorldWarning } from './WorldWarning';
@@ -98,6 +98,7 @@ export function Dashboard({ onOpen }: { onOpen: (id: string) => void }) {
         <h2 style={{ margin: 0 }}>Servers ({servers.length})</h2>
         <div className="row">
           <RestartAllButton />
+          <StopAllButton servers={servers} statuses={statuses} onDone={() => void refresh()} />
           <button className="primary" onClick={() => navigate('/servers/new')}>
             + New server
           </button>
@@ -133,6 +134,45 @@ export function Dashboard({ onOpen }: { onOpen: (id: string) => void }) {
         </div>
         ))}
       </div>
+    </>
+  );
+}
+
+/** Stop every running server at once, after asking. */
+function StopAllButton({ servers, statuses, onDone }: {
+  servers: Server[];
+  statuses: Record<string, ServerStatus>;
+  onDone: () => void;
+}) {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const running = servers.filter((s) => statuses[s.id]?.running ?? s.status === 'running');
+  if (running.length === 0) return null;
+  const players = running.reduce((n, s) => n + (statuses[s.id]?.players?.count ?? 0), 0);
+  const stopAll = async () => {
+    setAsking(false);
+    setBusy(true);
+    const results = await Promise.allSettled(running.map((s) => api.stop(s.id)));
+    const failed = running.filter((_, i) => results[i].status === 'rejected');
+    if (failed.length > 0) toastError(`Couldn't stop ${failed.map((s) => s.name).join(', ')}`);
+    else toastSuccess(`Stopped ${running.length} server${running.length === 1 ? '' : 's'}`);
+    setBusy(false);
+    onDone();
+  };
+  return (
+    <>
+      <button className="tint-red" disabled={busy} onClick={() => setAsking(true)}>
+        {busy ? 'Stopping…' : `Stop all (${running.length})`}
+      </button>
+      {asking && (
+        <ConfirmDialog
+          title={`Stop ${running.length} running server${running.length === 1 ? '' : 's'}?`}
+          body={`${running.map((s) => s.name).join(', ')} stop now. ${players > 0 ? `${players} player${players === 1 ? ' is' : 's are'} online and will be disconnected.` : 'No players are online.'}`}
+          confirmLabel="Stop all"
+          onCancel={() => setAsking(false)}
+          onConfirm={() => void stopAll()}
+        />
+      )}
     </>
   );
 }

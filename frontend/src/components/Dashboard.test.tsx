@@ -17,6 +17,7 @@ const apiMocks = vi.hoisted(() => ({
   updateDraft: vi.fn(),
   setDraftTemplate: vi.fn(),
   getGlobalDefaults: vi.fn(),
+  stop: vi.fn(),
 }));
 const navigate = vi.hoisted(() => vi.fn());
 
@@ -173,4 +174,27 @@ test('a template\'s New server goes straight to a custom server on it, at the Wo
   expect(apiMocks.createDraft).toHaveBeenCalledWith({ source: 'generate' });
   expect(apiMocks.updateDraft).toHaveBeenCalledWith('d9', { flow: 'custom', step: 'world' });
   expect(apiMocks.setDraftTemplate).toHaveBeenCalledWith('d9', 'c');
+});
+
+test('Stop all stops every running server after asking, and says who is online', async () => {
+  apiMocks.listServers.mockResolvedValue({ servers: [
+    server, { ...server, id: 'server-2', name: 'Second' }, { ...server, id: 'server-3', name: 'Off', status: 'stopped' },
+  ] });
+  apiMocks.status.mockImplementation(async (id: string) => ({ id, status: id === 'server-3' ? 'stopped' : 'running', running: id !== 'server-3', players: { count: id === 'server-1' ? 2 : 0, names: [] } }));
+  apiMocks.stop.mockResolvedValue({ ok: true });
+  render(<Dashboard onOpen={vi.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Stop all (2)' }));
+  expect(screen.getByText('Nauvis, Second stop now. 2 players are online and will be disconnected.')).toBeTruthy();
+  fireEvent.click(screen.getAllByRole('button', { name: 'Stop all' }).pop()!);
+  await waitFor(() => expect(apiMocks.stop).toHaveBeenCalledTimes(2));
+  expect(apiMocks.stop).toHaveBeenCalledWith('server-1');
+  expect(apiMocks.stop).toHaveBeenCalledWith('server-2');
+});
+
+test('Stop all is hidden when nothing is running', async () => {
+  apiMocks.listServers.mockResolvedValue({ servers: [{ ...server, status: 'stopped' }] });
+  apiMocks.status.mockResolvedValue({ id: 'server-1', status: 'stopped', running: false });
+  render(<Dashboard onOpen={vi.fn()} />);
+  await screen.findByText('Nauvis');
+  expect(screen.queryByRole('button', { name: /^Stop all/ })).toBeNull();
 });

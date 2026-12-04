@@ -31,4 +31,3 @@ Small jobs left for a later session.
   server, templates and presets are full width; the server page and Settings
   are still in the narrow column.
 - Refactor how Factorio image updates are handled.
-- Add a global Stop all servers button.
