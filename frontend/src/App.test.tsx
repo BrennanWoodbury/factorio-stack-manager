@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App } from './App';
 
 const apiMocks = vi.hoisted(() => ({
@@ -108,34 +108,33 @@ describe('App navigation', () => {
   test('each tab switch is a real history entry, so Back steps through in-app pages', async () => {
     render(<App />);
 
-    await screen.findByRole('button', { name: 'Settings' });
+    await screen.findByRole('button', { name: 'FSM Settings' });
     expect(window.location.pathname).toBe('/servers');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
-    await screen.findByRole('heading', { name: 'Server defaults' });
+    fireEvent.click(screen.getByRole('button', { name: 'Global Config' }));
+    await screen.findByRole('heading', { name: 'Global Config' });
 
     act(() => window.history.back());
     await waitFor(() => expect(window.location.pathname).toBe('/servers'));
   });
 
-  test('modpacks and templates share a top tab and are no longer in Settings', async () => {
-    window.history.replaceState(null, '', '/settings');
+  test('Global Config and FSM Settings are separate pages, and neither has templates', async () => {
+    window.history.replaceState(null, '', '/servers');
     render(<App />);
-    await screen.findByRole('group', { name: 'Manager config' });
-    expect(screen.queryByRole('group', { name: 'Server presets' })).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Global Config' }));
+    await screen.findByRole('heading', { name: 'Global Config' });
+    expect(window.location.pathname).toBe('/config');
+    expect(screen.queryByRole('button', { name: 'World Gen Presets' })).toBeNull();
 
-    for (const [label, heading] of [
-      ['Factorio.com account', 'Factorio.com account Not set'],
-      ['Server defaults', 'Server defaults'],
-      ['Global whitelist', 'Global whitelist'],
-      ['Global admin list', 'Global admins'],
-      ['DNS / Cloudflare', 'DNS / Cloudflare Off'],
-    ]) {
-      const tab = screen.getByRole('button', { name: label });
-      fireEvent.click(tab);
-      await screen.findByRole('heading', { name: heading });
-      expect(tab.classList.contains('active')).toBe(true);
-    }
+    fireEvent.click(screen.getByRole('button', { name: 'FSM Settings' }));
+    const tabs = within(await screen.findByRole('navigation', { name: 'FSM Settings sections' }));
+    expect(window.location.pathname).toBe('/settings');
+    expect(tabs.getByRole('button', { name: 'Defaults', current: 'page' })).toBeTruthy();
+    fireEvent.click(tabs.getByRole('button', { name: 'Factorio.com account' }));
+    await screen.findByRole('heading', { name: 'Factorio.com account Not set' });
+    fireEvent.click(tabs.getByRole('button', { name: 'DNS / Cloudflare' }));
+    await screen.findByRole('heading', { name: 'DNS / Cloudflare Off' });
+    expect(tabs.getByRole('button', { name: 'DNS / Cloudflare', current: 'page' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Server Templates' }));
     await screen.findByRole('heading', { name: 'Server Templates' });
@@ -181,21 +180,17 @@ describe('App navigation', () => {
     await waitFor(() => expect(window.location.pathname).toBe('/modpacks/base'));
   });
 
-  test('advanced defaults start collapsed and the old bookmark opens the drawer', async () => {
-    window.history.replaceState(null, '', '/settings#settings/defaults');
-    const app = render(<App />);
-    const summary = (await screen.findByText('Advanced defaults')).closest('summary')!;
-    const drawer = summary.closest('details')!;
-    expect(drawer.open).toBe(false);
-    fireEvent.click(summary);
-    expect(drawer.open).toBe(true);
-    await screen.findByRole('heading', { name: 'Default advanced server settings' });
-
-    app.unmount();
-    window.history.replaceState(null, '', '/settings#settings/advanced');
+  test.each([
+    ['#settings/defaults', '/settings', 'FSM Settings'],
+    ['#settings/advanced', '/settings', 'FSM Settings'],
+    ['#settings/whitelist', '/config', 'Global Config'],
+    ['#settings/dns', '/settings', 'FSM Settings'],
+    ['#settings/account', '/settings', 'FSM Settings'],
+  ])('the old Settings bookmark %s opens %s', async (hash, path, heading) => {
+    window.history.replaceState(null, '', `/settings${hash}`);
     render(<App />);
-    expect((await screen.findByText('Advanced defaults')).closest('details')!.open).toBe(true);
-    expect(screen.getByRole('button', { name: 'Server defaults', current: 'page' })).toBeTruthy();
+    await screen.findByRole('heading', { name: heading });
+    expect(window.location.pathname).toBe(path);
   });
 
   test('opens a modpack from its tab and returns to the list', async () => {

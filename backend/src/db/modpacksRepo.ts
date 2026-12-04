@@ -27,6 +27,12 @@ export interface ModpackRow {
   config_json?: string | null;
   /** The last test of this draft's mods (DraftTest). */
   test_json?: string | null;
+  /** Don't look for newer releases of its mods. */
+  ignore_mod_updates?: number;
+  /** Newer mod releases the update job found (ModUpdatesFound). */
+  mod_updates_json?: string | null;
+  /** A draft's publish note, filled in when it was made for it. */
+  draft_note?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -91,6 +97,11 @@ export class ModpacksRepo {
   /** Not a change to the template, so `updated_at` stays. */
   setTest(id: string, json: string | null): void {
     this.db.prepare('UPDATE modpacks SET test_json = ? WHERE id = ?').run(json, id);
+  }
+
+  /** What the update job found, without counting as a change to the template. */
+  setModUpdates(id: string, json: string | null): void {
+    this.db.prepare('UPDATE modpacks SET mod_updates_json = ? WHERE id = ?').run(json, id);
   }
 
   getBuiltin(key: string): ModpackRow | undefined {

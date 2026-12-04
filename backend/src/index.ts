@@ -185,6 +185,7 @@ async function main() {
     void ctx.manager.scanHistory().catch(err => serverLog.warn('history capture failed', { error: err }));
   }, 10_000);
   ctx.backups.start();
+  ctx.playTime.start();
   ctx.templateUpdates.start();
   ctx.updateCheck.start();
   ctx.telemetry.start();
@@ -234,7 +235,7 @@ async function main() {
   let shuttingDown = false;
   void ctx.manager.reconcileStartupServers(config.resumeServersOnStartup)
     .catch(err => startupLog.error('startup recovery or resume failed', { error: err }))
-    .finally(() => { if (!shuttingDown) { ctx.serverUpdates.start(); ctx.restarts.start(); } });
+    .finally(() => { if (!shuttingDown) ctx.restarts.start(); });
 
   const shutdown = async () => {
     if (shuttingDown) return; // ignore repeated signals while stopping
@@ -245,9 +246,9 @@ async function main() {
     await ctx.previews.stopAll().catch(() => {});
     ctx.ddns.stop();
     ctx.backups.stop();
+    ctx.playTime.stop();
     ctx.templateUpdates.stop();
     ctx.restarts.stop();
-    const updatesDrained = ctx.serverUpdates.stop();
     ctx.updateCheck.stop();
     ctx.telemetry.stop();
     if (config.stopServersOnShutdown) {
@@ -257,19 +258,6 @@ async function main() {
       } catch (err) {
         shutdownLog.warn('stopping managed containers failed', { error: err });
       }
-    }
-    // Start the stop sweep promptly even if a registry or RCON request is slow.
-    // Allow an update already switching containers to record its recovery state.
-    let drainTimer: NodeJS.Timeout | undefined;
-    try {
-      await Promise.race([updatesDrained, new Promise<void>(resolve => {
-        drainTimer = setTimeout(() => {
-          shutdownLog.warn('Image update still pending at shutdown');
-          resolve();
-        }, config.stopServersOnShutdown ? 5_000 : 60_000);
-      })]);
-    } finally {
-      clearTimeout(drainTimer);
     }
     await ctx.manager.captureHistory();
     await ctx.rcon.disconnectAll();

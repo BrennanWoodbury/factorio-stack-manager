@@ -403,6 +403,46 @@ export class ServerFilesService {
   }
 
   /**
+   * Set up a run that loads a copy of a save, with the server's mods plus a tiny mod that
+   * logs the save's map exchange string and stops. Returns the paths the container sees.
+   */
+  writeSaveReader(serverId: string, save: Buffer, gameSeries: string): { save: string; mods: string; settings: string } {
+    const dir = path.join(this.importScratchDir(serverId), 'save-reader');
+    fs.rmSync(dir, { recursive: true, force: true });
+    const mods = path.join(dir, 'mods');
+    const helper = path.join(mods, 'ftm-exchange');
+    fs.mkdirSync(helper, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'read.zip'), save);
+    // The server's mods, linked to where the container already sees them.
+    const own = this.modsDir(serverId);
+    if (fs.existsSync(own)) {
+      for (const f of fs.readdirSync(own)) {
+        if (f.endsWith('.zip') || f === 'mod-settings.dat') fs.symlinkSync(`/factorio/mods/${f}`, path.join(mods, f));
+      }
+    }
+    const list = this.readModList(serverId).filter((m) => m.name !== 'ftm-exchange');
+    fs.writeFileSync(path.join(mods, 'mod-list.json'), JSON.stringify({ mods: [...list, { name: 'ftm-exchange', enabled: true }] }));
+    fs.writeFileSync(path.join(helper, 'info.json'), JSON.stringify({
+      name: 'ftm-exchange', version: '1.0.0', title: 'FSM map string reader', author: 'FSM',
+      factorio_version: gameSeries, dependencies: ['base'],
+    }));
+    // A mod added to a save runs its on_init as the save loads.
+    fs.writeFileSync(path.join(helper, 'control.lua'),
+      'script.on_init(function()\n' +
+      '  local ok, s = pcall(function() return game.get_map_exchange_string() end)\n' +
+      '  if ok then log("FTM_BEGIN"..s.."FTM_END") else log("FTM_ERR:"..tostring(s)) end\n' +
+      '  error("FTM_STOP")\n' +
+      'end)\n');
+    const settings = this.writeScenarioServerSettings(serverId);
+    return { save: '/factorio/.import/save-reader/read.zip', mods: '/factorio/.import/save-reader/mods', settings };
+  }
+
+  /** Delete what writeSaveReader set up. */
+  removeSaveReader(serverId: string): void {
+    fs.rmSync(path.join(this.importScratchDir(serverId), 'save-reader'), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+
+  /**
    * Write a throwaway scenario that emits the current map's exchange string via
    * `game.get_map_exchange_string()`. Run it with `--map-gen-settings` pointing at
    * the settings to encode (written by `writeEncodeSettings`).

@@ -5,7 +5,7 @@ import type { BackupInfo, SaveList, Server } from '../types';
 import { manualSaveNameError, manualSaveNames, normalizeSaveName, saveTimestamp } from '../manualSaveName';
 import { SaveRestoreDialog } from './CheckpointDialog';
 import { run, toastSuccess } from '../ui';
-import { askConfirm } from './ConfirmHost';
+import { askConfirm, askText } from './ConfirmHost';
 
 function fmtSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -29,7 +29,7 @@ function entriesFor(server: Server, catalog: SaveList, backups: BackupInfo[], sh
       archive: false,
       name: save.name,
       label: save.name,
-      type: save.origin === 'manual' ? 'Manual save' : save.origin === 'uploaded' ? 'Uploaded save' : 'Saved file',
+      type: save.origin === 'manual' ? 'Manual save' : save.origin === 'uploaded' ? 'Uploaded save' : 'World file',
       date: save.modifiedAt,
       bytes: save.sizeBytes,
     }));
@@ -101,7 +101,13 @@ export function SaveLibrary({ server, catalog, backups, stopped, running, onChan
   };
 
   const capture = async () => {
-    const input = prompt('Name this manual save', `world-${saveTimestamp()}`);
+    const input = await askText({
+      title: 'Save the world now',
+      label: 'Name of the manual save',
+      initial: `world-${saveTimestamp()}`,
+      confirmLabel: 'Save',
+      validate: (v) => manualSaveNameError(normalizeSaveName(v), saveNames),
+    });
     if (input === null) return;
     const name = normalizeSaveName(input);
     const invalid = manualSaveNameError(name, saveNames);
@@ -151,11 +157,12 @@ export function SaveLibrary({ server, catalog, backups, stopped, running, onChan
         <div>
           <h2 id="save-library-title">Save library</h2>
           <p className="muted small">
-            Manual saves and uploads stay until you delete them.{' '}
+            Copies of the world you can download, restore or delete.{' '}
             {server.autoBackup
-              ? `Scheduled every ${server.backupIntervalMinutes} minutes. Newest ${server.backupKeep} kept.`
+              ? `FSM backs it up every ${server.backupIntervalMinutes} minutes and keeps the newest ${server.backupKeep}.`
               : 'Scheduled backups are off.'}
-            {' '}<Link to="?tab=settings&section=backups">Backup settings</Link>
+            {' '}Manual saves and uploads stay until you delete them.{' '}
+            <Link to="?tab=config&section=backups">Backup settings</Link>
           </p>
         </div>
         <div className="row">
@@ -170,7 +177,7 @@ export function SaveLibrary({ server, catalog, backups, stopped, running, onChan
         </div>
       </div>
       {error && <p role="alert">{error}</p>}
-      {entries.length === 0 ? <p className="small muted">No saves in the library yet.</p> : (
+      {entries.length === 0 ? <p className="small muted">Nothing here yet. Back up now saves the world as it is, and scheduled backups show up here too.</p> : (
         <div className="save-table-wrap">
           <table aria-labelledby="save-library-title">
             <thead>
@@ -183,11 +190,11 @@ export function SaveLibrary({ server, catalog, backups, stopped, running, onChan
                   tabIndex={!entry.archive && entry.name === focusSaveName ? -1 : undefined}>
                   <td><strong>{entry.label}</strong></td>
                   <td>{entry.type}</td>
-                  <td className="small muted"><time dateTime={entry.date}>{new Date(entry.date).toLocaleString()}</time></td>
+                  <td className="small muted"><time dateTime={entry.date} title={new Date(entry.date).toLocaleString()}>{new Date(entry.date).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</time></td>
                   <td>{fmtSize(entry.bytes)}</td>
                   <td>
                     <div className="row checkpoint-actions">
-                      <a className="small" href={entry.archive
+                      <a className="button-link small" href={entry.archive
                         ? api.downloadBackupUrl(server.id, entry.name)
                         : api.downloadSaveUrl(server.id, entry.name)}>Download</a>
                       <button className="small" disabled={busy} onClick={() => setChoice(entry)}>Restore</button>

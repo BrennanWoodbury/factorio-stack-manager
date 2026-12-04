@@ -35,7 +35,7 @@ Manager log history begins with the first build that writes to `DATA_DIR/logs`. 
 same data volume when replacing the manager container to keep the active log and archives.
 Each build writes its version at startup. Existing `LOG_LEVEL` settings continue to control
 manager console output. Debug capture for the retained log starts off. You can enable it in
-**Settings → Manager config → Manager logs**. Later upgrades preserve the saved mode and
+**FSM Settings → Logs**. Later upgrades preserve the saved mode and
 expiry time. If SQLite cannot open or migrate, the container console shows the full startup
 error. FSM saves a short record of the latest failed startup, including
 its build version, in `DATA_DIR/logs/startup-failure.log` when that directory is writable.
@@ -45,19 +45,23 @@ archives keep their saved retention policy throughout recovery.
 If you used **Load next** before upgrading, the manager clears any recorded queue and
 keeps the last known active world as the startup save. When an older build recorded
 only the startup filename, the manager keeps that filename. To switch worlds, choose
-**Restore** in Saves or History when you’re ready to start or restart the server.
+**Restore** in Saves when you’re ready to start or restart the server.
 
-If you tried the preview with **Warn and restart**, the upgrade switches those
-schedules to **Wait until empty** and keeps the daily time and time zone. An
-active countdown becomes a pending update that checks for an empty server.
+Per-server image update schedules and the **Check for update** button are gone.
+Servers update through their Server Template instead: a template on **Stable** or
+**Experimental** moves to new Factorio releases on its own, and its servers restart
+according to their **Auto-restart for game updates** setting. Saved schedules are
+ignored, and nothing needs doing. To keep a server on one version, give its template
+an exact version. A server with no template stays on its current version until you
+apply one. If the manager stopped partway through an image update, FSM no longer
+finishes it: that server is left as it was, kept stopped on the next start, and shows a
+warning. Check it runs the world you expect (a copy from before the update is in Saves),
+then start it.
 
 ## Rolling back
 
-If you roll the manager back during a Factorio server image update, the older
-manager leaves a stopped replacement stopped. Returning to the newer manager
-lets it verify the replacement and the saved world. If you stop the server,
-change its image tag, restore another world, or upload a replacement for the
-selected save in the older manager, FSM honors that action on re-upgrade.
+If you roll back to a manager with per-server image updates and one is under way when
+you upgrade again, FSM handles it as above: the server stays stopped with a warning.
 
 Set the image tag to the version you want — on Unraid, edit the container's Repository
 field to e.g. `brennanwoodbury/factorio-stack-manager:1.4.2` and apply.

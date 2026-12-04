@@ -90,6 +90,16 @@ export class TemplateDraftService {
     return this.packs.draftOf(id) ?? this.copy(live, { draft_of: live.id, published: 0, name: live.name });
   }
 
+  /** A new draft made to take the mod updates found for a live template, with its note filled in. */
+  openForModUpdates(id: string): ModpackRow {
+    const live = this.row(id);
+    if (live.draft_of || !live.published) throw new ConflictError('Only a published template has mod updates.');
+    if (this.packs.draftOf(id)) throw new ConflictError('This template already has a draft.');
+    const draft = this.open(id);
+    this.packs.update(draft.id, { draft_note: 'Updating mods' });
+    return this.row(draft.id);
+  }
+
   /** An independent, unpublished copy. No server uses it. */
   clone(id: string, name: string): ModpackRow {
     const from = this.row(id);
@@ -187,10 +197,13 @@ export class TemplateDraftService {
     const changes = this.changes(draftId);
     const update = (c: TemplateChange) =>
       c.what === 'Factorio version' || (c.what.startsWith('Mod ') && [c.from, c.to].every((v) => v && /^\d[\d.]*$/.test(v)));
-    const suggestedNote =
+    const listed =
       this.row(draftId).draft_of && changes.every(update)
         ? changes.map((c) => `${c.what.replace(/^Mod /, '').replace('Factorio version', 'Factorio')} ${c.from} → ${c.to}`).join(', ')
         : '';
+    // A draft made for mod updates starts its note with why.
+    const lead = this.row(draftId).draft_note ?? '';
+    const suggestedNote = lead && listed ? `${lead}: ${listed}` : lead || listed;
     return { changed: changes.length > 0, suggestedNote: suggestedNote.slice(0, MAX_NOTE), warning: this.downgrade(draftId), needsTest: this.needsTest(draftId) };
   }
 
@@ -248,6 +261,8 @@ export class TemplateDraftService {
       this.packs.update(liveId, {
         name: draft.name, description: draft.description, base_game: draft.base_game,
         factorio_tag: draft.factorio_tag, folder: newFolder, published: 1, resolved_tag: resolved, config_json: draft.config_json ?? null, held_json: needsTest ? null : (live.held_json ?? null), test_json: null,
+        // The update job looks at the published mods again straight after.
+        mod_updates_json: null,
       });
       this.events.add(liveId, note);
     })();

@@ -26,6 +26,8 @@ export interface Server {
   templateName?: string | null;
   /** Where its files are on the host: saves, mods and settings. */
   folder?: string;
+  /** In-game time as last read (every 10 minutes while running), and when. */
+  playTime?: { seconds: number; at: string } | null;
   /** Runs on the modpack's shared mods folder. */
   modpackMounted?: boolean;
   factorioTag: string;
@@ -118,6 +120,20 @@ export interface DraftResult {
 }
 
 /** Global server defaults (cascading, per-server overridable). */
+/** FSM's timings and limits, from FSM Settings → Advanced. */
+export interface AdvancedSettings {
+  updateCheckMinutes: number;
+  playTimeMinutes: number;
+  restartCountdownMinutes: number;
+  restartDelayMinutes: number;
+  testRunMinutes: number;
+  previewIdleMinutes: number;
+  previewsAtOnce: number;
+  modDownloadsAtOnce: number;
+  modDownloadAttempts: number;
+}
+export type AdvancedLimits = Record<keyof AdvancedSettings, { default: number; min: number; max: number }>;
+
 export interface GlobalDefaults {
   maxPlayers: number;
   autoRestart: boolean;
@@ -200,28 +216,6 @@ export interface ServerStatus {
  * `known: false` means it hasn't been pulled yet — the UI must not draw
  * conclusions from that; start/Test & Create do the authoritative check.
  */
-export interface ImageUpdateCheck {
-  image: string;
-  currentId: string | null;
-  targetId: string;
-  currentVersion?: string;
-  targetVersion?: string;
-  available: boolean;
-  running: boolean;
-}
-
-export interface ImageUpdateSettings {
-  enabled: boolean;
-  time: string;
-  timeZone: string;
-  players: 'wait' | 'skip';
-}
-
-export interface ImageUpdateSchedule extends ImageUpdateSettings {
-  nextCheck: string | null;
-  lastResult: string | null;
-}
-
 export interface FactorioImageInfo {
   known: boolean;
   image: string;
@@ -351,6 +345,10 @@ export interface Modpack {
   /** Exact Factorio version its servers run. */
   runsVersion?: string | null;
   held?: { version: string; reason: string } | null;
+  /** Don't look for newer releases of its mods. */
+  ignoreModUpdates?: boolean;
+  /** Newer releases of its mods the update job found; only on a live template. */
+  modUpdates?: { checkedAt: string; updates: { name: string; from: string; to: string }[] } | null;
   /** Set on a draft: the live template it belongs to. */
   draftOf?: string | null;
   draftId?: string | null;
@@ -484,6 +482,13 @@ export interface TemplateConfig {
   backupKeep?: number;
   whitelist?: string[];
   adminlist?: string[];
+}
+
+/** What a page of config sets: a template's, plus the restart choices servers and the global defaults have. */
+export interface ServerConfig extends TemplateConfig {
+  autoRestart?: boolean;
+  autoRestartTemplates?: boolean;
+  autoRestartUpdates?: boolean;
 }
 
 export interface TemplateConfigResult {

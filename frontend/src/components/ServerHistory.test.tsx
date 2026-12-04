@@ -105,13 +105,13 @@ describe('server history', () => {
     }
     render(<MemoryRouter initialEntries={['/servers/nauvis?tab=saves']}
       future={{ v7_relativeSplatPath: true, v7_startTransition: true }}><ServerPage /></MemoryRouter>);
-    fireEvent.click(await screen.findByRole('link', { name: 'View run history' }));
+    fireEvent.click(await screen.findByRole('link', { name: '2 older autosaves are kept from earlier restores' }));
     const retained = await screen.findByRole('region', { name: 'Retained saves' });
     fireEvent.click(within(retained).getByRole('button', { name: 'Restore #2' }));
     expect(screen.getByRole('dialog')).toBeTruthy();
 
     act(() => navigate(-1));
-    await screen.findByRole('region', { name: 'Current Save' });
+    await screen.findByRole('region', { name: 'Current world' });
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(writes).toEqual([]);
   });
@@ -123,7 +123,8 @@ describe('server history', () => {
     saveNames.push(name);
     openTab('history');
     fireEvent.click(await screen.findByRole('link', { name }));
-    const row = (await screen.findByText(name)).closest('tr');
+    const library = within(await screen.findByRole('region', { name: 'Save library' }));
+    const row = (await library.findByText(name)).closest('tr');
     await waitFor(() => expect(document.activeElement).toBe(row));
   });
 
@@ -141,10 +142,10 @@ describe('server history', () => {
     await screen.findByRole('heading', { name: 'Retained saves' });
     const current = (await screen.findByText(/current run/i)).closest('details')!;
     expect(current.open).toBe(true);
-    expect(current.textContent).toMatch(/previous.*#4/i);
-    expect(current.textContent).toMatch(/produced.*#5.*#6/i);
-    expect(current.textContent).toMatch(/retained by this restore.*#3, #2/i);
-    const original = screen.getByText(/original run/i).closest('details')!;
+    expect(current.textContent).toMatch(/left behind #4/i);
+    expect(current.textContent).toMatch(/autosaves #5–#6/i);
+    expect(current.textContent).toMatch(/kept by this restore.*#3, #2/i);
+    const original = within(screen.getByRole('region', { name: 'Run history' })).getByText(/original world/i, { selector: '.drawer-title' }).closest('details')!;
     expect(original.open).toBe(false);
     fireEvent.click(original.querySelector('summary')!);
     expect(await within(original).findByText(/zip expired/i)).toBeTruthy();
@@ -219,7 +220,7 @@ describe('server history', () => {
     openTab('saves');
     const library = within(await screen.findByRole('region', { name: 'Save library' }));
     const rows = library.getAllByRole('row').slice(1);
-    expect(rows.map(row => (row as HTMLTableRowElement).cells[1].textContent)).toEqual(['Scheduled backup', 'Saved file', 'Manual save', 'Uploaded save']);
+    expect(rows.map(row => (row as HTMLTableRowElement).cells[1].textContent)).toEqual(['Scheduled backup', 'World file', 'Manual save', 'Uploaded save']);
     const backup = within(rows[0]);
     const uploaded = within(rows[3]);
     expect(backup.getByText('rail-world')).toBeTruthy();
@@ -273,7 +274,9 @@ describe('server history', () => {
     try {
       saveNames.push('pre-restore-2026-12-01-08-09-10', 'pre-restore-2026-12-01-08-09-10-1');
       openTab(tab);
-      fireEvent.click(await screen.findByRole('button', { name: 'Restore #2' }));
+      // With History on Saves, its kept autosaves come after the autosave list.
+      const buttons = await screen.findAllByRole('button', { name: 'Restore #2' });
+      fireEvent.click(buttons[tab === 'history' ? buttons.length - 1 : 0]);
       const dialog = within(screen.getByRole('dialog'));
       const checkbox = dialog.getByRole('checkbox', { name: 'Save before restore' }) as HTMLInputElement;
       expect(checkbox.checked).toBe(false);
@@ -366,15 +369,20 @@ describe('server history', () => {
   });
 
   test('Back up now captures a distinct named manual save without changing the startup target', async () => {
-    const prompt = vi.fn().mockReturnValueOnce('world').mockReturnValueOnce('before-trains');
-    vi.stubGlobal('prompt', prompt);
+    render(<ConfirmHost />);
     openTab('saves');
-    const current = within(await screen.findByRole('region', { name: 'Current Save' }));
-    const backup = screen.getByRole('button', { name: 'Back up now' });
-    fireEvent.click(backup);
+    const current = within(await screen.findByRole('region', { name: 'Current world' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back up now' }));
+    const name = (await screen.findByRole('textbox', { name: 'Name of the manual save' })) as HTMLInputElement;
+    expect(name.value).toMatch(/^world-/);
+    const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+    fireEvent.change(name, { target: { value: 'world' } });
     expect((await screen.findByRole('alert')).textContent).toMatch(/already exists/i);
+    expect(save.disabled).toBe(true);
     expect(writes).toEqual([]);
-    fireEvent.click(backup);
+    fireEvent.change(name, { target: { value: 'before-trains' } });
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
     const row = (await screen.findByText('before-trains')).closest('tr')!;
     expect(within(row).getByText('Manual save')).toBeTruthy();
     expect(within(row).getByRole('button', { name: 'Restore' })).toBeTruthy();
@@ -385,18 +393,16 @@ describe('server history', () => {
   test('the running server shows its current save without next-start text', async () => {
     running = true;
     openTab('saves');
-    const card = within(await screen.findByRole('region', { name: 'Current Save' }));
+    const card = within(await screen.findByRole('region', { name: 'Current world' }));
     expect(card.getByText('Autosave #6')).toBeTruthy();
     expect(card.queryByText('Latest autosave')).toBeNull();
     expect(card.queryByText(/next start/i)).toBeNull();
-    fireEvent.click(card.getByRole('link', { name: 'View run history' }));
-    const timeline = await screen.findByRole('heading', { name: 'Run history' });
-    await waitFor(() => expect(document.activeElement).toBe(timeline));
+    expect(card.queryByRole('link')).toBeNull();
   });
 
   test('uploading adds a library entry without switching worlds', async () => {
     openTab('saves');
-    const current = within(await screen.findByRole('region', { name: 'Current Save' }));
+    const current = within(await screen.findByRole('region', { name: 'Current world' }));
     expect(await current.findByText('Autosave #6')).toBeTruthy();
     expect(current.getByText('Resumes on next start.')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Upload save ZIP'), {
@@ -430,7 +436,7 @@ describe('server history', () => {
 
   test('restoring an older checkpoint changes Current Save until a new autosave arrives', async () => {
     openTab('saves');
-    const current = within(await screen.findByRole('region', { name: 'Current Save' }));
+    const current = within(await screen.findByRole('region', { name: 'Current world' }));
     expect(current.getByText('Autosave #6')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Restore #2' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Restore #2' }));
@@ -445,10 +451,10 @@ describe('server history', () => {
   test('uses the restored checkpoint as the endpoint until the new run produces an autosave', async () => {
     history.runs.unshift({ id: 4, startedAt: date(4), source: 'Autosave #3', sourceSerial: 3, previousSerial: 6 });
     openTab('saves');
-    const current = within(await screen.findByRole('region', { name: 'Current Save' }));
+    const current = within(await screen.findByRole('region', { name: 'Current world' }));
     expect(await current.findByText('Autosave #3')).toBeTruthy();
     expect(screen.queryByText('world')).toBeNull();
-    const historyLink = await screen.findByRole('link', { name: 'View 2 retained saves' });
+    const historyLink = await screen.findByRole('link', { name: '2 older autosaves are kept from earlier restores' });
     expect(screen.getByRole('link', { name: 'Download #2' }).getAttribute('href')).toBe('/api/servers/nauvis/history/2/download');
     fireEvent.click(await screen.findByRole('button', { name: 'Restore #2' }));
     expect(screen.queryByText('_autosave1')).toBeNull();

@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { PageHeader, TabBar } from './PageHeader';
 import AddIcon from '@mui/icons-material/Add';
 import { api } from '../api';
 import type { MapGenTemplate } from '../types';
@@ -47,56 +48,38 @@ export function PackTemplates({
     }
   };
 
-  return (
-    <div className="panel">
-      <div className="mod-header">
-        <div className="mod-header-title">
-          <h2>{global ? 'Presets' : 'World Gen Presets'}</h2>
-          <div className="small muted info-note">
-            {global
-              ? 'World settings every Server Template can use. Templates also have their own, with settings for their mods.'
-              : "This template's own world settings, with its mods' planets and settings. Built-in and custom presets are on the Presets page."}
-          </div>
-        </div>
-        <div className="mod-header-buttons">
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".json,application/json"
-            style={{ display: 'none' }}
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) void importFile(f);
-              e.target.value = '';
-            }}
-          />
-          {!readOnly && <button className="ghost" onClick={() => fileRef.current?.click()}>
-            Import
-          </button>}
-          {!readOnly && <button className="primary" onClick={() => {
-            setTab('global');
-            onOpen('new');
-          }}>
-            <AddIcon fontSize="inherit" /> New preset
-          </button>}
-        </div>
-      </div>
+  const fileInput = (
+    <input
+      ref={fileRef}
+      type="file"
+      accept=".json,application/json"
+      style={{ display: 'none' }}
+      onChange={(e) => {
+        const f = e.target.files?.[0];
+        if (f) void importFile(f);
+        e.target.value = '';
+      }}
+    />
+  );
+  const actions = (
+    <>
+      {!readOnly && <button className="ghost" onClick={() => fileRef.current?.click()}>
+        Import
+      </button>}
+      {!readOnly && <button className="primary" onClick={() => {
+        setTab('global');
+        onOpen('new');
+      }}>
+        <AddIcon fontSize="inherit" /> New preset
+      </button>}
+    </>
+  );
+  const description = global
+    ? 'World settings every Server Template can use. Templates also have their own, with settings for their mods.'
+    : "This template's own world settings, with its mods' planets and settings. Built-in and custom presets are on the Presets page.";
 
-      {global && (
-        <nav className="tabs server-tabs" aria-label="Preset sections">
-          {([['builtin', 'Built-in'], ['global', 'Custom']] as const).map(([key, label]) => (
-            <button
-              key={key}
-              className={`tab ${tab === key ? 'active' : ''}`}
-              aria-current={tab === key ? 'page' : undefined}
-              onClick={() => setTab(key)}
-            >
-              {label} ({lists[key].length})
-            </button>
-          ))}
-        </nav>
-      )}
-
+  const body = (
+    <>
       {shown.length === 0 && (
         <div className="small muted">
           {!global
@@ -157,6 +140,37 @@ export function PackTemplates({
           }}
         />
       )}
+    </>
+  );
+
+  if (global) {
+    return (
+      <>
+        {fileInput}
+        <PageHeader title="Presets" description={description} actions={actions} />
+        <TabBar
+          label="Preset sections"
+          tabs={[['builtin', `Built-in (${lists.builtin.length})`], ['global', `Custom (${lists.global.length})`]] as const}
+          current={tab}
+          onChange={setTab}
+        />
+        <div className="panel">{body}</div>
+      </>
+    );
+  }
+  return (
+    <div className="panel">
+      <div className="mod-header">
+        <div className="mod-header-title">
+          <h2>World Gen Presets</h2>
+          <div className="small muted info-note">{description}</div>
+        </div>
+        <div className="mod-header-buttons">
+          {fileInput}
+          {actions}
+        </div>
+      </div>
+      {body}
     </div>
   );
 }

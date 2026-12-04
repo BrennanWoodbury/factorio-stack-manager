@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
+import { advanced } from './advancedSettings.js';
 import fs from 'node:fs';
 import { AppError, ValidationError } from '../lib/errors.js';
 
 const STALL_WARNING_MS = 15_000;
 const STALL_FAIL_MS = 60_000;
-const MAX_TRIES = 3;
 
 export interface DownloadProgress {
   received: number;
@@ -58,7 +58,8 @@ export async function downloadFile(url: string, file: string, opts: DownloadOpti
         if (opts.signal?.aborted) throw new DownloadCancelledError();
         if (!(err instanceof Retryable)) throw err;
         if (err.startOver) fs.rmSync(part, { force: true });
-        if (attempt >= MAX_TRIES) throw new AppError(`${err.message} Tried ${MAX_TRIES} times.`, 502, 'MOD_PORTAL');
+        const tries = advanced().modDownloadAttempts;
+        if (attempt >= tries) throw new AppError(`${err.message} Tried ${tries} time${tries === 1 ? '' : 's'}.`, 502, 'MOD_PORTAL');
         await pause((opts.timing?.retryDelayMs ?? 2000) * attempt, opts.signal);
       }
     }

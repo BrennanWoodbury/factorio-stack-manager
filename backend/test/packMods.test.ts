@@ -15,7 +15,9 @@ process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ftm-packmods-'));
 const { DraftTestService, NewServerTestService } = await import('../src/services/draftTest.js');
 const { ModService } = await import('../src/services/modService.js');
 const { PackModsService } = await import('../src/services/packMods.js');
-const { ensureBuiltins } = await import('../src/services/builtinTemplates.js');
+const { BUILTINS, ensureBuiltins } = await import('../src/services/builtinTemplates.js');
+const { importTemplateFromSave } = await import('../src/services/importFromSave.js');
+const { saveZip } = await import('./saveFixture.js');
 const { TemplateUpdateJob } = await import('../src/jobs/templateUpdates.js');
 const { TemplateDraftService } = await import('../src/services/templateDrafts.js');
 const { ModpackService } = await import('../src/services/modpackService.js');
@@ -330,9 +332,9 @@ test('built-in templates take their current names, with their drafts, and a temp
   const svc = new MapGenTemplateService(h.presets, h.servers, h.packs);
   ensureBuiltins(h.packs, svc, h.drafts);
   const id = h.packs.getBuiltin('space-age-stable')!.id;
-  h.packs.update(id, { name: 'Space Age Stable' });
+  h.packs.update(id, { name: 'Space Age Stable', description: 'Old words.' });
   const draft = h.drafts.open(id);
-  h.packs.update(draft.id, { name: 'Space Age Stable' });
+  h.packs.update(draft.id, { name: 'Space Age Stable', description: 'Old words.' });
   const base = h.packs.getBuiltin('base-stable')!.id;
   h.packs.update(base, { name: 'Base Game Stable' });
   h.packs.insert({ id: 'mine0001', name: 'Base Game (Stable)', description: '', factorio_version: '', base_game: 'vanilla', factorio_tag: 'stable' });
@@ -341,6 +343,8 @@ test('built-in templates take their current names, with their drafts, and a temp
   assert.equal(h.packs.getById(draft.id)!.name, 'Space Age (Stable)');
   assert.equal(h.packs.getById('mine0001')!.name, 'Base Game (Stable) (yours)');
   assert.equal(h.packs.getById(base)!.name, 'Base Game (Stable)');
+  assert.equal(h.packs.getById(id)!.description, BUILTINS.find((b) => b.key === 'space-age-stable')!.description);
+  assert.equal(h.packs.getById(draft.id)!.description, h.packs.getById(id)!.description);
 });
 
 test('a built-in template can be reset: its draft, presets and config go, and servers hear of it', async () => {
@@ -377,6 +381,7 @@ test('a new Factorio release is used only once the mods pass, and held updates s
     peek: async () => ({ imageId: 'i', gameVersion: version, mods: new Map([['base', { name: 'base', version, requires: [] }]]), derived: true }),
     mods: () => ({ list: serverFiles.readModList(h.packMods.storageId(PACK)), installed: h.packMods.installed(PACK) }),
     testLoad: async () => answer,
+    modUpdates: async () => ({ updates: [], unchecked: [] }),
   });
   await job.run();
   await job.run();
@@ -393,6 +398,44 @@ test('a new Factorio release is used only once the mods pass, and held updates s
   assert.equal(h.packs.getById(PACK)!.held_json, null);
   assert.deepEqual(h.drafts.events.list(PACK).map((e) => e.note), ['Factorio 2.1.25 → 2.1.27']);
   assert.equal(h.servers.getById('srv')!.factorio_tag, '2.1.27');
+});
+
+test('the update job flags newer mod releases, skips templates that ignore them, and keeps unanswered ones', async () => {
+  const h = harness();
+  h.packs.update(PACK, { published: 1 });
+  let found: { updates: { name: string; from: string; to: string }[]; unchecked: string[] } = {
+    updates: [{ name: 'foo', from: '1.0.0', to: '1.1.0' }], unchecked: [],
+  };
+  const job = new TemplateUpdateJob(h.packs, h.servers, h.drafts.events, {
+    image: (t: string) => t, pull: async () => {}, nameImage: async () => {}, peek: async () => null,
+    mods: () => ({ list: [], installed: [] }), testLoad: async () => null, modUpdates: async () => found,
+  });
+  await job.run();
+  assert.deepEqual(h.modpacks.get(PACK).pack.modUpdates?.updates, [{ name: 'foo', from: '1.0.0', to: '1.1.0' }]);
+  // The mod site didn't answer this time: what was found stays.
+  found = { updates: [], unchecked: ['foo'] };
+  await job.run();
+  assert.equal(h.modpacks.get(PACK).pack.modUpdates?.updates.length, 1);
+  found = { updates: [], unchecked: [] };
+  await job.run();
+  assert.equal(h.modpacks.get(PACK).pack.modUpdates, null);
+
+  found = { updates: [{ name: 'foo', from: '1.0.0', to: '1.1.0' }], unchecked: [] };
+  h.modpacks.setIgnoreModUpdates(PACK, true);
+  await job.run();
+  assert.equal(h.packs.getById(PACK)!.mod_updates_json ?? null, null);
+  assert.equal(h.modpacks.get(PACK).pack.ignoreModUpdates, true);
+});
+
+test('a mod update draft takes the found versions, notes why, and only one draft at a time', async () => {
+  const h = harness();
+  h.packs.update(PACK, { published: 1 });
+  h.packs.setModUpdates(PACK, JSON.stringify({ checkedAt: 'now', updates: [{ name: 'foo', from: '1.0.0', to: '1.1.0' }] }));
+  const draft = h.drafts.openForModUpdates(PACK);
+  assert.equal(draft.draft_note, 'Updating mods');
+  h.modpacks.setMods(draft.id, h.modpacks.get(draft.id).mods.map((m) => ({ ...m, version: m.name === 'foo' ? '1.1.0' : m.version })));
+  assert.match(h.drafts.summary(draft.id).suggestedNote, /^Updating mods/);
+  assert.throws(() => h.drafts.openForModUpdates(PACK), /already has a draft/);
 });
 
 test('a template can turn a built-in mod off, but not one that another needs', async () => {
@@ -589,14 +632,17 @@ test('published settings reach a server at its next start', async () => {
   assert.equal(h.servers.getById('srv')!.max_players, 3);
 });
 
-test('clones keep settings; exported files leave out player names and passwords are refused', () => {
+test('clones keep settings; exported files leave out player names and the password', () => {
   const h = configHarness();
-  h.packs.update(PACK, { config_json: storeConfig({ maxPlayers: 3, whitelist: ['ann'], adminlist: ['bob'] }) });
-  assert.deepEqual(h.drafts.config(h.drafts.clone(PACK, 'Copy').id).whitelist, ['ann']);
+  h.packs.update(PACK, { config_json: storeConfig({ maxPlayers: 3, whitelist: ['ann'], adminlist: ['bob'], settings: { game_password: 'pw', auto_pause: false } }) });
+  const copy = h.drafts.config(h.drafts.clone(PACK, 'Copy').id);
+  assert.deepEqual(copy.whitelist, ['ann']);
+  assert.equal(copy.settings?.game_password, 'pw');
   const file = h.modpacks.exportManifest(PACK);
-  assert.deepEqual(file.config, { maxPlayers: 3 });
-  assert.deepEqual(h.drafts.config(h.modpacks.importManifest({ ...file, name: 'In' }).id), { maxPlayers: 3 });
-  assert.equal(templateConfigSchema.safeParse({ settings: { game_password: 'x' } }).success, false);
+  assert.deepEqual(file.config, { maxPlayers: 3, settings: { auto_pause: false } });
+  assert.deepEqual(h.drafts.config(h.modpacks.importManifest({ ...file, name: 'In' }).id), { maxPlayers: 3, settings: { auto_pause: false } });
+  h.packs.update(PACK, { config_json: storeConfig({ maxPlayers: 3, settings: { game_password: 'pw' } }) });
+  assert.deepEqual(h.modpacks.exportManifest(PACK).config, { maxPlayers: 3 });
   assert.equal(templateConfigSchema.safeParse({ settings: { autosave_interval: 0 } }).success, false);
 });
 
@@ -663,4 +709,30 @@ test('a template can be deleted under a new-server draft, which then needs anoth
   assert.deepEqual(h.modpacks.get(PACK).usedBy, []);
   h.modpacks.delete(PACK);
   assert.equal(h.servers.getById('d1')?.applied_modpack_id ?? null, null);
+});
+
+test('importing a save makes a published template, leaves out mods the portal lacks, and gives the draft its template', async () => {
+  const h = harness();
+  h.addServer('d1', 'draft');
+  h.failing.add('gone');
+  const file = path.join(process.env.DATA_DIR!, 'import.zip');
+  fs.writeFileSync(file, saveZip([{ name: 'base', version: '2.0.77' }, { name: 'foo', version: '1.0.0' }, { name: 'gone', version: '1.0.0' }]));
+  const patches: Record<string, unknown>[] = [];
+  const deps = { modpacks: h.modpacks, packs: h.packs, packMods: h.packMods, updateDraft: async (_id: string, p: Record<string, unknown>) => void patches.push(p) };
+  const { templateId, done } = await importTemplateFromSave(deps, 'd1', file, 'Old Host');
+  assert.equal(h.packs.getById(templateId)!.published, 1, 'published straight away');
+  assert.equal(h.packs.getById(templateId)!.factorio_tag, 'stable');
+  assert.equal(patches[0].importTemplateId, templateId, 'the draft knows before the reply');
+  await done;
+  assert.deepEqual(h.packs.listMods(templateId).map((m) => m.name), ['foo'], 'the mod the portal lacks is left out');
+  assert.deepEqual(patches.at(-1), { templateId, importDone: true, importMissing: ['gone'] });
+  assert.equal(h.servers.getById('d1')!.applied_modpack_id, templateId);
+
+  // A save newer than Stable can open goes on Experimental.
+  ensureBuiltins(h.packs, new MapGenTemplateService(h.presets, h.servers, h.packs), h.drafts);
+  h.packs.update(h.packs.getBuiltin('base-stable')!.id, { resolved_tag: '2.0.50' });
+  h.addServer('d2', 'draft');
+  const newer = await importTemplateFromSave(deps, 'd2', file, 'Newer');
+  assert.equal(h.packs.getById(newer.templateId)!.factorio_tag, 'latest');
+  await newer.done;
 });

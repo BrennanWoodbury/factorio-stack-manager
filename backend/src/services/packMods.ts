@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { advanced } from './advancedSettings.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ServerRow } from '../db/models.js';
@@ -54,7 +55,6 @@ interface Job {
 /** `uploaded`: the hash of a file that was uploaded, so it never comes from the mod portal. */
 type PackEntry = ModEntry & { uploaded?: string };
 
-const AT_ONCE = 3;
 
 /**
  * The mods of each modpack, stored once in `ModPacks/<id>/mods` and mounted into every
@@ -436,7 +436,7 @@ export class PackModsService {
         await this.fetch(packId, row, e, installed.get(e.name), series, job, update);
       }
     };
-    await Promise.all(Array.from({ length: AT_ONCE }, worker));
+    await Promise.all(Array.from({ length: advanced().modDownloadsAtOnce }, worker));
     if (job.again) return;
     if (!this.packs.getById(packId)) {
       this.forget(packId);

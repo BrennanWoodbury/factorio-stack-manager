@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { minutes, useAdvanced } from '../useAdvanced';
 import { api } from '../api';
 import type { PendingRestart, RestartEvent } from '../types';
 import { run, toastError } from '../ui';
@@ -28,6 +29,7 @@ function heading(p: PendingRestart) {
 export function RestartStatus({ id, onChanged }: { id: string; onChanged?: () => void }) {
   const p = useRestarts()[id];
   const [busy, setBusy] = useState(false);
+  const delay = useAdvanced().restartDelayMinutes;
   if (!p) return null;
   const act = async (work: () => Promise<unknown>, done: string) => {
     setBusy(true);
@@ -49,8 +51,8 @@ export function RestartStatus({ id, onChanged }: { id: string; onChanged?: () =>
         </button>
         {p.state === 'counting' && (
           <>
-            <button className="small" disabled={off} onClick={() => void act(() => api.delayRestart(id), 'Delayed by 15 minutes')}>
-              Delay 15 min
+            <button className="small" disabled={off} onClick={() => void act(() => api.delayRestart(id), `Delayed by ${minutes(delay)}`)}>
+              Delay {delay} min
             </button>
             <button className="ghost small" disabled={off} onClick={() => void act(() => api.cancelRestart(id), 'Automatic restart canceled')}>
               Cancel

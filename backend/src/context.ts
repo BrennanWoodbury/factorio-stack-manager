@@ -1,4 +1,5 @@
 import type { AppConfig } from './config.js';
+import { useAdvancedSettingsDb } from './services/advancedSettings.js';
 import { openDb, type DB } from './db/index.js';
 import { ServersRepo } from './db/serversRepo.js';
 import { ModpacksRepo } from './db/modpacksRepo.js';
@@ -22,8 +23,8 @@ import { ServerManager } from './services/serverManager.js';
 import { ModService } from './services/modService.js';
 import { ImageProfileService } from './services/imageProfile.js';
 import { DdnsJob } from './jobs/ddns.js';
-import { ServerUpdateJob } from './jobs/serverUpdates.js';
 import { BackupJob } from './jobs/backup.js';
+import { PlayTimeJob } from './jobs/playTime.js';
 import { UpdateCheckJob } from './jobs/updateCheck.js';
 import { TelemetryJob } from './jobs/telemetry.js';
 import { refreshInherited } from './services/globalDefaults.js';
@@ -54,7 +55,7 @@ export interface AppContext {
   manager: ServerManager;
   ddns: DdnsJob;
   backups: BackupJob;
-  serverUpdates: ServerUpdateJob;
+  playTime: PlayTimeJob;
   restarts: RestartJob;
   templateChange: (serverId: string, templateId: string) => Promise<TemplateChange>;
   updateCheck: UpdateCheckJob;
@@ -63,6 +64,7 @@ export interface AppContext {
 
 export function buildContext(config: AppConfig): AppContext {
   const db = openDb(config.dbPath);
+  useAdvancedSettingsDb(db);
   const repo = new ServersRepo(db);
   const allocator = new PortAllocator(db, config.gamePortRange, config.rconPortRange);
   const docker = new DockerService(config);
@@ -104,6 +106,7 @@ export function buildContext(config: AppConfig): AppContext {
     nameImage: (image, version) => docker.nameImage(image, version),
     mods: (id) => ({ list: serverFiles.readModList(packMods.storageId(id)), installed: packMods.installed(id) }),
     testLoad: (id, image) => packWorldGen.testLoad(id, image),
+    modUpdates: (id) => packMods.modUpdates(id),
   });
   const draftTests = new DraftTestService(modpacksRepo, packMods, mods, docker);
   const newServerTests = new NewServerTestService(db, manager, modpacksRepo, packMods, mods, docker);
@@ -115,11 +118,11 @@ export function buildContext(config: AppConfig): AppContext {
   };
   const ddns = new DdnsJob(dns);
   const backups = new BackupJob(manager);
-  const serverUpdates = new ServerUpdateJob(db, manager, {
-    image: id => docker.imageFor(manager.get(id)),
-    status: id => docker.status(id),
-    players: id => rcon.onlineCount(manager.get(id)),
-    announce: (id, message) => rcon.announce(manager.get(id), message),
+  const playTime = new PlayTimeJob(db, {
+    servers: () => manager.list(),
+    running: async (id) => (await docker.status(id)).running,
+    time: (server) => rcon.send(server, '/time'),
+    world: (id) => manager.currentWorld(id),
   });
   const restarts = new RestartJob(db, manager, {
     players: (id) => rcon.onlineCount(manager.get(id)),
@@ -138,5 +141,5 @@ export function buildContext(config: AppConfig): AppContext {
   };
   const updateCheck = new UpdateCheckJob(config);
   const telemetry = new TelemetryJob(config, db, repo);
-  return { config, db, repo, allocator, docker, dns, rcon, mods, modpacks, modpacksRepo, templateUpdates, draftTests, newServerTests, drafts, mapGenTemplates, packMods, previews, packWorldGen, manager, ddns, backups, serverUpdates, restarts, templateChange, updateCheck, telemetry };
+  return { config, db, repo, allocator, docker, dns, rcon, mods, modpacks, modpacksRepo, templateUpdates, draftTests, newServerTests, drafts, mapGenTemplates, packMods, previews, packWorldGen, manager, ddns, backups, playTime, restarts, templateChange, updateCheck, telemetry };
 }
