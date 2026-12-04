@@ -14,6 +14,7 @@ import type { SystemStatus } from './types';
 import { Login } from './components/Login';
 import { Dashboard } from './components/Dashboard';
 import { CreateServerForm } from './components/CreateServerForm';
+import { ServerCounts } from './components/ServerCounts';
 import { ServerDetail } from './components/ServerDetail';
 import { TemplateDetail } from './components/TemplateDetail';
 import { ModpacksView } from './components/ModpacksView';
@@ -165,9 +166,12 @@ function Shell({ version, onLoggedOut }: { version?: string; onLoggedOut: () => 
     <>
       <div className="app-shell">
         <header className="app-header">
-          <div className="brand" style={{ cursor: 'pointer' }} onClick={() => navigate('/servers')}>
-            <BrandMark size={26} />
-            <h1>Factorio Stack Manager</h1>
+          <div className="row" style={{ alignItems: 'center', gap: 18 }}>
+            <div className="brand" style={{ cursor: 'pointer' }} onClick={() => navigate('/servers')}>
+              <BrandMark size={26} />
+              <h1>Factorio Stack Manager</h1>
+            </div>
+            <ServerCounts onOpen={() => navigate('/servers')} />
           </div>
           <div className="row" style={{ alignItems: 'center' }}>
             {TABS.map((t) => (
@@ -192,7 +196,7 @@ function Shell({ version, onLoggedOut }: { version?: string; onLoggedOut: () => 
             </button>
           </div>
         </header>
-        <div className={location.pathname.startsWith('/modpacks') || location.pathname.startsWith('/presets') || location.pathname === '/servers/new' ? 'container wide' : 'container'}>
+        <div className={location.pathname.startsWith('/modpacks') || location.pathname.startsWith('/presets') || location.pathname === '/servers/new' || location.pathname === '/servers' ? 'container wide' : 'container'}>
           <Routes>
             <Route path="/" element={<Navigate to="/servers" replace />} />
             <Route path="/servers" element={<Dashboard onOpen={(id) => navigate(`/servers/${id}`)} />} />

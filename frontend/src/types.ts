@@ -24,6 +24,8 @@ export interface Server {
   appliedModpackId: string | null;
   /** The Server Template's name, or null when it has none. */
   templateName?: string | null;
+  /** Where its files are on the host: saves, mods and settings. */
+  folder?: string;
   /** Runs on the modpack's shared mods folder. */
   modpackMounted?: boolean;
   factorioTag: string;

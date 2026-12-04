@@ -58,7 +58,7 @@ export function LifecycleControls({
       {running ? (
         <>
           <button
-            className={cls}
+            className={`tint-blue ${cls}`}
             disabled={busy}
             onClick={(e) => act(e, () => api.restart(id), 'Restarted')}
           >
@@ -66,7 +66,7 @@ export function LifecycleControls({
           </button>
           {countdown && (
             <button
-              className={cls}
+              className={`tint-blue ${cls}`}
               disabled={busy}
               title="Warns players in chat and restarts in 5 minutes, like an automatic restart"
               onClick={(e) => act(e, async () => {
@@ -78,7 +78,7 @@ export function LifecycleControls({
             </button>
           )}
           <button
-            className={cls}
+            className={`tint-red ${cls}`}
             disabled={busy}
             onClick={(e) => act(e, () => api.stop(id), 'Stopped')}
           >
@@ -87,7 +87,7 @@ export function LifecycleControls({
         </>
       ) : (
         <button
-          className={`primary ${cls}`}
+          className={`tint-green ${cls}`}
           disabled={busy}
           onClick={(e) => act(e, () => api.start(id), 'Started')}
         >

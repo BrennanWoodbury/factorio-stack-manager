@@ -1,3 +1,5 @@
+import path from 'node:path';
+import { getHostServersDir } from '../config.js';
 import { Router } from 'express';
 import { pipeline } from 'node:stream/promises';
 import multer from 'multer';
@@ -137,6 +139,7 @@ export function serversRouter(ctx: AppContext): Router {
       hasFactorioCredentials: factorioAccountConfigured(getFactorioAccount(ctx.db)),
       hasWorld: !!serverFiles.latestSaveName(row.id),
       templateName: row.applied_modpack_id ? (ctx.modpacksRepo.getById(row.applied_modpack_id)?.name ?? null) : null,
+      folder: path.join(getHostServersDir(), row.id),
     });
 
   // ---- CRUD ----

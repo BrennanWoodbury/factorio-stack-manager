@@ -33,6 +33,8 @@ test('a server says which Server Template it is tied to', async (t) => {
   assert.ok(address && typeof address === 'object');
   const headers = { cookie: cookieName + '=' + issueToken(config) };
   const res = await fetch('http://127.0.0.1:' + address.port + '/api/servers', { headers });
-  const names = (await res.json()).servers.map((s: { id: string; templateName: string | null }) => [s.id, s.templateName]);
+  const servers = (await res.json()).servers;
+  const names = servers.map((s: { id: string; templateName: string | null }) => [s.id, s.templateName]);
   assert.deepEqual(names, [['00000001', 'Spectrum Vanilla'], ['00000002', null]]);
+  assert.ok(servers[0].folder.endsWith('/servers/00000001'), 'its folder on the host is named after its id');
 });

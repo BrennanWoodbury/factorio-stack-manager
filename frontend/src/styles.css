@@ -630,3 +630,41 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-a
 .new-server-note { text-align: right; }
 
 .template-change { display: grid; gap: 8px; max-height: 50vh; overflow-y: auto; }
+
+/* The dashboard: one group per Server Template, two side by side. */
+.system-bar { padding: 10px 14px; }
+.system-bar .stat { padding: 6px 12px; min-width: 0; }
+.system-bar .stat .n { font-size: 16px; }
+.server-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+@media (max-width: 1000px) { .server-groups { grid-template-columns: 1fr; } }
+.server-group { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px 6px; }
+.server-group-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.server-group-head h3 { margin: 0 0 2px; font-size: 16px; }
+.server-group-head h3 a { color: var(--text); text-decoration: none; }
+.server-group-head h3 a:hover { color: var(--accent); }
+.server-card.server-row { display: flex; flex-direction: column; align-items: stretch; gap: 4px; background: var(--panel-2); }
+.server-row .restart-status { margin: 6px 0 0; flex: none; }
+.server-row-actions { margin-top: 8px; }
+.server-card.server-draft { border-style: dashed; background: transparent; }
+.badge.draft { background: rgba(245, 166, 35, .15); color: var(--accent); }
+
+/* Buttons tinted by what they do, so actions stand out from the dark panels. */
+button.tint-green { background: rgba(70, 194, 106, .16); border-color: rgba(70, 194, 106, .7); color: #7ee09b; font-weight: 600; }
+button.tint-red { background: rgba(229, 83, 60, .12); border-color: rgba(229, 83, 60, .6); color: #f08a78; }
+button.tint-blue { background: rgba(76, 139, 245, .14); border-color: rgba(76, 139, 245, .6); color: #8db6ff; }
+button.tint-accent { background: rgba(244, 163, 56, .14); border-color: rgba(244, 163, 56, .65); color: var(--accent); font-weight: 600; }
+button.tint-green:hover:not(:disabled) { background: rgba(70, 194, 106, .26); border-color: var(--green); }
+button.tint-red:hover:not(:disabled) { background: rgba(229, 83, 60, .22); border-color: var(--red); }
+button.tint-blue:hover:not(:disabled) { background: rgba(76, 139, 245, .24); border-color: var(--accent-2); }
+button.tint-accent:hover:not(:disabled) { background: rgba(244, 163, 56, .24); border-color: var(--accent); }
+.server-card button:not([class*="tint-"]):not(.danger):not(.primary) { border-color: #4a5566; }
+.copy-value { min-width: 0; }
+.copy-value button { vertical-align: middle; }
+.server-addresses { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.copy-value .mono { overflow-wrap: anywhere; }
+button.icon-button { padding: 2px 5px; line-height: 0; }
+.header-counts { display: inline-flex; align-items: center; gap: 14px; padding: 5px 10px; }
+.header-count { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.header-count.is-running { color: var(--green); }
+.header-count.is-stopped { color: var(--text); }
+.header-count.is-crashed { color: var(--red); font-weight: 600; }

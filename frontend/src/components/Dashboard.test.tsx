@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import type { Server } from '../types';
 import { Dashboard } from './Dashboard';
 
@@ -10,10 +11,15 @@ const apiMocks = vi.hoisted(() => ({
   listDrafts: vi.fn(),
   status: vi.fn(),
   systemStatus: vi.fn(),
+  listModpacks: vi.fn(),
+  discardDraft: vi.fn(),
 }));
 
 vi.mock('../api', () => ({ api: apiMocks }));
-vi.mock('react-router-dom', () => ({ useNavigate: () => vi.fn() }));
+vi.mock('react-router-dom', () => ({
+  useNavigate: () => vi.fn(),
+  Link: ({ to, children }: { to: string; children: ReactNode }) => <a href={to}>{children}</a>,
+}));
 
 const server: Server = {
   id: 'server-1', name: 'Nauvis', subdomain: 'nauvis', description: '', maxPlayers: 0,
@@ -29,6 +35,7 @@ const server: Server = {
 beforeEach(() => {
   apiMocks.listServers.mockResolvedValue({ servers: [server] });
   apiMocks.listDrafts.mockResolvedValue({ drafts: [] });
+  apiMocks.listModpacks.mockResolvedValue({ modpacks: [] });
   apiMocks.status.mockResolvedValue({ id: 'server-1', status: 'running', running: true, factorioVersion: '2.0.99' });
   apiMocks.systemStatus.mockRejectedValue(new Error('not relevant to this test'));
 });
@@ -53,22 +60,68 @@ describe('Dashboard', () => {
     expect(within(button).getByTestId('InfoOutlinedIcon')).toBeTruthy();
   });
 
-  test('shows the Server Template a server is tied to', async () => {
+  test('servers are grouped by template: built-in, then custom, then none, with drafts in their group', async () => {
+    const t = (id: string, name: string, builtin = false) => ({ id, name, builtin, runsVersion: '2.1.25', published: true, draftOf: null });
+    apiMocks.listModpacks.mockResolvedValue({ modpacks: [t('c', 'Spectrum'), t('b', 'Space Age (Stable)', true), t('e', 'Empty')] });
     apiMocks.listServers.mockResolvedValue({ servers: [
-      { ...server, appliedModpackId: 'p', templateName: 'Spectrum Vanilla', modpackMounted: true },
-      { ...server, id: 'server-2', name: 'Old', appliedModpackId: 'p', templateName: 'Spectrum Vanilla', modpackMounted: false },
+      { ...server, appliedModpackId: 'c' },
+      { ...server, id: 'server-2', name: 'Base one', appliedModpackId: 'b' },
       { ...server, id: 'server-3', name: 'Loose' },
     ] });
+    apiMocks.listDrafts.mockResolvedValue({ drafts: [{ id: 'd1', source: 'save', name: '', templateId: 'c' }] });
     render(<Dashboard onOpen={vi.fn()} />);
-    expect(await screen.findByText('Template: Spectrum Vanilla')).toBeTruthy();
-    expect(screen.getByText('Template: Spectrum Vanilla (own copy of an earlier version)')).toBeTruthy();
-    expect(screen.getByText('Template: None')).toBeTruthy();
+    await screen.findByText('Base one');
+    const groups = screen.getAllByRole('region');
+    expect(groups.map((g) => g.getAttribute('aria-label'))).toEqual(['Space Age (Stable)', 'Spectrum', 'No template']);
+    expect(within(groups[1]).getByText('Nauvis')).toBeTruthy();
+    expect(within(groups[1]).getByText('Unnamed new server')).toBeTruthy();
+    expect(within(groups[2]).getByText('Loose')).toBeTruthy();
+    expect(within(groups[0]).getByRole('button', { name: 'Restart all' })).toBeTruthy();
+    expect(within(groups[2]).queryByRole('button', { name: 'New server' })).toBeNull();
+    expect(within(groups[1]).queryByText(/Factorio 2.0.99/)).toBeNull();
+    expect(within(groups[2]).getByText('Factorio 2.0.99')).toBeTruthy();
+  });
+
+  test('the top bar counts new servers not created yet; the header has the rest', async () => {
+    apiMocks.listServers.mockResolvedValue({ servers: [
+      server, { ...server, id: 'server-2', status: 'stopped' }, { ...server, id: 'server-3', status: 'crashed' }, { ...server, id: 'server-4', status: 'stopped' },
+    ] });
+    apiMocks.status.mockImplementation(async (id: string) => ({ id, status: id === 'server-1' ? 'running' : id === 'server-3' ? 'crashed' : 'stopped', running: id === 'server-1' }));
+    apiMocks.listDrafts.mockResolvedValue({ drafts: [{ id: 'd1', source: 'generate', name: '' }] });
+    render(<Dashboard onOpen={vi.fn()} />);
+    const count = (label: string) => screen.getByText(label, { selector: '.l' }).previousElementSibling?.textContent;
+    await waitFor(() => expect(count('Not created yet')).toBe('1'));
+    expect(screen.queryByText('Running', { selector: '.l' })).toBeNull();
+  });
+
+  test('shows players online on the right of a running server\'s card', async () => {
+    apiMocks.status.mockResolvedValue({ id: 'server-1', status: 'running', running: true, factorioVersion: '2.0.99', players: { count: 3, names: [] }, startedAt: new Date(Date.now() - 125 * 60_000).toISOString() });
+    apiMocks.listServers.mockResolvedValue({ servers: [{ ...server, maxPlayers: 8, folder: '/mnt/user/appdata/fsm/servers/server-1' }] });
+    render(<Dashboard onOpen={vi.fn()} />);
+    const players = await screen.findByTitle('Players online');
+    expect(screen.getByTitle('/mnt/user/appdata/fsm/servers/server-1').textContent).toMatch(/Folder: servers\/server-1/);
+    expect(players.textContent).toBe('👥 3 / 8');
+    expect(screen.getByTitle('Time since it started').textContent).toBe('Up 2h 5m');
+    expect(screen.getByText('Port:').textContent).toBe('Port: 34197');
+    expect(screen.queryByRole('button', { name: 'Copy address' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Copy subdomain' })).toBeNull();
+  });
+
+  test('with DNS on, the address uses the DNS host, and the subdomain shows without a port', async () => {
+    apiMocks.systemStatus.mockResolvedValue({
+      version: 'dev', docker: { ok: true }, dns: { enabled: true, baseDomain: 'games.example.com', hostRecord: 'fsm.games.example.com' },
+      ddns: {}, ports: { game: { used: 0, external: 0, total: 1 }, rcon: { used: 0, external: 0, total: 1 } },
+    });
+    apiMocks.listServers.mockResolvedValue({ servers: [{ ...server, connectHost: 'nauvis.games.example.com' }] });
+    render(<Dashboard onOpen={vi.fn()} />);
+    expect(await screen.findByTitle('fsm.games.example.com:34197')).toBeTruthy();
+    expect(screen.getByTitle('nauvis.games.example.com').textContent).toMatch(/^Subdomain: nauvis.games.example.com/);
   });
 
   test('shows the running game version without repeating overview-only details', async () => {
     render(<Dashboard onOpen={vi.fn()} />);
 
-    expect(await screen.findByText('Game Version: 2.0.99')).toBeTruthy();
+    expect(await screen.findByText('Factorio 2.0.99')).toBeTruthy();
     expect(screen.queryByText('Image: factoriotools/factorio:stable')).toBeNull();
     expect(screen.queryByText(server.containerId!)).toBeNull();
     expect(screen.queryByText('Container ID')).toBeNull();

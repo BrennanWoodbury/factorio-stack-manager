@@ -16,6 +16,7 @@ import { RestartHistory, RestartStatus } from './RestartStatus';
 import { useRestarts } from '../useRestarts';
 import { toastError } from '../ui';
 import { useDnsActive } from '../useDnsActive';
+import { ServerFolder } from './ServerFolder';
 
 type Tab = 'overview' | 'console' | 'logs' | 'saves' | 'history' | 'mapgen' | 'mods' | 'settings';
 const TABS: Tab[] = ['overview', 'console', 'logs', 'saves', 'history', 'mapgen', 'mods', 'settings'];
@@ -82,6 +83,9 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
             <div className="small muted" style={{ marginTop: 4 }}>
               <ServerTemplateName server={server} link />
             </div>
+            <div className="small muted" style={{ marginTop: 2 }}>
+              <ServerFolder folder={server.folder} />
+            </div>
           </div>
           <WorldWarning server={server} onChanged={() => void load()} />
           <RestartStatus id={id} onChanged={() => void load()} />
@@ -130,6 +134,7 @@ function Overview({ server, status }: { server: Server; status: ServerStatus | n
   const dnsOn = useDnsActive();
   const rows: [string, string][] = [
     ['Server Template', serverTemplateText(server)],
+    ...(server.folder ? [['Folder', server.folder]] as [string, string][] : []),
     ...(dnsOn ? [['Subdomain', server.subdomain || '(none)'], ['Connect host', server.connectHost ?? '(not in DNS — use IP:port)']] as [string, string][] : []),
     ['Game port (UDP)', String(server.gamePort)],
     ['RCON port (loopback TCP)', String(server.rconPort)],

@@ -171,6 +171,8 @@ export interface ServerDto {
   appliedModpackId: string | null;
   /** The Server Template's name, or null when it has none. */
   templateName?: string | null;
+  /** Where its files are on the host: saves, mods and settings. */
+  folder?: string;
   /** The server runs on the pack's shared folder rather than its own copy. */
   modpackMounted: boolean;
   /** Per-server image tag ('' = global default). */
@@ -208,7 +210,7 @@ export function toDto(
   row: ServerRow,
   connectHost?: string,
   factorioImage?: string,
-  opts?: { hasFactorioCredentials?: boolean; hasWorld?: boolean; templateName?: string | null },
+  opts?: { hasFactorioCredentials?: boolean; hasWorld?: boolean; templateName?: string | null; folder?: string },
 ): ServerDto {
   return {
     id: row.id,
@@ -228,6 +230,7 @@ export function toDto(
     updatedAt: row.updated_at,
     appliedModpackId: row.applied_modpack_id ?? null,
     templateName: opts?.templateName,
+    folder: opts?.folder,
     modpackMounted: row.modpack_mounted === 1,
     factorioTag: row.factorio_tag ?? '',
     autoRestart: row.auto_restart === 1,
