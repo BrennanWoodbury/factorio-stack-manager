@@ -6,11 +6,11 @@ import { ServersRepo } from '../db/serversRepo.js';
 import { ModService } from './modService.js';
 import type { PackModsService } from './packMods.js';
 import { runTag } from './factorioVersions.js';
-import { serverFiles, type ModEntry, deepMerge } from './serverFiles.js';
+import { readSaveHeader, type SaveHeader } from './saveInspect.js';
+import { serverFiles, type ModEntry } from './serverFiles.js';
 import { KNOWN_BUNDLED_MODS } from './imageProfile.js';
 import { ConflictError, DuplicateModpackError, NotFoundError, ValidationError } from '../lib/errors.js';
-import { CASCADE } from './globalDefaults.js';
-import { parseConfig, serverConfig, storeConfig, templateConfigSchema, type TemplateConfig } from './templateConfig.js';
+import { parseConfig, storeConfig, templateConfigSchema, type TemplateConfig } from './templateConfig.js';
 
 export interface ModpackModDto {
   name: string;
@@ -49,6 +49,8 @@ export interface ModpackDto {
   baseGame: BaseGame;
   factorioTag: string;
   templateCount: number;
+  /** It sets some config of its own. */
+  hasConfig: boolean;
   modCount: number;
   createdAt: string;
   updatedAt: string;
@@ -110,6 +112,7 @@ export class ModpackService {
       baseGame: row.base_game,
       factorioTag: row.factorio_tag,
       templateCount: this.templates?.listByModpack(row.id).length ?? 0,
+      hasConfig: Object.keys(parseConfig(row.config_json)).length > 0,
       modCount: this.repo.listMods(row.id).filter((m) => !KNOWN_BUNDLED_MODS.has(m.name)).length,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
@@ -129,13 +132,21 @@ export class ModpackService {
     return this.repo.list().map((r) => this.toDto(r));
   }
 
-  get(id: string): { pack: ModpackDto; mods: ModpackModDto[]; usedBy: { id: string; name: string; mounted: boolean }[] } {
+  get(id: string): {
+    pack: ModpackDto;
+    mods: ModpackModDto[];
+    usedBy: { id: string; name: string; mounted: boolean }[];
+    /** New servers still being set up with it. */
+    newServerDrafts: number;
+  } {
     const row = this.repo.getById(id);
     if (!row) throw new NotFoundError('Server Template');
     return {
       pack: this.toDto(row),
       mods: this.modsDto(id),
-      usedBy: this.servers.listByModpack(id).map((s) => ({ id: s.id, name: s.name, mounted: s.modpack_mounted === 1 })),
+      // New-server drafts aren't servers yet.
+      usedBy: this.servers.listByModpack(id).filter((s) => s.lifecycle === 'active').map((s) => ({ id: s.id, name: s.name, mounted: s.modpack_mounted === 1 })),
+      newServerDrafts: this.servers.listByModpack(id).filter((s) => s.lifecycle === 'draft').length,
     };
   }
 
@@ -184,10 +195,10 @@ export class ModpackService {
   delete(id: string): void {
     const row = this.repo.getById(id);
     if (!row) throw new NotFoundError('Server Template');
-    const using = this.servers.listByModpack(id).filter((s) => s.modpack_mounted === 1);
+    const using = this.servers.listByModpack(id).filter((s) => s.lifecycle === 'active' && s.modpack_mounted === 1);
     if (using.length > 0) {
       throw new ConflictError(
-        `This modpack is in use by ${using.map((s) => s.name).join(', ')}. Switch them to their own mods first.`,
+        `${using.map((s) => s.name).join(', ')} ${using.length === 1 ? 'runs' : 'run'} on this template. Move ${using.length === 1 ? 'it' : 'them'} to another template first.`,
       );
     }
     if (row.builtin) throw new ConflictError('Built-in templates can’t be deleted.');
@@ -197,6 +208,7 @@ export class ModpackService {
       this.repo.delete(draft.id);
       this.packMods?.forget(draft.id);
     }
+    // Servers with their own copy keep it, and new-server drafts choose another template.
     // Clear the applied-pack pointer on any servers referencing it (no FK).
     for (const s of this.servers.listByModpack(id)) this.servers.setAppliedModpack(s.id, null);
     this.templates?.deleteByModpack(id);
@@ -231,28 +243,7 @@ export class ModpackService {
     return pack;
   }
 
-  /** Apply a pack to one server: replace its mod list and download the mods. */
-  /**
-   * What applying this pack would need to download first, without applying it.
-   *
-   * Lets the UI ask before it acts: applying writes the mod list and only then
-   * downloads, so an unattended failure leaves a server whose list names mods it
-   * does not have. Asking first means that state is never created by surprise.
-   */
-  plan(id: string, serverId: string): { mods: string[]; missing: string[] } {
-    const pack = this.repo.getById(id);
-    if (!pack) throw new NotFoundError('Server Template');
-    const server = this.servers.getById(serverId);
-    if (!server) throw new NotFoundError('Server');
-    const entries: ModEntry[] = this.repo
-      .listMods(id)
-      .map((m) => ({ name: m.name, enabled: m.enabled === 1, version: m.version ?? undefined }));
-    return {
-      mods: entries.map((e) => e.name),
-      missing: this.mods.missingMods(serverId, entries),
-    };
-  }
-
+  /** Apply a pack to one server: it shares the pack's mods from its next start. */
   async apply(id: string, serverId: string): Promise<ApplyResult> {
     const pack = this.repo.getById(id);
     if (!pack) throw new NotFoundError('Server Template');
@@ -273,7 +264,7 @@ export class ModpackService {
 
   /**
    * A real server mounts the pack's folder. A wizard draft gets a copy, so editing the
-   * draft can't change the pack; `linkIfUnchanged` mounts it once the server is made.
+   * draft can't change the pack; `linkNew` mounts it once the server is made.
    */
   private async applyShared(id: string, server: ServerRow, entries: ModEntry[]): Promise<ApplyResult> {
     const packMods = this.packMods!;
@@ -313,51 +304,55 @@ export class ModpackService {
     serverFiles.writeFallbackList(serverId);
   }
 
-  /** Mount the pack on a newly created server whose mods are still exactly the pack's. */
-  linkIfUnchanged(serverId: string): void {
-    const server = this.servers.getById(serverId);
-    const id = server?.applied_modpack_id;
-    if (!this.packMods || !server || !id || server.modpack_mounted === 1 || !this.repo.getById(id)) return;
-    const shape = (storage: string) => {
-      const versions = new Map(this.mods.installedMods(storage).map((m) => [m.name, m.version]));
-      return serverFiles
-        .readModList(storage)
-        .filter((m) => m.enabled && m.name !== 'base')
-        .map((m) => (KNOWN_BUNDLED_MODS.has(m.name) ? m.name : `${m.name}@${versions.get(m.name) ?? ''}`))
-        .sort()
-        .join();
-    };
-    if (shape(serverId) === shape(this.packMods.storageId(id))) this.link(id, serverId);
+  /** A published template, or a reason there isn't one to use. */
+  requirePublished(id: string | null | undefined): ModpackRow {
+    const pack = id ? this.repo.getById(id) : undefined;
+    if (!pack || pack.draft_of || !pack.published) throw new ValidationError('Choose a published Server Template.');
+    return pack;
   }
 
-  /** Give a server its own copy of the mods it is running and stop following the pack. */
-  detach(serverId: string): void {
-    const server = this.servers.getById(serverId);
-    if (!server) throw new NotFoundError('Server');
-    if (!this.packMods || server.modpack_mounted !== 1) throw new ValidationError('This server does not use a Server Template');
-    this.packMods.copyTo(server.applied_modpack_id!, serverFiles.ownModsDir(serverId));
-    this.keepConfig(server);
-    this.servers.setModpackLink(serverId, null);
+  /** Give a new-server draft its template's mods, version and base game, to test with. */
+  async useForDraft(id: string, draftId: string): Promise<void> {
+    const pack = this.requirePublished(id);
+    await this.packMods!.ensure(id);
+    this.packMods!.copyTo(id, serverFiles.ownModsDir(draftId));
+    this.servers.setAppliedModpack(draftId, id);
+    this.servers.update(draftId, {
+      // Its settings show what they inherit from the template.
+      template_config_json: pack.config_json ?? null,
+      factorio_tag: runTag(pack),
+      game_mode: pack.base_game === 'vanilla' ? 'modded_vanilla' : 'modded_space_age',
+    } as never);
+    this.refreshConfig(draftId);
   }
 
-  /** What came from the template becomes the server's own, so leaving it changes nothing. */
-  private keepConfig(server: ServerRow): void {
-    const config = serverConfig(server);
-    const list = (json: string | null, more: string[] | undefined) =>
-      JSON.stringify([...new Set([...(JSON.parse(json || '[]') as string[]), ...(more ?? [])])]);
-    const fields: Record<string, unknown> = { template_config_json: null };
-    if (config.settings) fields.settings_json = JSON.stringify(deepMerge(config.settings, serverFiles.getServerOverrides(server)));
-    if (config.whitelist) fields.whitelist_json = list(server.whitelist_json, config.whitelist);
-    if (config.adminlist) fields.adminlist_json = list(server.adminlist_json, config.adminlist);
-    for (const def of CASCADE) if (def.key in config) fields[def.ovr] = 1;
-    this.servers.update(server.id, fields as never);
+  /** A new server uses the template its draft chose. */
+  linkNew(serverId: string): void {
+    this.link(this.requirePublished(this.servers.getById(serverId)?.applied_modpack_id).id, serverId);
+  }
+
+  /** An unpublished template with the mods a save uses, at their newest fitting versions. */
+  createFromSave(savePath: string, name: string, factorioTag = 'stable'): ModpackRow {
+    let header: SaveHeader;
+    try {
+      header = readSaveHeader(savePath);
+    } catch (err) {
+      throw new ValidationError(`Not a Factorio save: ${(err as Error).message}`);
+    }
+    const names = new Set(header.mods.map((m) => m.name));
+    const spaceAge = names.has('space-age');
+    const pack = this.create({ name, baseGame: spaceAge ? 'space_age' : 'vanilla', factorioTag }, true, false);
+    // Space Age brings its own expansions; a plain game may still use one, such as quality.
+    const own = [...names].filter((n) => n !== 'base' && !(spaceAge && KNOWN_BUNDLED_MODS.has(n)));
+    this.repo.replaceMods(pack.id, own.map((n) => ({ name: n, enabled: true })));
+    return this.repo.getById(pack.id)!;
   }
 
   /** Re-apply a pack to every server currently marked as using it (explicit). */
   async applyToAllUsing(id: string): Promise<ApplyResult[]> {
     if (!this.repo.getById(id)) throw new NotFoundError('Server Template');
     const out: ApplyResult[] = [];
-    for (const s of this.servers.listByModpack(id)) {
+    for (const s of this.servers.listByModpack(id).filter((x) => x.lifecycle === 'active')) {
       out.push(await this.apply(id, s.id));
     }
     return out;

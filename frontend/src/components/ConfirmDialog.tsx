@@ -11,6 +11,7 @@ export function ConfirmDialog({
   confirmLabel = 'Confirm',
   cancelLabel = 'Cancel',
   danger = true,
+  confirmDisabled = false,
   extra,
   onConfirm,
   onCancel,
@@ -20,6 +21,7 @@ export function ConfirmDialog({
   confirmLabel?: string;
   cancelLabel?: string;
   danger?: boolean;
+  confirmDisabled?: boolean;
   /** A third choice, between cancel and confirm. */
   extra?: ReactNode;
   onConfirm: () => void;
@@ -50,7 +52,7 @@ export function ConfirmDialog({
             {cancelLabel}
           </button>
           {extra}
-          <button className={danger ? 'danger' : 'primary'} onClick={onConfirm} autoFocus>
+          <button className={danger ? 'danger' : 'primary'} disabled={confirmDisabled} onClick={onConfirm} autoFocus>
             {confirmLabel}
           </button>
         </div>

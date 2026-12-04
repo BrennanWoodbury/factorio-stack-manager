@@ -6,6 +6,7 @@ import { run, toastError, toastSuccess } from '../ui';
 import { CloneDialog } from './CloneDialog';
 import { ConfirmDialog } from './ConfirmDialog';
 import { DeleteTemplateDialog } from './DeleteTemplateDialog';
+import { isCustomized, ResetTemplateDialog } from './ResetTemplateDialog';
 
 /** The shared modpack registry: list, create, import. */
 export function ModpacksView({
@@ -19,6 +20,8 @@ export function ModpacksView({
   const [cloning, setCloning] = useState<Modpack | null>(null);
   const [discarding, setDiscarding] = useState<Modpack | null>(null);
   const [removing, setRemoving] = useState<Modpack | null>(null);
+  const [resetting, setResetting] = useState<Modpack | null>(null);
+  const [tab, setTab] = useState<'builtin' | 'custom' | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
@@ -45,6 +48,10 @@ export function ModpacksView({
       toastError(`Import failed: ${(err as Error).message}`);
     }
   };
+
+  const lists = { custom: packs.filter((p) => !p.builtin), builtin: packs.filter((p) => p.builtin) };
+  // Your own first, once there are any.
+  const active = tab ?? (lists.custom.length > 0 ? 'custom' : 'builtin');
 
   return (
     <>
@@ -78,9 +85,26 @@ export function ModpacksView({
         </div>
       </div>
 
-      {packs.length === 0 && <div className="panel muted">No templates yet.</div>}
+      <nav className="tabs server-tabs" aria-label="Template kinds">
+        {([['builtin', 'Built-in'], ['custom', 'Custom']] as const).map(([key, label]) => (
+          <button
+            key={key}
+            className={`tab ${active === key ? 'active' : ''}`}
+            aria-current={active === key ? 'page' : undefined}
+            onClick={() => setTab(key)}
+          >
+            {label} ({lists[key].length})
+          </button>
+        ))}
+      </nav>
 
-      {packs.map((p) => (
+      {lists[active].length === 0 && (
+        <div className="panel muted">
+          {active === 'custom' ? 'No custom templates yet. Make a new one or clone a built-in one.' : 'No built-in templates.'}
+        </div>
+      )}
+
+      {lists[active].map((p) => (
         <div key={p.id} className="template-group">
         <div className="server-card" onClick={() => onOpen(p.id)}>
           <div>
@@ -102,16 +126,29 @@ export function ModpacksView({
             <a href={api.exportModpackUrl(p.id)} onClick={(e) => e.stopPropagation()}>
               <button className="ghost small">Export</button>
             </a>
-            <button
-              hidden={p.builtin}
-              className="danger ghost small"
-              onClick={(e) => {
-                e.stopPropagation();
-                setRemoving(p);
-              }}
-            >
-              Delete
-            </button>
+            {p.builtin ? (
+              <button
+                className="danger ghost small"
+                disabled={!isCustomized(p)}
+                title={isCustomized(p) ? undefined : 'It is already as it came'}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setResetting(p);
+                }}
+              >
+                Reset
+              </button>
+            ) : (
+              <button
+                className="danger ghost small"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setRemoving(p);
+                }}
+              >
+                Delete
+              </button>
+            )}
           </div>
         </div>
         {p.draftId && (
@@ -144,6 +181,16 @@ export function ModpacksView({
             const { id } = discarding;
             setDiscarding(null);
             void run(() => api.discardTemplateDraft(id), 'Draft discarded').then(load);
+          }}
+        />
+      )}
+      {resetting && (
+        <ResetTemplateDialog
+          template={resetting}
+          onCancel={() => setResetting(null)}
+          onReset={() => {
+            setResetting(null);
+            void load();
           }}
         />
       )}

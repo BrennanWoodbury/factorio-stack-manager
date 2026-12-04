@@ -4,7 +4,7 @@ import { api } from '../api';
 import type { MapGenSettings, MapGenTemplate } from '../types';
 import { EnemySettings } from './EnemySettings';
 import { PresetOptions } from './PresetOptions';
-import { run, toastError } from '../ui';
+import { toastError } from '../ui';
 import { Collapsible } from './Collapsible';
 import { ExperimentalNote } from './ExperimentalNote';
 
@@ -227,6 +227,13 @@ export function sameSettings(a: unknown, b: unknown): boolean {
   return canonical(a) === canonical(b);
 }
 
+/** The same preset, whatever seed is being tried. A preset's own locked seed still counts. */
+function samePreset(a: MapGenSettings, b: MapGenSettings): boolean {
+  const plain = ({ seed: _seed, ...rest }: MapGenSettings) => rest;
+  const own = [a.seed, b.seed].every((s) => typeof s === 'number');
+  return sameSettings(plain(a), plain(b)) && (!own || a.seed === b.seed);
+}
+
 function canonical(v: unknown): string {
   // Distinct tokens: JSON.stringify renders undefined as undefined, which would
   // otherwise make it indistinguishable from null.
@@ -246,6 +253,7 @@ export function MapGenEditor({
   value,
   onChange,
   showTemplates = true,
+  presetsOf,
   mode = 'space_age',
   planets: packPlanets,
   mapSettings,
@@ -255,6 +263,8 @@ export function MapGenEditor({
   value: MapGenSettings;
   onChange: (v: MapGenSettings) => void;
   showTemplates?: boolean;
+  /** The template whose own presets are offered, with the global ones; every template's when left out. */
+  presetsOf?: string;
   mode?: string;
   /** Planets and sliders reported by a modpack; replaces the built-in list. */
   planets?: Planet[];
@@ -275,10 +285,10 @@ export function MapGenEditor({
   const derived = useMemo(() => {
     if (loaded) return null;
     const match = templates.find(
-      (t) => sameSettings(t.settings, value) && (!onMapSettings || sameSettings(t.mapSettings ?? null, mapSettings ?? null)),
+      (t) => (!presetsOf || t.modpackId === presetsOf || t.modpackId === null) && samePreset(t.settings, value) && (!onMapSettings || sameSettings(t.mapSettings ?? null, mapSettings ?? null)),
     );
     return match ? { id: match.id, snapshot: JSON.stringify(match.settings) } : null;
-  }, [loaded, templates, value, mapSettings, onMapSettings]);
+  }, [loaded, templates, value, mapSettings, onMapSettings, presetsOf]);
   const current = loaded ?? derived;
 
   const loadTemplates = useCallback(async () => {
@@ -368,7 +378,8 @@ export function MapGenEditor({
     }
     try {
       const t = await api.getMapGenTemplate(id);
-      onChange(t.settings);
+      // A preset without a seed keeps the one being looked at.
+      onChange(t.settings.seed === undefined && value.seed !== undefined ? { ...t.settings, seed: value.seed } : t.settings);
       onMapSettings?.(t.mapSettings ?? null);
       setLoaded({ id, snapshot: JSON.stringify(t.settings) });
     } catch (err) {
@@ -376,19 +387,9 @@ export function MapGenEditor({
       toastError((err as Error).message);
     }
   };
-  const saveAsTemplate = async () => {
-    const name = prompt('Save current settings as a preset named:');
-    if (!name?.trim()) return;
-    const ok = await run(
-      () => api.createMapGenTemplate({ name: name.trim(), settings: value, mapSettings, gameMode: mode }),
-      `Saved preset "${name.trim()}"`,
-    );
-    if (ok) await loadTemplates();
-  };
-
   // Settings have been edited since the template was loaded. Compared by value
   // because every edit path rebuilds the object rather than mutating it.
-  const drifted = current !== null && !sameSettings(value, JSON.parse(current.snapshot));
+  const drifted = current !== null && !samePreset(value, JSON.parse(current.snapshot));
 
   const controlSliders = (c: Ctrl) => (
     <Group key={c.key} title={c.label} help={
@@ -428,7 +429,7 @@ export function MapGenEditor({
             style={{ maxWidth: 220 }}
           >
             <option value="">Load a preset…</option>
-            <PresetOptions presets={templates} />
+            <PresetOptions presets={templates} templateId={presetsOf} />
           </select>
           {/* Re-selecting the same option fires no change event, so an explicit
               reload is the only way back to the template once sliders have moved. */}
@@ -440,9 +441,6 @@ export function MapGenEditor({
               </button>
             </>
           )}
-          <button type="button" className="small" onClick={() => void saveAsTemplate()}>
-            Save as template
-          </button>
         </div>
       )}
 

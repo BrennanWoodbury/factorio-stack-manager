@@ -1,3 +1,5 @@
+import path from 'node:path';
+import { getHostServersDir } from '../config.js';
 import { Router } from 'express';
 import { pipeline } from 'node:stream/promises';
 import multer from 'multer';
@@ -11,9 +13,13 @@ import { serverFiles } from '../services/serverFiles.js';
 import { getFactorioAccount, factorioAccountConfigured } from '../services/factorioAccount.js';
 import { getGlobalDefaults } from '../services/globalDefaults.js';
 import { getLogger } from '../lib/logger.js';
+import { hasSubdomain } from '../services/dnsSettings.js';
+import { readSaveHeader } from '../services/saveInspect.js';
+import { compareVersions } from '../services/modCompat.js';
 
 const createLog = getLogger('create');
 const finalizeLog = getLogger('finalize');
+const log = getLogger('draft');
 
 const modEntrySchema = z.object({ name: z.string().min(1), enabled: z.boolean() });
 
@@ -32,7 +38,8 @@ const GAME_MODE_VALUES = z.enum([
 
 const createSchema = z.object({
   name: z.string().min(1).max(100),
-  subdomain: z.string().min(1).max(63),
+  // Empty or left out: no subdomain, so no DNS record.
+  subdomain: z.string().max(63).optional(),
   maxPlayers: z.number().int().min(0).max(500).optional(),
   description: z.string().max(1000).optional(),
   saveName: z.string().max(100).optional(),
@@ -45,11 +52,14 @@ const createSchema = z.object({
   // Initial map generation: raw settings, or a template id to copy settings from.
   mapGen: z.record(z.string(), z.unknown()).optional(),
   mapGenTemplateId: z.string().min(1).optional(),
+  // The Server Template it uses; the default one when left out.
+  templateId: z.string().min(1).optional(),
 });
 
 const updateSchema = z.object({
   name: z.string().min(1).max(100).optional(),
-  subdomain: z.string().min(1).max(63).optional(),
+  // Empty removes the subdomain and its DNS record.
+  subdomain: z.string().max(63).optional(),
   maxPlayers: z.number().int().min(0).max(500).optional(),
   description: z.string().max(1000).optional(),
   saveName: z.never({ invalid_type_error: 'Use the save restore endpoint to change worlds.' }).optional(),
@@ -82,6 +92,8 @@ const draftCreateSchema = z.object({
 
 const draftPatchSchema = z.object({
   step: z.string().max(50).optional(),
+  flow: z.enum(['quick', 'import', 'custom']).optional(),
+  source: z.enum(['generate', 'import', 'save']).optional(),
   name: z.string().max(100).optional(),
   subdomain: z.string().max(63).optional(),
   maxPlayers: z.number().int().min(0).max(500).optional(),
@@ -130,6 +142,9 @@ export function serversRouter(ctx: AppContext): Router {
     toDto(row, manager.connectHost(row), ctx.docker.imageFor(row), {
       // Credentials are a single global setting now; the same flag applies to every server.
       hasFactorioCredentials: factorioAccountConfigured(getFactorioAccount(ctx.db)),
+      hasWorld: !!serverFiles.latestSaveName(row.id),
+      templateName: row.applied_modpack_id ? (ctx.modpacksRepo.getById(row.applied_modpack_id)?.name ?? null) : null,
+      folder: path.join(getHostServersDir(), row.id),
     });
 
   // ---- CRUD ----
@@ -144,8 +159,9 @@ export function serversRouter(ctx: AppContext): Router {
   r.post(
     '/',
     asyncHandler(async (req, res) => {
-      const { mapGenTemplateId, ...input } = parse(createSchema, req.body);
+      const { mapGenTemplateId, templateId, ...input } = parse(createSchema, req.body);
       const defaults = getGlobalDefaults(ctx.db);
+      const template = ctx.modpacks.requirePublished(templateId ?? defaults.modpackId);
       // Map generation: an explicit template/settings wins; otherwise fall back to the
       // global default map template (creation-time snapshot).
       if (mapGenTemplateId) Object.assign(input, ctx.mapGenTemplates.worldOf(mapGenTemplateId));
@@ -156,16 +172,10 @@ export function serversRouter(ctx: AppContext): Router {
           /* template was deleted — ignore */
         }
       }
-      const row = await manager.create(input);
-      // Default modpack (creation-time): apply best-effort when the wizard didn't set
-      // its own mods. A download failure doesn't fail creation — mods can be re-applied.
-      if (!input.mods?.length && defaults.modpackId) {
-        try {
-          await ctx.modpacks.apply(defaults.modpackId, row.id);
-        } catch (err) {
-          createLog.warn(`default modpack apply failed for ${row.id}`, { error: err });
-        }
-      }
+      await ctx.packMods.ensure(template.id);
+      const { id } = await manager.create(input);
+      await ctx.modpacks.apply(template.id, id);
+      const row = manager.get(id);
       res.status(201).json({ server: dtoOf(row) });
     }),
   );
@@ -205,42 +215,22 @@ export function serversRouter(ctx: AppContext): Router {
   r.delete(
     '/draft/:id',
     asyncHandler(async (req, res) => {
+      ctx.newServerTests.clear(req.params.id);
       manager.discardDraft(req.params.id);
       res.status(204).end();
     }),
   );
 
-  // Finalize = turn the draft into a real server. This is the "create without
-  // testing" path today; the pre-flight boot probe wraps it in a later slice.
+  // Finalize = turn the draft into a real server, with the tested world if there is one.
   r.post(
     '/draft/:id/finalize',
     asyncHandler(async (req, res) => {
       const draft = manager.getDraft(req.params.id); // 404 unless a draft
-      let state: DraftState = { source: 'generate' };
-      try {
-        if (draft.draft_state_json) state = JSON.parse(draft.draft_state_json) as DraftState;
-      } catch {
-        /* ignore */
-      }
+      ctx.modpacks.requirePublished(draft.applied_modpack_id);
       const { start } = parse(z.object({ start: z.boolean().optional() }), req.body ?? {});
-      const row = await manager.finalize(req.params.id, {
-        // Load-from-save: fetch what the save's header says it needs, pinned to the
-        // versions the world was built with.
-        downloadMod: async (name, version) =>
-          void (await ctx.mods.downloadMod(manager.getDraft(req.params.id), name, version)),
-      });
-      ctx.modpacks.linkIfUnchanged(row.id);
-      // Default modpack (creation-time) when the draft chose no mods — mirrors POST /.
-      // Never for an uploaded save: its own header decides its mod set, and a pack
-      // layered on top is how a world comes up with mods it was never built with.
-      const defaults = getGlobalDefaults(ctx.db);
-      if (state.source !== 'save' && !state.mods?.length && defaults.modpackId) {
-        try {
-          await ctx.modpacks.apply(defaults.modpackId, row.id);
-        } catch (err) {
-          finalizeLog.warn(`default modpack apply failed for ${row.id}`, { error: err });
-        }
-      }
+      ctx.newServerTests.clear(req.params.id);
+      const row = await manager.finalize(req.params.id);
+      ctx.modpacks.linkNew(row.id);
       let started = false;
       if (start) {
         try {
@@ -254,104 +244,90 @@ export function serversRouter(ctx: AppContext): Router {
     }),
   );
 
-  // Test & Create: stream a pre-flight boot probe (SSE), then — only if it passes —
-  // finalize the draft into a real server. `create=0` runs the probe on its own and
-  // leaves the draft untouched, so the wizard can test without committing.
-  // Events: status | log | failed | passed (test-only) | done (created).
-  r.get(
-    '/draft/:id/test-create',
+  // The same test as a template draft's, with the world this server will have.
+  r.get('/draft/:id/test', (req, res) => {
+    const { applied_modpack_id } = manager.getDraft(req.params.id);
+    res.json({ test: applied_modpack_id ? ctx.newServerTests.get(req.params.id) : null });
+  });
+  r.post('/draft/:id/test', asyncHandler(async (req, res) => {
+    await ctx.newServerTests.start(req.params.id);
+    res.status(202).json({ test: ctx.newServerTests.get(req.params.id) });
+  }));
+  r.post('/draft/:id/test/approve', (req, res) => {
+    ctx.newServerTests.approve(req.params.id);
+    res.status(204).end();
+  });
+  r.delete('/draft/:id/test', (req, res) => {
+    ctx.newServerTests.stop(req.params.id);
+    res.status(204).end();
+  });
+
+  // The Server Template a new server will use.
+  r.put(
+    '/draft/:id/template',
     asyncHandler(async (req, res) => {
-      const id = req.params.id;
-      const draft = manager.getDraft(id); // 404 unless a draft
-      const createAfter = req.query.create !== '0';
-      const start = createAfter && req.query.start === '1';
-      let mods: DraftState['mods'];
-      let source: DraftState['source'] = 'generate';
+      const draft = manager.getDraft(req.params.id);
+      const { templateId } = parse(z.object({ templateId: z.string().min(1) }), req.body);
+      await ctx.modpacks.useForDraft(templateId, draft.id);
+      if (draft.applied_modpack_id !== templateId) manager.dropTestedWorld(draft.id);
+      await manager.updateDraft(draft.id, { templateId });
+      res.json({ ...draftBody(manager.getDraft(draft.id)), missing: manager.draftMissingMods(draft.id) });
+    }),
+  );
+
+  // Bring a server from elsewhere: a published template made from the uploaded save. Its mods
+  // download in the background; any that can't be found are left out, and the draft is told.
+  r.post(
+    '/draft/:id/import',
+    asyncHandler(async (req, res) => {
+      const draft = manager.getDraft(req.params.id);
+      if (!serverFiles.saveExists(draft.id, draft.save_name)) throw new ValidationError('Upload a save first.');
+      const { name } = parse(z.object({ name: z.string().trim().min(1).max(100) }), req.body);
+      const savePath = serverFiles.savePath(draft.id, draft.save_name);
+      // Stable, unless the save is newer than Stable can open.
+      const stable = ctx.modpacksRepo.getBuiltin('base-stable')?.resolved_tag ?? null;
+      let saved: string | null = null;
       try {
-        if (draft.draft_state_json) {
-          const state = JSON.parse(draft.draft_state_json) as DraftState;
-          mods = state.mods;
-          source = state.source;
-        }
+        saved = readSaveHeader(savePath).gameVersion;
       } catch {
-        /* ignore */
+        /* createFromSave says what's wrong with it */
       }
-
-      res.writeHead(200, {
-        'Content-Type': 'text/event-stream',
-        'Cache-Control': 'no-cache, no-transform',
-        Connection: 'keep-alive',
-        'X-Accel-Buffering': 'no',
-      });
-      const send = (event: string, data: unknown) =>
-        res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-      const heartbeat = setInterval(() => res.write(': ping\n\n'), 15_000);
-      let aborted = false;
-      req.on('close', () => {
-        aborted = true;
-      });
-
-      try {
-        send('status', { message: 'Preparing…' });
-        // Apply the default modpack up front so the probe tests the real mod set.
-        // Never for an uploaded save — its header owns its mod set (see finalize).
-        const defaults = getGlobalDefaults(ctx.db);
-        if (source !== 'save' && !mods?.length && defaults.modpackId) {
-          send('status', { message: 'Downloading the default Server Template…' });
-          try {
-            await ctx.modpacks.apply(defaults.modpackId, id);
-          } catch (err) {
-            send('log', { line: `The default Server Template could not be applied: ${(err as Error).message}` });
+      const tag = saved && stable && compareVersions(saved, stable) > 0 ? 'latest' : 'stable';
+      const pack = ctx.modpacks.createFromSave(savePath, name, tag);
+      ctx.modpacksRepo.update(pack.id, { published: 1 });
+      await manager.updateDraft(draft.id, { importTemplateId: pack.id, importDone: false, importMissing: [], importError: undefined });
+      void (async () => {
+        try {
+          await ctx.packMods.sync(pack.id).catch(() => {});
+          const status = await ctx.packMods.status(pack.id);
+          const missing = status.mods.filter((m) => ['failed', 'missing', 'canceled'].includes(m.state)).map((m) => m.name);
+          if (missing.length > 0) {
+            const gone = new Set(missing);
+            ctx.modpacksRepo.replaceMods(pack.id, ctx.modpacksRepo.listMods(pack.id)
+              .filter((m) => !gone.has(m.name))
+              .map((m) => ({ name: m.name, enabled: m.enabled === 1, version: m.version })));
           }
+          await ctx.modpacks.useForDraft(pack.id, draft.id);
+          await manager.updateDraft(draft.id, { templateId: pack.id, importDone: true, importMissing: missing });
+        } catch (err) {
+          log.warn(`import for draft ${draft.id} failed`, { error: err });
+          await manager.updateDraft(draft.id, { importDone: true, importError: (err as Error).message }).catch(() => {});
         }
+      })();
+      res.status(202).json({ templateId: pack.id });
+    }),
+  );
 
-        const result = await manager.probeDraft(
-          id,
-          {
-            line: (line) => !aborted && send('log', { line }),
-            status: (message) => !aborted && send('status', { message }),
-          },
-          // Smart-load: fetch the mods a Load-from-save draft's save requires, pinned
-          // to the versions recorded in the save header.
-          {
-            downloadMod: async (name, version) =>
-              void (await ctx.mods.downloadMod(manager.getDraft(id), name, version)),
-          },
-        );
-        if (aborted) return;
-        if (!result.ok) {
-          send('failed', { errors: result.errors });
-          return;
-        }
-
-        if (!createAfter) {
-          send('passed', { message: 'Test passed — this configuration boots.' });
-          return;
-        }
-
-        send('status', { message: 'Test passed — creating server…' });
-        const row = await manager.finalize(id, {
-          downloadMod: async (name, version) =>
-            void (await ctx.mods.downloadMod(manager.getDraft(id), name, version)),
-        });
-        ctx.modpacks.linkIfUnchanged(row.id);
-        let started = false;
-        if (start) {
-          send('status', { message: 'Starting server…' });
-          try {
-            await manager.start(row.id);
-            started = true;
-          } catch (err) {
-            send('log', { line: `Start failed: ${(err as Error).message}` });
-          }
-        }
-        send('done', { server: dtoOf(manager.get(row.id)), started });
-      } catch (err) {
-        send('failed', { errors: [(err as Error).message] });
-      } finally {
-        clearInterval(heartbeat);
-        res.end();
-      }
+  // A new template with the mods of the save uploaded into a draft.
+  r.post(
+    '/draft/:id/template-from-save',
+    asyncHandler(async (req, res) => {
+      const draft = manager.getDraft(req.params.id);
+      if (!serverFiles.saveExists(draft.id, draft.save_name)) throw new ValidationError('Upload a save first.');
+      const { name } = parse(z.object({ name: z.string().min(1).max(100) }), req.body);
+      const pack = ctx.modpacks.createFromSave(serverFiles.savePath(draft.id, draft.save_name), name);
+      void ctx.packMods.sync(pack.id).catch(() => {});
+      res.status(201).json({ id: pack.id });
     }),
   );
 
@@ -430,6 +406,16 @@ export function serversRouter(ctx: AppContext): Router {
     }),
   );
 
+
+  r.get('/:id/template-change', asyncHandler(async (req, res) => {
+    const { templateId } = parse(z.object({ templateId: z.string().min(1) }), req.query);
+    res.json(await ctx.templateChange(req.params.id, templateId));
+  }));
+
+  r.delete('/:id/world-warning', (req, res) => {
+    manager.dismissWorldWarning(req.params.id);
+    res.status(204).end();
+  });
 
   r.post(
     '/:id/start',
@@ -850,15 +836,6 @@ export function serversRouter(ctx: AppContext): Router {
     }
   };
 
-  r.post(
-    '/:id/mods/detach',
-    asyncHandler(async (req, res) => {
-      const row = manager.get(req.params.id);
-      ctx.modpacks.detach(row.id);
-      res.json({ server: dtoOf(manager.get(row.id)) });
-    }),
-  );
-
   r.put(
     '/:id/mods',
     asyncHandler(async (req, res) => {
@@ -934,7 +911,7 @@ export function serversRouter(ctx: AppContext): Router {
       const row = manager.get(req.params.id);
       const manifest = mods.exportManifest(row.id);
       res.setHeader('Content-Type', 'application/json');
-      res.setHeader('Content-Disposition', `attachment; filename="${row.subdomain}-mods.json"`);
+      res.setHeader('Content-Disposition', `attachment; filename="${hasSubdomain(row.subdomain) ? row.subdomain : row.id}-mods.json"`);
       res.send(JSON.stringify(manifest, null, 2));
     }),
   );

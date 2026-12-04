@@ -111,7 +111,7 @@ export class TemplateDraftService {
         this.presets.insert({ ...presetFields(p), id: randomUUID().slice(0, 8), modpack_id: id, origin_id: as.draft_of ? p.id : null });
       }
     })();
-    this.packMods.linkFiles(from.id, id);
+    this.packMods.copyFiles(from.id, id);
     return this.row(id);
   }
 
@@ -172,7 +172,18 @@ export class TemplateDraftService {
   }
 
   /** Whether there is anything to publish, and a note when it is only mod or game updates. */
-  summary(draftId: string): { changed: boolean; suggestedNote: string; warning: string | null } {
+  /**
+   * A test starts Factorio with the mods, so it is needed only when what Factorio loads changed:
+   * the mods, their files or settings, the base game or the Factorio version. A new template always
+   * needs one. Presets and config alone don't.
+   */
+  needsTest(draftId: string): boolean {
+    const draft = this.row(draftId);
+    if (!draft.draft_of) return true;
+    return this.packMods.revision(draft.id) !== this.packMods.revision(draft.draft_of);
+  }
+
+  summary(draftId: string): { changed: boolean; suggestedNote: string; warning: string | null; needsTest: boolean } {
     const changes = this.changes(draftId);
     const update = (c: TemplateChange) =>
       c.what === 'Factorio version' || (c.what.startsWith('Mod ') && [c.from, c.to].every((v) => v && /^\d[\d.]*$/.test(v)));
@@ -180,7 +191,7 @@ export class TemplateDraftService {
       this.row(draftId).draft_of && changes.every(update)
         ? changes.map((c) => `${c.what.replace(/^Mod /, '').replace('Factorio version', 'Factorio')} ${c.from} → ${c.to}`).join(', ')
         : '';
-    return { changed: changes.length > 0, suggestedNote: suggestedNote.slice(0, MAX_NOTE), warning: this.downgrade(draftId) };
+    return { changed: changes.length > 0, suggestedNote: suggestedNote.slice(0, MAX_NOTE), warning: this.downgrade(draftId), needsTest: this.needsTest(draftId) };
   }
 
   async publish(id: string, note: string): Promise<{ id: string; servers: string[] }> {
@@ -195,15 +206,20 @@ export class TemplateDraftService {
     if (clash && clash.id !== liveId) throw new DuplicateModpackError(draft.name);
     const versions = new Map(this.packMods.installed(draft.id).map((m) => [m.name, m.version]));
     await this.packMods.learnVersion(draft.id);
-    if (!this.testPassed(draft.id)) throw new ConflictError('Test the mods first. Publishing needs a passed test of this draft as it is now.');
+    const needsTest = this.needsTest(draft.id);
+    if (needsTest && !this.testPassed(draft.id)) {
+      throw new ConflictError('Test the mods first. The mods, mod settings or Factorio version changed, so publishing needs a passed test of this draft as it is now.');
+    }
     // Checking takes a moment; make sure it was for what is being published.
     const again = this.row(draft.id);
     if (again.updated_at !== draft.updated_at || !(await this.packMods.status(draft.id)).ready) {
       throw new ConflictError('The draft changed while it was being checked. Publish it again.');
     }
     const tested = this.packMods.describe(draft.id).factorioVersion;
-    const resolved = followsReleases(draft.factorio_tag) && /^\d+\.\d+\.\d+$/.test(tested) ? tested : null;
-    if (resolved) await this.packMods.nameImage(draft.factorio_tag, resolved);
+    // Untested, what Factorio loads is the live version's, so its version and any hold stay too.
+    const resolved = !needsTest ? (live.resolved_tag ?? null)
+      : followsReleases(draft.factorio_tag) && /^\d+\.\d+\.\d+$/.test(tested) ? tested : null;
+    if (needsTest && resolved) await this.packMods.nameImage(draft.factorio_tag, resolved);
     this.onClosing(draft.id);
     const oldFolder = live.folder ?? live.id;
     const newFolder = draft.folder ?? draft.id;
@@ -231,7 +247,7 @@ export class TemplateDraftService {
       }
       this.packs.update(liveId, {
         name: draft.name, description: draft.description, base_game: draft.base_game,
-        factorio_tag: draft.factorio_tag, folder: newFolder, published: 1, resolved_tag: resolved, config_json: draft.config_json ?? null, held_json: null, test_json: null,
+        factorio_tag: draft.factorio_tag, folder: newFolder, published: 1, resolved_tag: resolved, config_json: draft.config_json ?? null, held_json: needsTest ? null : (live.held_json ?? null), test_json: null,
       });
       this.events.add(liveId, note);
     })();
@@ -239,6 +255,22 @@ export class TemplateDraftService {
     this.releaseFolder(oldFolder);
     this.onPublished(liveId);
     return { id: liveId, servers: this.servers.listByModpack(liveId).filter((s) => s.modpack_mounted === 1).map((s) => s.id) };
+  }
+
+  /**
+   * Put a built-in template back as it came: its draft, its own presets and its config go.
+   * Servers using it get the change like a publish.
+   */
+  reset(id: string): void {
+    const live = this.row(id);
+    if (!live.builtin || live.draft_of) throw new ConflictError('Only a built-in template can be reset.');
+    if (this.packs.draftOf(id)) this.discard(id);
+    this.db.transaction(() => {
+      this.presets.deleteByModpack(id);
+      this.packs.update(id, { config_json: null });
+      this.events.add(id, 'Reset to the built-in version: its presets and config were removed.');
+    })();
+    this.onPublished(id);
   }
 
   /** Throw a draft away: its downloads stop and the live version is as it was. */

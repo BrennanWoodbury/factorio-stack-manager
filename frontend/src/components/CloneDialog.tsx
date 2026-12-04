@@ -1,26 +1,48 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { Modpack } from '../types';
 import { api } from '../api';
 import { toastError, toastSuccess } from '../ui';
 import { ConfirmDialog } from './ConfirmDialog';
 
-export function ClonePresetDialog({ id, name, live, onCancel, onCloned }: {
+export function ClonePresetDialog({ id, name, from, onCancel, onCloned }: {
   id: string;
   name: string;
-  /** The preset is in a live template, so the copy goes into the draft. */
-  live: boolean;
+  /** Where the preset is: a template, or null for the global list. */
+  from: string | null;
   onCancel: () => void;
-  onCloned: (packId: string, id: string) => void;
+  onCloned: (packId: string | null, id: string) => void;
 }) {
+  const [templates, setTemplates] = useState<Modpack[]>([]);
+  const [target, setTarget] = useState(from ?? '');
+  useEffect(() => {
+    void api.listModpacks().then((r) => setTemplates(r.modpacks), () => {});
+  }, []);
+  const where = templates.find((t) => t.id === target);
   return (
     <Dialog
       name={name}
-      note={live ? "The copy goes into this template's draft, where you can edit it." : 'You can edit the copy.'}
+      extra={
+        <>
+          <label htmlFor="clone-to">Put the copy in</label>
+          <select id="clone-to" value={target} onChange={(e) => setTarget(e.target.value)}>
+            <option value="">Custom presets (every template)</option>
+            {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+        </>
+      }
+      note={
+        !target
+          ? 'Every template can use it. Settings only its mods have are left at their defaults elsewhere.'
+          : where?.published !== false && !where?.draftOf
+            ? "It goes into that template's draft, where you can edit it."
+            : 'You can edit the copy.'
+      }
       onCancel={onCancel}
       onClone={async (wanted) => {
-        const made = await api.cloneMapGenTemplate(id, wanted);
+        const made = await api.cloneMapGenTemplate(id, wanted, target || null);
         toastSuccess('Preset cloned');
         onCancel();
-        if (made.modpackId) onCloned(made.modpackId, made.id);
+        onCloned(made.modpackId, made.id);
       }}
     />
   );
@@ -47,9 +69,10 @@ export function CloneDialog({ id, name, onCancel, onCloned }: {
   );
 }
 
-function Dialog({ name, note, onCancel, onClone }: {
+function Dialog({ name, note, extra, onCancel, onClone }: {
   name: string;
   note: string;
+  extra?: ReactNode;
   onCancel: () => void;
   onClone: (wanted: string) => Promise<void>;
 }) {
@@ -75,6 +98,7 @@ function Dialog({ name, note, onCancel, onClone }: {
         <>
           <label htmlFor="clone-name">Name of the copy</label>
           <input id="clone-name" maxLength={100} value={wanted} onChange={(e) => setWanted(e.target.value)} />
+          {extra}
           <div className="small muted">{note}</div>
         </>
       }

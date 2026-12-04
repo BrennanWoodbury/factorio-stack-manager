@@ -545,6 +545,16 @@ const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 32,
+    backwardCompatible: true,
+    up: (db) => {
+      const have = db.prepare<{ name: string }>('PRAGMA table_info(servers)').all();
+      if (have.length > 0 && !have.some((c) => c.name === 'world_warning_json')) {
+        db.exec('ALTER TABLE servers ADD COLUMN world_warning_json TEXT');
+      }
+    },
+  },
 ];
 
 /** Highest migration this build knows how to apply. */

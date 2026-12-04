@@ -60,14 +60,14 @@ export class ServersRepo {
       .all();
   }
 
-  /** Persist wizard state + bump the prune deadline (called as the user progresses). */
-  setDraftState(id: string, json: string, expiresAt: string): void {
+  /** Persist wizard state (called as the user progresses). Drafts never expire. */
+  setDraftState(id: string, json: string): void {
     this.db
       .prepare(
-        "UPDATE servers SET draft_state_json = ?, expires_at = ?, updated_at = datetime('now') " +
+        "UPDATE servers SET draft_state_json = ?, expires_at = NULL, updated_at = datetime('now') " +
           "WHERE id = ? AND lifecycle = 'draft'",
       )
-      .run(json, expiresAt, id);
+      .run(json, id);
   }
 
   /** Promote a draft to a real server: claim its subdomain + ports, clear draft state. */
@@ -82,24 +82,13 @@ export class ServersRepo {
   }
 
   /** Revert a promotion (finalize rolled back, e.g. DNS failed): back to draft, no ports. */
-  demoteToDraft(id: string, expiresAt: string): void {
+  demoteToDraft(id: string): void {
     this.db
       .prepare(
-        "UPDATE servers SET lifecycle = 'draft', game_port = 0, rcon_port = 0, expires_at = ?, " +
+        "UPDATE servers SET lifecycle = 'draft', game_port = 0, rcon_port = 0, expires_at = NULL, " +
           "updated_at = datetime('now') WHERE id = ?",
       )
-      .run(expiresAt, id);
-  }
-
-  /** Delete drafts whose deadline has passed; returns their ids so dirs can be cleaned. */
-  deleteExpiredDrafts(nowIso: string): string[] {
-    const rows = this.db
-      .prepare<{ id: string }>(
-        "SELECT id FROM servers WHERE lifecycle = 'draft' AND expires_at IS NOT NULL AND expires_at < ?",
-      )
-      .all(nowIso);
-    for (const { id } of rows) this.delete(id);
-    return rows.map((r) => r.id);
+      .run(id);
   }
 
   setStatus(id: string, status: string, containerId?: string | null): void {

@@ -22,12 +22,20 @@ export interface Server {
   createdAt: string;
   updatedAt: string;
   appliedModpackId: string | null;
+  /** The Server Template's name, or null when it has none. */
+  templateName?: string | null;
+  /** Where its files are on the host: saves, mods and settings. */
+  folder?: string;
   /** Runs on the modpack's shared mods folder. */
   modpackMounted?: boolean;
   factorioTag: string;
   autoRestart: boolean;
   autoRestartTemplates: boolean;
   autoRestartUpdates: boolean;
+  /** Its world is made, so map generation settings no longer do anything. */
+  hasWorld?: boolean;
+  /** Its last start left out mods its world uses. */
+  worldWarning?: { at: string; missing: string[]; backup: string | null } | null;
   /** Whether this server gets Cloudflare DNS records at all. */
   dnsEnabled: boolean;
   autoBackup: boolean;
@@ -59,9 +67,20 @@ export interface MapGen {
 export type DraftSource = 'generate' | 'import' | 'save';
 
 /** In-progress wizard state, persisted on the draft (resumable across restarts). */
+export type NewServerFlow = 'quick' | 'import' | 'custom';
+
 export interface DraftState {
+  /** The Server Template the new server will use. */
+  templateId?: string;
   source: DraftSource;
+  /** How the new-server flow was started. */
+  flow?: NewServerFlow;
   step?: string;
+  /** Import: the template made from the save; once its downloads end, the mods that couldn't be found. */
+  importTemplateId?: string;
+  importDone?: boolean;
+  importMissing?: string[];
+  importError?: string;
   name?: string;
   subdomain?: string;
   maxPlayers?: number;
@@ -87,9 +106,10 @@ export interface DraftDto {
   name: string;
   subdomain: string;
   gameMode: string;
+  /** The Server Template it will use, once chosen. */
+  templateId?: string | null;
   createdAt: string;
   updatedAt: string;
-  expiresAt: string | null;
 }
 
 export interface DraftResult {
@@ -135,7 +155,7 @@ export interface MapGenTemplate {
   id: string;
   name: string;
   description: string;
-  /** The modpack this template belongs to. */
+  /** The Server Template it belongs to; null for the global list. */
   modpackId: string | null;
   modpackName?: string | null;
   /** Pre-made: it can be cloned, but not edited or deleted. */
@@ -335,6 +355,8 @@ export interface Modpack {
   draftOf?: string | null;
   draftId?: string | null;
   templateCount: number;
+  /** It sets some config of its own. */
+  hasConfig?: boolean;
   modCount: number;
   createdAt: string;
   updatedAt: string;
@@ -414,6 +436,23 @@ export interface TempContainer {
   stopsAt: string | null;
 }
 
+/** What a server would get from another template. */
+export interface TemplateChange {
+  /** Why it can't be done. */
+  blocked: string | null;
+  from: string | null;
+  to: string;
+  /** Mods the world uses that the template doesn't have. */
+  missing: string[];
+  version: { from: string; to: string } | null;
+  settings: { what: string; from: string; to: string }[];
+  /** Players who could join or admin only because of the old template. */
+  whitelistLost: string[];
+  adminsLost: string[];
+  /** Nobody is on the whitelist any more, so anyone could join. */
+  opens: boolean;
+}
+
 export interface PendingRestart {
   reasons: string[];
   state: 'pending' | 'counting' | 'canceled' | 'failed' | 'restarting';
@@ -427,7 +466,7 @@ export interface RestartEvent {
   serverId: string;
   server: string;
   at: string;
-  kind: 'countdown' | 'delayed' | 'canceled' | 'restarted' | 'failed';
+  kind: 'countdown' | 'delayed' | 'canceled' | 'restarted' | 'failed' | 'warning';
   message: string;
 }
 
@@ -482,6 +521,8 @@ export interface DraftSummary {
   /** Filled in when the draft only updates mods or the game. */
   suggestedNote: string;
   warning: string | null;
+  /** What Factorio loads changed, so publishing needs a passed test. */
+  needsTest?: boolean;
 }
 
 export interface DraftTest {
@@ -510,6 +551,8 @@ export interface ModpackDetail {
   pack: Modpack;
   mods: ModpackMod[];
   usedBy: { id: string; name: string; mounted?: boolean }[];
+  /** New servers still being set up with it. */
+  newServerDrafts?: number;
   templates: MapGenTemplate[];
 }
 

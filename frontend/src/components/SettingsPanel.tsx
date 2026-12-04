@@ -9,22 +9,27 @@ import { ImageUpdateSchedulePanel } from './ImageUpdateSchedulePanel';
 import { DnsNamePreview } from './DnsNamePreview';
 import { OverridableField } from './OverridableField';
 import { askConfirm } from './ConfirmHost';
+import { useDnsActive } from '../useDnsActive';
 
 export function SettingsPanel({
   server,
   onChanged,
   onDeleted,
   section,
+  newServer = false,
 }: {
   server: Server;
   onChanged: () => void;
   onDeleted: () => void;
   section?: string | null;
+  /** A server still being set up: only the settings it will start with. */
+  newServer?: boolean;
 }) {
   const [name, setName] = useState(server.name);
   const [subdomain, setSubdomain] = useState(server.subdomain);
   const [description, setDescription] = useState(server.description);
   const [dns, setDns] = useState<DnsSettings | null>(null);
+  const dnsOn = useDnsActive();
   const [defaults, setDefaults] = useState<GlobalDefaults | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -83,16 +88,25 @@ export function SettingsPanel({
     <>
       <div className="panel">
         <h2>Settings</h2>
-        <label>Name</label>
-        <input value={name} onChange={(e) => setName(e.target.value)} />
+        {newServer && (
+          <div className="small muted info-note">
+            Each setting starts from its template or the global defaults. Change one to set it for this server only.
+          </div>
+        )}
+        {!newServer && <label>Name</label>}
+        {!newServer && <input value={name} onChange={(e) => setName(e.target.value)} />}
 
-        <label>Subdomain (changing this updates the SRV record)</label>
-        <input value={subdomain} onChange={(e) => setSubdomain(e.target.value.toLowerCase())} />
-        <DnsNamePreview
-          subdomain={subdomain}
-          baseDomain={dns?.baseDomain}
-          enabled={dns?.enabled ?? false}
-        />
+        {dnsOn && !newServer && (
+          <>
+            <label>Subdomain (optional; changing it updates the DNS record)</label>
+            <input value={subdomain} onChange={(e) => setSubdomain(e.target.value.toLowerCase())} placeholder="none" />
+            <DnsNamePreview
+              subdomain={subdomain}
+              baseDomain={dns?.baseDomain}
+              enabled={dns?.enabled ?? false}
+            />
+          </>
+        )}
 
         {defaults && (
           <div style={{ marginTop: 14 }}>
@@ -109,16 +123,20 @@ export function SettingsPanel({
           </div>
         )}
 
-        <label>Description</label>
-        <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
+        {!newServer && (
+          <>
+            <label>Description</label>
+            <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
 
-        <label>Factorio version</label>
-        <div className="mono">{server.factorioTag || 'stable'}</div>
-        <div className="small muted info-note">
-          {server.modpackMounted
-            ? 'Set by its Server Template.'
-            : 'This server has no Server Template. To change the version, apply one on the Mods tab.'}
-        </div>
+            <label>Factorio version</label>
+            <div className="mono">{server.factorioTag || 'stable'}</div>
+            <div className="small muted info-note">
+              {server.modpackMounted
+                ? 'Set by its Server Template.'
+                : 'This server has no Server Template. To change the version, apply one on the Mods tab.'}
+            </div>
+          </>
+        )}
 
         <div style={{ marginTop: 14 }}>
           {defaults &&
@@ -145,7 +163,7 @@ export function SettingsPanel({
           </div>
         </div>
 
-        <div style={{ marginTop: 14 }}>
+        {dnsOn && !newServer && <div style={{ marginTop: 14 }}>
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: 0 }}>
             <input
               type="checkbox"
@@ -163,27 +181,30 @@ export function SettingsPanel({
           <div className="small muted" style={{ marginTop: 4 }}>
             {server.dnsEnabled
               ? 'Players connect by hostname. Turning this off removes this server\'s Cloudflare record immediately; the server keeps running and stays reachable at its IP:port.'
-              : 'This server is excluded from Cloudflare — players connect by IP:port. Other servers are unaffected.'}{' '}
-            Only has an effect while DNS is configured on the Servers dashboard.
+              : 'This server is excluded from Cloudflare — players connect by IP:port. Other servers are unaffected.'}
           </div>
-        </div>
+        </div>}
 
-        <div className="small muted" style={{ marginTop: 12 }}>
-          Factorio.com credentials (mods & public listing) are a global setting on the Servers
-          dashboard — {server.hasFactorioCredentials ? 'currently set' : 'not set yet'}.
-        </div>
+        {!newServer && (
+          <>
+            <div className="small muted" style={{ marginTop: 12 }}>
+              Factorio.com credentials (mods & public listing) are a global setting on the Servers
+              dashboard — {server.hasFactorioCredentials ? 'currently set' : 'not set yet'}.
+            </div>
 
-        <div className="row" style={{ marginTop: 16 }}>
-          <button className="primary" disabled={busy} onClick={() => void save()}>
-            {busy ? 'Saving…' : 'Save settings'}
-          </button>
-          <span className="small muted" style={{ alignSelf: 'center' }}>
-            Name/description apply on next start.
-          </span>
-        </div>
+            <div className="row" style={{ marginTop: 16 }}>
+              <button className="primary" disabled={busy} onClick={() => void save()}>
+                {busy ? 'Saving…' : 'Save settings'}
+              </button>
+              <span className="small muted" style={{ alignSelf: 'center' }}>
+                Name/description apply on next start.
+              </span>
+            </div>
+          </>
+        )}
       </div>
 
-      <ImageUpdateSchedulePanel key={server.id} id={server.id} />
+      {!newServer && <ImageUpdateSchedulePanel key={server.id} id={server.id} />}
 
       <AdvancedSettings serverId={server.id} focusAutosaves={section === 'autosaves'} />
 
@@ -241,7 +262,7 @@ export function SettingsPanel({
         save={async (names) => (await api.setAdminlist(server.id, names)).adminlist}
       />
 
-      <div className="panel" style={{ borderColor: 'var(--red)' }}>
+      {!newServer && <div className="panel" style={{ borderColor: 'var(--red)' }}>
         <h2 style={{ color: 'var(--red)' }}>Danger zone</h2>
         <div className="spread">
           <span className="muted small">
@@ -251,7 +272,7 @@ export function SettingsPanel({
             Delete server
           </button>
         </div>
-      </div>
+      </div>}
     </>
   );
 }

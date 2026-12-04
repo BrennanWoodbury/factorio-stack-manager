@@ -470,7 +470,8 @@ export class DnsService {
     const servers = this.db
       .prepare<ServerRow>("SELECT * FROM servers WHERE lifecycle = 'active' ORDER BY created_at ASC")
       .all();
-    for (const server of servers) {
+    // Servers opted out of DNS, or without a subdomain, get no record.
+    for (const server of servers.filter((x) => serverDnsEnabled(x))) {
       const name = this.fullSrvName(s, server.subdomain);
       const content = `${s.hostRecordName}:${server.game_port}`;
       try {

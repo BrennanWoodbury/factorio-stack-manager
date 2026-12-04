@@ -3,6 +3,7 @@ import { api } from '../api';
 import { run } from '../ui';
 import type { ImageUpdateCheck } from '../types';
 import { ImageUpdateDialog } from './ImageUpdateDialog';
+import { refreshRestarts } from '../useRestarts';
 
 /**
  * Start / Stop / Restart controls for a server, shown depending on its running
@@ -15,11 +16,14 @@ export function LifecycleControls({
   running,
   onChanged,
   small,
+  countdown = false,
 }: {
   id: string;
   running: boolean;
   onChanged?: () => void | Promise<void>;
   small?: boolean;
+  /** Offer a restart with the 5-minute warning in chat. */
+  countdown?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [check, setCheck] = useState<ImageUpdateCheck | null>(null);
@@ -54,14 +58,27 @@ export function LifecycleControls({
       {running ? (
         <>
           <button
-            className={cls}
+            className={`tint-blue ${cls}`}
             disabled={busy}
             onClick={(e) => act(e, () => api.restart(id), 'Restarted')}
           >
             Restart
           </button>
+          {countdown && (
+            <button
+              className={`tint-blue ${cls}`}
+              disabled={busy}
+              title="Warns players in chat and restarts in 5 minutes, like an automatic restart"
+              onClick={(e) => act(e, async () => {
+                await api.startRestartCountdown(id);
+                await refreshRestarts();
+              }, 'Restart in 5 minutes started')}
+            >
+              Restart in 5 minutes
+            </button>
+          )}
           <button
-            className={cls}
+            className={`tint-red ${cls}`}
             disabled={busy}
             onClick={(e) => act(e, () => api.stop(id), 'Stopped')}
           >
@@ -70,7 +87,7 @@ export function LifecycleControls({
         </>
       ) : (
         <button
-          className={`primary ${cls}`}
+          className={`tint-green ${cls}`}
           disabled={busy}
           onClick={(e) => act(e, () => api.start(id), 'Started')}
         >

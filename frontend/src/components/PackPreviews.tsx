@@ -44,6 +44,7 @@ export function PackPreviews({
   revision,
   seedLocked,
   readOnly = false,
+  forServer = false,
   onSeed,
   onSeedLocked,
 }: {
@@ -56,8 +57,10 @@ export function PackPreviews({
   seedLocked: boolean;
   /** The live version: previews can be looked at, the seed can't be changed. */
   readOnly?: boolean;
+  /** One server's world: it is made with the seed shown. */
+  forServer?: boolean;
   onSeed: (seed: number | null) => void;
-  onSeedLocked: (locked: boolean) => void;
+  onSeedLocked?: (locked: boolean) => void;
 }) {
   const wide = useWide();
   const [current, setCurrent] = useState(planets[0]?.key ?? 'nauvis');
@@ -139,10 +142,14 @@ export function PackPreviews({
   return (
     <div>
       <div className="preview-tools">
-        <label className="mod-check">
-          <input type="checkbox" disabled={readOnly} checked={seedLocked} onChange={(e) => onSeedLocked(e.target.checked)} />
-          Use a specific seed
-        </label>
+        {forServer ? (
+          <span className="small">Map seed</span>
+        ) : (
+          <label className="mod-check">
+            <input type="checkbox" disabled={readOnly} checked={seedLocked} onChange={(e) => onSeedLocked?.(e.target.checked)} />
+            Use a specific seed
+          </label>
+        )}
         <input
           type="number"
           aria-label="Map seed"
@@ -201,7 +208,9 @@ export function PackPreviews({
         </select>
       </div>
       <div className="small muted" style={{ marginBottom: 10 }}>
-        {seedLocked
+        {forServer
+          ? 'The world is made with this seed.'
+          : seedLocked
           ? 'Every server made from this template starts with this seed.'
           : 'This seed is only for trying things out. Each server gets a random one.'}
       </div>

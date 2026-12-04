@@ -1,3 +1,5 @@
+import ReplayIcon from '@mui/icons-material/Replay';
+import ScienceOutlined from '@mui/icons-material/ScienceOutlined';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import type { DraftTest } from '../types';
@@ -7,9 +9,36 @@ const RESULT = {
   running: 'Testing', passed: 'Passed', failed: 'Problems found', stopped: 'Stopped without a result',
 };
 
-/** Boots a temporary server with the draft's mods and lists what goes wrong. */
-export function DraftTestPanel({ id, blocked, revision, reloadKey, onTest, hasMod, onAddMod }: {
+/** Where a test lives, and how it is described. */
+export interface TestSource {
+  get: (id: string) => Promise<{ test: DraftTest | null }>;
+  start: (id: string) => Promise<unknown>;
+  approve: (id: string) => Promise<unknown>;
+  stop: (id: string) => Promise<unknown>;
+  label: string;
+  button: string;
+  notes: string[];
+  changed: string;
+}
+
+const TEMPLATE: TestSource = {
+  get: (id) => api.draftTest(id),
+  start: (id) => api.startDraftTest(id),
+  approve: (id) => api.approveDraftTest(id),
+  stop: (id) => api.stopDraftTest(id),
+  label: 'Mod test',
+  button: 'Test mods',
+  notes: [
+    'Starts a temporary server to find crashes and missing mods.',
+    'Check the log for any other problems, then click Looks good.',
+    'Publishing needs a passed test when the mods, their settings or the Factorio version changed, and for a new template. Presets and config alone don\'t need one.',
+  ],
+  changed: 'The draft changed after this test. Run it again.',
+};
+
+export function DraftTestPanel({ id, source = TEMPLATE, blocked, revision, reloadKey, onTest, hasMod, onAddMod }: {
   id: string;
+  source?: TestSource;
   /** Why a test can't start now. */
   blocked: string | null;
   /** Changing this checks whether the result still fits the draft. */
@@ -18,8 +47,9 @@ export function DraftTestPanel({ id, blocked, revision, reloadKey, onTest, hasMo
   reloadKey?: unknown;
   onTest: (test: DraftTest | null) => void;
   /** Already in the draft or queued for it. */
-  hasMod: (name: string) => boolean;
-  onAddMod: (name: string) => Promise<void>;
+  hasMod?: (name: string) => boolean;
+  /** Left out where mods can't be added. */
+  onAddMod?: (name: string) => Promise<void>;
 }) {
   const [test, setTest] = useState<DraftTest | null>(null);
   const [round, setRound] = useState(0);
@@ -28,7 +58,7 @@ export function DraftTestPanel({ id, blocked, revision, reloadKey, onTest, hasMo
   const add = async (name: string) => {
     setAdding(name);
     try {
-      await onAddMod(name);
+      await onAddMod?.(name);
     } finally {
       setAdding(null);
     }
@@ -40,7 +70,7 @@ export function DraftTestPanel({ id, blocked, revision, reloadKey, onTest, hasMo
     const check = async () => {
       let running = true; // after a failed check, look again
       try {
-        const r = await api.draftTest(id);
+        const r = await source.get(id);
         if (stopped) return;
         setTest(r.test);
         onTest(r.test);
@@ -55,7 +85,7 @@ export function DraftTestPanel({ id, blocked, revision, reloadKey, onTest, hasMo
       stopped = true;
       clearTimeout(timer);
     };
-  }, [id, round, revision, reloadKey, onTest]);
+  }, [id, round, revision, reloadKey, onTest]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const act = useCallback(async (work: () => Promise<unknown>) => {
     setBusy(true);
@@ -80,11 +110,13 @@ export function DraftTestPanel({ id, blocked, revision, reloadKey, onTest, hasMo
     const timer = setInterval(() => setLeft((n) => Math.max(1, n - 1)), 1000);
     return () => clearInterval(timer);
   }, [counting]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Until a test of what is there now passes, testing is the next step, so it stands out.
+  const passed = test?.state === 'passed' && test.current;
   const tone = test?.state === 'failed' ? 'mod-failed' : test?.state === 'passed' ? 'test-passed' : 'muted';
   const serious = test?.problems.filter((p) => p.serious) ?? [];
   const warnings = test?.problems.filter((p) => !p.serious) ?? [];
   return (
-    <section className="draft-test" aria-label="Mod test">
+    <section className="draft-test" aria-label={source.label}>
       <div className="row" style={{ alignItems: 'center' }}>
         {running ? (
           <>
@@ -92,17 +124,22 @@ export function DraftTestPanel({ id, blocked, revision, reloadKey, onTest, hasMo
               className="primary"
               disabled={busy || !test.ready}
               title={test.ready ? undefined : 'Available once the server has run for 5 seconds'}
-              onClick={() => void act(() => api.approveDraftTest(id))}
+              onClick={() => void act(() => source.approve(id))}
             >
               Looks good{test.ready ? '' : ` (${left})`}
             </button>
-            <button className="danger ghost" disabled={busy} onClick={() => void act(() => api.stopDraftTest(id))}>
+            <button className="danger ghost" disabled={busy} onClick={() => void act(() => source.stop(id))}>
               Stop test
             </button>
           </>
         ) : (
-          <button disabled={busy || !!blocked} title={blocked ?? undefined} onClick={() => void act(() => api.startDraftTest(id))}>
-            Test mods
+          <button
+            className={passed ? undefined : 'primary test-start'}
+            disabled={busy || !!blocked}
+            title={blocked ?? undefined}
+            onClick={() => void act(() => source.start(id))}
+          >
+            {passed ? <ReplayIcon fontSize="inherit" /> : <ScienceOutlined fontSize="inherit" />} {passed ? 'Test again' : source.button}
           </button>
         )}
         {test && (
@@ -114,18 +151,16 @@ export function DraftTestPanel({ id, blocked, revision, reloadKey, onTest, hasMo
         )}
       </div>
       <div className="small muted info-note" style={{ marginBottom: 8 }}>
-        <div>Starts a temporary server to find crashes and missing mods.</div>
-        <div>Check the log for any other problems, then click Looks good.</div>
-        <div>You must pass this test before you can publish.</div>
+        {source.notes.map((n) => <div key={n}>{n}</div>)}
       </div>
-      {test && !running && !test.current && <div className="small mod-waiting">The draft changed after this test. Run it again.</div>}
+      {test && !running && !test.current && <div className="small mod-waiting">{source.changed}</div>}
       {serious.length > 0 && (
         <ul className="test-problems">
           {serious.map((p) => (
             <li key={`${p.mod} ${p.text}`} className="mod-failed">
               {p.mod && <strong>{p.mod}: </strong>}
               {p.text}
-              {p.missing && (
+              {p.missing && onAddMod && hasMod && (
                 <button
                   className="small"
                   style={{ marginLeft: 8 }}

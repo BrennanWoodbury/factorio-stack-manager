@@ -1,4 +1,5 @@
 import type {
+  TemplateChange,
   Restarts,
   Inherited,
   CascadeKey,
@@ -282,10 +283,11 @@ export const api = {
       acceptChanges?: boolean;
     },
   ) => req<MapGenTemplateDetail>('PATCH', `/mapgen-templates/${id}`, fields),
-  cloneMapGenTemplate: (id: string, name: string) =>
-    req<MapGenTemplateDetail>('POST', `/mapgen-templates/${id}/clone`, { name }),
+  /** `modpackId` null: into the global list. Left out: next to the original. */
+  cloneMapGenTemplate: (id: string, name: string, modpackId?: string | null) =>
+    req<MapGenTemplateDetail>('POST', `/mapgen-templates/${id}/clone`, { name, modpackId }),
   deleteMapGenTemplate: (id: string) => req<void>('DELETE', `/mapgen-templates/${id}`),
-  importMapGenTemplate: (manifest: unknown, modpackId: string) =>
+  importMapGenTemplate: (manifest: unknown, modpackId?: string) =>
     req<MapGenTemplateDetail>('POST', '/mapgen-templates/import', { manifest, modpackId }),
   exportMapGenTemplateUrl: (id: string) => `/api/mapgen-templates/${id}/export`,
 
@@ -343,6 +345,8 @@ export const api = {
   openDraft: (id: string) => req<ModpackDetail>('POST', `/modpacks/${id}/draft`),
   draftChanges: (id: string) => req<DraftSummary>('GET', `/modpacks/${id}/draft/changes`),
   discardTemplateDraft: (id: string) => req<void>('DELETE', `/modpacks/${id}/draft`),
+  /** Put a built-in template back as it came. */
+  resetTemplate: (id: string) => req<ModpackDetail>('POST', `/modpacks/${id}/reset`),
   publishTemplate: (id: string, note: string) =>
     req<{ id: string; servers: string[] }>('POST', `/modpacks/${id}/publish`, { note }),
   cloneTemplate: (id: string, name: string) => req<ModpackDetail>('POST', `/modpacks/${id}/clone`, { name }),
@@ -359,11 +363,8 @@ export const api = {
   deleteModpack: (id: string) => req<void>('DELETE', `/modpacks/${id}`),
   setModpackMods: (id: string, mods: ModpackMod[]) =>
     req<{ mods: ModpackMod[] }>('PUT', `/modpacks/${id}/mods`, { mods }),
-  planModpack: (id: string, serverId: string) =>
-    req<{ mods: string[]; missing: string[] }>(
-      'GET',
-      `/modpacks/${id}/plan?serverId=${encodeURIComponent(serverId)}`,
-    ),
+  templateChange: (serverId: string, templateId: string) =>
+    req<TemplateChange>('GET', `/servers/${serverId}/template-change?templateId=${encodeURIComponent(templateId)}`),
 
   applyModpack: (id: string, serverId: string) =>
     req<ApplyResult>('POST', `/modpacks/${id}/apply`, { serverId }),
@@ -391,7 +392,6 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ viewer }),
     }).catch(() => {}),
-  detachModpack: (serverId: string) => req<{ server: Server }>('POST', `/servers/${serverId}/mods/detach`),
   tempContainers: () => req<{ containers: TempContainer[] }>('GET', '/system/temp-containers'),
   stopTempContainer: (id: string) => req<void>('POST', `/system/temp-containers/${id}/stop`),
   stopIdleTempContainers: () => req<{ stopped: number }>('POST', '/system/temp-containers/stop-idle'),
@@ -404,9 +404,22 @@ export const api = {
       updated: { name: string; version: string }[];
       errors: { name: string; error: string }[];
     }>('POST', `/servers/${id}/mods/update`),
+  dismissWorldWarning: (id: string) => req<void>('DELETE', `/servers/${id}/world-warning`),
+  newServerTest: (id: string) => req<{ test: DraftTest | null }>('GET', `/servers/draft/${id}/test`),
+  startNewServerTest: (id: string) => req<{ test: DraftTest }>('POST', `/servers/draft/${id}/test`),
+  approveNewServerTest: (id: string) => req<void>('POST', `/servers/draft/${id}/test/approve`),
+  stopNewServerTest: (id: string) => req<void>('DELETE', `/servers/draft/${id}/test`),
+  setDraftTemplate: (id: string, templateId: string) =>
+    req<{ missing: string[]; state: DraftState }>('PUT', `/servers/draft/${id}/template`, { templateId }),
+  /** Make and publish a template from the draft's save; its mods download in the background. */
+  importDraft: (id: string, name: string) =>
+    req<{ templateId: string }>('POST', `/servers/draft/${id}/import`, { name }),
+  templateFromSave: (id: string, name: string) =>
+    req<{ id: string }>('POST', `/servers/draft/${id}/template-from-save`, { name }),
   restarts: (opts: { after?: number; server?: string } = {}) =>
     req<Restarts>('GET', `/restarts?after=${opts.after ?? 0}${opts.server ? `&server=${opts.server}` : ''}`),
   restartNow: (id: string) => req<void>('POST', `/restarts/${id}/now`),
+  startRestartCountdown: (id: string) => req<void>('POST', `/restarts/${id}/countdown`),
   delayRestart: (id: string) => req<void>('POST', `/restarts/${id}/delay`),
   cancelRestart: (id: string) => req<void>('POST', `/restarts/${id}/cancel`),
   restartAllPending: () => req<{ count: number }>('POST', '/restarts/all'),

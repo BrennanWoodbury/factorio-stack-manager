@@ -9,7 +9,7 @@ import { templateConfigSchema } from '../services/templateConfig.js';
 import { MAX_NOTE } from '../services/templateDrafts.js';
 import type { AppContext } from '../context.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
-import { ValidationError } from '../lib/errors.js';
+import { ConflictError, ValidationError } from '../lib/errors.js';
 
 const modSchema = z.object({
   name: z.string().min(1),
@@ -122,6 +122,11 @@ export function modpacksRouter(ctx: AppContext): Router {
     }),
   );
 
+  r.post('/:id/reset', (req, res) => {
+    ctx.drafts.reset(req.params.id);
+    res.json(modpacks.get(req.params.id));
+  });
+
   r.post('/:id/clone', (req, res) => {
     const { name } = parse(z.object({ name: z.string().trim().min(1).max(100) }), req.body);
     res.status(201).json(modpacks.get(ctx.drafts.clone(req.params.id, name).id));
@@ -145,7 +150,6 @@ export function modpacksRouter(ctx: AppContext): Router {
         req.body,
       );
       const pack = modpacks.create(body, false, false);
-      ctx.mapGenTemplates.addGamePresets(pack.id);
       if (body.mods) modpacks.setMods(pack.id, body.mods.map((m) => ({ ...m, version: m.version ?? null })));
       download(pack.id);
       res.status(201).json(modpacks.get(pack.id));
@@ -160,7 +164,6 @@ export function modpacksRouter(ctx: AppContext): Router {
         req.body,
       );
       const pack = modpacks.createFromServer(body.serverId, body.name);
-      ctx.mapGenTemplates.addGamePresets(pack.id);
       download(pack.id);
       res.status(201).json(modpacks.get(pack.id));
     }),
@@ -186,8 +189,8 @@ export function modpacksRouter(ctx: AppContext): Router {
         body.manifest,
       );
       const dto = modpacks.importManifest(body.manifest as never);
-      if (!templates) ctx.mapGenTemplates.addGamePresets(dto.id);
-      for (const t of templates ?? []) ctx.mapGenTemplates.importManifest(t, dto.id);
+      // Older files carry the factory presets, which are global now.
+      for (const t of templates ?? []) if (!ctx.mapGenTemplates.isPremade(t)) ctx.mapGenTemplates.importManifest(t, dto.id);
       download(dto.id);
       res.status(201).json(modpacks.get(dto.id));
     }),
@@ -327,19 +330,14 @@ export function modpacksRouter(ctx: AppContext): Router {
     }),
   );
 
-  r.get(
-    '/:id/plan',
-    asyncHandler(async (req, res) => {
-      const serverId = String(req.query.serverId ?? '');
-      if (!serverId) throw new ValidationError('serverId is required');
-      res.json(modpacks.plan(req.params.id, serverId));
-    }),
-  );
-
   r.post(
     '/:id/apply',
     asyncHandler(async (req, res) => {
       const body = parse(z.object({ serverId: z.string().min(1) }), req.body);
+      if (ctx.manager.get(body.serverId).lifecycle === 'active') {
+        const { blocked } = await ctx.templateChange(body.serverId, req.params.id);
+        if (blocked) throw new ConflictError(blocked);
+      }
       const result = await modpacks.apply(req.params.id, body.serverId);
       await ctx.manager.maybeAutoRestart(body.serverId, true);
       res.json(result);
