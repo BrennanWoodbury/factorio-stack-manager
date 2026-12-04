@@ -19,27 +19,27 @@ import { toastError } from '../ui';
 import { useDnsActive } from '../useDnsActive';
 import { ServerFolder } from './ServerFolder';
 
-type Tab = 'overview' | 'console' | 'logs' | 'saves' | 'history' | 'mapgen' | 'mods' | 'config' | 'general';
-const TABS: Tab[] = ['overview', 'console', 'logs', 'saves', 'history', 'mapgen', 'mods', 'config', 'general'];
+type Tab = 'overview' | 'general' | 'config' | 'mods' | 'mapgen' | 'saves' | 'console';
+const TABS: Tab[] = ['overview', 'general', 'config', 'mods', 'mapgen', 'saves', 'console'];
 const TAB_LABELS: Record<Tab, string> = {
   overview: 'Overview',
-  console: 'Console',
-  logs: 'Logs',
-  saves: 'Saves',
-  history: 'History',
-  mapgen: 'Map gen',
-  mods: 'Mods',
-  config: 'Config',
   general: 'General',
+  config: 'Config',
+  mods: 'Mods',
+  mapgen: 'Map gen',
+  saves: 'Saves',
+  console: 'Console',
 };
+/** Tabs that moved: Settings is Config, the logs are under the console, and History is on Saves. */
+const MOVED: Record<string, Tab> = { settings: 'config', logs: 'console', history: 'saves' };
 
 export function ServerDetail({ id, onBack }: { id: string; onBack: () => void }) {
   const restarts = useRestarts();
   const [server, setServer] = useState<Server | null>(null);
   const [status, setStatus] = useState<ServerStatus | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
-  // Links from when Config was called Settings.
-  const requested = searchParams.get('tab') === 'settings' ? 'config' : searchParams.get('tab');
+  const asked = searchParams.get('tab') ?? '';
+  const requested = MOVED[asked] ?? asked;
   const tabs = TABS.filter((t) => t !== 'mapgen' || !server?.hasWorld);
   const tab: Tab = (tabs as string[]).includes(requested ?? '') ? (requested as Tab) : 'overview';
   const setTab = (t: Tab) => setSearchParams(t === 'overview' ? {} : { tab: t });
@@ -122,10 +122,14 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
           <RestartHistory id={id} />
         </>
       )}
-      {tab === 'console' && <Console id={id} running={running} />}
-      {tab === 'logs' && <ContainerLogs id={id} running={running} />}
-      {(tab === 'saves' || tab === 'history') && (
-        <ServerHistoryPanel key={`${id}-${tab}`} server={server} view={tab} running={status?.status === 'running' && status.running} stopped={(status?.status ?? server.status) === 'stopped' && !running} onChanged={load} />
+      {tab === 'console' && (
+        <>
+          <Console id={id} running={running} />
+          <ContainerLogs id={id} running={running} />
+        </>
+      )}
+      {tab === 'saves' && (
+        <ServerHistoryPanel key={id} server={server} openHistory={asked === 'history'} running={status?.status === 'running' && status.running} stopped={(status?.status ?? server.status) === 'stopped' && !running} onChanged={load} />
       )}
       {tab === 'mapgen' && <MapGenPanel server={server} />}
       {tab === 'mods' && <ModsPanel server={server} onChanged={() => void load()} />}

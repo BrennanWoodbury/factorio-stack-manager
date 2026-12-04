@@ -690,3 +690,6 @@ button.icon-button { padding: 2px 5px; line-height: 0; }
 .header-count.is-stopped { color: var(--text); }
 .header-count.is-crashed { color: var(--red); font-weight: 600; }
 .server-times { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex: none; }
+.restore-history { margin-bottom: 16px; }
+.restore-history h3 { font-size: 15px; margin: 14px 0 6px; }
+.restore-history h3:focus { outline: none; }
