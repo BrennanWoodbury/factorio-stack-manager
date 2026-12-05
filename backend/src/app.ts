@@ -1,6 +1,5 @@
 import express from 'express';
 import cookieParser from 'cookie-parser';
-import cors from 'cors';
 import type { AppContext } from './context.js';
 import { authRouter } from './routes/auth.js';
 import { apiKeysRouter } from './routes/apiKeys.js';
@@ -23,7 +22,8 @@ import type { ManagerLogStore } from './services/managerLogStore.js';
  */
 export function createApiApp(ctx: AppContext, logs: { settings: ManagerLogSettings; store: ManagerLogStore }): express.Express {
   const app = express();
-  app.use(cors({ origin: true, credentials: true }));
+  // No CORS: the page is always served from the same origin (by this server, or Vite's proxy in
+  // development), so no other site gets to read answers sent with the session cookie.
   app.use(express.json({ limit: '2mb' }));
   app.use(cookieParser());
 

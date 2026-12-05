@@ -29,6 +29,10 @@ export type Ctx = ReturnType<typeof buildContext>;
 
 export interface Api {
   ctx: Ctx;
+  /** The API's address, such as http://127.0.0.1:41234/api, for requests made by hand. */
+  base: string;
+  /** The session cookie a logged-in browser sends. */
+  cookie: string;
   /** JSON in, the status and the parsed body out. */
   call<T = any>(method: string, url: string, body?: unknown, opts?: { auth?: boolean }): Promise<{ status: number; body: T }>;
   /** A multipart upload, as the browser sends a file. */
@@ -81,6 +85,8 @@ export async function startApi(setup?: (ctx: Ctx) => void): Promise<Api> {
   const cookie = `${cookieName}=${issueToken(config)}`;
   return {
     ctx,
+    base,
+    cookie,
     async call(method, url, body, opts = {}) {
       const headers: Record<string, string> = {};
       if (opts.auth !== false) headers.cookie = cookie;

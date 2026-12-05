@@ -27,3 +27,13 @@ test('wrong passwords are limited per address; the right one still works before 
   assert.equal(blocked.status, 429);
   assert.match(blocked.body.error.message, /Too many wrong passwords. Try again in 15 minutes/);
 });
+
+test('another site gets no permission to read the API with the session cookie', async (t) => {
+  const api = await startApi();
+  t.after(() => api.close());
+  // Asked the way a page on another origin would.
+  const res = await fetch(`${api.base}/servers`, { headers: { origin: 'http://elsewhere.example:3000', cookie: api.cookie } });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('access-control-allow-origin'), null);
+  assert.equal(res.headers.get('access-control-allow-credentials'), null);
+});
