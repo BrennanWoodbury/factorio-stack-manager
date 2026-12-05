@@ -37,3 +37,15 @@ test('another site gets no permission to read the API with the session cookie', 
   assert.equal(res.headers.get('access-control-allow-origin'), null);
   assert.equal(res.headers.get('access-control-allow-credentials'), null);
 });
+
+test('a change sent with the session cookie from another page is refused; FSM\'s own page and reads are fine', async (t) => {
+  const api = await startApi();
+  t.after(() => api.close());
+  const send = (method: string, site?: string) =>
+    fetch(`${api.base}/restarts/all`, { method, headers: { cookie: api.cookie, ...(site ? { 'sec-fetch-site': site } : {}) } });
+  assert.equal((await send('POST', 'same-site')).status, 403);
+  assert.equal((await send('POST', 'cross-site')).status, 403);
+  assert.equal((await send('POST', 'same-origin')).status, 202);
+  assert.equal((await send('POST')).status, 202, 'a client that does not say, such as curl');
+  assert.equal((await fetch(`${api.base}/restarts`, { headers: { cookie: api.cookie, 'sec-fetch-site': 'cross-site' } })).status, 200);
+});
