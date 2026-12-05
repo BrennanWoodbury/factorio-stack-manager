@@ -54,6 +54,7 @@ describe('Global Config', () => {
     open();
     expect(await screen.findByDisplayValue('WhitelistUser')).toBeTruthy();
     expect(screen.getByDisplayValue('AdminUser')).toBeTruthy();
+    expect(screen.getByText(/What every server starts from/)).toBeTruthy();
     const password = screen.getByLabelText('Game password') as HTMLInputElement;
     expect(password.type).toBe('password');
     fireEvent.click(screen.getByRole('button', { name: 'Show password' }));

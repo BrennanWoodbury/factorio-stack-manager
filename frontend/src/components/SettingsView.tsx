@@ -66,7 +66,7 @@ export function GlobalConfigView() {
   const focus = key === 'fsm' || key === 'factorio' ? null : key || null;
   return (
     <>
-      <PageHeader title="Global Config" />
+      <PageHeader title="Global Config" description="What every server starts from: game settings, players, the whitelist and admins, and when servers restart by themselves. A Server Template can set its own values over these, and a server can set its own over both." />
       <TabBar
         label="Global Config sections"
         tabs={[['factorio', 'Factorio settings'], ['fsm', 'FSM settings']] as const}
