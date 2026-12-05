@@ -28,7 +28,14 @@ export function useLoad<T>(
 
   const fetch = useCallback(() => {
     const mine = ++generation.current;
-    run.current().then(
+    // A loader that throws before returning a promise fails like one that rejects.
+    let loading: Promise<T>;
+    try {
+      loading = Promise.resolve(run.current());
+    } catch (err) {
+      loading = Promise.reject(err);
+    }
+    loading.then(
       (value) => {
         if (mine !== generation.current) return;
         setData(value);

@@ -262,6 +262,9 @@ It applies the `unraid` label automatically so reports remain searchable in this
   used by **every** server for mod-portal downloads and the public server listing. There are no
   per-server credentials.
 - **Top bar:** **Servers**, **Server Templates**, **Global Config**, and a gear for **FSM Settings**.
+  On the left it shows whether Docker is reachable (red, with the reason on hover, when it isn't),
+  the public IP once FSM knows it, and how many servers are running, stopped and crash looping.
+  **FSM Settings** shows the running FSM version, with a link when a newer one is out.
   **Server Templates** (`/modpacks`) has tabs for the built-in and custom templates.
   **World Gen Presets** belong to a template, so they're made with its mods' planets and
   settings: a template's **World Gen Presets** tab lists its own (empty when it has none, and

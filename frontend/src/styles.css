@@ -259,18 +259,6 @@ th { color: var(--muted); font-weight: 500; font-size: 12px; }
 .notif-icon { flex: 0 0 auto; }
 .notif-msg { word-break: break-word; font-size: 13px; }
 
-.stat { background: var(--panel-2); border-radius: 6px; padding: 10px 14px; min-width: 120px; }
-.stat .n { font-size: 20px; font-weight: 700; }
-.stat .l { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-.version-help { position: relative; display: inline-block; }
-.version-help button { background: transparent; border: 0; padding: 2px; color: inherit; cursor: default; }
-.version-help [role="tooltip"] {
-  display: none; position: absolute; z-index: 1; top: 100%; left: -5rem;
-  width: 12rem; padding: 8px 10px; background: var(--panel); color: var(--text);
-  border: 1px solid var(--border); border-radius: 4px; font-size: 13px;
-  text-transform: none; letter-spacing: normal;
-}
-.version-help:hover [role="tooltip"], .version-help:focus-within [role="tooltip"] { display: block; }
 
 
 .login-wrap { display: flex; align-items: center; justify-content: center; min-height: 100vh; }
@@ -630,9 +618,6 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-a
 .template-change { display: grid; gap: 8px; max-height: 50vh; overflow-y: auto; }
 
 /* The dashboard: one group per Server Template, two side by side. */
-.system-bar { padding: 10px 14px; }
-.system-bar .stat { padding: 6px 12px; min-width: 0; }
-.system-bar .stat .n { font-size: 16px; }
 .server-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
 .server-group-column { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 @media (max-width: 1000px) {
@@ -765,3 +750,7 @@ button.icon-only { display: inline-flex; align-items: center; justify-content: c
 /* An icon inside a line of text, lined up with it (OkMark, the players count). */
 .inline-icon { display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; }
 .ok-mark { vertical-align: -0.15em; }
+
+/* Docker and public IP in the top bar (SystemChips). */
+.system-chips { display: inline-flex; align-items: center; gap: 14px; padding: 5px 10px; border-right: 1px solid var(--border); }
+.text-warn { color: var(--warn); }

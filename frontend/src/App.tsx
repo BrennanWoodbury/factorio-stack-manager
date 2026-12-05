@@ -16,6 +16,7 @@ import { Dashboard } from './components/Dashboard';
 import { CreateServerForm } from './components/CreateServerForm';
 import { NewServerStart } from './components/NewServerStart';
 import { ServerCounts } from './components/ServerCounts';
+import { SystemChips } from './components/SystemChips';
 import { ServerDetail } from './components/ServerDetail';
 import { TemplateDetail } from './components/TemplateDetail';
 import { ModpacksView } from './components/ModpacksView';
@@ -190,6 +191,7 @@ function Shell({ version, onLoggedOut }: { version?: string; onLoggedOut: () => 
               <BrandMark size={26} />
               <h1>Factorio Stack Manager</h1>
             </div>
+            <SystemChips />
             <ServerCounts onOpen={() => navigate('/servers')} />
           </div>
           <div className="row items-center">

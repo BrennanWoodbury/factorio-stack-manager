@@ -50,20 +50,6 @@ afterEach(() => {
 });
 
 describe('Dashboard', () => {
-  test('shows version help with the settings info icon and an accessible description', async () => {
-    const capacity = { used: 0, external: 0, total: 81 };
-    apiMocks.systemStatus.mockResolvedValue({
-      version: 'dev', docker: { ok: true }, dns: { enabled: false },
-      ports: { game: capacity, rcon: capacity },
-    });
-    render(<Dashboard onOpen={vi.fn()} />);
-
-    const button = await screen.findByRole('button', {
-      name: 'About this version', description: /version of Factorio Stack Manager/,
-    });
-    expect(within(button).getByTestId('InfoOutlinedIcon')).toBeTruthy();
-  });
-
   test('servers are grouped by template: built-in, then custom, then none, with drafts in their group', async () => {
     const t = (id: string, name: string, builtin = false) => ({ id, name, builtin, runsVersion: '2.1.25', published: true, draftOf: null });
     apiMocks.listModpacks.mockResolvedValue({ modpacks: [t('c', 'Spectrum'), t('b', 'Space Age (Stable)', true), t('e', 'Empty')] });
@@ -90,16 +76,11 @@ describe('Dashboard', () => {
     expect(within(groups[2]).getByText('Factorio 2.0.99')).toBeTruthy();
   });
 
-  test('the top bar counts new servers not created yet; the header has the rest', async () => {
-    apiMocks.listServers.mockResolvedValue({ servers: [
-      server, { ...server, id: 'server-2', status: 'stopped' }, { ...server, id: 'server-3', status: 'crashed' }, { ...server, id: 'server-4', status: 'stopped' },
-    ] });
-    apiMocks.status.mockImplementation(async (id: string) => ({ id, status: id === 'server-1' ? 'running' : id === 'server-3' ? 'crashed' : 'stopped', running: id === 'server-1' }));
-    apiMocks.listDrafts.mockResolvedValue({ drafts: [{ id: 'd1', source: 'generate', name: '' }] });
+  test('has no status banner: Docker and the public IP are in the top bar, the version in FSM Settings', async () => {
     render(<Dashboard onOpen={vi.fn()} />);
-    const count = (label: string) => screen.getByText(label, { selector: '.l' }).previousElementSibling?.textContent;
-    await waitFor(() => expect(count('Not created yet')).toBe('1'));
-    expect(screen.queryByText('Running', { selector: '.l' })).toBeNull();
+    await screen.findByText('Nauvis');
+    expect(document.querySelector('.system-bar')).toBeNull();
+    expect(screen.queryByText(/ports used/i)).toBeNull();
   });
 
   test('shows players online on the right of a running server\'s card', async () => {

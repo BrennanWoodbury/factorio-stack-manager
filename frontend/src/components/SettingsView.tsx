@@ -9,6 +9,7 @@ import { FactorioAccountPanel } from './FactorioAccountPanel';
 import { DnsSettingsPanel } from './DnsSettingsPanel';
 import { AdvancedPanel } from './AdvancedPanel';
 import { NewServersPanel } from './NewServersPanel';
+import { FsmVersion } from './SystemChips';
 
 /** FSM's own settings, one tab each. */
 const TABS: { key: string; label: string; render: () => ReactNode }[] = [
@@ -41,7 +42,7 @@ export function SettingsView() {
 
   return (
     <>
-      <PageHeader title="FSM Settings" />
+      <PageHeader title="FSM Settings" description={<FsmVersion />} />
       <TabBar
         label="FSM Settings sections"
         tabs={TABS.map((t) => [t.key, t.label] as const)}

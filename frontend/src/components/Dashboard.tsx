@@ -1,9 +1,8 @@
-import InfoOutlined from '@mui/icons-material/InfoOutlined';
 import { minutes, useAdvanced } from '../useAdvanced';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api';
-import type { DraftDto, Modpack, PortCapacity, Server, ServerStatus, SystemStatus } from '../types';
+import type { DraftDto, Modpack, Server, ServerStatus } from '../types';
 import { run, toastError, toastSuccess } from '../ui';
 import { StatusBadge } from './StatusBadge';
 import { LifecycleControls } from './LifecycleControls';
@@ -18,6 +17,7 @@ import { startNewServer } from './NewServerStart';
 import { Button } from './Button';
 import AddIcon from '@mui/icons-material/Add';
 import Group from '@mui/icons-material/Group';
+import { useSystemStatus } from '../useSystemStatus';
 
 const SOURCE_LABEL: Record<string, string> = {
   generate: 'New world',
@@ -54,7 +54,7 @@ export function Dashboard({ onOpen }: { onOpen: (id: string) => void }) {
   const navigate = useNavigate();
   const [servers, setServers] = useState<Server[]>([]);
   const [statuses, setStatuses] = useState<Record<string, ServerStatus>>({});
-  const [system, setSystem] = useState<SystemStatus | null>(null);
+  const system = useSystemStatus();
   const [drafts, setDrafts] = useState<DraftDto[]>([]);
   const [templates, setTemplates] = useState<Modpack[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -79,24 +79,13 @@ export function Dashboard({ onOpen }: { onOpen: (id: string) => void }) {
 
   useEffect(() => {
     void refresh();
-    void api.systemStatus().then(setSystem).catch(() => {});
     const t = setInterval(() => void refresh(), 5000);
-    const t2 = setInterval(() => void api.systemStatus().then(setSystem).catch(() => {}), 10000);
-    return () => {
-      clearInterval(t);
-      clearInterval(t2);
-    };
+    return () => clearInterval(t);
   }, [refresh]);
 
   const groups = groupByTemplate(servers, drafts, templates);
   return (
     <>
-      <SystemPanel
-        system={system}
-        counts={{
-          drafts: drafts.length,
-        }}
-      />
 
       <div className="spread mb-16">
         <h2 className="m-0">Servers ({servers.length})</h2>
@@ -359,126 +348,3 @@ function DraftCard({ draft: d, onResume, onChanged }: {
   );
 }
 
-/**
- * Ports unavailable out of the range. Counts what this manager allocated plus what
- * other containers hold, because both are equally unusable — a range that looks
- * empty while something else occupies it promises capacity that isn't there.
- */
-function PortStat({ label, ports }: { label: string; ports: PortCapacity }) {
-  const unavailable = ports.used + ports.external;
-  return (
-    <div
-      className="stat"
-      title={
-        ports.external > 0
-          ? `${ports.used} allocated by this manager, ${ports.external} in use by other containers`
-          : undefined
-      }
-    >
-      <div className="n">
-        {unavailable}
-        <span className="muted" style={{ fontSize: 14 }}>
-          /{ports.total}
-        </span>
-      </div>
-      <div className="l">
-        {label}
-        {ports.external > 0 && (
-          <span className="muted"> · {ports.external} outside</span>
-        )}
-      </div>
-    </div>
-  );
-}
-
-/** New servers not created yet. Running, stopped and crash looping counts are in the header. */
-interface Counts {
-  drafts: number;
-}
-
-function CountStat({ n, label, color }: { n: number; label: string; color?: string }) {
-  return (
-    <div className="stat">
-      <div className="n" style={{ color: n > 0 ? color : 'var(--muted)' }}>{n}</div>
-      <div className="l">{label}</div>
-    </div>
-  );
-}
-
-function SystemPanel({ system, counts }: { system: SystemStatus | null; counts: Counts }) {
-  return (
-    <div className="panel system-bar">
-      <div className="row gap-12">
-        {counts.drafts > 0 && <CountStat n={counts.drafts} label="Not created yet" color="var(--warn)" />}
-        {system && <>
-        <div className="stat">
-          <div className="n" style={{ color: system.docker.ok ? 'var(--green)' : 'var(--red)' }}>
-            {system.docker.ok ? 'OK' : 'DOWN'}
-          </div>
-          <div className="l">Docker</div>
-        </div>
-        <PortStat label="Game ports used" ports={system.ports.game} />
-        <PortStat label="RCON ports used" ports={system.ports.rcon} />
-        {system.dns.enabled && (
-          <div className="stat">
-            <div className="n text-green">ON</div>
-            <div className="l">DNS automation</div>
-          </div>
-        )}
-        {system.version && (
-          <div className="stat">
-            <div className="n mono" style={{ fontSize: 15 }}>
-              {system.version}
-            </div>
-            <div className="l">
-              Version{' '}
-              <span className="version-help">
-                <Button type="button" aria-label="About this version" aria-describedby="manager-version-tip">
-                  <InfoOutlined style={{ fontSize: 16, verticalAlign: 'middle' }} />
-                </Button>
-                <span id="manager-version-tip" role="tooltip">
-                  This is the version of Factorio Stack Manager currently running on your instance.
-                </span>
-              </span>
-            </div>
-            {system.update?.updateAvailable && (
-              <a
-                href={system.update.url}
-                target="_blank"
-                rel="noreferrer"
-                className="small"
-                style={{ display: 'block', marginTop: 4, color: 'var(--accent)' }}
-                title={`A newer release, ${system.update.latestVersion}, is out`}
-              >
-                ↑ v{system.update.latestVersion} available
-              </a>
-            )}
-          </div>
-        )}
-        {system.dns.enabled && (
-          <div className="stat">
-            <div className="n mono" style={{ fontSize: 15 }}>
-              {system.ddns.lastIp ?? '—'}
-            </div>
-            <div className="l">Public IP {system.ddns.lastError ? '(error)' : ''}</div>
-          </div>
-        )}
-        </>}
-      </div>
-      {system?.dns.enabled && (
-        <div className="small muted mt-12">
-          SRV target: <span className="mono">{system.dns.hostRecord}</span> · base domain{' '}
-          <span className="mono">{system.dns.baseDomain}</span>
-          {system.ddns.lastError && (
-            <span className="text-red"> · DDNS: {system.ddns.lastError}</span>
-          )}
-        </div>
-      )}
-      {system && !system.docker.ok && system.docker.error && (
-        <div className="small text-red mt-12">
-          Docker: {system.docker.error}
-        </div>
-      )}
-    </div>
-  );
-}
