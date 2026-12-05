@@ -55,6 +55,8 @@ header comment says more.
 | Parsing what Factorio prints | `lib/factorioReplies.ts` | Keep every parser of a console reply there. |
 | A database change | A new entry at the end of `MIGRATIONS` (`db/migrations.ts`) | Set `backwardCompatible` honestly; add a test in `test/migrations.test.ts`. |
 | Template settings | `templateConfigSchema`, `parseConfig`, `storeConfig` (`services/templateConfig.ts`) | Removed keys go in `REMOVED` so old templates still parse. |
+| Global or server game settings | `serverSettingsSchema` / `settingsProblem` (same file) | Checks the fields FSM knows and lets any other `server-settings.json` field through. |
+| Testing a route | `startApi()` (`test/http.ts`) | The real API (`src/app.ts`) on a free port with an in-memory database: `call`, `upload`, `download`. Docker's async methods and the internet are fenced off; give a test an answer with `ctx.docker.x = async () => …`. Import it before anything from `src`. |
 
 ## Running checks
 
@@ -64,6 +66,9 @@ There is no Node on the host. Run checks in the dev containers:
 docker exec fsm-dev-backend-1 sh -c 'npm run typecheck; npm test'      # tests take 2+ minutes
 docker exec fsm-dev-frontend-1 sh -c 'npm run typecheck; npx vitest run; npm run build'
 ```
+
+`node --test scripts/*.test.mjs` (in a `node:26` container) includes a check that every request
+in `frontend/src/api.ts` has a backend route.
 
 The dev backend runs under `tsx watch`, which can miss a change (especially after a file is
 deleted). Check `docker logs --since 1m fsm-dev-backend-1` for a restart, and
