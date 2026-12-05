@@ -48,7 +48,7 @@ const dep = (name: string, via: string) => ({ name, title: name, summary: '', do
 
 const globals = {
   settings: { autosave_interval: 10, auto_pause: true, visibility: { public: false, lan: true } },
-  maxPlayers: 0, autoBackup: false, backupIntervalMinutes: 15, backupKeep: 10, whitelist: ['gus'], adminlist: [],
+  maxPlayers: 0, whitelist: ['gus'], adminlist: [],
 };
 
 beforeEach(() => {
@@ -214,7 +214,7 @@ test('save and continue saves first, then opens templates', async () => {
   await queue().findByText('Rail Tools');
   fireEvent.click(screen.getByRole('button', { name: 'World Gen Presets' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Update draft and continue' }));
-  await screen.findByRole('heading', { name: 'World Gen Presets' });
+  await screen.findByRole('navigation', { name: 'World Gen Preset sections' });
   expect(api.setModpackMods).toHaveBeenCalledOnce();
 });
 
@@ -247,7 +247,7 @@ test('a live template is view-only and opens its draft', async () => {
   await waitFor(() => expect(go).toHaveBeenCalledWith('d'));
 });
 
-test('a live template hides World Gen Presets until it has its own, but a draft always shows it', async () => {
+test('World Gen Presets always shows, empty when a live template has none of its own', async () => {
   const own = { id: 'm', name: 'Mine', modpackId: 'p', builtin: false };
   const global = { ...own, id: 'g', modpackId: null };
   api.packDownloads.mockResolvedValue(ready);
@@ -256,12 +256,13 @@ test('a live template hides World Gen Presets until it has its own, but a draft 
     render(<ModpackDetail id="p" startOnTemplates onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
     await screen.findByText(draftOf ? 'Draft: editing' : 'Live: view only');
     const shown = !!screen.queryByRole('button', { name: 'World Gen Presets' });
+    const empty = !!screen.queryByRole('button', { name: 'Custom (0)' });
     cleanup();
-    return shown;
+    return [shown, empty];
   };
-  expect(await show(null, [global])).toBe(false);
-  expect(await show(null, [global, own])).toBe(true);
-  expect(await show('live', [])).toBe(true);
+  expect(await show(null, [global])).toEqual([true, true]);
+  expect(await show(null, [global, own])).toEqual([true, false]);
+  expect(await show('live', [])).toEqual([true, true]);
 });
 
 const passed = { test: { state: 'passed', step: '', startedAt: '', finishedAt: '', factorioVersion: '2.1.25', log: '', current: true, problems: [] } };
@@ -356,7 +357,7 @@ test('a draft whose mods are as live needs no test, and says why', async () => {
     api.draftTest.mockResolvedValue({ test: null });
     render(<ModpackDetail id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
     expect(await screen.findByText('No test needed')).toBeTruthy();
-    expect(screen.getByText(builtin ? /built-in template's mods and Factorio version never change/ : /Only presets or config differ from the live version/)).toBeTruthy();
+    expect(screen.getByText(builtin ? /built-in template's mods and Factorio version never change/ : /Only World Gen Presets or config differ from the live version/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Test mods' })).toBeNull();
     fireEvent.change(screen.getByRole('textbox', { name: 'Publish note' }), { target: { value: 'more players' } });
     await waitFor(() => expect((screen.getByRole('button', { name: 'Publish' }) as HTMLButtonElement).disabled).toBe(false));
@@ -399,12 +400,12 @@ test('a built-in template has Reset instead of Delete, only once it has changes'
   const reset = await screen.findByRole('button', { name: 'Reset' }) as HTMLButtonElement;
   await waitFor(() => expect(reset.disabled).toBe(false));
   fireEvent.click(reset);
-  expect(await screen.findByText('Its 2 presets are deleted. Its config goes back to the global defaults. Srv gets the change at the next start.')).toBeTruthy();
+  expect(await screen.findByText('Its 2 World Gen Presets are deleted. Its config goes back to the global defaults. Srv gets the change at the next start.')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Reset template' }));
   await waitFor(() => expect(api.resetTemplate).toHaveBeenCalledWith('p'));
 });
 
-test('a live template says how to change its config', async () => {
+test('a live template says once, at the top, how to change it; its tabs don\'t repeat it', async () => {
   api.getModpack.mockResolvedValue({ pack: { ...pack, published: true }, mods: [], usedBy: [], templates: [] });
   api.packDownloads.mockResolvedValue(ready);
   api.openDraft.mockResolvedValue({ pack: { id: 'd' } });
@@ -412,8 +413,14 @@ test('a live template says how to change its config', async () => {
   render(<ModpackDetail id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} onOpenTemplatePage={go} />);
   await screen.findByText('Live version');
   fireEvent.click(screen.getByRole('button', { name: 'Config' }));
-  expect(await screen.findByText(/To change these, edit the template in a draft/)).toBeTruthy();
-  fireEvent.click(screen.getAllByRole('button', { name: 'Edit in a draft' }).pop()!);
+  await screen.findByRole('button', { name: 'Config', current: 'page' });
+  expect(screen.queryByText(/To change these, edit the template in a draft/)).toBeNull();
+  expect(screen.getAllByRole('button', { name: 'Edit in a draft' })).toHaveLength(1);
+  // Only Factorio's settings: FSM's are global and per server.
+  expect(await screen.findByRole('region', { name: 'Players' })).toBeTruthy();
+  expect(screen.queryByRole('navigation', { name: 'Config sections' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Restarts' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Edit in a draft' }));
   await waitFor(() => expect(go).toHaveBeenCalledWith('d'));
 });
 
@@ -804,4 +811,19 @@ test('the update draft button is greyed out while a draft exists', async () => {
   const button = (await screen.findByRole('button', { name: 'Make an update draft' })) as HTMLButtonElement;
   expect(button.disabled).toBe(true);
   expect(button.parentElement!.getAttribute('title')).toBe('A current draft already exists');
+});
+
+test('Ignore mod updates is part of the template: locked while live, saved with a draft', async () => {
+  api.getModpack.mockResolvedValue({ pack: { ...pack, published: true }, mods: [], usedBy: [], templates: [] });
+  api.packDownloads.mockResolvedValue(ready);
+  const { unmount } = render(<ModpackDetail id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
+  expect((await screen.findByLabelText('Ignore mod updates')).matches(':disabled')).toBe(true);
+  unmount();
+  api.getModpack.mockResolvedValue({ pack: { ...pack, published: false, draftOf: 'live' }, mods: [], usedBy: [], templates: [] });
+  render(<ModpackDetail id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
+  const box = (await screen.findByLabelText('Ignore mod updates')) as HTMLInputElement;
+  expect(box.matches(':disabled')).toBe(false);
+  fireEvent.click(box);
+  save();
+  await waitFor(() => expect(api.updateModpack).toHaveBeenCalledWith('p', { ignoreModUpdates: true }));
 });

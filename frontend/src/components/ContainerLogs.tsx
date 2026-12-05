@@ -91,6 +91,7 @@ export function ContainerLogs({ id, running }: { id: string; running: boolean })
 
   return (
     <div className="panel">
+      <h2>Container logs</h2>
       <div className="spread" style={{ marginBottom: 10 }}>
         <div className="row" style={{ alignItems: 'center', gap: 10 }}>
           <span className={`log-dot ${live ? 'on' : ''}`} />

@@ -53,7 +53,17 @@ export function ModpacksView({
   const lists = { custom: packs.filter((p) => !p.builtin), builtin: packs.filter((p) => p.builtin) };
   // Your own first, once there are any.
   const active = tab ?? (lists.custom.length > 0 ? 'custom' : 'builtin');
-
+  const tabs = (
+    <TabBar
+      label="Server Template sections"
+      tabs={[
+        ['builtin', `Built-in (${lists.builtin.length})`],
+        ['custom', `Custom (${lists.custom.length})`],
+      ] as const}
+      current={active}
+      onChange={setTab}
+    />
+  );
   return (
     <>
       <input
@@ -79,12 +89,7 @@ export function ModpacksView({
           </button>
         </>}
       />
-      <TabBar
-        label="Template kinds"
-        tabs={[['builtin', `Built-in (${lists.builtin.length})`], ['custom', `Custom (${lists.custom.length})`]] as const}
-        current={active}
-        onChange={setTab}
-      />
+      {tabs}
 
       {lists[active].length === 0 && (
         <div className="panel muted">

@@ -18,9 +18,6 @@ async function loadGlobals(): Promise<Saved> {
   return {
     config: {
       maxPlayers: d.maxPlayers,
-      autoBackup: d.autoBackup,
-      backupIntervalMinutes: d.backupIntervalMinutes,
-      backupKeep: d.backupKeep,
       autoRestart: d.autoRestart,
       autoRestartTemplates: d.autoRestartTemplates,
       autoRestartUpdates: d.autoRestartUpdates,

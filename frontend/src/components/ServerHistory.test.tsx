@@ -121,7 +121,7 @@ describe('server history', () => {
     Object.assign(history.runs[0], { preRestoreSave: { name, available: true } });
     origins[name] = 'manual';
     saveNames.push(name);
-    openTab('history');
+    openTab('saves&section=history');
     fireEvent.click(await screen.findByRole('link', { name }));
     const library = within(await screen.findByRole('region', { name: 'Save library' }));
     const row = (await library.findByText(name)).closest('tr');
@@ -132,13 +132,13 @@ describe('server history', () => {
     const name = 'before-rail-rebuild';
     Object.assign(history.runs[0], { preRestoreSave: { name, available: false } });
     saveNames.push(name);
-    openTab('history');
+    openTab('saves&section=history');
     expect(await screen.findByText(/before-rail-rebuild.*deleted/i)).toBeTruthy();
     expect(screen.queryByRole('link', { name })).toBeNull();
   });
 
   test('opens the current run, lists older runs and keeps expired checkpoints in the timeline', async () => {
-    openTab('history');
+    openTab('saves&section=history');
     await screen.findByRole('heading', { name: 'Retained saves' });
     const current = (await screen.findByText(/current run/i)).closest('details')!;
     expect(current.open).toBe(true);
@@ -185,7 +185,7 @@ describe('server history', () => {
   });
 
   test('releases one restore’s hold and explains the effect of releasing the remaining hold', async () => {
-    openTab('history');
+    openTab('saves&section=history');
     const retained = within(await screen.findByRole('region', { name: 'Retained saves' }));
     expect(retained.queryByRole('button', { name: /release #2.*run 3/i })).toBeNull();
     expect(await retained.findByRole('button', { name: 'Restore #2' })).toBeTruthy();
@@ -220,7 +220,7 @@ describe('server history', () => {
     openTab('saves');
     const library = within(await screen.findByRole('region', { name: 'Save library' }));
     const rows = library.getAllByRole('row').slice(1);
-    expect(rows.map(row => (row as HTMLTableRowElement).cells[1].textContent)).toEqual(['Scheduled backup', 'World file', 'Manual save', 'Uploaded save']);
+    expect(rows.map(row => (row as HTMLTableRowElement).cells[1].textContent)).toEqual(['Old scheduled backup', 'World file', 'Manual save', 'Uploaded save']);
     const backup = within(rows[0]);
     const uploaded = within(rows[3]);
     expect(backup.getByText('rail-world')).toBeTruthy();
@@ -238,7 +238,7 @@ describe('server history', () => {
     await waitFor(() => expect(writes[0]).toEqual({ method: 'POST', url: '/api/servers/nauvis/backups/rail-world/restore' }));
     fireEvent.click(backup.getByRole('button', { name: 'Delete' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Delete backup' }));
-    await waitFor(() => expect(library.queryByText('Scheduled backup')).toBeNull());
+    await waitFor(() => expect(library.queryByText('Old scheduled backup')).toBeNull());
     expect(uploaded.getByText('rail-world')).toBeTruthy();
     expect(writes[1]).toEqual({ method: 'DELETE', url: '/api/servers/nauvis/backups/rail-world' });
     fireEvent.click(uploaded.getByRole('button', { name: 'Restore' }));
@@ -254,7 +254,7 @@ describe('server history', () => {
     running = true;
     archives = [{ name: 'auto', source: '_autosave1', kind: 'auto', sizeBytes: 12, createdAt: date(2) }];
     openTab('saves');
-    const row = (await screen.findByText('Scheduled backup')).closest('tr')!;
+    const row = (await screen.findByText('Old scheduled backup')).closest('tr')!;
     fireEvent.click(within(row).getByRole('button', { name: 'Restore' }));
     const dialog = within(screen.getByRole('dialog'));
     expect(dialog.getByText(/restarts the server/i)).toBeTruthy();
@@ -267,7 +267,7 @@ describe('server history', () => {
     expect(writes).toEqual([]);
   });
 
-  test.each(['saves', 'history'])('captures under an edited name while restoring an autosave in %s', async tab => {
+  test.each(['saves', 'saves&section=history'])('captures under an edited name while restoring an autosave in %s', async tab => {
     running = true;
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-01T08:09:10Z'));
@@ -276,7 +276,7 @@ describe('server history', () => {
       openTab(tab);
       // With History on Saves, its kept autosaves come after the autosave list.
       const buttons = await screen.findAllByRole('button', { name: 'Restore #2' });
-      fireEvent.click(buttons[tab === 'history' ? buttons.length - 1 : 0]);
+      fireEvent.click(buttons[tab === 'saves' ? 0 : buttons.length - 1]);
       const dialog = within(screen.getByRole('dialog'));
       const checkbox = dialog.getByRole('checkbox', { name: 'Save before restore' }) as HTMLInputElement;
       expect(checkbox.checked).toBe(false);
@@ -368,11 +368,11 @@ describe('server history', () => {
     expect(writes[1].body).not.toHaveProperty('preRestoreSaveName');
   });
 
-  test('Back up now captures a distinct named manual save without changing the startup target', async () => {
+  test('Save now captures a distinct named manual save without changing the startup target', async () => {
     render(<ConfirmHost />);
     openTab('saves');
     const current = within(await screen.findByRole('region', { name: 'Current world' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Back up now' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save now' }));
     const name = (await screen.findByRole('textbox', { name: 'Name of the manual save' })) as HTMLInputElement;
     expect(name.value).toMatch(/^world-/);
     const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement;

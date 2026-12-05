@@ -108,7 +108,9 @@ describe('App navigation', () => {
   test('each tab switch is a real history entry, so Back steps through in-app pages', async () => {
     render(<App />);
 
-    await screen.findByRole('button', { name: 'FSM Settings' });
+    const settings = await screen.findByRole('button', { name: 'FSM Settings' });
+    // A gear, with no text of its own.
+    expect(settings.textContent).toBe('');
     expect(window.location.pathname).toBe('/servers');
 
     fireEvent.click(screen.getByRole('button', { name: 'Global Config' }));
@@ -118,27 +120,43 @@ describe('App navigation', () => {
     await waitFor(() => expect(window.location.pathname).toBe('/servers'));
   });
 
-  test('Global Config and FSM Settings are separate pages, and neither has templates', async () => {
+  test('Server Templates and Global Config are pages of their own; FSM Settings starts with Defaults', async () => {
     window.history.replaceState(null, '', '/servers');
     render(<App />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Global Config' }));
+    expect(await screen.findByRole('button', { name: 'Servers' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Server Configuration' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Server Templates' }));
+    await screen.findByRole('heading', { name: 'Server Templates' });
+    expect(window.location.pathname).toBe('/modpacks');
+    const sections = screen.getByRole('navigation', { name: 'Server Template sections' });
+    expect(sections.classList.contains('sub-tabs')).toBe(false);
+    // World Gen Presets are on each template, not a list of their own.
+    expect(within(sections).queryByRole('button', { name: 'World Gen Presets' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Server Templates' }).classList.contains('primary')).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Global Config' }));
     await screen.findByRole('heading', { name: 'Global Config' });
     expect(window.location.pathname).toBe('/config');
-    expect(screen.queryByRole('button', { name: 'World Gen Presets' })).toBeNull();
+    expect(screen.getByRole('navigation', { name: 'Global Config sections' }).classList.contains('sub-tabs')).toBe(false);
+    expect(screen.getByRole('button', { name: 'Global Config' }).classList.contains('primary')).toBe(true);
 
     fireEvent.click(screen.getByRole('button', { name: 'FSM Settings' }));
     const tabs = within(await screen.findByRole('navigation', { name: 'FSM Settings sections' }));
     expect(window.location.pathname).toBe('/settings');
     expect(tabs.getByRole('button', { name: 'Defaults', current: 'page' })).toBeTruthy();
+    await screen.findByLabelText('Default Server Template');
     fireEvent.click(tabs.getByRole('button', { name: 'Factorio.com account' }));
     await screen.findByRole('heading', { name: 'Factorio.com account Not set' });
     fireEvent.click(tabs.getByRole('button', { name: 'DNS / Cloudflare' }));
     await screen.findByRole('heading', { name: 'DNS / Cloudflare Off' });
     expect(tabs.getByRole('button', { name: 'DNS / Cloudflare', current: 'page' })).toBeTruthy();
+  });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Server Templates' }));
-    await screen.findByRole('heading', { name: 'Server Templates' });
-    expect(window.location.pathname).toBe('/modpacks');
+  test('the /defaults address opens Defaults in FSM Settings', async () => {
+    window.history.replaceState(null, '', '/defaults');
+    render(<App />);
+    await screen.findByLabelText('Default Server Template');
+    expect(window.location.pathname + window.location.hash).toBe('/settings#settings/defaults');
   });
 
   test("a pack's template shows the planets and sliders its mods define, and saves", async () => {
@@ -154,7 +172,7 @@ describe('App navigation', () => {
     fireEvent.change(screen.getByDisplayValue('Rich resources'), { target: { value: 'Richer' } });
     fireEvent.click(screen.getByLabelText('Use a specific seed'));
     fireEvent.change(screen.getByLabelText('Map seed'), { target: { value: '42' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save preset' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save World Gen Preset' }));
     await waitFor(() =>
       expect(apiMocks.updateMapGenTemplate).toHaveBeenCalledWith(
         'rich',
@@ -206,6 +224,13 @@ describe('App navigation', () => {
     expect(window.location.pathname).toBe('/modpacks');
   });
 
+  test('the old /presets address opens Server Templates', async () => {
+    window.history.replaceState(null, '', '/presets');
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Server Templates' });
+    expect(window.location.pathname).toBe('/modpacks');
+  });
+
   test.each(['/settings#settings/world-generation-templates', '/templates'])(
     'the old address %s opens modpacks and templates',
     async (url) => {
@@ -237,16 +262,16 @@ describe('App navigation', () => {
     (apiMocks as Record<string, unknown>).cloneMapGenTemplate = clone;
     window.history.replaceState(null, '', '/modpacks/draft/templates/rich');
     render(<App />);
-    await screen.findByText(/Built-in preset/);
+    await screen.findByText(/Built-in World Gen Preset/);
     expect(screen.getByRole('heading', { level: 1, name: 'Rich resources' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Save preset' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save World Gen Preset' })).toBeNull();
     expect((document.querySelector('#template-name') as HTMLInputElement).matches(':disabled')).toBe(true);
     fireEvent.click(screen.getAllByRole('button', { name: 'Clone' }).pop()!);
     fireEvent.change(screen.getByLabelText('Name of the copy'), { target: { value: 'Mine' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Clone' }).pop()!);
     await waitFor(() => expect(window.location.pathname).toBe('/modpacks/draft/templates/mine'));
     expect(clone).toHaveBeenCalledWith('rich', 'Mine', 'draft');
-    await screen.findByRole('button', { name: 'Save preset' });
+    await screen.findByRole('button', { name: 'Save World Gen Preset' });
     expect(await screen.findByRole('heading', { level: 1, name: 'Mine' })).toBeTruthy();
     expect((document.querySelector('#template-name') as HTMLInputElement).matches(':disabled')).toBe(false);
     apiMocks.getMapGenTemplate.mockImplementation(before!);
@@ -266,7 +291,7 @@ describe('App navigation', () => {
     render(<App />);
     expect((await screen.findAllByText('Live: view only')).length).toBeGreaterThan(0);
     await screen.findByRole('group', { name: 'Moon dust' });
-    expect(screen.queryByRole('button', { name: 'Save preset' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save World Gen Preset' })).toBeNull();
     expect((document.querySelector('#template-name') as HTMLInputElement).matches(':disabled')).toBe(true);
     for (const el of document.querySelectorAll('.mapgen-sections input')) expect(el.matches(':disabled')).toBe(true);
     const edit = screen.getAllByRole('button', { name: 'Edit in a draft' }).pop()!;

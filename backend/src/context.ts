@@ -9,6 +9,7 @@ import { ModpackService } from './services/modpackService.js';
 import { MapGenTemplateService } from './services/mapGenTemplateService.js';
 import { DownloadLog } from './db/downloadLog.js';
 import { TemplateUpdateJob } from './jobs/templateUpdates.js';
+import { ImageCleanup } from './services/imageCleanup.js';
 import { DraftTestService, NewServerTestService } from './services/draftTest.js';
 import { TemplateDraftService } from './services/templateDrafts.js';
 import { PackModsService } from './services/packMods.js';
@@ -23,7 +24,6 @@ import { ServerManager } from './services/serverManager.js';
 import { ModService } from './services/modService.js';
 import { ImageProfileService } from './services/imageProfile.js';
 import { DdnsJob } from './jobs/ddns.js';
-import { BackupJob } from './jobs/backup.js';
 import { PlayTimeJob } from './jobs/playTime.js';
 import { UpdateCheckJob } from './jobs/updateCheck.js';
 import { TelemetryJob } from './jobs/telemetry.js';
@@ -50,11 +50,11 @@ export interface AppContext {
   newServerTests: NewServerTestService;
   modpacksRepo: ModpacksRepo;
   templateUpdates: TemplateUpdateJob;
+  images: ImageCleanup;
   previews: PreviewPool;
   packWorldGen: PackWorldGenService;
   manager: ServerManager;
   ddns: DdnsJob;
-  backups: BackupJob;
   playTime: PlayTimeJob;
   restarts: RestartJob;
   templateChange: (serverId: string, templateId: string) => Promise<TemplateChange>;
@@ -108,6 +108,19 @@ export function buildContext(config: AppConfig): AppContext {
     testLoad: (id, image) => packWorldGen.testLoad(id, image),
     modUpdates: (id) => packMods.modUpdates(id),
   });
+  const images = new ImageCleanup({
+    images: () => docker.factorioImages(),
+    imagesInContainers: () => docker.imagesInContainers(),
+    wanted: () => {
+      const tags = [
+        ...db.prepare<{ tag: string | null }>('SELECT factorio_tag AS tag FROM servers').all(),
+        ...db.prepare<{ tag: string | null }>('SELECT factorio_tag AS tag FROM modpacks UNION SELECT resolved_tag FROM modpacks').all(),
+      ];
+      return new Set([config.factorioImage, ...tags.map((t) => docker.imageFor({ factorio_tag: t.tag }))]);
+    },
+    remove: (image) => docker.removeImage(image),
+  });
+  templateUpdates.afterRun = () => images.cleanUp();
   const draftTests = new DraftTestService(modpacksRepo, packMods, mods, docker);
   const newServerTests = new NewServerTestService(db, manager, modpacksRepo, packMods, mods, docker);
   drafts.testPassed = (id) => draftTests.passed(id);
@@ -117,7 +130,6 @@ export function buildContext(config: AppConfig): AppContext {
     void restarts.check();
   };
   const ddns = new DdnsJob(dns);
-  const backups = new BackupJob(manager);
   const playTime = new PlayTimeJob(db, {
     servers: () => manager.list(),
     running: async (id) => (await docker.status(id)).running,
@@ -141,5 +153,5 @@ export function buildContext(config: AppConfig): AppContext {
   };
   const updateCheck = new UpdateCheckJob(config);
   const telemetry = new TelemetryJob(config, db, repo);
-  return { config, db, repo, allocator, docker, dns, rcon, mods, modpacks, modpacksRepo, templateUpdates, draftTests, newServerTests, drafts, mapGenTemplates, packMods, previews, packWorldGen, manager, ddns, backups, playTime, restarts, templateChange, updateCheck, telemetry };
+  return { config, db, repo, allocator, docker, dns, rcon, mods, modpacks, modpacksRepo, templateUpdates, images, draftTests, newServerTests, drafts, mapGenTemplates, packMods, previews, packWorldGen, manager, ddns, playTime, restarts, templateChange, updateCheck, telemetry };
 }

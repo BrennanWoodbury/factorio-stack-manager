@@ -58,6 +58,25 @@ finishes it: that server is left as it was, kept stopped on the next start, and 
 warning. Check it runs the world you expect (a copy from before the update is in Saves),
 then start it.
 
+World Gen Presets now belong to a Server Template, on its **World Gen Presets** tab, next
+to Factorio's built-in ones. **Custom presets shared by every template are deleted on
+upgrade**; to keep one, export it before upgrading and import it into a template's draft
+afterwards. The default World Gen Preset for new servers moved from FSM Settings to each
+template (**Make default**); a template keeps the old default if it was a built-in preset or
+one of its own, and otherwise starts with the built-in Default. The old `/presets` address
+opens Server Templates. After the upgrade, FSM removes Factorio images nothing
+uses on each update check; **FSM Settings → Advanced → Factorio images** lists them and can
+remove them right away. A template's **Ignore mod updates** keeps
+its value, and is now changed in a draft like the rest of the template.
+
+**Scheduled backups are removed**: autosaves and their History on the Saves tab already keep
+the world over time. Their settings are dropped from Global Config, templates and servers,
+and a template's Config no longer has an FSM settings tab, as it had nothing else there.
+Backups FSM already made are kept: they stay in each server's `backups/` folder and in its
+Save library as **Old scheduled backup**, to restore, download or delete. Nothing prunes them
+any more. **Back up now**, renamed **Save now** (it makes a manual save), and the copies FSM makes before a Factorio version change are
+unchanged. Rolling back brings scheduled backups back with each server's old settings; the global defaults go back to the built-in ones.
+
 ## Rolling back
 
 If you roll back to a manager with per-server image updates and one is under way when

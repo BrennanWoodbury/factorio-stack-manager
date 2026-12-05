@@ -66,6 +66,11 @@ const flush = async (ms = 0) => {
 };
 
 describe('ContainerLogs', () => {
+  test('has a header, to set it apart from the console above it', () => {
+    render(<ContainerLogs id="abc" running={false} />);
+    expect(screen.getByRole('heading', { name: 'Container logs' })).toBeTruthy();
+  });
+
   test('offers the current container download even when the viewer is empty and stopped', () => {
     render(<ContainerLogs id="abc" running={false} />);
     const download = screen.getByRole('link', { name: 'Download' });

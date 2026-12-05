@@ -1,4 +1,5 @@
 import type {
+  ServerEvent,
   TemplateChange,
   Restarts,
   Inherited,
@@ -22,6 +23,7 @@ import type {
   GlobalDefaults,
   AdvancedSettings,
   AdvancedLimits,
+  UnusedImage,
   ManagerDebugChange,
   ManagerLogRetention,
   ManagerLogStatus,
@@ -337,19 +339,17 @@ export const api = {
   listModpacks: () => req<{ modpacks: Modpack[] }>('GET', '/modpacks'),
   getModpack: (id: string) => req<ModpackDetail>('GET', `/modpacks/${id}`),
   createModpack: (
-    input: Partial<Pick<Modpack, 'description' | 'baseGame' | 'factorioTag'>> & { name: string; mods?: ModpackMod[] },
+    input: Partial<Pick<Modpack, 'description' | 'baseGame' | 'factorioTag' | 'ignoreModUpdates'>> & { name: string; mods?: ModpackMod[] },
   ) =>
     req<ModpackDetail>('POST', '/modpacks', input),
   createModpackFromServer: (serverId: string, name: string) =>
     req<ModpackDetail>('POST', '/modpacks/from-server', { serverId, name }),
   importModpack: (manifest: unknown) => req<ModpackDetail>('POST', '/modpacks/import', { manifest }),
-  updateModpack: (id: string, fields: Partial<Pick<Modpack, 'name' | 'description' | 'baseGame' | 'factorioTag'>>) =>
+  updateModpack: (id: string, fields: Partial<Pick<Modpack, 'name' | 'description' | 'baseGame' | 'factorioTag' | 'ignoreModUpdates' | 'defaultPresetId'>>) =>
     req<{ pack: Modpack }>('PATCH', `/modpacks/${id}`, fields),
   openDraft: (id: string) => req<ModpackDetail>('POST', `/modpacks/${id}/draft`),
   /** A new draft with the mod updates found for a live template, its note filled in. */
   openModUpdateDraft: (id: string) => req<ModpackDetail>('POST', `/modpacks/${id}/mod-updates/draft`),
-  setIgnoreModUpdates: (id: string, ignore: boolean) =>
-    req<{ pack: Modpack }>('PUT', `/modpacks/${id}/ignore-mod-updates`, { ignore }),
   draftChanges: (id: string) => req<DraftSummary>('GET', `/modpacks/${id}/draft/changes`),
   discardTemplateDraft: (id: string) => req<void>('DELETE', `/modpacks/${id}/draft`),
   /** Put a built-in template back as it came. */
@@ -421,6 +421,7 @@ export const api = {
   /** Make and publish a template from the draft's save; its mods download in the background. */
   importDraft: (id: string, name: string) =>
     req<{ templateId: string }>('POST', `/servers/draft/${id}/import`, { name }),
+  serverEvents: (id: string) => req<{ events: ServerEvent[] }>('GET', `/servers/${id}/events`),
   restarts: (opts: { after?: number; server?: string } = {}) =>
     req<Restarts>('GET', `/restarts?after=${opts.after ?? 0}${opts.server ? `&server=${opts.server}` : ''}`),
   restartNow: (id: string) => req<void>('POST', `/restarts/${id}/now`),
@@ -473,6 +474,9 @@ export const api = {
   getAdvanced: () => req<{ settings: AdvancedSettings; limits: AdvancedLimits }>('GET', '/global/advanced'),
   setAdvanced: (settings: Partial<AdvancedSettings>) =>
     req<{ settings: AdvancedSettings; limits: AdvancedLimits }>('PUT', '/global/advanced', settings),
+  getUnusedImages: () => req<{ unused: UnusedImage[] }>('GET', '/global/images'),
+  cleanUpImages: () =>
+    req<{ removed: number; freedBytes: number; failed: { image: string; error: string }[] }>('POST', '/global/images/clean-up'),
   getGlobalDefaults: () => req<{ defaults: GlobalDefaults }>('GET', '/global/defaults'),
   setGlobalDefaults: (patch: Partial<Omit<GlobalDefaults, 'modpackName' | 'mapTemplateName'>>) =>
     req<{ defaults: GlobalDefaults }>('PUT', '/global/defaults', patch),

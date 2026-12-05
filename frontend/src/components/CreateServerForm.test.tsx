@@ -28,6 +28,7 @@ const apiMocks = vi.hoisted(() => ({
   packDownloads: vi.fn(),
   getServer: vi.fn(),
   deleteModpack: vi.fn(),
+  getModpack: vi.fn(),
 }));
 vi.mock('../api', () => ({ api: apiMocks }));
 vi.mock('./ServerConfigTab', () => ({ ServerConfigTab: () => <div>server settings</div> }));
@@ -66,11 +67,12 @@ beforeEach(() => {
   apiMocks.setDraftTemplate.mockResolvedValue({ missing: [], state: {} });
   apiMocks.newServerTest.mockImplementation(async () => ({ test: current }));
   apiMocks.packWorldGen.mockResolvedValue({ planets: [] });
+  apiMocks.getModpack.mockResolvedValue({ mods: [] });
   apiMocks.mapGenDefaults.mockResolvedValue({ settings: { water: 0 } });
   apiMocks.listMapGenTemplates.mockResolvedValue({ templates: [
     { id: 'p1', name: 'Default', modpackId: null, builtin: true }, { id: 'p2', name: 'Island', modpackId: 't1' },
     { id: 'p3', name: 'Island', modpackId: 't2' }, { id: 'p4', name: 'Island', modpackId: 'elsewhere' },
-    { id: 'p5', name: 'Mine', modpackId: null },
+    { id: 'p5', name: 'Rich', modpackId: null, builtin: true },
   ] });
   apiMocks.getMapGenTemplate.mockImplementation(async (id: string) => ({ settings: { preset: id }, mapSettings: null }));
 });
@@ -191,13 +193,16 @@ describe('CreateServerForm: Server Template', () => {
     expect(select.value).toBe('');
   });
 
-  test('From a save pulls its map exchange string into Map string and decodes it; the save isn\'t the world', async () => {
+  test('From a save, under Map string, pulls its map exchange string into the box and decodes it; the save isn\'t the world', async () => {
     apiMocks.exchangeFromSave.mockResolvedValue({ exchangeString: '>>>abc<<<' });
     apiMocks.importExchangeString.mockResolvedValue({ mapGen: { seed: 42 }, mapSettings: {} });
     renderWizard({ flow: 'custom', step: 'world' });
-    fireEvent.click(await screen.findByRole('button', { name: 'From a save' }));
+    await screen.findByRole('button', { name: 'Map string' });
+    expect(screen.queryByRole('button', { name: 'From a save' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Map string' }));
+    expect(screen.getByRole('heading', { name: 'From a save' })).toBeTruthy();
     expect(screen.getByText(/The save itself isn't used/)).toBeTruthy();
-    expect(screen.getByText(/To use the save and its mods, start a new draft with the Bring a server from elsewhere option/)).toBeTruthy();
+    expect(screen.getByText(/To use the save and its mods, start a\s+new draft with the Bring a save option/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Save file (.zip)'), { target: { files: [new File(['x'], 'old.zip')] } });
     await waitFor(() => expect(apiMocks.importExchangeString).toHaveBeenCalledWith('d1', '>>>abc<<<'));
     expect(apiMocks.updateDraft).toHaveBeenCalledWith('d1', { source: 'import' });
@@ -206,38 +211,71 @@ describe('CreateServerForm: Server Template', () => {
     expect(await screen.findByText('world {"seed":42}')).toBeTruthy();
   });
 
-  test('From a save can start a Bring a server from elsewhere server instead, keeping this one', async () => {
+  test('From a save can start a Bring a save server instead, keeping this one', async () => {
     apiMocks.createDraft.mockResolvedValue({ draft: { id: 'd2' } });
     const onOpenDraft = vi.fn();
     apiMocks.getDraft.mockResolvedValue({ state: { ...draftState, flow: 'custom', step: 'world' } });
     render(<CreateServerForm onClose={vi.fn()} onCreated={vi.fn()} dnsEnabled={false} baseDomain={null} draftId="d1" onOpenDraft={onOpenDraft} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'From a save' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Bring a server from elsewhere instead' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Map string' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Bring a save instead' }));
     await waitFor(() => expect(onOpenDraft).toHaveBeenCalledWith('d2'));
     expect(apiMocks.createDraft).toHaveBeenCalledWith({ source: 'save' });
     expect(apiMocks.updateDraft).toHaveBeenCalledWith('d2', { flow: 'import' });
     expect(apiMocks.discardDraft).not.toHaveBeenCalled();
   });
 
-  test('a draft that had a save as its world opens on From a save', async () => {
+  test('a draft that had a save as its world opens on Map string, where a save is read', async () => {
     renderWizard({ flow: 'custom', step: 'world', source: 'save', saveStaged: true, saveFileName: 'world' });
-    const tab = await screen.findByRole('button', { name: 'From a save' });
+    const tab = await screen.findByRole('button', { name: 'Map string' });
     expect(tab.getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('heading', { name: 'From a save' })).toBeTruthy();
+  });
+
+  test('the template step lists the chosen template\'s mods with their versions', async () => {
+    apiMocks.getModpack.mockResolvedValue({ mods: [
+      { name: 'base', enabled: true, version: null },
+      { name: 'Krastorio2', enabled: true, version: '1.3.24' },
+      { name: 'off-mod', enabled: false, version: '1.0.0' },
+      { name: 'even-distribution', enabled: true, version: null },
+    ] });
+    renderWizard({ flow: 'custom', step: 'template' });
+    const list = within(await screen.findByRole('region', { name: 'Mods in Pack' }));
+    expect(await list.findByText('Krastorio2')).toBeTruthy();
+    expect(list.getByText('1.3.24')).toBeTruthy();
+    expect(list.getByText('even-distribution')).toBeTruthy();
+    expect(list.queryByText('base')).toBeNull();
+    expect(list.queryByText('off-mod')).toBeNull();
+    expect(apiMocks.getModpack).toHaveBeenCalledWith('t1');
+  });
+
+  test('a custom server warms its template\'s preview container as soon as one is chosen', async () => {
+    renderWizard({ flow: 'custom', step: 'template' });
+    await waitFor(() => expect(apiMocks.packWorldGen).toHaveBeenCalledWith('t1'));
+  });
+
+  test('Back returns to the ways to start when the page offers it', async () => {
+    apiMocks.getDraft.mockResolvedValue({ state: { ...draftState, flow: 'custom', step: 'world' } });
+    const onBack = vi.fn();
+    const onClose = vi.fn();
+    render(<CreateServerForm onClose={onClose} onBack={onBack} onCreated={vi.fn()} dnsEnabled={false} baseDomain={null} draftId="d1" />);
+    fireEvent.click(await screen.findByRole('button', { name: '← Back' }));
+    expect(onBack).toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   test.each([
-    ['a global default preset', 'p5', 'p5'],
-    ['the default preset of this template', 'p2', 'p2'],
-    ['its own preset of the same name', 'p4', 'p2'],
-    ['the global Default when no default is set', null, 'p1'],
-  ])('the world starts with %s', async (_what, mapTemplateId, expected) => {
-    apiMocks.getGlobalDefaults.mockResolvedValue({ defaults: { modpackId: null, mapTemplateId } });
+    ['its template\'s own default preset', 'p2', 'p2'],
+    ['a built-in default preset', 'p5', 'p5'],
+    ['the built-in Default, not another template\'s preset', 'p3', 'p1'],
+    ['the built-in Default when no default is set', null, 'p1'],
+  ])('the world starts with %s', async (_what, defaultPresetId, expected) => {
+    apiMocks.getModpack.mockResolvedValue({ pack: { defaultPresetId }, mods: [] });
     renderWizard({ flow: 'custom', step: 'world' });
     expect(await screen.findByText(`world {"preset":"${expected}"}`)).toBeTruthy();
   });
 
   test('another template brings its own preset, but never replaces a changed world', async () => {
-    apiMocks.getGlobalDefaults.mockResolvedValue({ defaults: { modpackId: null, mapTemplateId: 'p4' } });
+    apiMocks.getModpack.mockImplementation(async (id: string) => ({ pack: { defaultPresetId: id === 't2' ? 'p3' : null }, mods: [] }));
     renderWizard({ flow: 'custom', step: 'template' });
     const step = (name: string) => fireEvent.click(screen.getByRole('button', { name: new RegExp(`^\\d ${name}$`) }));
     fireEvent.click(await screen.findByRole('radio', { name: /^Other/ }));

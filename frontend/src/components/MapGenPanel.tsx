@@ -127,7 +127,7 @@ export function MapGenPanel({ server }: { server: Server }) {
         {mapSettings && (
           <>
             {' '}
-            Enemy, pollution and research settings from a preset or map string will be used too.
+            Enemy, pollution and research settings from a World Gen Preset or map string will be used too.
           </>
         )}
       </div>

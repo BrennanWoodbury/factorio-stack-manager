@@ -5,6 +5,8 @@ import { PackPreviews } from './PackPreviews';
 
 const api = vi.hoisted(() => ({ previewPack: vi.fn() }));
 vi.mock('../api', () => ({ api, ApiError: class extends Error {} }));
+const host = vi.hoisted(() => ({ autoPreviews: 1 }));
+vi.mock('../useAdvanced', () => ({ useAdvanced: () => host }));
 
 const planets = [
   { key: 'nauvis', label: 'Nauvis', controls: [{ key: 'coal' }] },
@@ -28,6 +30,7 @@ beforeEach(() => {
   URL.createObjectURL = () => 'blob:x';
   URL.revokeObjectURL = () => {};
   api.previewPack.mockResolvedValue(new Blob());
+  host.autoPreviews = 1;
 });
 afterEach(() => {
   cleanup();
@@ -94,4 +97,20 @@ test('the size is picked from a list that warns about the slow ones', async () =
   expect(api.previewPack.mock.calls[0][1].size).toBe(2048);
   expect(saved.get('fsm.previewSize')).toBe('2048');
   vi.unstubAllGlobals();
+});
+
+test('with automatic previews off in FSM Settings, a preview is only made on Refresh', async () => {
+  host.autoPreviews = 0;
+  const { rerender } = render(page(base));
+  await later();
+  expect(drawn()).toBe('');
+  rerender(page(controls({ coal: { size: 2 } })));
+  await later();
+  expect(drawn()).toBe('');
+  const box = screen.getByRole('checkbox', { name: 'Refresh automatically' }) as HTMLInputElement;
+  expect(box.checked).toBe(false);
+  expect(box.disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  await later();
+  expect(drawn()).toBe('nauvis,aquilo');
 });

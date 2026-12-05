@@ -16,7 +16,7 @@ const WAYS: { flow: NewServerFlow; source: DraftSource; title: string; blurb: st
   {
     flow: 'import',
     source: 'save',
-    title: 'Bring a server from elsewhere',
+    title: 'Bring a save',
     blurb: 'Upload a save from another host. Its mods become a new template, and the save becomes the world.',
     Icon: IconUpload,
   },

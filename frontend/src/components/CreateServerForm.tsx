@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
-import type { DraftSource, DraftState, DraftTest, MapGenSettings, NewServerFlow, PackDownloads, Server } from '../types';
+import type { DraftSource, DraftState, DraftTest, MapGenSettings, ModpackMod, NewServerFlow, PackDownloads, Server } from '../types';
 import { toastError, toastSuccess } from '../ui';
 import { defaultWorld } from '../defaultPreset';
 import { isBuiltin } from '../builtinMods';
@@ -33,7 +33,7 @@ const STEP_LABEL: Record<Step, string> = {
 };
 const FLOW_TITLE: Record<NewServerFlow, string> = {
   quick: 'Quick start',
-  import: 'Bring a server from elsewhere',
+  import: 'Bring a save',
   custom: 'New server',
 };
 const SOURCE_LABEL: Record<DraftSource, string> = { generate: 'New world', import: 'Map string', save: 'A save' };
@@ -46,6 +46,7 @@ const SOURCE_LABEL: Record<DraftSource, string> = { generate: 'New world', impor
 export function CreateServerForm({
   draftId,
   onClose,
+  onBack,
   onCreated,
   dnsEnabled,
   baseDomain,
@@ -53,6 +54,8 @@ export function CreateServerForm({
 }: {
   draftId: string;
   onClose: () => void;
+  /** Back to the first screen, with the ways to start. */
+  onBack?: () => void;
   onCreated: (id: string) => void;
   dnsEnabled: boolean;
   baseDomain: string | null;
@@ -82,7 +85,7 @@ export function CreateServerForm({
   const [saveInfo, setSaveInfo] = useState<{ gameVersion?: string; scenario?: string; mods?: { name: string; version: string }[] } | null>(null);
   const [uploading, setUploading] = useState(false);
   const [pulling, setPulling] = useState(false);
-  const [worldTab, setWorldTab] = useState<DraftSource | 'fromSave' | null>(null);
+  const [worldTab, setWorldTab] = useState<DraftSource | null>(null);
 
   // Bringing a server from elsewhere.
   const [templateName, setTemplateName] = useState('');
@@ -192,6 +195,27 @@ export function CreateServerForm({
       if (t) clearInterval(t);
     };
   }, [draftId, imported.importTemplateId, importRunning, step]);
+
+  // The chosen template's mods, to show on the template step.
+  const [templateMods, setTemplateMods] = useState<{ id: string; mods: ModpackMod[] } | null>(null);
+  useEffect(() => {
+    if (step !== 'template' || !templateId || choosing) return;
+    let stopped = false;
+    api.getModpack(templateId).then(
+      (d) => !stopped && setTemplateMods({ id: templateId, mods: d.mods }),
+      () => !stopped && setTemplateMods(null),
+    );
+    return () => {
+      stopped = true;
+    };
+  }, [step, templateId, choosing]);
+
+  // Start the template's preview container as soon as it's chosen, so the world step's first
+  // preview is quick. Reading its world settings starts it; it closes like any unused preview.
+  useEffect(() => {
+    if (flow !== 'custom' || !templateId || choosing) return;
+    void api.packWorldGen(templateId).catch(() => {});
+  }, [flow, templateId, choosing]);
 
   // The draft as a server, for its settings.
   const loadDraftServer = () => api.getServer(draftId).then((r) => setDraftServer(r.server), (err: Error) => toastError(err.message));
@@ -361,8 +385,8 @@ export function CreateServerForm({
     };
   }, [templateId, source, mapGenEdited]);
 
-  // A draft made when a save could be the world shows the From a save tab, which replaces it.
-  const shownWorldTab: 'generate' | 'import' | 'fromSave' = worldTab === 'generate' || worldTab === 'import' || worldTab === 'fromSave' ? worldTab : source === 'save' ? 'fromSave' : source;
+  // A draft made when a save could be the world shows the Map string tab, where a save's string is read.
+  const shownWorldTab: 'generate' | 'import' = worldTab === 'generate' || worldTab === 'import' ? worldTab : source === 'save' ? 'import' : source;
   const worldReady = source === 'generate' ? !!mapGen : source === 'import' ? importDecoded : !!savedSaveName;
   const importReady = flow !== 'import' || (!!imported.importDone && !imported.importError);
   const finalizeReady = !!templateId && !choosing && worldReady && importReady;
@@ -429,7 +453,7 @@ export function CreateServerForm({
       }}
     />
   ) : (
-    <div className="small muted">{choosing ? 'Getting the template ready…' : 'Loading the default preset…'}</div>
+    <div className="small muted">{choosing ? 'Getting the template ready…' : 'Loading the default World Gen Preset…'}</div>
   );
 
   const saveUpload = (
@@ -449,13 +473,14 @@ export function CreateServerForm({
         <h2>Template</h2>
         <div className="small muted info-note" style={{ marginBottom: 12 }}>It decides the mods, the Factorio version and the starting settings.</div>
         <TemplatePicker value={templateId} busy={choosing} onChange={(id) => void chooseTemplate(id)} />
+        {templateId && <TemplateMods name={templateOf(templateId)?.name} mods={templateMods?.id === templateId && !choosing ? templateMods.mods : null} />}
       </div>
     ),
     world: (
       <div className="panel">
         <h2>World</h2>
         <nav className="tabs server-tabs" aria-label="Where the world settings come from">
-          {(['generate', 'import', 'fromSave'] as const).map((t) => (
+          {(['generate', 'import'] as const).map((t) => (
             <button
               key={t}
               type="button"
@@ -464,44 +489,16 @@ export function CreateServerForm({
               onClick={() => {
                 if (t === shownWorldTab) return;
                 setWorldTab(t);
-                if (t === 'fromSave' || t === source) return;
+                if (t === source) return;
                 if (source === 'save' && savedSaveName) setLeavingSave(t);
                 else void switchSource(t);
               }}
             >
-              {t === 'fromSave' ? 'From a save' : SOURCE_LABEL[t]}
+              {SOURCE_LABEL[t]}
             </button>
           ))}
         </nav>
         {shownWorldTab === 'generate' && worldEditor}
-        {shownWorldTab === 'fromSave' && (
-          <>
-            <div className="small muted info-note" style={{ marginBottom: 10 }}>
-              Reads the save&apos;s map exchange string, the same as the Map string tab, so this server starts a new world
-              with that save&apos;s settings and seed. The save itself isn&apos;t used or kept. To use the save and its mods,
-              start a new draft with the Bring a server from elsewhere option.
-            </div>
-            {onOpenDraft && (
-              <button
-                className="small"
-                style={{ marginBottom: 12 }}
-                disabled={pulling}
-                onClick={() => {
-                  // This draft stays on the dashboard to come back to.
-                  startNewServer('import', null).then(onOpenDraft, (err: Error) => toastError(err.message));
-                }}
-              >
-                Bring a server from elsewhere instead
-              </button>
-            )}
-            <SaveFileInput
-              id="new-settings-save"
-              busy={pulling}
-              onFile={(f) => void pullFromSave(f)}
-              status={pulling ? 'Pulling the map exchange string…' : 'It loads a copy for a moment with this template\'s mods.'}
-            />
-          </>
-        )}
         {shownWorldTab === 'import' && (
           <>
             <label htmlFor="new-exchange">Map exchange string</label>
@@ -522,6 +519,33 @@ export function CreateServerForm({
               </button>
               {importDecoded && <span className="small" style={{ color: 'var(--green)' }}>Decoded ✓</span>}
             </div>
+            <section className="new-server-from-save" aria-labelledby="new-from-save">
+              <h3 id="new-from-save">From a save</h3>
+              <div className="small muted info-note" style={{ marginBottom: 10 }}>
+                Reads a save&apos;s map exchange string into the box above, so this server starts a new world with that
+                save&apos;s settings and seed. The save itself isn&apos;t used or kept. To use the save and its mods, start a
+                new draft with the Bring a save option.
+              </div>
+              {onOpenDraft && (
+                <button
+                  className="small"
+                  style={{ marginBottom: 12 }}
+                  disabled={pulling}
+                  onClick={() => {
+                    // This draft stays on the dashboard to come back to.
+                    startNewServer('import', null).then(onOpenDraft, (err: Error) => toastError(err.message));
+                  }}
+                >
+                  Bring a save instead
+                </button>
+              )}
+              <SaveFileInput
+                id="new-settings-save"
+                busy={pulling}
+                onFile={(f) => void pullFromSave(f)}
+                status={pulling ? 'Pulling the map exchange string…' : 'It loads a copy for a moment with this template\'s mods.'}
+              />
+            </section>
             {importDecoded && <div style={{ marginTop: 14 }}>{worldEditor}</div>}
           </>
         )}
@@ -621,7 +645,7 @@ export function CreateServerForm({
                 </div>
                 <div>
                   <label>World</label>
-                  <div className="small muted info-note">A new world with the default preset.</div>
+                  <div className="small muted info-note">A new world with the default World Gen Preset.</div>
                 </div>
               </div>
             )}
@@ -676,7 +700,7 @@ export function CreateServerForm({
 
   const summary: [string, string][] = [
     ['Template', flow === 'import' ? (templateOf(templateId)?.name ?? (templateName || '—')) : (templateOf(templateId)?.name ?? '—')],
-    ['World', source === 'save' ? (savedSaveName ?? 'A save, not uploaded yet') : source === 'import' ? (importDecoded ? 'From a map string' : 'Map string, not decoded yet') : mapGenEdited ? 'New world, your settings' : 'New world, default preset'],
+    ['World', source === 'save' ? (savedSaveName ?? 'A save, not uploaded yet') : source === 'import' ? (importDecoded ? 'From a map string' : 'Map string, not decoded yet') : mapGenEdited ? 'New world, your settings' : 'New world, default World Gen Preset'],
     ['Name', name.trim() || '—'],
     ...(dnsEnabled ? [['Subdomain', subdomain.trim() || 'none']] as [string, string][] : []),
   ];
@@ -684,7 +708,7 @@ export function CreateServerForm({
   return (
     <>
       <div className="save-bar">
-        <button className="ghost" onClick={onClose}>← Back to Servers</button>
+        <button className="ghost" onClick={onBack ?? onClose}>{onBack ? '← Back' : '← Back to Servers'}</button>
         <span className="grow" />
         <button className="danger ghost" onClick={() => setDiscarding(true)}>Discard</button>
       </div>
@@ -753,5 +777,29 @@ export function CreateServerForm({
         />
       )}
     </>
+  );
+}
+
+/** A template's mods, with their versions, so it's clear what a server on it gets. */
+function TemplateMods({ name, mods }: { name?: string; mods: ModpackMod[] | null }) {
+  const shown = mods?.filter((m) => m.enabled && !isBuiltin(m.name)).sort((a, b) => a.name.localeCompare(b.name));
+  return (
+    <section className="new-server-template-mods" aria-labelledby="new-template-mods">
+      <h3 id="new-template-mods">{name ? `Mods in ${name}` : 'Mods'}</h3>
+      {!shown ? (
+        <div className="small muted">Loading its mods…</div>
+      ) : shown.length === 0 ? (
+        <div className="small muted">Only the game&apos;s own mods.</div>
+      ) : (
+        <ul className="new-server-mods">
+          {shown.map((m) => (
+            <li key={m.name}>
+              <span className="mono">{m.name}</span>
+              <span className="small muted">{m.version ?? 'latest'}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

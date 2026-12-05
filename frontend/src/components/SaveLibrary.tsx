@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { api } from '../api';
 import type { BackupInfo, SaveList, Server } from '../types';
 import { manualSaveNameError, manualSaveNames, normalizeSaveName, saveTimestamp } from '../manualSaveName';
@@ -39,7 +38,7 @@ function entriesFor(server: Server, catalog: SaveList, backups: BackupInfo[], sh
       archive: true,
       name: backup.name,
       label: internal ? server.name : backup.source,
-      type: backup.kind === 'auto' ? 'Scheduled backup' : 'Manual save',
+      type: backup.kind === 'auto' ? 'Old scheduled backup' : 'Manual save',
       date: backup.createdAt,
       bytes: backup.sizeBytes,
     });
@@ -157,16 +156,12 @@ export function SaveLibrary({ server, catalog, backups, stopped, running, onChan
         <div>
           <h2 id="save-library-title">Save library</h2>
           <p className="muted small">
-            Copies of the world you can download, restore or delete.{' '}
-            {server.autoBackup
-              ? `FSM backs it up every ${server.backupIntervalMinutes} minutes and keeps the newest ${server.backupKeep}.`
-              : 'Scheduled backups are off.'}
-            {' '}Manual saves and uploads stay until you delete them.{' '}
-            <Link to="?tab=config&section=backups">Backup settings</Link>
+            Copies of the world you can download, restore or delete. They stay until you delete them.
+            For older points in time, restore an autosave from History.
           </p>
         </div>
         <div className="row">
-          <button className="primary" disabled={busy} onClick={() => void capture()}>Back up now</button>
+          <button className="primary" disabled={busy} onClick={() => void capture()}>Save now</button>
           <input ref={fileRef} type="file" aria-label="Upload save ZIP" accept=".zip" hidden
             onChange={event => {
               const file = event.target.files?.[0];
@@ -177,7 +172,7 @@ export function SaveLibrary({ server, catalog, backups, stopped, running, onChan
         </div>
       </div>
       {error && <p role="alert">{error}</p>}
-      {entries.length === 0 ? <p className="small muted">Nothing here yet. Back up now saves the world as it is, and scheduled backups show up here too.</p> : (
+      {entries.length === 0 ? <p className="small muted">Nothing here yet. Save now saves the world as it is.</p> : (
         <div className="save-table-wrap">
           <table aria-labelledby="save-library-title">
             <thead>

@@ -237,3 +237,21 @@ test('reading a specific boot uses its immutable container ID and Docker numeric
   });
   await service.logs('server', 200, { containerId: 'immutable-container', startedAt: '2024-04-24T00:00:00.125123456Z' });
 });
+
+test('an image is named by a version only when it holds that version', async () => {
+  const service = new DockerService(fakeConfig());
+  const tags: unknown[] = [];
+  let holds = '2.1.26';
+  withFakeDocker(service, {
+    getImage: () => ({
+      inspect: async () => ({ Config: { Labels: { 'factorio.version': holds } } }),
+      tag: async (opts: unknown) => tags.push(opts),
+    }),
+  });
+  // stable moved on since the test, so it must not be called 2.1.12.
+  assert.equal(await service.nameImage('factoriotools/factorio:stable', '2.1.12'), false);
+  assert.deepEqual(tags, []);
+  holds = '2.1.12';
+  assert.equal(await service.nameImage('factoriotools/factorio:stable', '2.1.12'), true);
+  assert.deepEqual(tags, [{ repo: 'factoriotools/factorio', tag: '2.1.12' }]);
+});

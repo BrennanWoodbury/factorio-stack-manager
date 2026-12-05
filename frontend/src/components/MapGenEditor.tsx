@@ -428,7 +428,7 @@ export function MapGenEditor({
             onChange={(e) => void applyTemplate(e.target.value)}
             style={{ maxWidth: 220 }}
           >
-            <option value="">Load a preset…</option>
+            <option value="">Load a World Gen Preset…</option>
             <PresetOptions presets={templates} templateId={presetsOf} />
           </select>
           {/* Re-selecting the same option fires no change event, so an explicit

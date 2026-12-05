@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
-import type { AdvancedLimits, AdvancedSettings } from '../types';
+import type { AdvancedLimits, AdvancedSettings, UnusedImage } from '../types';
+import { byteSize } from '../bytes';
 import { toastError, toastSuccess } from '../ui';
 import { PanelHead, SaveButtons } from './ConfigEditor';
 import { advancedChanged } from '../useAdvanced';
 
 type Key = keyof AdvancedSettings;
 
-const GROUPS: { title: string; note: string; rows: { key: Key; label: string; unit: string; about: string }[] }[] = [
+/** A row is a number box, or a checkbox when `toggle` is set (saved as 1 for on, 0 for off). */
+const GROUPS: { title: string; note: string; rows: { key: Key; label: string; unit: string; about: string; toggle?: boolean }[] }[] = [
   {
     title: 'Checks',
     note: 'How often FSM looks for things that change on their own.',
@@ -67,6 +69,13 @@ const GROUPS: { title: string; note: string; rows: { key: Key; label: string; un
         unit: '',
         about: 'How many world previews can be made at the same time. More is faster when several are open, but each takes a CPU core and memory.',
       },
+      {
+        key: 'autoPreviews',
+        label: 'Refresh world previews automatically',
+        unit: '',
+        toggle: true,
+        about: 'World previews redraw by themselves about a second after a setting changes. Turn this off on a low-resource host: a preview is then only made when you click Refresh.',
+      },
     ],
   },
   {
@@ -87,7 +96,68 @@ const GROUPS: { title: string; note: string; rows: { key: Key; label: string; un
       },
     ],
   },
+  {
+    title: 'Factorio images',
+    note: 'Each Factorio version is a Docker image of about 400 MB. FSM removes an image on each update check once no server, Server Template or draft names it and no container runs from it. It downloads again if something needs it later.',
+    rows: [],
+  },
 ];
+
+/** The Factorio images nothing uses now, and a button to remove them all. */
+function UnusedImages() {
+  const [unused, setUnused] = useState<UnusedImage[] | null>(null);
+  const [cleaning, setCleaning] = useState(false);
+  const load = useCallback(async () => {
+    try {
+      setUnused((await api.getUnusedImages()).unused);
+    } catch (err) {
+      toastError((err as Error).message);
+    }
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const cleanUp = async () => {
+    setCleaning(true);
+    try {
+      const r = await api.cleanUpImages();
+      if (r.failed.length > 0) toastError(`Couldn't remove ${r.failed.map((f) => `${f.image} (${f.error})`).join(', ')}`);
+      if (r.removed > 0) toastSuccess(`Removed ${r.removed} image${r.removed === 1 ? '' : 's'}, freeing ${byteSize(r.freedBytes)}`);
+    } catch (err) {
+      toastError((err as Error).message);
+    } finally {
+      setCleaning(false);
+      void load();
+    }
+  };
+
+  if (!unused) return <div className="small muted">Looking for unused images…</div>;
+  const total = unused.reduce((sum, i) => sum + i.size, 0);
+  return (
+    <div className="advanced-images">
+      <div className="advanced-images-head">
+        <div>
+          <strong>Unused now</strong>
+          <div className="small muted">{unused.length === 0 ? 'Every Factorio image here is in use.' : `${unused.length} image${unused.length === 1 ? '' : 's'}, ${byteSize(total)} in all.`}</div>
+        </div>
+        <button disabled={unused.length === 0 || cleaning} onClick={() => void cleanUp()}>
+          {cleaning ? 'Cleaning up…' : unused.length === 0 ? 'Clean up old images' : `Clean up old images (frees ${byteSize(total)})`}
+        </button>
+      </div>
+      {unused.length > 0 && (
+        <ul className="advanced-images-list small">
+          {unused.map((i) => (
+            <li key={i.id}>
+              <span>{i.tags.length > 0 ? i.tags.join(', ') : `Factorio ${i.version ?? '?'}, no longer named`}</span>
+              <span className="muted">{byteSize(i.size)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 /** FSM's timings and limits, each with what it does and its default. */
 export function AdvancedPanel() {
@@ -159,6 +229,15 @@ export function AdvancedPanel() {
                   <div className="small muted">{row.about}</div>
                 </div>
                 <div className="advanced-row-control">
+                  {row.toggle ? (
+                    <input
+                      id={id}
+                      type="checkbox"
+                      style={{ width: 'auto' }}
+                      checked={form[row.key] === '1'}
+                      onChange={(e) => setForm({ ...form, [row.key]: e.target.checked ? '1' : '0' })}
+                    />
+                  ) : (
                   <input
                     id={id}
                     type="number"
@@ -168,18 +247,20 @@ export function AdvancedPanel() {
                     value={form[row.key]}
                     onChange={(e) => setForm({ ...form, [row.key]: e.target.value })}
                   />
+                  )}
                   {row.unit && <span className="small muted">{row.unit}</span>}
                 </div>
                 <div className="small muted advanced-row-default">
                   {bad ? <span style={{ color: 'var(--red)' }}>{bad}</span> : form[row.key] === String(def) ? 'Default' : (
-                    <button className="ghost small" aria-label={`Reset ${row.label} to ${def}`} onClick={() => setForm({ ...form, [row.key]: String(def) })}>
-                      Reset to {def}
+                    <button className="ghost small" aria-label={`Reset ${row.label} to ${row.toggle ? (def ? 'on' : 'off') : def}`} onClick={() => setForm({ ...form, [row.key]: String(def) })}>
+                      Reset to {row.toggle ? (def ? 'on' : 'off') : def}
                     </button>
                   )}
                 </div>
               </div>
             );
           })}
+          {g.title === 'Factorio images' && <UnusedImages />}
         </div>
       ))}
     </>

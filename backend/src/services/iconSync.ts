@@ -179,7 +179,7 @@ export class IconSync {
  *
  * Runs once shortly after boot and then daily. Deliberately fire-and-forget: the
  * manager must serve requests immediately, and a missing icon is a placeholder,
- * not an error. Mirrors the BackupJob shape.
+ * not an error.
  */
 export class IconSyncJob {
   private timer?: NodeJS.Timeout;

@@ -8,7 +8,7 @@ The manager includes:
 
 - A create-server wizard for new maps, map exchange strings, and existing saves
 - Start, stop, restart, delete, live container logs, RCON console, and player lists
-- Save upload/download, scheduled backups, restore, and retention policies
+- Save upload/download, autosave history, manual backups, restore, and retention policies
 - Mod Portal integration, reusable modpacks, and per-server Factorio versions
 - Map-generation controls, reusable templates, and per-planet previews
 - Global and per-server settings, whitelists, and administrator lists

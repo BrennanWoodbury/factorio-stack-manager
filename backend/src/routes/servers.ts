@@ -14,6 +14,7 @@ import { serverFiles } from '../services/serverFiles.js';
 import { getFactorioAccount, factorioAccountConfigured } from '../services/factorioAccount.js';
 import { getGlobalDefaults } from '../services/globalDefaults.js';
 import { getLogger } from '../lib/logger.js';
+import { serverEvents } from '../db/serverEvents.js';
 import { hasSubdomain } from '../services/dnsSettings.js';
 import { importTemplateFromSave } from '../services/importFromSave.js';
 
@@ -69,9 +70,6 @@ const updateSchema = z.object({
   autoRestartUpdates: z.boolean().optional(),
   dnsEnabled: z.boolean().optional(),
   gameMode: GAME_MODE_VALUES.optional(),
-  autoBackup: z.boolean().optional(),
-  backupIntervalMinutes: z.number().int().min(5).max(10080).optional(),
-  backupKeep: z.number().int().min(1).max(1000).optional(),
   backupKeepManual: z.number().int().min(1).max(1000).optional(),
 });
 
@@ -175,14 +173,15 @@ export function serversRouter(ctx: AppContext): Router {
       const { mapGenTemplateId, templateId, ...input } = parse(createSchema, req.body);
       const defaults = getGlobalDefaults(ctx.db);
       const template = ctx.modpacks.requirePublished(templateId ?? defaults.modpackId);
-      // Map generation: an explicit template/settings wins; otherwise fall back to the
-      // global default map template (creation-time snapshot).
+      // Map generation: an explicit preset/settings wins; otherwise the template's default
+      // World Gen Preset (creation-time snapshot), or the built-in Default.
       if (mapGenTemplateId) Object.assign(input, ctx.mapGenTemplates.worldOf(mapGenTemplateId));
-      else if (!input.mapGen && defaults.mapTemplateId) {
+      else if (!input.mapGen) {
+        const preset = template.default_preset_id ?? ctx.mapGenTemplates.list().find((t) => t.builtin && t.name === 'Default')?.id;
         try {
-          Object.assign(input, ctx.mapGenTemplates.worldOf(defaults.mapTemplateId));
+          if (preset) Object.assign(input, ctx.mapGenTemplates.worldOf(preset));
         } catch {
-          /* template was deleted — ignore */
+          /* the preset was deleted — the game's defaults apply */
         }
       }
       await ctx.packMods.ensure(template.id);
@@ -354,6 +353,11 @@ export function serversRouter(ctx: AppContext): Router {
   );
 
   // ---- Lifecycle ----
+
+  r.get('/:id/events', (req, res) => {
+    manager.get(req.params.id);
+    res.json({ events: serverEvents(ctx.db, req.params.id) });
+  });
 
   r.get('/:id/template-change', asyncHandler(async (req, res) => {
     const { templateId } = parse(z.object({ templateId: z.string().min(1) }), req.query);
@@ -790,7 +794,10 @@ export function serversRouter(ctx: AppContext): Router {
       const row = manager.get(req.params.id);
       ownMods(row);
       const body = parse(z.object({ mods: z.array(modEntrySchema) }), req.body);
+      const before = mods.getModList(row.id);
       const result = await mods.applyModList(row, body.mods);
+      const change = modChange(before, mods.getModList(row.id));
+      if (change) manager.event(row.id, 'mods', change);
       await manager.maybeAutoRestart(row.id, true);
       // Reported here rather than only at start: this is where the user is standing
       // when they create the problem, and start() refuses on the same list.
@@ -826,6 +833,7 @@ export function serversRouter(ctx: AppContext): Router {
       ownMods(row);
       if (!req.file) throw new ValidationError('Expected a multipart file field named "file"');
       const result = mods.uploadModZip(row.id, req.file.buffer);
+      manager.event(row.id, 'mods', `Uploaded mod ${req.file.originalname}.`);
       await manager.maybeAutoRestart(row.id, true);
       res.status(201).json({ ...result, mods: mods.getModList(row.id) });
     }),
@@ -837,6 +845,7 @@ export function serversRouter(ctx: AppContext): Router {
       const row = manager.get(req.params.id);
       ownMods(row);
       mods.deleteAllMods(row.id);
+      manager.event(row.id, 'mods', 'Removed all mods.');
       await manager.maybeAutoRestart(row.id, true);
       res.json({ mods: mods.getModList(row.id) });
     }),
@@ -848,6 +857,9 @@ export function serversRouter(ctx: AppContext): Router {
       const row = manager.get(req.params.id);
       ownMods(row);
       const result = await mods.updateAll(row);
+      if (result.updated.length > 0) {
+        manager.event(row.id, 'mods', `Updated mods: ${result.updated.map((u) => `${u.name} ${u.version}`).join(', ')}.`);
+      }
       await manager.maybeAutoRestart(row.id, true);
       res.json({ mods: mods.getModList(row.id), ...result });
     }),
@@ -877,4 +889,20 @@ export function serversRouter(ctx: AppContext): Router {
   );
 
   return r;
+}
+
+/** A History line for a server's own mod list changing, or null if nothing did. */
+function modChange(before: { name: string; enabled: boolean }[], after: { name: string; enabled: boolean }[]): string | null {
+  const was = new Map(before.map((m) => [m.name, m.enabled]));
+  const now = new Map(after.map((m) => [m.name, m.enabled]));
+  const parts: [string, string[]][] = [
+    ['Added', after.filter((m) => !was.has(m.name)).map((m) => m.name)],
+    ['removed', before.filter((m) => !now.has(m.name)).map((m) => m.name)],
+    ['turned on', after.filter((m) => was.get(m.name) === false && m.enabled).map((m) => m.name)],
+    ['turned off', after.filter((m) => was.get(m.name) === true && !m.enabled).map((m) => m.name)],
+  ];
+  const said = parts.filter(([, names]) => names.length > 0).map(([verb, names]) => `${verb} ${names.join(', ')}`);
+  if (said.length === 0) return null;
+  const text = said.join('; ');
+  return `Mods: ${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
 }

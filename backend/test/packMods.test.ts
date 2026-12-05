@@ -270,6 +270,48 @@ test('a draft needs a test only when what Factorio loads changed', async () => {
   await assert.rejects(() => h.drafts.publish(next.id, 'x'), /Test the mods first/);
 });
 
+test('the default World Gen Preset is chosen in a draft and follows its preset to the live template', async () => {
+  const h = harness();
+  const svc = new MapGenTemplateService(h.presets, h.servers, h.packs);
+  svc.ensureGlobals();
+  await h.packMods.sync(PACK);
+  h.packs.update(PACK, { published: 1 });
+  const draft = h.drafts.open(PACK);
+  await h.packMods.sync(draft.id);
+  const mine = svc.create({ name: 'Mine', settings: { water: 2 }, modpackId: draft.id });
+  assert.throws(() => h.modpacks.update(draft.id, { defaultPresetId: 'nope' }), /World Gen Presets/);
+  h.modpacks.update(draft.id, { defaultPresetId: mine.id });
+  assert.deepEqual(h.drafts.changes(draft.id).find((c) => c.what === 'Default World Gen Preset'), { what: 'Default World Gen Preset', from: 'Default', to: 'Mine' });
+  await h.drafts.publish(draft.id, 'my world');
+  const live = h.modpacks.get(PACK).pack.defaultPresetId!;
+  assert.equal(svc.get(live).name, 'Mine');
+  assert.equal(svc.get(live).modpackId, PACK, 'it points at the published copy');
+  // The next draft points at its own copy, and deleting it goes back to the built-in Default.
+  const next = h.drafts.open(PACK);
+  const copy = h.modpacks.get(next.id).pack.defaultPresetId!;
+  assert.deepEqual([svc.get(copy).name, svc.get(copy).modpackId], ['Mine', next.id]);
+  svc.delete(copy);
+  assert.equal(h.modpacks.get(next.id).pack.defaultPresetId, null);
+});
+
+test('Ignore mod updates is changed in a draft and published like the rest, without a test', async () => {
+  const h = harness();
+  await h.packMods.sync(PACK);
+  h.packs.update(PACK, { published: 1 });
+  await assert.rejects(async () => h.drafts.requireEditable(PACK), /Make the change in its draft/);
+  const draft = h.drafts.open(PACK);
+  await h.packMods.sync(draft.id);
+  h.modpacks.update(draft.id, { ignoreModUpdates: true });
+  assert.equal(h.modpacks.get(PACK).pack.ignoreModUpdates, false, 'live is unchanged until it is published');
+  assert.deepEqual(h.drafts.changes(draft.id).find((c) => c.what === 'Ignore mod updates'), { what: 'Ignore mod updates', from: 'off', to: 'on' });
+  assert.equal(h.drafts.needsTest(draft.id), false);
+  await h.drafts.publish(draft.id, 'quiet');
+  assert.equal(h.modpacks.get(PACK).pack.ignoreModUpdates, true);
+  // The next draft starts from it.
+  assert.equal(h.modpacks.get(h.drafts.open(PACK).id).pack.ignoreModUpdates, true);
+  assert.equal(h.modpacks.exportManifest(PACK).ignoreModUpdates, true);
+});
+
 test('publishing needs a note and a passed test of the draft as it is now', async () => {
   const h = harness();
   await h.packMods.sync(PACK);
@@ -421,7 +463,7 @@ test('the update job flags newer mod releases, skips templates that ignore them,
   assert.equal(h.modpacks.get(PACK).pack.modUpdates, null);
 
   found = { updates: [{ name: 'foo', from: '1.0.0', to: '1.1.0' }], unchecked: [] };
-  h.modpacks.setIgnoreModUpdates(PACK, true);
+  h.packs.update(PACK, { ignore_mod_updates: 1 });
   await job.run();
   assert.equal(h.packs.getById(PACK)!.mod_updates_json ?? null, null);
   assert.equal(h.modpacks.get(PACK).pack.ignoreModUpdates, true);
@@ -476,15 +518,12 @@ test('the factory presets are global, and copies in templates and drafts move th
   assert.deepEqual(svc.worldOf(marathon.id).mapSettings, { difficulty_settings: { technology_price_multiplier: 4 } });
   assert.throws(() => svc.update(marathon.id, { name: 'Mine' }), /Clone it/);
   assert.throws(() => svc.delete(marathon.id), /can't be deleted/);
-  // A copy can go into the global list or a template.
-  const global = svc.clone(marathon.id, 'Mine', null);
-  assert.deepEqual([global.builtin, global.modpackId], [false, null]);
+  // A copy goes into a template; there is no shared list of custom ones.
+  assert.throws(() => svc.clone(marathon.id, 'Mine', null), /belongs to a Server Template/);
   const own = svc.clone(marathon.id, 'Mine', draft);
   assert.deepEqual([own.settings, own.mapSettings], [marathon.settings, marathon.mapSettings]);
   assert.throws(() => svc.clone(marathon.id, 'Mine', draft), /already/i);
-  svc.update(global.id, { description: 'edited without a draft' });
   assert.ok(svc.isPremade(svc.exportManifest(marathon.id)));
-  assert.ok(!svc.isPremade(svc.exportManifest(global.id)) || svc.exportManifest(global.id).name !== 'Marathon');
 });
 
 test('a preset only keeps the enemy settings it may hold, and an export carries them', () => {
@@ -499,14 +538,13 @@ test('a preset only keeps the enemy settings it may hold, and an export carries 
   assert.deepEqual(back.mapSettings, p.mapSettings);
 });
 
-test('a clone keeps a locked seed in the same template, but not in the global list', () => {
+test('a clone keeps a locked seed in the same template, and can only go into a template', () => {
   const h = harness();
   const svc = new MapGenTemplateService(h.presets, h.servers, h.packs);
   const seeded = svc.create({ name: 's', settings: { seed: 7 }, modpackId: PACK, lockSeed: true });
   const copy = svc.clone(seeded.id, 's copy', PACK);
   assert.deepEqual([copy.seedLocked, copy.settings.seed], [true, 7]);
-  const global = svc.clone(seeded.id, 's global', null);
-  assert.deepEqual([global.seedLocked, global.seedChanges], [true, []]);
+  assert.throws(() => svc.clone(seeded.id, 's global', null), /belongs to a Server Template/);
 });
 
 test('an update check says which mods it could not check and which are not downloaded', async () => {
@@ -592,7 +630,7 @@ function configHarness() {
 
 test('a template sets what its servers use, between the global defaults and their own settings', async () => {
   const h = configHarness();
-  globals.setGlobalDefaults(h.db, { maxPlayers: 5, backupKeep: 4 });
+  globals.setGlobalDefaults(h.db, { maxPlayers: 5 });
   globals.setGlobalAdvancedSettings(h.db, { autosave_interval: 7, auto_pause: false });
   assert.equal(h.servers.getById('srv')!.max_players, 5);
   const draft = h.drafts.open(PACK);
@@ -604,14 +642,13 @@ test('a template sets what its servers use, between the global defaults and thei
   await h.modpacks.apply(PACK, 'srv');
   let srv = h.servers.getById('srv')!;
   assert.equal(srv.max_players, 9);
-  assert.equal(srv.backup_keep, 4);
   const settings = globals.inheritedSettings(h.db, srv);
   assert.deepEqual([settings.autosave_interval, settings.auto_pause], [3, false]);
   assert.deepEqual(parseConfig(srv.template_config_json).whitelist, ['ann']);
   // A global change reaches only what the template doesn't set.
-  globals.setGlobalDefaults(h.db, { maxPlayers: 20, backupKeep: 6 });
+  globals.setGlobalDefaults(h.db, { maxPlayers: 20, autoRestart: true });
   srv = h.servers.getById('srv')!;
-  assert.deepEqual([srv.max_players, srv.backup_keep], [9, 6]);
+  assert.deepEqual([srv.max_players, srv.auto_restart], [9, 1]);
   // What the server sets itself stays, until it is reset.
   h.servers.update('srv', { max_players: 2, max_players_overridden: 1 } as never);
   globals.refreshInherited(h.db);
@@ -735,4 +772,9 @@ test('importing a save makes a published template, leaves out mods the portal la
   const newer = await importTemplateFromSave(deps, 'd2', file, 'Newer');
   assert.equal(h.packs.getById(newer.templateId)!.factorio_tag, 'latest');
   await newer.done;
+});
+
+test('a template config from before scheduled backups were removed keeps everything else', () => {
+  const old = JSON.stringify({ maxPlayers: 8, autoBackup: true, backupIntervalMinutes: 30, backupKeep: 4, whitelist: ['ann'] });
+  assert.deepEqual(parseConfig(old), { maxPlayers: 8, whitelist: ['ann'] });
 });

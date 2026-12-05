@@ -12,6 +12,7 @@ import { DockerService, containerStatusLabel, conflictingHostPorts, type Contain
 import { DnsService } from './dnsService.js';
 import { hasSubdomain, noSubdomain, serverDnsEnabled } from './dnsSettings.js';
 import { RconService } from './rconService.js';
+import { parseFactorioTime } from '../jobs/playTime.js';
 import { deepMerge, DEFAULT_AUTOSAVE_SLOTS, serverFiles, sanitizeName, type ModEntry } from './serverFiles.js';
 import { SaveHistory } from './saveHistory.js';
 import { getFactorioAccount } from './factorioAccount.js';
@@ -43,6 +44,7 @@ import {
 } from './globalDefaults.js';
 import { AppError, DockerError, DuplicateSubdomainError, NotFoundError, ValidationError } from '../lib/errors.js';
 import { getLogger, logStage } from '../lib/logger.js';
+import { recordServerEvent, type ServerEventKind } from '../db/serverEvents.js';
 import { serverConfig } from './templateConfig.js';
 
 type Inherited = ReturnType<typeof inheritedValue>;
@@ -84,7 +86,7 @@ export interface TemplateChange {
 }
 
 const SETTING_NAMES: Record<string, string> = {
-  maxPlayers: 'Max players', autoBackup: 'Scheduled backups', backupIntervalMinutes: 'Minutes between backups', backupKeep: 'Backups to keep',
+  maxPlayers: 'Max players',
   visibility: 'Visibility', require_user_verification: 'Require factorio.com verification', allow_commands: 'Lua commands',
   autosave_interval: 'Minutes between autosaves', autosave_slots: 'Autosaves to keep', afk_autokick_interval: 'AFK autokick minutes',
   auto_pause: 'Pause when empty', only_admins_can_pause_the_game: 'Only admins can pause', non_blocking_saving: 'Non-blocking saving',
@@ -163,9 +165,6 @@ export interface UpdateServerInput {
   autoRestartUpdates?: boolean;
   dnsEnabled?: boolean;
   gameMode?: string;
-  autoBackup?: boolean;
-  backupIntervalMinutes?: number;
-  backupKeep?: number;
   backupKeepManual?: number;
 }
 
@@ -374,14 +373,8 @@ export class ServerManager {
       dns_enabled: input.dnsEnabled === false ? 0 : 1,
       adminlist_json: null,
       desired_state: 'stopped',
-      auto_backup: g.autoBackup ? 1 : 0,
-      backup_interval_minutes: g.backupIntervalMinutes,
-      backup_keep: g.backupKeep,
       backup_keep_manual: g.backupKeepManual,
       auto_restart_overridden: 0,
-      auto_backup_overridden: 0,
-      backup_interval_minutes_overridden: 0,
-      backup_keep_overridden: 0,
       backup_keep_manual_overridden: 0,
       map_gen_settings_json:
         input.mapGen && Object.keys(input.mapGen).length > 0 ? JSON.stringify(input.mapGen) : null,
@@ -430,6 +423,7 @@ export class ServerManager {
       throw err;
     }
 
+    this.event(id, 'created', 'Server created.');
     return row;
   }
 
@@ -488,14 +482,8 @@ export class ServerManager {
       dns_enabled: input.dnsEnabled === false ? 0 : 1,
       adminlist_json: null,
       desired_state: 'stopped',
-      auto_backup: g.autoBackup ? 1 : 0,
-      backup_interval_minutes: g.backupIntervalMinutes,
-      backup_keep: g.backupKeep,
       backup_keep_manual: g.backupKeepManual,
       auto_restart_overridden: 0,
-      auto_backup_overridden: 0,
-      backup_interval_minutes_overridden: 0,
-      backup_keep_overridden: 0,
       backup_keep_manual_overridden: 0,
       map_gen_settings_json:
         input.mapGen && Object.keys(input.mapGen).length > 0 ? JSON.stringify(input.mapGen) : null,
@@ -832,6 +820,7 @@ export class ServerManager {
       this.repo.demoteToDraft(id);
       throw err;
     }
+    this.event(id, 'created', 'Server created.');
     return row;
   }
 
@@ -896,9 +885,6 @@ export class ServerManager {
       autoRestart: input.autoRestart,
       autoRestartTemplates: input.autoRestartTemplates,
       autoRestartUpdates: input.autoRestartUpdates,
-      autoBackup: input.autoBackup,
-      backupIntervalMinutes: input.backupIntervalMinutes,
-      backupKeep: input.backupKeep,
       backupKeepManual: input.backupKeepManual,
     };
     for (const def of CASCADE) {
@@ -924,6 +910,12 @@ export class ServerManager {
       this.repo.update(id, fields as never);
     })();
     const updated = this.get(id);
+    const changed = Object.keys(fields).filter(
+      (k) => !k.endsWith('_overridden') && fields[k] !== (current as unknown as Record<string, unknown>)[k],
+    );
+    if (changed.length > 0) {
+      this.event(id, 'settings', `Changed ${changed.map((k) => SETTING_LABELS[k] ?? words(k)).join(', ')}.`);
+    }
 
     // A subdomain change must update the SRV record name, and flipping the DNS
     // toggle must create or remove the record. Both live, neither needs a restart.
@@ -941,6 +933,7 @@ export class ServerManager {
   resetSetting(id: string, key: string): ServerRow {
     this.get(id); // 404 if unknown
     resetServerSetting(this.db, id, key);
+    this.event(id, 'settings', `Set ${words(key)} back to the global default.`);
     if (key === 'maxPlayers') this.onRestartNeeded(id);
     return this.get(id);
   }
@@ -1050,7 +1043,11 @@ export class ServerManager {
     this.get(id); // 404 if unknown
     const clean = { ...overrides };
     for (const k of ['name', 'description', 'max_players']) delete clean[k];
+    const before = JSON.parse(this.get(id).settings_json || '{}') as Record<string, unknown>;
     this.repo.setSettingsJson(id, JSON.stringify(clean));
+    const changed = [...new Set([...Object.keys(before), ...Object.keys(clean)])]
+      .filter((k) => JSON.stringify(before[k]) !== JSON.stringify(clean[k]));
+    if (changed.length > 0) this.event(id, 'settings', `Changed server settings: ${changed.map(words).join(', ')}.`);
     await this.maybeAutoRestart(id, true);
     return this.getSettings(id);
   }
@@ -1111,6 +1108,7 @@ export class ServerManager {
     if (input.mapSettings !== undefined) {
       this.repo.setMapSettingsJson(id, input.mapSettings ? JSON.stringify(input.mapSettings) : null);
     }
+    this.event(id, 'settings', 'Changed the map generation settings for new saves.');
     return this.getMapGen(id);
   }
 
@@ -1145,6 +1143,7 @@ export class ServerManager {
     this.get(id); // 404 if unknown
     const clean = this.sanitizeNames(names);
     this.repo.setWhitelistJson(id, JSON.stringify(clean));
+    this.event(id, 'settings', `Changed the whitelist (${clean.length} player${clean.length === 1 ? '' : 's'}).`);
     await this.maybeAutoRestart(id, true);
     return clean;
   }
@@ -1197,6 +1196,7 @@ export class ServerManager {
     this.get(id);
     const clean = this.sanitizeNames(names);
     this.repo.setAdminlistJson(id, JSON.stringify(clean));
+    this.event(id, 'settings', `Changed the admins (${clean.length} player${clean.length === 1 ? '' : 's'}).`);
     await this.maybeAutoRestart(id, true);
     return clean;
   }
@@ -1584,9 +1584,9 @@ export class ServerManager {
   async restoreCheckpoint(id: string, serial: number, selection: RestoreSelection, preRestoreSaveName?: string) {
     return this.withLifecycle(id, async () => {
       this.validateRestore(id, serial, selection);
-      await this.startArchivedWorld(id, this.saveHistory.pathFor(id, serial), `checkpoint-${serial}`, {
+      await this.restoring(id, `autosave #${serial}`, () => this.startArchivedWorld(id, this.saveHistory.pathFor(id, serial), `checkpoint-${serial}`, {
         source: `Autosave #${serial}`, sourceSerial: serial, selection,
-      }, preRestoreSaveName);
+      }, preRestoreSaveName));
       return this.saveHistory.view(id, this.historyKeep(id));
     });
   }
@@ -1598,7 +1598,45 @@ export class ServerManager {
   }
 
   async start(id: string): Promise<void> {
-    return this.withLifecycle(id, () => this.startServer(id));
+    return this.withLifecycle(id, async () => {
+      const was = await this.docker.status(id).then((s) => s.running, () => false);
+      let reasons: RestartReason[] = [];
+      try {
+        reasons = this.restartReasons(id);
+      } catch {
+        // Nothing to compare with yet.
+      }
+      try {
+        await this.startServer(id);
+      } catch (err) {
+        this.event(id, 'failed', `${was ? 'Restart' : 'Start'} failed: ${(err as Error).message}`);
+        throw err;
+      }
+      const updated = reasons.some((r) => r.kind === 'update' || r.kind === 'template');
+      const what = updated ? (was ? 'Updated and restarted' : 'Updated and started') : was ? 'Restarted' : 'Started';
+      this.event(id, updated ? 'update' : was ? 'restart' : 'start', reasons.length ? `${what}: ${reasons.map((r) => r.text).join('; ')}.` : `${what}.`);
+    });
+  }
+
+  /** Write down something that happened to this server, for its History. */
+  event(id: string, kind: ServerEventKind, message: string): void {
+    try {
+      recordServerEvent(this.db, id, kind, message);
+    } catch (err) {
+      managerLog.warn(`could not record a history event for ${id}`, { error: err });
+    }
+  }
+
+  /** Run a restore, writing down how it went. */
+  private async restoring<T>(id: string, what: string, run: () => Promise<T>): Promise<T> {
+    try {
+      const out = await run();
+      this.event(id, 'restore', `Restored ${what}.`);
+      return out;
+    } catch (err) {
+      this.event(id, 'failed', `Restoring ${what} failed: ${(err as Error).message}`);
+      throw err;
+    }
   }
 
   private async waitForRestore(id: string): Promise<void> {
@@ -1897,7 +1935,11 @@ export class ServerManager {
    * log tail if generation fails.
    */
   async createSave(id: string, saveName: string): Promise<{ name: string }> {
-    return this.withLifecycle(id, () => this.generateSave(id, persistentSaveName(saveName)));
+    return this.withLifecycle(id, async () => {
+      const out = await this.generateSave(id, persistentSaveName(saveName));
+      this.event(id, 'save', `Made a new save, ${out.name}.`);
+      return out;
+    });
   }
 
   private async generateSave(id: string, name: string): Promise<{ name: string }> {
@@ -1943,7 +1985,7 @@ export class ServerManager {
     return this.withLifecycle(id, async () => {
       this.get(id);
       const name = sanitizeName(saveName);
-      await this.startServer(id, { saveName: name, source: `Save ${name}`, sourceSerial: null }, preRestoreSaveName);
+      await this.restoring(id, `save ${name}`, () => this.startServer(id, { saveName: name, source: `Save ${name}`, sourceSerial: null }, preRestoreSaveName));
       return this.get(id);
     });
   }
@@ -2159,6 +2201,7 @@ export class ServerManager {
 
   async captureSave(id: string, requested: string): Promise<{ name: string }> {
     const { name } = await this.withLifecycle(id, () => this.captureLibrarySave(id, requested));
+    this.event(id, 'save', `Saved the world as ${name}.`);
     return { name };
   }
 
@@ -2195,25 +2238,18 @@ export class ServerManager {
     }, liveOnly);
   }
 
-  async backupNow(
-    id: string,
-    saveName?: string,
-    kind: 'manual' | 'auto' = 'manual',
-  ): Promise<{ name: string; source: string }> {
+  async backupNow(id: string, saveName?: string): Promise<{ name: string; source: string }> {
     return this.withLifecycle(id, async () => {
       const row = this.get(id);
       const save = (file: string, source: string) => ({
-        name: serverFiles.backupSave(id, source, kind, file), source,
+        name: serverFiles.backupSave(id, source, 'manual', file), source,
       });
-      const stage = kind === 'auto' ? 'scheduled backup capture' : 'manual backup capture';
+      const stage = 'manual backup capture';
       const result = await logStage(backupLog, row.id, stage, async () =>
         saveName !== undefined ? save(serverFiles.savePath(id, saveName), sanitizeName(saveName))
           : this.withCurrentWorld(id, save),
       );
-      if (kind === 'auto') {
-        serverFiles.pruneScheduledBackups(id, row.backup_keep, result.name);
-        kvSet(this.db, `backup_last_${id}`, String(Date.now()));
-      }
+      this.event(id, 'backup', `Backed up ${result.source}: ${result.name}.`);
       return result;
     });
   }
@@ -2226,6 +2262,7 @@ export class ServerManager {
   deleteBackup(id: string, name: string): void {
     this.get(id);
     serverFiles.deleteBackup(id, name);
+    this.event(id, 'backup', `Deleted backup ${name}.`);
   }
 
   async restoreBackup(id: string, name: string, preRestoreSaveName?: string): Promise<string> {
@@ -2234,24 +2271,8 @@ export class ServerManager {
       this.saveHistory.sync(id, this.historyKeep(id));
       const backup = serverFiles.backupPath(id, name);
       if (!fs.existsSync(backup)) throw new NotFoundError(`Backup "${name}"`);
-      return this.startArchivedWorld(id, backup, 'backup-restore', { source: `Backup ${name}`, sourceSerial: null }, preRestoreSaveName);
+      return this.restoring(id, `backup ${name}`, () => this.startArchivedWorld(id, backup, 'backup-restore', { source: `Backup ${name}`, sourceSerial: null }, preRestoreSaveName));
     });
-  }
-
-  /** Run scheduled backups for any auto-backup server whose interval has elapsed. */
-  async runDueBackups(): Promise<void> {
-    const now = Date.now();
-    for (const row of this.repo.list()) {
-      if (row.auto_backup !== 1) continue;
-      const last = Number(kvGet(this.db, `backup_last_${row.id}`) ?? 0);
-      if (now - last < row.backup_interval_minutes * 60_000) continue;
-      try {
-        const { name } = await this.backupNow(row.id, undefined, 'auto');
-        backupLog.info(`auto-backed up ${row.name} (${row.id}): ${name}`);
-      } catch (err) {
-        backupLog.warn(`auto-backup of ${row.id} failed`, { error: err });
-      }
-    }
   }
 
   async stop(id: string): Promise<void> {
@@ -2262,6 +2283,7 @@ export class ServerManager {
       this.repo.setStatus(id, 'stopped');
       this.repo.setDesiredState(id, 'stopped');
       this.saveHistory.sync(id, this.historyKeep(id));
+      this.event(id, 'stop', 'Stopped.');
     });
   }
 
@@ -2377,4 +2399,21 @@ export class ServerManager {
     }
     return result;
   }
+}
+
+/** Names for the server fields a History entry mentions. */
+const SETTING_LABELS: Record<string, string> = {
+  generate_new_save: 'generate a new save on start',
+  factorio_tag: 'Factorio version',
+  dns_enabled: 'DNS',
+  max_players: 'max players',
+  auto_restart: 'automatic restarts',
+  auto_restart_templates: 'restarts for template changes',
+  auto_restart_updates: 'restarts for updates',
+  backup_keep_manual: 'manual backups kept',
+};
+
+/** "max_upload_slots" or "maxPlayers" in words. */
+function words(key: string): string {
+  return key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ').toLowerCase();
 }

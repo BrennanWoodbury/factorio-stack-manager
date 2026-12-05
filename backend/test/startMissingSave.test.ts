@@ -733,7 +733,7 @@ test('offline capture and scheduled backups use the active run even with a newer
   assert.equal(manager.listSaves(id).saves.find(s => s.name === 'milestone')?.origin, 'manual');
   await assert.rejects(() => manager.captureSave(id, 'milestone'), /already exists/);
   serverFiles.writeSave(id, 'my-world', Buffer.from('clean shutdown'));
-  const backup = await manager.backupNow(id, undefined, 'auto');
+  const backup = await manager.backupNow(id);
   assert.equal(serverFiles.readBackup(id, backup.name).toString(), 'clean shutdown');
   assert.equal(manager.listSaves(id).selected, 'my-world');
   db.close();
@@ -772,7 +772,7 @@ test('live capture publishes a completed save produced by this RCON call and rem
 test('manual backup retention and restore preserve independently owned files', async () => {
   const { db, repo, manager } = harness();
   const id = await activeServer(repo, manager);
-  repo.update(id, { backup_keep_manual: 1, backup_keep: 1 } as never);
+  repo.update(id, { backup_keep_manual: 1 } as never);
   manager.uploadSave(id, 'player', Buffer.from('original'));
   const old = await manager.backupNow(id, 'player');
   await manager.backupNow(id, 'my-world');
@@ -783,10 +783,11 @@ test('manual backup retention and restore preserve independently owned files', a
   assert.notEqual(working, 'player');
   assert.equal(serverFiles.readSave(id, 'player').toString(), 'next upload');
   assert.equal(serverFiles.readSave(id, working).toString(), 'original');
-  await manager.backupNow(id, 'player', 'auto');
-  const newest = await manager.backupNow(id, 'my-world', 'auto');
-  assert.deepEqual(manager.listBackups(id).filter(b => b.kind === 'auto').map(b => b.name), [newest.name]);
-  assert.deepEqual(manager.listBackups(id).map(b => b.kind).sort(), ['auto', 'manual', 'manual']);
+  // Scheduled backups from before they were removed stay listed, and nothing prunes them.
+  serverFiles.backupSave(id, 'player', 'auto');
+  serverFiles.backupSave(id, 'my-world', 'auto');
+  await manager.backupNow(id, 'my-world');
+  assert.deepEqual(manager.listBackups(id).map(b => b.kind).sort(), ['auto', 'auto', 'manual', 'manual', 'manual']);
   db.close();
 });
 
@@ -799,7 +800,7 @@ test('starting an uploaded world protects its source from Factorio shutdown save
   assert.notEqual(loaded, 'my-world');
   serverFiles.writeSave(id, loaded, Buffer.from('progress on shutdown'));
   assert.equal(serverFiles.readSave(id, 'my-world').toString(), 'persistent');
-  const automatic = await manager.backupNow(id, undefined, 'auto');
+  const automatic = await manager.backupNow(id);
   assert.equal(automatic.source, 'test-server');
   assert.equal(serverFiles.readBackup(id, automatic.name).toString(), 'progress on shutdown');
   db.close();
@@ -958,21 +959,6 @@ test('debug logs time server start and backup stages without recording dependenc
   assert.doesNotMatch(lines.join('\n'), /private-save-title/);
 });
 
-test('scheduled backup warnings with debug off omit RCON and dependency payloads', async t => {
-  const { attachManagerLog } = await import('../src/lib/logger.js');
-  const events: string[] = [];
-  const detach = attachManagerLog(line => events.push(line));
-  t.after(detach);
-  const { repo, manager } = harness(undefined, false, {
-    status: () => { throw Object.assign(new Error('GET https://user:pw@service/?token=private /command private'), { code: 'ETIMEDOUT' }); },
-  });
-  const id = await activeServer(repo, manager);
-  repo.update(id, { auto_backup: 1 });
-  await manager.runDueBackups();
-  assert.ok(events.some(line => line.includes(id) && line.includes('ETIMEDOUT') && /services\/serverManager\.ts:\d+/.test(line)));
-  assert.doesNotMatch(events.join('\n'), /private|user:pw|command| debug: /);
-});
-
 test('a server on a template cannot pick its own Factorio version, but can set its player limit', async () => {
   const { repo, manager } = harness();
   const id = await activeServer(repo, manager);
@@ -1110,3 +1096,4 @@ test('changing templates says what is lost, and refuses an older Factorio', asyn
   serverFiles.deleteSave(id, 'my-world');
   assert.equal((await to('2.0.60')).blocked, null, 'no world, nothing to open');
 });
+

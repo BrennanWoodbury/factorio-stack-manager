@@ -136,9 +136,9 @@ export function TemplateDetail({ packId: own = null, id, onBack, onOpenPreset, u
   const editInDraft = async () => {
     try {
       const draft = await api.openDraft(packId);
-      const same = draft.templates.find((t) => t.name === saved.name);
+      const same = draft.templates.find((t) => !t.builtin && t.name === saved.name);
       if (same) onOpenPreset?.(draft.pack.id, same.id);
-      else toastError('This preset was renamed or removed in the draft. Open the draft to find it.');
+      else toastError('This World Gen Preset was renamed or removed in the draft. Open the draft to find it.');
     } catch (err) {
       toastError((err as Error).message);
     }
@@ -154,7 +154,7 @@ export function TemplateDetail({ packId: own = null, id, onBack, onOpenPreset, u
       const body = { ...rest, name: form.name.trim(), lockSeed };
       if (id) await api.updateMapGenTemplate(id, { ...body, acceptChanges });
       else await api.createMapGenTemplate({ ...body, modpackId: own ?? undefined });
-      toastSuccess('Preset saved');
+      toastSuccess('World Gen Preset saved');
       onBack();
     } catch (err) {
       toastError((err as Error).message);
@@ -167,7 +167,7 @@ export function TemplateDetail({ packId: own = null, id, onBack, onOpenPreset, u
     <>
       <div className="save-bar">
         <button className="ghost" onClick={() => (dirty ? setLeaving(true) : onBack())}>
-          ← Back to {pack?.name ?? 'Presets'}
+          ← Back to {pack?.name ?? 'World Gen Presets'}
         </button>
         <TemplateState pack={pack} />
         <span className="grow" />
@@ -175,7 +175,7 @@ export function TemplateDetail({ packId: own = null, id, onBack, onOpenPreset, u
           <button
             className={builtin ? 'primary' : undefined}
             disabled={dirty}
-            title={dirty ? 'Save the preset first' : undefined}
+            title={dirty ? 'Save the World Gen Preset first' : undefined}
             onClick={() => setCloning(true)}
           >
             Clone
@@ -187,7 +187,7 @@ export function TemplateDetail({ packId: own = null, id, onBack, onOpenPreset, u
           </button>
         ) : (
           <button className="primary" disabled={saving || !form.name.trim() || !seedOk} onClick={() => void save()}>
-            {saving ? 'Saving…' : 'Save preset'}
+            {saving ? 'Saving…' : 'Save World Gen Preset'}
           </button>
         )}
       </div>
@@ -196,10 +196,10 @@ export function TemplateDetail({ packId: own = null, id, onBack, onOpenPreset, u
 
       <div className="panel">
         <div className="spread">
-          <h2 style={{ margin: 0 }}>{id ? 'Details' : 'New preset'}</h2>
+          <h2 style={{ margin: 0 }}>{id ? 'Details' : 'New World Gen Preset'}</h2>
         </div>
-        {builtin && <div className="small muted info-note">Built-in preset. To change it, clone it and edit the copy.</div>}
-        {!own && !builtin && <div className="small muted info-note">A custom preset. Every Server Template can use it, and changes are saved straight away, with no draft.</div>}
+        {builtin && <div className="small muted info-note">Built-in World Gen Preset. To change it, clone it and edit the copy.</div>}
+        {!own && !builtin && <div className="small muted info-note">A custom World Gen Preset. Every Server Template can use it, and changes are saved straight away, with no draft.</div>}
         <fieldset className="plain template-fields" disabled={locked}>
           <div>
             <label htmlFor="template-name">Name *</label>
@@ -287,7 +287,7 @@ export function TemplateDetail({ packId: own = null, id, onBack, onOpenPreset, u
         <ClonePresetDialog
           id={id}
           name={saved.name}
-          from={own}
+          into={own ?? (previewWith || null)}
           onCancel={() => setCloning(false)}
           onCloned={(p, preset) => onOpenPreset?.(p, preset)}
         />
@@ -295,7 +295,7 @@ export function TemplateDetail({ packId: own = null, id, onBack, onOpenPreset, u
       {leaving && (
         <ConfirmDialog
           title="Leave without saving?"
-          body="Your changes to this preset will be lost."
+          body="Your changes to this World Gen Preset will be lost."
           confirmLabel="Leave"
           onCancel={() => setLeaving(false)}
           onConfirm={onBack}

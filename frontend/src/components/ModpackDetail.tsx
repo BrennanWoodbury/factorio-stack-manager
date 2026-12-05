@@ -63,6 +63,8 @@ export function ModpackDetail({
   const [description, setDescription] = useState('');
   const [baseGame, setBaseGame] = useState<Modpack['baseGame']>('space_age');
   const [factorioTag, setFactorioTag] = useState('stable');
+  const [ignoreModUpdates, setIgnoreModUpdates] = useState(false);
+  // The Config tab's part, as on Global Config and a server's page.
   const [mods, setMods] = useState<ModpackMod[]>([]);
   const [queued, setQueued] = useState<PickedMod[]>([]);
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
@@ -85,6 +87,7 @@ export function ModpackDetail({
     setDescription(d?.pack.description ?? '');
     setBaseGame(d?.pack.baseGame ?? 'space_age');
     setFactorioTag(d?.pack.factorioTag ?? 'stable');
+    setIgnoreModUpdates(!!d?.pack.ignoreModUpdates);
     setMods(d?.mods ?? []);
     setQueued([]);
     setRemoved(new Set());
@@ -144,6 +147,7 @@ export function ModpackDetail({
     description !== (detail?.pack.description ?? '') ||
     baseGame !== (detail?.pack.baseGame ?? 'space_age') ||
     factorioTag !== (detail?.pack.factorioTag ?? 'stable') ||
+    ignoreModUpdates !== !!detail?.pack.ignoreModUpdates ||
     queued.length > 0 ||
     removed.size > 0 ||
     JSON.stringify(mods) !== JSON.stringify(detail?.mods ?? []);
@@ -159,11 +163,9 @@ export function ModpackDetail({
   if (id && !detail) return <div className="muted">Loading…</div>;
 
   const live = isLive(detail?.pack);
-  // You add presets in a draft, so a published template with none of its own hides the tab.
-  const presetsHidden = live && !!detail && !detail.templates.some((t) => t.modpackId === id);
   // Built-in templates keep their name, mods and version.
   const builtin = !!detail?.pack.builtin;
-  const shownTab = presetsHidden && tab === 'templates' ? 'mods' : tab;
+  const shownTab = tab;
   const openDraft = async () => {
     if (!id) return;
     try {
@@ -256,13 +258,14 @@ export function ModpackDetail({
         if (trimmed !== p.name || description !== p.description || baseGame !== p.baseGame || factorioTag !== p.factorioTag) {
           await api.updateModpack(id, { name: trimmed, description, baseGame, factorioTag });
         }
+        if (ignoreModUpdates !== !!p.ignoreModUpdates) await api.updateModpack(id, { ignoreModUpdates });
         if (!builtin && (modChanges > 0 || JSON.stringify(finalMods) !== JSON.stringify(detail!.mods))) await api.setModpackMods(id, finalMods);
         if (configDirty) await api.setTemplateConfig(id, tidyConfig(config!));
         await load();
         refresh();
         setModTab('pack');
       } else {
-        const made = await api.createModpack({ name: trimmed, description, baseGame, factorioTag, mods: finalMods });
+        const made = await api.createModpack({ name: trimmed, description, baseGame, factorioTag, ignoreModUpdates, mods: finalMods });
         onCreated(made.pack.id);
       }
       toastSuccess(id ? 'Draft updated' : 'Draft created');
@@ -474,14 +477,8 @@ export function ModpackDetail({
             {detail?.pack.runsVersion && <div className="small muted">Servers run {detail.pack.runsVersion}</div>}
           </fieldset>
         </div>
+        {!builtin && <IgnoreModUpdates ignore={ignoreModUpdates} onChange={setIgnoreModUpdates} />}
         </fieldset>
-        {live && !builtin && id && detail && (
-          <IgnoreModUpdates
-            id={id}
-            ignore={!!detail.pack.ignoreModUpdates}
-            onChanged={() => void load()}
-          />
-        )}
         {sharing.length > 0 && (
           <div className="small muted" style={{ marginTop: 14 }}>
             Used by {sharing.map((s) => s.name).join(', ')}. They load published changes at their next start.
@@ -489,10 +486,10 @@ export function ModpackDetail({
         )}
         {copies.length > 0 && (
           <div className="small muted" style={{ marginTop: 14 }}>
-            {copies.map((s) => s.name).join(', ')} {copies.length === 1 ? 'has its' : 'have their'} own copy of an earlier
-            version.{' '}
+            {copies.map((s) => s.name).join(', ')} {copies.length === 1 ? "isn't" : "aren't"} following it: {copies.length === 1 ? 'it has its' : 'they have their'} own
+            copy of the mods from an earlier version.{' '}
             <button className="ghost small" disabled={dirty} onClick={() => void reapplyAll()}>
-              Use this template&apos;s mods
+              {copies.length === 1 ? 'Make it follow this template again' : 'Make them follow this template again'}
             </button>
           </div>
         )}
@@ -507,7 +504,7 @@ export function ModpackDetail({
         >
           Mods
         </button>
-        {!presetsHidden && <button
+        <button
           type="button"
           className={`tab ${shownTab === 'templates' ? 'active' : ''}`}
           aria-current={shownTab === 'templates' ? 'page' : undefined}
@@ -516,7 +513,7 @@ export function ModpackDetail({
           onClick={() => (tab === 'mods' && worldDirty ? setAskTemplates(true) : setTab('templates'))}
         >
           World Gen Presets
-        </button>}
+        </button>
         <button
           type="button"
           className={`tab ${shownTab === 'config' ? 'active' : ''}`}
@@ -601,20 +598,14 @@ export function ModpackDetail({
         />
       </div>
 
-      {live && (shownTab === 'config' || shownTab === 'templates') && id && (
-        <div className="panel spread" style={{ alignItems: 'center' }}>
-          <div className="small muted">This is the live version. To change these, edit the template in a draft.</div>
-          <button className="primary" onClick={() => void openDraft()}>
-            {detail?.pack.draftId ? 'Resume draft' : 'Edit in a draft'}
-          </button>
-        </div>
-      )}
       {shownTab === 'config' && id && (
+        // A template only sets Factorio's settings; FSM's are global and per server.
         <ConfigEditor
           scope="template"
           config={config}
           base={savedConfig && { config: savedConfig.globals, from: () => 'global', names: savedConfig.globals }}
           readOnly={live}
+          only="factorio"
           onChange={setConfig}
         />
       )}
@@ -640,6 +631,8 @@ export function ModpackDetail({
             packId={id}
             readOnly={live}
             templates={detail.templates}
+            defaultPresetId={detail.pack.defaultPresetId ?? null}
+            onDefault={(presetId) => void run(() => api.updateModpack(id, { defaultPresetId: presetId }), 'Default World Gen Preset set').then(() => load())}
             onOpen={onOpenTemplate}
             onOpenPreset={(pack, preset) => (pack === id ? onOpenTemplate(preset) : onOpenPreset?.(pack, preset))}
             onChanged={() => void reloadTemplates()}
@@ -786,24 +779,12 @@ function ModUpdatesFlag({ updates, draftExists, onMake }: {
   );
 }
 
-/** Whether the update job flags newer mod releases for this template. */
-function IgnoreModUpdates({ id, ignore, onChanged }: { id: string; ignore: boolean; onChanged: () => void }) {
-  const [busy, setBusy] = useState(false);
+/** Whether the update job flags newer mod releases for this template. Part of the template, so it's changed in a draft. */
+function IgnoreModUpdates({ ignore, onChange }: { ignore: boolean; onChange: (ignore: boolean) => void }) {
   return (
     <div style={{ marginTop: 14 }}>
       <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: 0 }}>
-        <input
-          type="checkbox"
-          style={{ width: 'auto' }}
-          checked={ignore}
-          disabled={busy}
-          onChange={async (e) => {
-            setBusy(true);
-            await run(() => api.setIgnoreModUpdates(id, e.target.checked), e.target.checked ? 'Mod updates are ignored' : 'Mod updates will be flagged');
-            setBusy(false);
-            onChanged();
-          }}
-        />
+        <input type="checkbox" style={{ width: 'auto' }} checked={ignore} onChange={(e) => onChange(e.target.checked)} />
         <span style={{ color: 'var(--text)' }}>Ignore mod updates</span>
       </label>
       <div className="small muted" style={{ marginTop: 4 }}>

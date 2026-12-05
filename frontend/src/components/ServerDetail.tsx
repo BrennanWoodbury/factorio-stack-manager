@@ -13,14 +13,16 @@ import { ServerGeneralTab } from './ServerGeneralTab';
 import { LifecycleControls } from './LifecycleControls';
 import { WorldWarning } from './WorldWarning';
 import { ServerTemplateName, serverTemplateText } from './ServerTemplateName';
-import { RestartHistory, RestartStatus } from './RestartStatus';
+import { FollowTemplate } from './ApplyModpack';
+import { RestartStatus } from './RestartStatus';
+import { ServerEventsPanel } from './ServerEventsPanel';
 import { useRestarts } from '../useRestarts';
 import { toastError } from '../ui';
 import { useDnsActive } from '../useDnsActive';
 import { ServerFolder } from './ServerFolder';
 
-type Tab = 'overview' | 'general' | 'config' | 'mods' | 'mapgen' | 'saves' | 'console';
-const TABS: Tab[] = ['overview', 'general', 'config', 'mods', 'mapgen', 'saves', 'console'];
+type Tab = 'overview' | 'general' | 'config' | 'mods' | 'mapgen' | 'saves' | 'console' | 'history';
+const TABS: Tab[] = ['overview', 'general', 'config', 'mods', 'mapgen', 'saves', 'console', 'history'];
 const TAB_LABELS: Record<Tab, string> = {
   overview: 'Overview',
   general: 'General',
@@ -29,9 +31,10 @@ const TAB_LABELS: Record<Tab, string> = {
   mapgen: 'Map gen',
   saves: 'Saves',
   console: 'Console',
+  history: 'History',
 };
-/** Tabs that moved: Settings is Config, the logs are under the console, and History is on Saves. */
-const MOVED: Record<string, Tab> = { settings: 'config', logs: 'console', history: 'saves' };
+/** Tabs that moved: Settings is Config, and the logs are under the console. */
+const MOVED: Record<string, Tab> = { settings: 'config', logs: 'console' };
 
 export function ServerDetail({ id, onBack }: { id: string; onBack: () => void }) {
   const restarts = useRestarts();
@@ -86,6 +89,18 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
             </div>
             <div className="small muted" style={{ marginTop: 4 }}>
               <ServerTemplateName server={server} link />
+              {!server.modpackMounted && server.appliedModpackId && server.templateName && (
+                <>
+                  {' '}
+                  <FollowTemplate
+                    className="ghost small"
+                    serverId={server.id}
+                    templateId={server.appliedModpackId}
+                    templateName={server.templateName}
+                    onApplied={() => void load()}
+                  />
+                </>
+              )}
             </div>
             <div className="small muted" style={{ marginTop: 2 }}>
               <ServerFolder folder={server.folder} />
@@ -117,10 +132,7 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
       </nav>
 
       {tab === 'overview' && (
-        <>
-          <Overview server={server} status={status} />
-          <RestartHistory id={id} />
-        </>
+        <Overview server={server} status={status} />
       )}
       {tab === 'console' && (
         <>
@@ -129,11 +141,12 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
         </>
       )}
       {tab === 'saves' && (
-        <ServerHistoryPanel key={id} server={server} openHistory={asked === 'history'} running={status?.status === 'running' && status.running} stopped={(status?.status ?? server.status) === 'stopped' && !running} onChanged={load} />
+        <ServerHistoryPanel key={id} server={server} running={status?.status === 'running' && status.running} stopped={(status?.status ?? server.status) === 'stopped' && !running} onChanged={load} />
       )}
       {tab === 'mapgen' && <MapGenPanel server={server} />}
+      {tab === 'history' && <ServerEventsPanel id={id} refresh={`${status?.status ?? server.status}|${server.updatedAt ?? ''}`} />}
       {tab === 'mods' && <ModsPanel server={server} onChanged={() => void load()} />}
-      {tab === 'config' && <ServerConfigTab key={id} server={server} focus={searchParams.get('section')} onChanged={() => void load()} />}
+      {tab === 'config' && <ServerConfigTab key={id} tabs server={server} focus={searchParams.get('section')} onChanged={() => void load()} />}
       {tab === 'general' && <ServerGeneralTab server={server} onChanged={() => void load()} onDeleted={onBack} />}
     </>
   );

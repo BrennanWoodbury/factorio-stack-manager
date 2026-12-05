@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { PackTemplates } from './PackTemplates';
 import { PresetOptions } from './PresetOptions';
 
@@ -9,26 +9,33 @@ afterEach(cleanup);
 const preset = (id: string, modpackId: string | null, builtin = false) =>
   ({ id, name: id, description: '', settings: {}, modpackId, modpackName: modpackId && `T ${modpackId}`, createdAt: '', updatedAt: '', builtin });
 
-test("a template's tab lists only its own presets, without sub-tabs", () => {
-  render(<PackTemplates packId="p" templates={[preset('Mine', 'p'), preset('Other', 'q')]} onOpen={() => {}} onOpenPreset={() => {}} onChanged={() => {}} />);
-  expect(screen.getByText('Mine')).toBeTruthy();
+test("a template's presets are in Built-in and Custom tabs, opening on its own, with its default marked", () => {
+  const onDefault = vi.fn();
+  const all = [preset('Mine', 'p'), preset('Other', 'q'), preset('Default', null, true), preset('Island', null, true)];
+  render(<PackTemplates packId="p" templates={all} onDefault={onDefault} onOpen={() => {}} onOpenPreset={() => {}} onChanged={() => {}} />);
+  const tabs = within(screen.getByRole('navigation', { name: 'World Gen Preset sections' }));
+  expect(tabs.getByRole('button', { name: 'Custom (1)', current: 'page' })).toBeTruthy();
+  const own = within(screen.getByRole('region', { name: "This template's World Gen Presets" }));
+  expect(own.getByText('Mine')).toBeTruthy();
   expect(screen.queryByText('Other')).toBeNull();
-  expect(screen.queryByRole('navigation', { name: 'Preset sections' })).toBeNull();
-  expect(screen.getByText(/Built-in and custom presets are on the Presets page/)).toBeTruthy();
+  expect(own.getByRole('button', { name: 'Delete' })).toBeTruthy();
+  fireEvent.click(own.getByRole('button', { name: 'Make default' }));
+  expect(onDefault).toHaveBeenCalledWith('Mine');
+  fireEvent.click(tabs.getByRole('button', { name: 'Built-in (2)' }));
+  const builtin = within(screen.getByRole('region', { name: 'Built-in World Gen Presets' }));
+  expect(builtin.queryByRole('button', { name: 'Delete' })).toBeNull();
+  // With none set, the built-in Default is the default.
+  expect(builtin.getByText(/Default for new servers/)).toBeTruthy();
 });
 
-test('the Presets page has Built-in then Custom tabs, opens on Custom when there are some, and only custom ones can be deleted', () => {
-  render(<PackTemplates packId={null} templates={[preset('Default', null, true), preset('Mine', null)]} onOpen={() => {}} onOpenPreset={() => {}} onChanged={() => {}} />);
-  const tabs = screen.getAllByRole('button', { name: /^(Built-in|Custom) \(/ }).map((b) => b.textContent);
-  expect(tabs).toEqual(['Built-in (1)', 'Custom (1)']);
-  expect(screen.getByText('Mine')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Delete' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Built-in (1)' }));
-  expect(screen.getByText('Default')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
-  cleanup();
-  render(<PackTemplates packId={null} templates={[preset('Default', null, true)]} onOpen={() => {}} onOpenPreset={() => {}} onChanged={() => {}} />);
-  expect(screen.getByText('Default')).toBeTruthy();
+test('a live template opens on Built-in when it has none of its own, without edit buttons', () => {
+  render(<PackTemplates packId="p" readOnly defaultPresetId="Island" templates={[preset('Default', null, true), preset('Island', null, true)]} onDefault={() => {}} onOpen={() => {}} onOpenPreset={() => {}} onChanged={() => {}} />);
+  expect(screen.getByRole('button', { name: 'Built-in (2)', current: 'page' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Make default' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /New World Gen Preset/ })).toBeNull();
+  expect(within(screen.getByText('Island').parentElement!).getByText(/Default for new servers/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Custom (0)' }));
+  expect(screen.getByText(/None of its own yet/)).toBeTruthy();
 });
 
 test('presets are offered as Built-in, Custom, then the template\'s own under its name', () => {

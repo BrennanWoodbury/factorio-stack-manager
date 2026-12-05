@@ -11,6 +11,7 @@ const DEFAULTS: AdvancedSettings = {
   testRunMinutes: 10,
   previewIdleMinutes: 10,
   previewsAtOnce: 3,
+  autoPreviews: 1,
   modDownloadsAtOnce: 3,
   modDownloadAttempts: 3,
 };

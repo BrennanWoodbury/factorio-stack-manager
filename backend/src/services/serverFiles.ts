@@ -16,7 +16,7 @@ export interface ModEntry {
   version?: string;
 }
 
-/** Whether a backup was made on demand ('manual') or by the scheduler ('auto'). */
+/** Whether a backup was made on demand ('manual') or by the scheduled backups FSM used to make ('auto'). */
 export type BackupKind = 'manual' | 'auto';
 
 export interface BackupInfo {
@@ -617,15 +617,6 @@ end)
   deleteBackup(serverId: string, backupName: string): void {
     const p = this.backupPath(serverId, backupName);
     if (fs.existsSync(p)) fs.rmSync(p);
-  }
-
-  /** Scheduled archives rotate. User-created archives persist until explicitly deleted. */
-  pruneScheduledBackups(serverId: string, keep: number, created: string): number {
-    if (keep <= 0) return 0;
-    const others = this.listBackups(serverId).filter(b => b.kind === 'auto' && b.name !== created);
-    const stale = others.slice(keep - 1);
-    for (const b of stale) this.deleteBackup(serverId, b.name);
-    return stale.length;
   }
 
   // ---- Admin list ----

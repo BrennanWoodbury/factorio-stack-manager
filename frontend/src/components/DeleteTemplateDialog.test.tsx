@@ -29,6 +29,6 @@ test('a template servers run on cannot be deleted until they move, and links to 
 test('servers with their own copy and unfinished new servers are named, and it can be deleted', async () => {
   api.getModpack.mockResolvedValue({ usedBy: [{ id: 's2', name: 'Old', mounted: false }], newServerDrafts: 1 });
   show();
-  expect(await screen.findByText(/Old has its own copy of an earlier version and keeps it\. 1 new server still being set up will need another template\./)).toBeTruthy();
+  expect(await screen.findByText(/Old has its own copy of the mods from an earlier version and keeps it\. 1 new server still being set up will need another template\./)).toBeTruthy();
   expect((screen.getByRole('button', { name: 'Delete template' }) as HTMLButtonElement).disabled).toBe(false);
 });

@@ -4,18 +4,23 @@ import { api } from '../api';
 import { toastError, toastSuccess } from '../ui';
 import { ConfirmDialog } from './ConfirmDialog';
 
-export function ClonePresetDialog({ id, name, from, onCancel, onCloned }: {
+/** Copy a World Gen Preset into a Server Template: this one by default, or another. */
+export function ClonePresetDialog({ id, name, into, onCancel, onCloned }: {
   id: string;
   name: string;
-  /** Where the preset is: a template, or null for the global list. */
-  from: string | null;
+  /** The template the copy goes into unless another is picked; the first one when there is none. */
+  into?: string | null;
   onCancel: () => void;
   onCloned: (packId: string | null, id: string) => void;
 }) {
   const [templates, setTemplates] = useState<Modpack[]>([]);
-  const [target, setTarget] = useState(from ?? '');
+  const [target, setTarget] = useState(into ?? '');
   useEffect(() => {
-    void api.listModpacks().then((r) => setTemplates(r.modpacks), () => {});
+    void api.listModpacks().then((r) => {
+      const mine = r.modpacks.filter((t) => !t.builtin);
+      setTemplates(mine);
+      setTarget((now) => now || mine[0]?.id || '');
+    }, () => {});
   }, []);
   const where = templates.find((t) => t.id === target);
   return (
@@ -25,22 +30,20 @@ export function ClonePresetDialog({ id, name, from, onCancel, onCloned }: {
         <>
           <label htmlFor="clone-to">Put the copy in</label>
           <select id="clone-to" value={target} onChange={(e) => setTarget(e.target.value)}>
-            <option value="">Custom presets (every template)</option>
+            {into && !templates.some((t) => t.id === into) && <option value={into}>This template</option>}
             {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
           </select>
         </>
       }
       note={
-        !target
-          ? 'Every template can use it. Settings only its mods have are left at their defaults elsewhere.'
-          : where?.published !== false && !where?.draftOf
+        where?.published !== false && !where?.draftOf
             ? "It goes into that template's draft, where you can edit it."
             : 'You can edit the copy.'
       }
       onCancel={onCancel}
       onClone={async (wanted) => {
-        const made = await api.cloneMapGenTemplate(id, wanted, target || null);
-        toastSuccess('Preset cloned');
+        const made = await api.cloneMapGenTemplate(id, wanted, target);
+        toastSuccess('World Gen Preset cloned');
         onCancel();
         onCloned(made.modpackId, made.id);
       }}
@@ -57,7 +60,7 @@ export function CloneDialog({ id, name, onCancel, onCloned }: {
   return (
     <Dialog
       name={name}
-      note="Copies the mods and presets. No server uses the copy until you publish it."
+      note="Copies the mods and World Gen Presets. No server uses the copy until you publish it."
       onCancel={onCancel}
       onClone={async (wanted) => {
         const made = await api.cloneTemplate(id, wanted);

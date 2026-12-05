@@ -7,8 +7,8 @@ import { ApiKeysPanel } from './ApiKeysPanel';
 import { ManagerLogsPanel } from './ManagerLogsPanel';
 import { FactorioAccountPanel } from './FactorioAccountPanel';
 import { DnsSettingsPanel } from './DnsSettingsPanel';
-import { NewServersPanel } from './NewServersPanel';
 import { AdvancedPanel } from './AdvancedPanel';
+import { NewServersPanel } from './NewServersPanel';
 
 /** FSM's own settings, one tab each. */
 const TABS: { key: string; label: string; render: () => ReactNode }[] = [
@@ -28,7 +28,7 @@ const MOVED: Record<string, string> = {
   'manager-logs': '/settings#settings/logs',
 };
 
-/** FSM's own settings: defaults for new servers, the Factorio.com account, DNS, API keys and logs. Addresses are `#settings/<tab>`. */
+/** FSM's own settings: defaults for new servers, the Factorio.com account, DNS, API keys, logs and advanced timings. Addresses are `#settings/<tab>`. */
 export function SettingsView() {
   const { hash } = useLocation();
   const navigate = useNavigate();

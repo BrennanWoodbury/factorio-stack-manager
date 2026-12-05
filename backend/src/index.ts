@@ -128,10 +128,10 @@ async function main() {
     }
     ctx.mapGenTemplates.adoptOrphans();
     ensureBuiltins(ctx.modpacksRepo, ctx.mapGenTemplates, ctx.drafts);
-    // The factory presets live in one global list now; point the default at it.
+    // The built-in presets live in one list every template can use; point defaults at it.
     ctx.db.transaction(() => {
       ctx.mapGenTemplates.ensureGlobals((from, to) => {
-        if (kvGet(ctx.db, 'default_map_template_id') === from) kvSet(ctx.db, 'default_map_template_id', to);
+        ctx.db.prepare('UPDATE modpacks SET default_preset_id = ? WHERE default_preset_id = ?').run(to, from);
       });
     })();
   } catch (err) {
@@ -184,7 +184,6 @@ async function main() {
   const historyTimer = setInterval(() => {
     void ctx.manager.scanHistory().catch(err => serverLog.warn('history capture failed', { error: err }));
   }, 10_000);
-  ctx.backups.start();
   ctx.playTime.start();
   ctx.templateUpdates.start();
   ctx.updateCheck.start();
@@ -245,7 +244,6 @@ async function main() {
     ctx.manager.stopHistoryScans();
     await ctx.previews.stopAll().catch(() => {});
     ctx.ddns.stop();
-    ctx.backups.stop();
     ctx.playTime.stop();
     ctx.templateUpdates.stop();
     ctx.restarts.stop();

@@ -46,9 +46,9 @@ export function DeleteTemplateDialog({ template, onCancel, onDeleted }: {
           </>
         ) : (
           [
-            template.templateCount > 0 && `Its ${template.templateCount} preset(s) will be deleted too.`,
+            template.templateCount > 0 && `Its ${template.templateCount} World Gen Preset(s) will be deleted too.`,
             template.draftId && 'Its draft will be deleted too.',
-            copies.length > 0 && `${names(copies)} ${copies.length === 1 ? 'has its' : 'have their'} own copy of an earlier version and keep${copies.length === 1 ? 's' : ''} it.`,
+            copies.length > 0 && `${names(copies)} ${copies.length === 1 ? 'has its' : 'have their'} own copy of the mods from an earlier version and keep${copies.length === 1 ? 's' : ''} it.`,
             drafts > 0 && `${drafts} new server${drafts === 1 ? '' : 's'} still being set up will need another template.`,
           ].filter(Boolean).join(' ') || 'No servers use it.'
         )

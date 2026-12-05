@@ -29,7 +29,7 @@ interface Deps {
   pull(image: string): Promise<void>;
   peek(image: string): Promise<ImageProfile | null>;
   /** Make `version` name an image that is already here. */
-  nameImage(from: string, version: string): Promise<void>;
+  nameImage(from: string, version: string): Promise<unknown>;
   mods(templateId: string): { list: ModListEntry[]; installed: InstalledMod[] };
   testLoad(templateId: string, image: string): Promise<string | null>;
   /** Newer mod releases that fit the template's Factorio version. */
@@ -46,6 +46,8 @@ interface Deps {
 export class TemplateUpdateJob {
   private timer?: NodeJS.Timeout;
   private running?: Promise<void>;
+  /** Runs after each check, such as removing images nothing uses any more. */
+  afterRun: () => Promise<unknown> = async () => {};
 
   constructor(
     private readonly packs: ModpacksRepo,
@@ -94,6 +96,7 @@ export class TemplateUpdateJob {
           log.warn(`mod update check for template ${t.id}`, { error: err });
         }
       }
+      await this.afterRun().catch((err) => log.warn('after the update check', { error: err }));
     })().finally(() => (this.running = undefined));
     return this.running;
   }

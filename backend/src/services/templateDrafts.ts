@@ -115,11 +115,15 @@ export class TemplateDraftService {
         id, name: as.name, description: from.description, factorio_version: from.factorio_version,
         base_game: from.base_game, factorio_tag: from.factorio_tag, draft_of: as.draft_of, published: as.published,
       });
-      this.packs.update(id, { config_json: from.config_json ?? null });
       this.packs.replaceMods(id, this.packs.listMods(from.id).map((m) => ({ ...m, enabled: m.enabled === 1 })));
+      // Its default stays a built-in, or becomes the copy of its own preset.
+      let defaultPreset = from.default_preset_id ?? null;
       for (const p of this.presets.listByModpack(from.id)) {
-        this.presets.insert({ ...presetFields(p), id: randomUUID().slice(0, 8), modpack_id: id, origin_id: as.draft_of ? p.id : null });
+        const copy = randomUUID().slice(0, 8);
+        this.presets.insert({ ...presetFields(p), id: copy, modpack_id: id, origin_id: as.draft_of ? p.id : null });
+        if (p.id === defaultPreset) defaultPreset = copy;
       }
+      this.packs.update(id, { config_json: from.config_json ?? null, ignore_mod_updates: from.ignore_mod_updates ?? 0, default_preset_id: defaultPreset });
     })();
     this.packMods.copyFiles(from.id, id);
     return this.row(id);
@@ -147,6 +151,10 @@ export class TemplateDraftService {
       diff('Description', live.description, draft.description);
       diff('Base game', live.base_game, draft.base_game);
       diff('Factorio version', live.factorio_tag, draft.factorio_tag);
+      const ignoring = (row: ModpackRow) => (row.ignore_mod_updates ? 'on' : 'off');
+      diff('Ignore mod updates', ignoring(live), ignoring(draft));
+      const preset = (row: ModpackRow) => (row.default_preset_id && this.presets.getById(row.default_preset_id)?.name) || 'Default';
+      diff('Default World Gen Preset', preset(live), preset(draft));
     }
     const config = (row: ModpackRow | null) => {
       const { settings, ...rest } = parseConfig(row?.config_json);
@@ -242,6 +250,8 @@ export class TemplateDraftService {
         // A published version always means the same files.
         this.packs.listMods(draft.id).map((m) => ({ ...m, enabled: m.enabled === 1, version: versions.get(m.name) ?? m.version })),
       );
+      // Its default: a built-in, or one of the draft's presets, which gets its published id below.
+      let defaultPreset = draft.default_preset_id ?? null;
       if (draft.draft_of) {
         const kept = new Set<string>();
         for (const p of this.presets.listByModpack(draft.id)) {
@@ -252,15 +262,17 @@ export class TemplateDraftService {
         // Two presets may have swapped names; a name is unique within its template.
         for (const k of kept) this.presets.update(k, { name: `\u0000${k}` });
         for (const p of this.presets.listByModpack(draft.id)) {
-          if (p.origin_id && kept.has(p.origin_id)) this.presets.update(p.origin_id, presetFields(p));
-          else this.presets.insert({ ...presetFields(p), id: randomUUID().slice(0, 8), modpack_id: liveId });
+          let to = p.origin_id && kept.has(p.origin_id) ? p.origin_id : null;
+          if (to) this.presets.update(to, presetFields(p));
+          else this.presets.insert({ ...presetFields(p), id: (to = randomUUID().slice(0, 8)), modpack_id: liveId });
+          if (p.id === defaultPreset) defaultPreset = to;
         }
         this.presets.deleteByModpack(draft.id);
         this.packs.delete(draft.id);
       }
       this.packs.update(liveId, {
         name: draft.name, description: draft.description, base_game: draft.base_game,
-        factorio_tag: draft.factorio_tag, folder: newFolder, published: 1, resolved_tag: resolved, config_json: draft.config_json ?? null, held_json: needsTest ? null : (live.held_json ?? null), test_json: null,
+        factorio_tag: draft.factorio_tag, ignore_mod_updates: draft.ignore_mod_updates ?? 0, default_preset_id: defaultPreset, folder: newFolder, published: 1, resolved_tag: resolved, config_json: draft.config_json ?? null, held_json: needsTest ? null : (live.held_json ?? null), test_json: null,
         // The update job looks at the published mods again straight after.
         mod_updates_json: null,
       });

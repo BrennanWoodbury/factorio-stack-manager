@@ -11,7 +11,7 @@ import { readSaveHeader, type SaveHeader } from './saveInspect.js';
 import { serverFiles, type ModEntry } from './serverFiles.js';
 import { KNOWN_BUNDLED_MODS } from './imageProfile.js';
 import { ConflictError, DuplicateModpackError, NotFoundError, ValidationError } from '../lib/errors.js';
-import { parseConfig, storeConfig, templateConfigSchema, type TemplateConfig } from './templateConfig.js';
+import { parseConfig, storeConfig, templateConfigSchema, withoutRemoved, type TemplateConfig } from './templateConfig.js';
 
 export interface ModpackModDto {
   name: string;
@@ -41,6 +41,8 @@ export interface ModpackDto {
   held: { version: string; reason: string } | null;
   /** Don't look for newer releases of its mods. */
   ignoreModUpdates: boolean;
+  /** The World Gen Preset its new servers start with; null for the built-in Default. */
+  defaultPresetId: string | null;
   /** Newer releases of its mods the update job found; only on a live template. */
   modUpdates: ModUpdatesFound | null;
   published: boolean;
@@ -68,6 +70,7 @@ export interface ModpackManifest {
   factorioVersion?: string;
   baseGame?: BaseGame;
   factorioTag?: string;
+  ignoreModUpdates?: boolean;
   mods: ModpackModDto[];
 }
 
@@ -77,6 +80,10 @@ export interface ModpackInput {
   factorioVersion?: string;
   baseGame?: BaseGame;
   factorioTag?: string;
+  /** Don't flag newer mod releases for it. */
+  ignoreModUpdates?: boolean;
+  /** One of its own World Gen Presets or a built-in; null for the built-in Default. */
+  defaultPresetId?: string | null;
 }
 
 /** Apply/download result for one server. */
@@ -109,6 +116,7 @@ export class ModpackService {
       runsVersion: row.resolved_tag ?? null,
       held: row.held_json ? (JSON.parse(row.held_json) as { version: string; reason: string }) : null,
       ignoreModUpdates: !!row.ignore_mod_updates,
+      defaultPresetId: row.default_preset_id ?? null,
       modUpdates: row.mod_updates_json && !row.ignore_mod_updates ? (JSON.parse(row.mod_updates_json) as ModUpdatesFound) : null,
       published: row.published === 1,
       draftOf: row.draft_of,
@@ -178,6 +186,7 @@ export class ModpackService {
       factorio_tag: input.factorioTag ?? 'stable',
       published: published ? 1 : 0,
     });
+    if (input.ignoreModUpdates) this.repo.update(id, { ignore_mod_updates: 1 });
     return this.repo.getById(id)!;
   }
 
@@ -195,6 +204,14 @@ export class ModpackService {
     if (fields.factorioVersion !== undefined) patch.factorio_version = fields.factorioVersion;
     if (fields.baseGame !== undefined) patch.base_game = fields.baseGame;
     if (fields.factorioTag !== undefined) patch.factorio_tag = fields.factorioTag;
+    if (fields.ignoreModUpdates !== undefined) patch.ignore_mod_updates = fields.ignoreModUpdates ? 1 : 0;
+    if (fields.defaultPresetId !== undefined) {
+      const preset = fields.defaultPresetId ? this.templates?.getById(fields.defaultPresetId) : null;
+      if (fields.defaultPresetId && !(preset && (preset.builtin || preset.modpack_id === id))) {
+        throw new ValidationError('Pick one of this template\'s World Gen Presets or a built-in one.');
+      }
+      patch.default_preset_id = fields.defaultPresetId;
+    }
     this.repo.update(id, patch);
     return this.toDto(this.repo.getById(id)!);
   }
@@ -222,16 +239,6 @@ export class ModpackService {
     this.repo.delete(id);
     this.packMods?.forget(id);
     if (row.folder) serverFiles.removePackFolder(row.folder);
-  }
-
-  /** Whether the update job looks for newer releases of a live template's mods. */
-  setIgnoreModUpdates(id: string, ignore: boolean): ModpackDto {
-    const row = this.repo.getById(id);
-    if (!row) throw new NotFoundError('Server Template');
-    if (row.draft_of || !row.published) throw new ValidationError('Set this on the published template.');
-    this.repo.update(id, { ignore_mod_updates: ignore ? 1 : 0 });
-    if (ignore) this.repo.setModUpdates(id, null);
-    return this.toDto(this.repo.getById(id)!);
   }
 
   setMods(id: string, mods: ModpackModDto[]): ModpackModDto[] {
@@ -384,6 +391,7 @@ export class ModpackService {
       factorioVersion: row.factorio_version,
       baseGame: row.base_game,
       factorioTag: row.factorio_tag,
+      ...(row.ignore_mod_updates ? { ignoreModUpdates: true } : {}),
       mods: this.modsDto(id),
       config: shareable(parseConfig(row.config_json)),
     };
@@ -412,6 +420,7 @@ export class ModpackService {
         factorioVersion: manifest.factorioVersion,
         baseGame: manifest.baseGame,
         factorioTag: manifest.factorioTag,
+        ignoreModUpdates: manifest.ignoreModUpdates === true,
       },
       true,
       false,
@@ -420,7 +429,7 @@ export class ModpackService {
       pack.id,
       manifest.mods.map((m) => ({ name: m.name, enabled: m.enabled, version: m.version ?? null, uploaded: m.uploaded ? '' : null })),
     );
-    const config = templateConfigSchema.safeParse(manifest.config ?? {});
+    const config = templateConfigSchema.safeParse(withoutRemoved(manifest.config ?? {}));
     if (config.success) this.repo.update(pack.id, { config_json: storeConfig(shareable(config.data)) });
     return this.toDto(this.repo.getById(pack.id)!);
   }

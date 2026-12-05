@@ -10,6 +10,7 @@ import { DockerError, NotFoundError } from '../lib/errors.js';
 import { getLogger } from '../lib/logger.js';
 import { getHostServersDir } from '../config.js';
 import { StoppedByUserError, TempContainers, type TempHandle, type TempPurpose } from './tempContainers.js';
+import { sameName, type FactorioImage } from './imageCleanup.js';
 
 const log = getLogger('docker');
 
@@ -212,10 +213,62 @@ export class DockerService {
     }
   }
 
-  /** Name an image that is already here by its exact version. */
-  async nameImage(from: string, version: string): Promise<void> {
+  /**
+   * Name an image that is already here by its exact version, so a template pinned to
+   * that version runs it without a pull. A moving tag such as stable can point at a
+   * newer release by now, so the version stored in the image must match: otherwise it
+   * isn't named, and the exact version is pulled from the registry when it's needed.
+   * Returns whether the image was named.
+   */
+  async nameImage(from: string, version: string): Promise<boolean> {
     const repo = from.replace(/:[^/:]*$/, '');
-    await this.docker.getImage(from).tag({ repo, tag: version });
+    const image = this.docker.getImage(from);
+    const holds = (await image.inspect()).Config?.Labels?.['factorio.version'];
+    if (holds !== version) {
+      log.warn(`not naming ${from} as ${repo}:${version}: it holds Factorio ${holds ?? 'of an unknown version'}`);
+      return false;
+    }
+    await image.tag({ repo, tag: version });
+    return true;
+  }
+
+  /** The configured image's repository, without a tag. */
+  private imageRepo(): string {
+    const base = this.config.factorioImage;
+    const lastColon = base.lastIndexOf(':');
+    return sameName(lastColon > base.lastIndexOf('/') ? base.slice(0, lastColon) : base);
+  }
+
+  /** The Factorio images here: those of the configured repository, named or not. */
+  async factorioImages(): Promise<FactorioImage[]> {
+    const repo = this.imageRepo();
+    const ours = (ref: string) => sameName(ref).startsWith(`${repo}:`) || sameName(ref).startsWith(`${repo}@`);
+    const list = await this.docker.listImages({ filters: { label: ['factorio.version'] } });
+    return list
+      .map((i) => ({
+        id: i.Id,
+        tags: (i.RepoTags ?? []).filter((t) => t !== '<none>:<none>'),
+        digests: i.RepoDigests ?? [],
+        size: i.Size,
+        version: i.Labels?.['factorio.version'],
+      }))
+      // Named only in this repository, or unnamed and pulled from it.
+      .filter((i) => (i.tags.length > 0 ? i.tags.every(ours) : i.digests.some(ours)))
+      .map(({ digests: _, ...i }) => i);
+  }
+
+  /** IDs of the images any container uses, running or stopped. */
+  async imagesInContainers(): Promise<Set<string>> {
+    return new Set((await this.docker.listContainers({ all: true })).map((c) => c.ImageID));
+  }
+
+  /** Remove an image by each of its names, or by its ID when it has none. Never forced. */
+  async removeImage(image: FactorioImage): Promise<void> {
+    if (image.tags.length === 0) {
+      await this.docker.getImage(image.id).remove();
+      return;
+    }
+    for (const tag of image.tags) await this.docker.getImage(tag).remove();
   }
 
   pullImage(image: string, signal?: AbortSignal): Promise<void> {

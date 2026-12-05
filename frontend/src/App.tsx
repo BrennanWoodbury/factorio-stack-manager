@@ -23,12 +23,12 @@ import { ModpackDetail } from './components/ModpackDetail';
 import { GlobalConfigView, SettingsView } from './components/SettingsView';
 import { TempContainersFlag } from './components/TempContainersFlag';
 import { NotificationsCenter } from './components/NotificationsCenter';
+import SettingsIcon from '@mui/icons-material/Settings';
 import { BrandMark } from './components/BrandMark';
 import { Footer } from './components/Footer';
 import { Toaster } from './ui';
 import { ConfirmHost } from './components/ConfirmHost';
 import { RestartWatcher } from './useRestarts';
-import { PresetsView } from './components/PresetsView';
 
 export function App() {
   const [session, setSession] = useState<{ authenticated: boolean; version?: string } | null>(null);
@@ -103,32 +103,34 @@ function CreateServerRoute() {
       baseDomain={system?.dns.baseDomain ?? null}
       onOpenTemplate={(id) => navigate(`/modpacks/${id}`)}
       onOpenDraft={(id) => navigate(`/servers/new/${id}`)}
+      onBack={() => navigate('/servers/new')}
       onClose={() => navigate('/servers')}
       onCreated={(id) => navigate(`/servers/${id}`)}
     />
   );
 }
 
+const openPreset = (navigate: ReturnType<typeof useNavigate>) => (pack: string | null, preset: string) =>
+  navigate(pack ? `/modpacks/${pack}/templates/${preset}` : `/presets/${preset}`);
+
 function ModpacksRoute() {
   const navigate = useNavigate();
   return <ModpacksView onOpen={(id) => navigate(`/modpacks/${id}`)} onNew={() => navigate('/modpacks/new')} />;
 }
 
-function PresetsRoute() {
+/** A built-in World Gen Preset, opened from a template's World Gen Presets tab. Back returns there. */
+function PresetRoute() {
   const { presetId } = useParams();
   const navigate = useNavigate();
-  const open = (pack: string | null, preset: string) => navigate(pack ? `/modpacks/${pack}/templates/${preset}` : `/presets/${preset}`);
-  if (presetId) {
-    return (
-      <TemplateDetail
-        key={presetId}
-        id={presetId === 'new' ? undefined : presetId}
-        onOpenPreset={open}
-        onBack={() => navigate('/presets')}
-      />
-    );
-  }
-  return <PresetsView onOpen={(id) => navigate(`/presets/${id}`)} onOpenPreset={open} />;
+  if (!presetId || presetId === 'new') return <Navigate to="/modpacks" replace />;
+  return (
+    <TemplateDetail
+      key={presetId}
+      id={presetId}
+      onOpenPreset={openPreset(navigate)}
+      onBack={() => (window.history.length > 1 ? navigate(-1) : navigate('/modpacks'))}
+    />
+  );
 }
 
 /** A pack stays loaded behind its open template, so unsaved pack changes survive. */
@@ -169,11 +171,9 @@ function ModpackRoute() {
 }
 
 const TABS = [
-  { path: '/servers', label: 'Servers' },
-  { path: '/modpacks', label: 'Server Templates' },
-  { path: '/presets', label: 'Presets' },
-  { path: '/config', label: 'Global Config' },
-  { path: '/settings', label: 'FSM Settings' },
+  { path: '/servers', label: 'Servers', within: ['/servers'] },
+  { path: '/modpacks', label: 'Server Templates', within: ['/modpacks', '/presets'] },
+  { path: '/config', label: 'Global Config', within: ['/config'] },
 ];
 
 function Shell({ version, onLoggedOut }: { version?: string; onLoggedOut: () => void }) {
@@ -195,7 +195,7 @@ function Shell({ version, onLoggedOut }: { version?: string; onLoggedOut: () => 
             {TABS.map((t) => (
               <button
                 key={t.path}
-                className={location.pathname.startsWith(t.path) ? 'primary' : 'ghost'}
+                className={t.within.some((p) => location.pathname.startsWith(p)) ? 'primary' : 'ghost'}
                 onClick={() => navigate(t.path)}
               >
                 {t.label}
@@ -203,6 +203,14 @@ function Shell({ version, onLoggedOut }: { version?: string; onLoggedOut: () => 
             ))}
             <TempContainersFlag />
             <NotificationsCenter />
+            <button
+              className={`icon-only ${location.pathname.startsWith('/settings') ? 'primary' : 'ghost'}`}
+              aria-label="FSM Settings"
+              title="FSM Settings"
+              onClick={() => navigate('/settings')}
+            >
+              <SettingsIcon fontSize="small" />
+            </button>
             <button
               className="ghost"
               onClick={async () => {
@@ -226,9 +234,10 @@ function Shell({ version, onLoggedOut }: { version?: string; onLoggedOut: () => 
               <Route path="templates/:templateId" />
             </Route>
             <Route path="/templates" element={<Navigate to="/modpacks" replace />} />
-            <Route path="/presets" element={<PresetsRoute />} />
-            <Route path="/presets/:presetId" element={<PresetsRoute />} />
+            <Route path="/presets" element={<Navigate to="/modpacks" replace />} />
+            <Route path="/presets/:presetId" element={<PresetRoute />} />
             <Route path="/config" element={<GlobalConfigView />} />
+            <Route path="/defaults" element={<Navigate to="/settings#settings/defaults" replace />} />
             <Route path="/settings" element={<SettingsView />} />
             <Route path="*" element={<Navigate to="/servers" replace />} />
           </Routes>

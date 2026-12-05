@@ -16,8 +16,13 @@ Small jobs left for a later session.
   - `👥` players: Dashboard server cards, ServerDetail
   - `▸` drawer chevron: Collapsible
   (`→` in text such as "1.0 → 1.1" stays as text.)
-- Some icons sit slightly above their text, such as New template, New preset,
+- Some icons sit slightly above their text, such as New template, New World Gen Preset,
   Refresh and the running flag. The `icon-text` class in styles.css lines them up.
+
+## Templates
+
+- Add a built-in Server Template with every mod the user has bookmarked on factorio.com,
+  with a fitting name and description.
 
 ## Bigger work
 
@@ -25,3 +30,8 @@ Small jobs left for a later session.
   controls have tinted buttons; the rest of the app still uses the flat ones.
 - Review for reusability: pop-ups, buttons, tabs, test servers and the like should
   each be one reusable module, used everywhere they appear.
+
+## Large projects
+
+- Blueprint synchronization across servers, using blueprint storage
+  (`blueprint-storage.dat`).

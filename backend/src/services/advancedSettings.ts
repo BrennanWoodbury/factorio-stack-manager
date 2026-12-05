@@ -3,7 +3,7 @@ import { ValidationError } from '../lib/errors.js';
 
 const KV = 'advanced_settings_json';
 
-/** FSM's timings and limits that were once fixed in the code. Whole numbers, each with its limits. */
+/** FSM's timings and limits that were once fixed in the code. Whole numbers, each with its limits; 0 or 1 for a switch. */
 export const ADVANCED = {
   updateCheckMinutes: { default: 30, min: 5, max: 1440 },
   playTimeMinutes: { default: 10, min: 1, max: 120 },
@@ -12,6 +12,8 @@ export const ADVANCED = {
   testRunMinutes: { default: 10, min: 1, max: 120 },
   previewIdleMinutes: { default: 10, min: 1, max: 240 },
   previewsAtOnce: { default: 3, min: 1, max: 10 },
+  /** 1: world previews redraw by themselves as settings change. 0: only when asked. */
+  autoPreviews: { default: 1, min: 0, max: 1 },
   modDownloadsAtOnce: { default: 3, min: 1, max: 10 },
   modDownloadAttempts: { default: 3, min: 1, max: 10 },
 } as const;

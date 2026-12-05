@@ -24,21 +24,28 @@ export const templateConfigSchema = z
   .object({
     settings: gameSettings,
     maxPlayers: z.number().int().min(0).max(500),
-    autoBackup: z.boolean(),
-    backupIntervalMinutes: z.number().int().min(5).max(10080),
-    backupKeep: z.number().int().min(1).max(1000),
     whitelist: z.array(name).max(1000),
     adminlist: z.array(name).max(1000),
   })
   .partial()
   .strict();
 
+/** Settings templates no longer have: scheduled backups were removed. Older templates and exports drop them. */
+const REMOVED = ['autoBackup', 'backupIntervalMinutes', 'backupKeep'];
+
+/** A stored or imported config without the settings templates no longer have. */
+export function withoutRemoved(config: unknown): unknown {
+  return config && typeof config === 'object' && !Array.isArray(config)
+    ? Object.fromEntries(Object.entries(config).filter(([k]) => !REMOVED.includes(k)))
+    : config;
+}
+
 export type TemplateConfig = z.infer<typeof templateConfigSchema>;
 
 export function parseConfig(json: string | null | undefined): TemplateConfig {
   if (!json) return {};
   try {
-    const r = templateConfigSchema.safeParse(JSON.parse(json));
+    const r = templateConfigSchema.safeParse(withoutRemoved(JSON.parse(json)));
     return r.success ? r.data : {};
   } catch {
     return {};

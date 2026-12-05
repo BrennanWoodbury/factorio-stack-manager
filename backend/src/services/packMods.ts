@@ -352,7 +352,7 @@ export class PackModsService {
   }
 
   /** Give the image behind a moving tag its exact version's name. Set at startup. */
-  nameImage: (tag: string, version: string) => Promise<void> = async () => {};
+  nameImage: (tag: string, version: string) => Promise<unknown> = async () => {};
 
   /** Newer releases of this pack's mods that fit its Factorio version. */
   async modUpdates(packId: string): Promise<{

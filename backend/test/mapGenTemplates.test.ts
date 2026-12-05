@@ -17,15 +17,23 @@ const { MapGenTemplateService } = await import('../src/services/mapGenTemplateSe
  * template applied at creation — and without this it can only claim that no
  * template is loaded over settings that plainly came from one.
  */
+/** A preset belongs to a Server Template, so each test has one. */
+const P = 'p';
+function withPack(db: ReturnType<typeof openDb>) {
+  const packs = new ModpacksRepo(db);
+  packs.insert({ id: P, name: 'P', description: '', factorio_version: '' });
+  return packs;
+}
+
 function service() {
   const db = openDb(':memory:');
-  return new MapGenTemplateService(new MapGenTemplatesRepo(db), new ServersRepo(db), new ModpacksRepo(db));
+  return new MapGenTemplateService(new MapGenTemplatesRepo(db), new ServersRepo(db), withPack(db));
 }
 
 test('listed templates carry the settings that identify them', () => {
   const svc = service();
-  svc.create({ name: 'Peaceful', settings: { peaceful_mode: true, water: 1 } });
-  svc.create({ name: 'Rich resources', settings: { water: 2 } });
+  svc.create({ name: 'Peaceful', settings: { peaceful_mode: true, water: 1 }, modpackId: P });
+  svc.create({ name: 'Rich resources', settings: { water: 2 }, modpackId: P });
 
   const listed = svc.list();
   const peaceful = listed.find((t) => t.name === 'Peaceful');
@@ -39,6 +47,7 @@ test('listed settings match what fetching the template returns', () => {
   const created = svc.create({
     name: 'Islands',
     settings: { water: 6, autoplace_controls: { 'iron-ore': { frequency: 2, size: 1 } } },
+    modpackId: P,
   });
 
   const listed = svc.list().find((t) => t.id === created.id);
@@ -49,7 +58,7 @@ test('listed settings match what fetching the template returns', () => {
 test('a seed never survives onto a template — it belongs to a server', () => {
   const svc = service();
   // Saving a server's settings as a template would otherwise pin that server's seed.
-  const created = svc.create({ name: 'From server', settings: { water: 1, seed: 123456 } });
+  const created = svc.create({ name: 'From server', settings: { water: 1, seed: 123456 }, modpackId: P });
   assert.deepEqual(created.settings, { water: 1 });
   assert.equal('seed' in svc.get(created.id).settings, false);
 
@@ -63,8 +72,8 @@ test('a template with unreadable settings lists as empty rather than breaking th
   // place that throws, or a single bad row would empty the picker.
   const db = openDb(':memory:');
   const repo = new MapGenTemplatesRepo(db);
-  const svc = new MapGenTemplateService(repo, new ServersRepo(db), new ModpacksRepo(db));
-  svc.create({ name: 'Good', settings: { water: 1 } });
+  const svc = new MapGenTemplateService(repo, new ServersRepo(db), withPack(db));
+  svc.create({ name: 'Good', settings: { water: 1 }, modpackId: P });
   db.prepare("UPDATE map_gen_templates SET settings_json = 'not json' WHERE name = 'Good'").run();
 
   const listed = svc.list();
@@ -83,9 +92,10 @@ test('a template belongs to a pack and is deleted with it', async () => {
   const pack = packs.create({ name: 'Ores', baseGame: 'vanilla' });
 
   svc.create({ name: 'Rich', settings: { water: 1 }, modpackId: pack.id });
-  const other = svc.create({ name: 'Plain', settings: {} });
+  const other = svc.create({ name: 'Plain', settings: {}, builtin: true });
   assert.deepEqual(svc.listFor(pack.id).map((t) => t.name), ['Rich']);
-  assert.equal(other.modpackId, null, 'without a template it is global');
+  assert.equal(other.modpackId, null, 'only a built-in one is in no template');
+  assert.throws(() => svc.create({ name: 'Mine', settings: {} }), /belongs to a Server Template/);
   assert.throws(() => svc.create({ name: 'X', settings: {}, modpackId: 'nope' }), /not found/i);
 
   packs.delete(pack.id);
@@ -95,9 +105,10 @@ test('a template belongs to a pack and is deleted with it', async () => {
 test('presets whose template is gone are re-homed, and global ones stay global', () => {
   const db = openDb(':memory:');
   const packs = new ModpacksRepo(db);
+  withPack(db);
   const svc = new MapGenTemplateService(new MapGenTemplatesRepo(db), new ServersRepo(db), packs);
-  const t = svc.create({ name: 'Old', settings: { water: 3 }, modpackId: null });
-  const global = svc.create({ name: 'Mine', settings: {} });
+  const t = svc.create({ name: 'Old', settings: { water: 3 }, modpackId: P });
+  const global = svc.create({ name: 'Mine', settings: {}, builtin: true });
   db.prepare("UPDATE map_gen_templates SET modpack_id = 'gone' WHERE id = ?").run(t.id);
   svc.adoptOrphans();
   assert.equal(packs.getById(svc.get(t.id).modpackId!)?.name, 'Space Age');

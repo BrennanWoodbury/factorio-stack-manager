@@ -3,6 +3,7 @@ import { api } from '../api';
 import type { DraftSummary, DraftTest, PackDownloads, TemplateEvent } from '../types';
 import { toastError, toastSuccess } from '../ui';
 import { DraftTestPanel } from './DraftTestPanel';
+import { TabHead } from './PageHeader';
 
 /** Testing and publishing a draft. Discarding it is in the template's top bar. */
 export function DraftBar({ id, draftOf, builtin = false, unsaved, downloads, servers, reloadKey, onPublished, onMissing, hasMod, onAddMod }: {
@@ -90,7 +91,7 @@ export function DraftBar({ id, draftOf, builtin = false, unsaved, downloads, ser
           <div className="small muted info-note" style={{ marginBottom: 8 }}>
             {builtin
               ? "A built-in template's mods and Factorio version never change, so its drafts never need a test."
-              : 'Only presets or config differ from the live version, and they don\'t change what Factorio loads. Change a mod, its settings or the Factorio version and a test is needed again.'}
+              : 'Only World Gen Presets or config differ from the live version, and they don\'t change what Factorio loads. Change a mod, its settings or the Factorio version and a test is needed again.'}
           </div>
         </section>
       ) : <DraftTestPanel
@@ -146,15 +147,17 @@ export function TemplateHistory({ id }: { id: string }) {
     };
   }, [id]);
   return (
-    <div className="panel">
-      <h2 style={{ marginTop: 0 }}>History</h2>
-      {events?.length === 0 && <div className="small muted">Nothing published yet.</div>}
-      {events?.map((e) => (
-        <div key={e.id} style={{ padding: '8px 0', borderTop: '1px solid var(--border)' }}>
-          <div className="small muted">{new Date(e.at).toLocaleString()}</div>
-          <div style={{ whiteSpace: 'pre-wrap' }}>{e.note || 'No note'}</div>
-        </div>
-      ))}
-    </div>
+    <>
+      <TabHead description="Each published version of this template, newest first, with its note and any update FSM made to it." />
+      <section className="panel" aria-label="History">
+        {events?.length === 0 && <div className="small muted">Nothing published yet.</div>}
+        {events?.map((e, i) => (
+          <div key={e.id} style={{ padding: '8px 0', borderTop: i === 0 ? undefined : '1px solid var(--border)' }}>
+            <div className="small muted">{new Date(e.at).toLocaleString()}</div>
+            <div style={{ whiteSpace: 'pre-wrap' }}>{e.note || 'No note'}</div>
+          </div>
+        ))}
+      </section>
+    </>
   );
 }
