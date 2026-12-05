@@ -1136,3 +1136,23 @@ test('restoring a save keeps the autosaves made since it as a fork, unless told 
   const none = manager.history(id);
   assert.ok(none.checkpoints.every((c) => !c.holds.includes(none.runs[0].id)));
 });
+
+test('a new world is made from the map settings; starting on it keeps the whole run it leaves as a fork', async () => {
+  const { repo, manager } = harness();
+  const id = await activeServer(repo, manager);
+  await manager.start(id);
+  serverFiles.writeSave(id, '_autosave1', world('old world'));
+  const before = manager.history(id);
+  assert.equal(before.checkpoints.length, 1);
+
+  // Only made: no restore, no fork.
+  await manager.newWorld(id, 'fresh', { start: false, keepFork: true });
+  assert.equal(serverFiles.saveExists(id, 'fresh'), true);
+  assert.equal(manager.history(id).runs.length, before.runs.length);
+  await assert.rejects(manager.newWorld(id, 'fresh', { start: false, keepFork: true }), /already exists/);
+
+  await manager.newWorld(id, 'fresh-2', { start: true, keepFork: true });
+  const after = manager.history(id);
+  assert.equal(after.runs[0].source, 'New world fresh-2');
+  assert.deepEqual(after.checkpoints.filter((c) => c.holds.includes(after.runs[0].id)).map((c) => c.serial), [before.checkpoints[0].serial]);
+});

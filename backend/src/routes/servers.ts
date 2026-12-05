@@ -697,6 +697,16 @@ export function serversRouter(ctx: AppContext): Router {
     }),
   );
 
+  // A fresh world from the server's map settings and seed; `start` starts the server on it.
+  r.post(
+    '/:id/saves/new-world',
+    asyncHandler(async (req, res) => {
+      const body = parse(z.object({ name: nameSchema, start: z.boolean().optional(), keepFork: z.boolean().optional() }), req.body);
+      const result = await manager.newWorld(req.params.id, body.name, { start: body.start ?? false, keepFork: body.keepFork ?? true });
+      res.status(201).json({ ...result, ...manager.listSaves(req.params.id) });
+    }),
+  );
+
   r.post(
     '/:id/saves/capture',
     asyncHandler(async (req, res) => {

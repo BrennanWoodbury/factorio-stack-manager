@@ -8,6 +8,7 @@ import { askConfirm, askText } from './ConfirmHost';
 import { Button, ButtonLink } from './Button';
 import { formatBytes, formatTime } from '../format';
 import { PanelHead } from './Panel';
+import { NewWorldDialog } from './NewWorldDialog';
 
 interface LibraryEntry {
   archive: boolean;
@@ -127,6 +128,7 @@ export function SaveLibrary({ server, catalog, backups, history, stopped, runnin
   };
 
   const [keepFork, setKeepFork] = useState(true);
+  const [newWorld, setNewWorld] = useState(false);
   const restore = async (entry: LibraryEntry, preRestoreSaveName?: string) => {
     setBusy(true);
     try {
@@ -166,6 +168,7 @@ export function SaveLibrary({ server, catalog, backups, history, stopped, runnin
                 event.target.value = '';
               }} />
             <Button disabled={busy} onClick={() => fileRef.current?.click()}>Upload .zip</Button>
+            <Button disabled={busy} onClick={() => setNewWorld(true)}>New world…</Button>
           </>
         }
       />
@@ -206,6 +209,8 @@ export function SaveLibrary({ server, catalog, backups, history, stopped, runnin
         {...{ busy, running, saveNames }} onCancel={() => setChoice(null)} onConfirm={name => restore(choice, name)}>
         <ForkChoice count={history ? forkSince(history, Date.parse(choice.date)).length : 0} keep={keepFork} busy={busy} onChange={setKeepFork} />
       </SaveRestoreDialog>}
+      {newWorld && <NewWorldDialog server={server} history={history} saveNames={saveNames} running={running}
+        onClose={() => setNewWorld(false)} onDone={() => { setNewWorld(false); onChanged(); }} />}
     </section>
   );
 }

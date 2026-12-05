@@ -217,6 +217,9 @@ export const api = {
   // saves
   listSaves: (id: string) =>
     req<SaveList>('GET', `/servers/${id}/saves`),
+  /** A fresh world from the server's map settings and seed; `start` starts the server on it. */
+  newWorld: (id: string, name: string, start: boolean, keepFork: boolean) =>
+    req<{ name: string }>('POST', `/servers/${id}/saves/new-world`, { name, start, keepFork }),
   captureSave: (id: string, name: string) =>
     req<{ name: string }>('POST', `/servers/${id}/saves/capture`, { name }),
   /** `keepFork`: keep the autosaves this restore leaves until they're released (the default). */

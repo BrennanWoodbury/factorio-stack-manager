@@ -1752,7 +1752,7 @@ export class ServerManager {
     if (!pick) {
       throw new ConflictError(
         `Factorio ${runs} can't open this server's world, which was saved in Factorio ${saved}, and the server has no save from ${runs} or older. ` +
-          `Upload or restore one, or move its Server Template back to Factorio ${saved}.`,
+          `Upload or restore one, make a new world on the Saves tab, or move its Server Template back to Factorio ${saved}.`,
       );
     }
     const copy = kept ?? serverFiles.backupSave(id, world.name, 'manual', world.file);
@@ -2026,6 +2026,24 @@ export class ServerManager {
     return this.withLifecycle(id, async () => {
       const out = await this.generateSave(id, persistentSaveName(saveName));
       this.event(id, 'save', `Made a new save, ${out.name}.`);
+      return out;
+    });
+  }
+
+  /**
+   * A fresh world from the server's map settings and seed, as if never played. With `start`,
+   * the server starts on it like a restore, keeping the run it leaves as a fork if `keepFork`.
+   */
+  async newWorld(id: string, saveName: string, opts: { start: boolean; keepFork: boolean }): Promise<{ name: string }> {
+    return this.withLifecycle(id, async () => {
+      const out = await this.generateSave(id, persistentSaveName(saveName));
+      this.event(id, 'save', `Made a new world, ${out.name}.`);
+      if (opts.start) {
+        // The new world shares no history with the old one, so the whole run is what's left.
+        await this.restoring(id, `new world ${out.name}`, () => this.startServer(id, {
+          saveName: out.name, source: `New world ${out.name}`, sourceSerial: null, keepFork: opts.keepFork ? { after: null } : undefined,
+        }));
+      }
       return out;
     });
   }
