@@ -1,0 +1,36 @@
+import { useState } from 'react';
+import { api } from '../api';
+import { useLoad } from '../useLoad';
+
+/** A template's Factorio version: one that follows releases, or one that stays. */
+export function TemplateVersion({ value, onChange }: { value: string; onChange: (tag: string) => void }) {
+  const versions = useLoad(() => api.factorioVersions(), [], { onError: 'silent' }).data?.versions ?? [];
+  const [custom, setCustom] = useState(false);
+  const listed = value === 'stable' || value === 'latest' || versions.includes(value);
+  return (
+    <>
+      <label htmlFor="template-version">Factorio version</label>
+      <select
+        id="template-version"
+        value={custom ? 'custom' : value}
+        onChange={(e) => {
+          setCustom(e.target.value === 'custom');
+          if (e.target.value !== 'custom') onChange(e.target.value);
+        }}
+      >
+        <option value="stable">Stable (updates itself)</option>
+        <option value="latest">Experimental (updates itself)</option>
+        {!listed && <option value={value}>{value}</option>}
+        {versions.map((v) => (
+          <option key={v} value={v}>{v}</option>
+        ))}
+        <option value="custom">Custom…</option>
+      </select>
+      {custom && (
+        <input aria-label="Custom Factorio version" className="mono mt-8" placeholder="for example 2.0.55"
+          defaultValue={value === 'stable' || value === 'latest' ? '' : value}
+          onBlur={(e) => e.target.value.trim() && onChange(e.target.value.trim())} />
+      )}
+    </>
+  );
+}

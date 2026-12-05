@@ -1,4 +1,5 @@
 import type { AppConfig } from './config.js';
+import { useAdvancedSettingsDb } from './services/advancedSettings.js';
 import { openDb, type DB } from './db/index.js';
 import { ServersRepo } from './db/serversRepo.js';
 import { ModpacksRepo } from './db/modpacksRepo.js';
@@ -6,6 +7,16 @@ import { MapGenTemplatesRepo } from './db/mapGenTemplatesRepo.js';
 import { PortAllocator } from './services/portAllocator.js';
 import { ModpackService } from './services/modpackService.js';
 import { MapGenTemplateService } from './services/mapGenTemplateService.js';
+import { DownloadLog } from './db/downloadLog.js';
+import { TemplateUpdateJob } from './jobs/templateUpdates.js';
+import { ImageCleanup } from './services/imageCleanup.js';
+import { DraftTestService, NewServerTestService } from './services/draftTest.js';
+import { TemplateDraftService } from './services/templateDrafts.js';
+import { PackModsService } from './services/packMods.js';
+import { PreviewPool } from './services/previewPool.js';
+import { serverFiles } from './services/serverFiles.js';
+import { KNOWN_BUNDLED_MODS } from './services/imageProfile.js';
+import { PackWorldGenService } from './services/packWorldGen.js';
 import { DockerService } from './services/dockerService.js';
 import { DnsService } from './services/dnsService.js';
 import { RconService } from './services/rconService.js';
@@ -13,11 +24,15 @@ import { ServerManager } from './services/serverManager.js';
 import { ModService } from './services/modService.js';
 import { ImageProfileService } from './services/imageProfile.js';
 import { DdnsJob } from './jobs/ddns.js';
-import { ServerUpdateJob } from './jobs/serverUpdates.js';
-import { BackupJob } from './jobs/backup.js';
-import { DraftPruneJob } from './jobs/draftPrune.js';
+import { PlayTimeJob } from './jobs/playTime.js';
 import { UpdateCheckJob } from './jobs/updateCheck.js';
 import { TelemetryJob } from './jobs/telemetry.js';
+import { refreshInherited } from './services/globalDefaults.js';
+import { RestartJob } from './jobs/restarts.js';
+import { BookmarksJob } from './jobs/bookmarks.js';
+import { fetchBookmarks, getFactorioAccount, factorioAccountConfigured } from './services/factorioAccount.js';
+import type { TemplateChange } from './services/serverManager.js';
+import { runTag } from './services/factorioVersions.js';
 
 /** Wires up all singletons from config. Built once at startup. */
 export interface AppContext {
@@ -31,17 +46,28 @@ export interface AppContext {
   mods: ModService;
   modpacks: ModpackService;
   mapGenTemplates: MapGenTemplateService;
+  packMods: PackModsService;
+  drafts: TemplateDraftService;
+  draftTests: DraftTestService;
+  newServerTests: NewServerTestService;
+  modpacksRepo: ModpacksRepo;
+  templateUpdates: TemplateUpdateJob;
+  images: ImageCleanup;
+  previews: PreviewPool;
+  packWorldGen: PackWorldGenService;
   manager: ServerManager;
   ddns: DdnsJob;
-  backups: BackupJob;
-  serverUpdates: ServerUpdateJob;
-  draftPrune: DraftPruneJob;
+  playTime: PlayTimeJob;
+  restarts: RestartJob;
+  templateChange: (serverId: string, templateId: string) => Promise<TemplateChange>;
   updateCheck: UpdateCheckJob;
   telemetry: TelemetryJob;
+  bookmarks: BookmarksJob;
 }
 
 export function buildContext(config: AppConfig): AppContext {
   const db = openDb(config.dbPath);
+  useAdvancedSettingsDb(db);
   const repo = new ServersRepo(db);
   const allocator = new PortAllocator(db, config.gamePortRange, config.rconPortRange);
   const docker = new DockerService(config);
@@ -51,19 +77,99 @@ export function buildContext(config: AppConfig): AppContext {
   const imageProfiles = new ImageProfileService(docker);
   const mods = new ModService(db, imageProfiles);
   const modpacksRepo = new ModpacksRepo(db);
-  const modpacks = new ModpackService(modpacksRepo, repo, mods);
-  const mapGenTemplates = new MapGenTemplateService(new MapGenTemplatesRepo(db), repo);
+  const mapGenTemplatesRepo = new MapGenTemplatesRepo(db);
+  const packMods = new PackModsService(modpacksRepo, mods, imageProfiles, new DownloadLog(db));
+  // A server using a modpack reads, writes and mounts the pack's folder, everywhere.
+  serverFiles.linkedPack = (id) => repo.linkedPack(id);
+  serverFiles.packFolder = (id) => modpacksRepo.getById(id)?.folder ?? id;
+  serverFiles.serverFolder = (id) => repo.modsFolder(id);
+  docker.modsMount = (id) => {
+    const pack = serverFiles.linkedPack(id);
+    return pack && serverFiles.hostServerModsDir(id, pack);
+  };
+  docker.packExpansions = (id) =>
+    serverFiles.linkedPack(id)
+      ? serverFiles.readModList(id).filter((m) => m.enabled && m.name !== 'base' && KNOWN_BUNDLED_MODS.has(m.name)).map((m) => m.name)
+      : null;
+  const previews = new PreviewPool(docker);
+  packMods.onChange = (id) => void previews.stop(id);
+  const modpacks = new ModpackService(modpacksRepo, repo, mods, mapGenTemplatesRepo, packMods);
+  const mapGenTemplates = new MapGenTemplateService(mapGenTemplatesRepo, repo, modpacksRepo, (id) => packMods.describe(id));
+  const packWorldGen = new PackWorldGenService(docker, mods, modpacksRepo, packMods, previews);
   const manager = new ServerManager(db, repo, allocator, docker, dns, rcon, config, mods, imageProfiles);
+  const drafts = new TemplateDraftService(db, modpacksRepo, mapGenTemplatesRepo, repo, packMods);
+  manager.packMods = packMods;
+  manager.templates = drafts;
+  modpacks.refreshConfig = (id) => refreshInherited(db, id);
+  packMods.nameImage = (tag, version) => docker.nameImage(docker.imageFor({ factorio_tag: tag }), version);
+  const templateUpdates = new TemplateUpdateJob(modpacksRepo, repo, drafts.events, {
+    image: (tag) => docker.imageFor({ factorio_tag: tag }),
+    pull: (image) => docker.pullImage(image),
+    peek: (image) => imageProfiles.peekImage(image),
+    nameImage: (image, version) => docker.nameImage(image, version),
+    mods: (id) => ({ list: serverFiles.readModList(packMods.storageId(id)), installed: packMods.installed(id) }),
+    testLoad: (id, image) => packWorldGen.testLoad(id, image),
+    modUpdates: (id) => packMods.modUpdates(id),
+  });
+  const images = new ImageCleanup({
+    images: () => docker.factorioImages(),
+    imagesInContainers: () => docker.imagesInContainers(),
+    wanted: () => {
+      const tags = [
+        ...db.prepare<{ tag: string | null }>('SELECT factorio_tag AS tag FROM servers').all(),
+        ...db.prepare<{ tag: string | null }>('SELECT factorio_tag AS tag FROM modpacks UNION SELECT resolved_tag FROM modpacks').all(),
+      ];
+      return new Set([config.factorioImage, ...tags.map((t) => docker.imageFor({ factorio_tag: t.tag }))]);
+    },
+    remove: (image) => docker.removeImage(image),
+  });
+  templateUpdates.afterRun = () => images.cleanUp();
+  const draftTests = new DraftTestService(modpacksRepo, packMods, mods, docker);
+  const newServerTests = new NewServerTestService(db, manager, modpacksRepo, packMods, mods, docker);
+  drafts.testPassed = (id) => draftTests.passed(id);
+  drafts.onClosing = (id) => draftTests.stop(id);
+  drafts.onPublished = () => {
+    // Restart switches follow a published template straight away.
+    refreshInherited(db);
+    void templateUpdates.run();
+    void restarts.check();
+  };
   const ddns = new DdnsJob(dns);
-  const backups = new BackupJob(manager);
-  const serverUpdates = new ServerUpdateJob(db, manager, {
-    image: id => docker.imageFor(manager.get(id)),
-    status: id => docker.status(id),
-    players: id => rcon.onlineCount(manager.get(id)),
+  const playTime = new PlayTimeJob(db, {
+    servers: () => manager.list(),
+    running: async (id) => (await docker.status(id)).running,
+    time: (server) => rcon.gameTime(server),
+    world: (id) => manager.currentWorld(id),
+  });
+  const restarts = new RestartJob(db, manager, {
+    players: (id) => rcon.onlineCount(manager.get(id)),
     announce: (id, message) => rcon.announce(manager.get(id), message),
   });
-  const draftPrune = new DraftPruneJob(manager);
+  manager.onRestartNeeded = () => void restarts.check();
+  const templateChange = async (serverId: string, templateId: string): Promise<TemplateChange> => {
+    const to = modpacks.requirePublished(templateId);
+    await packMods.ensure(to.id);
+    await packMods.learnVersion(to.id);
+    const tag = runTag(to);
+    const version = /^\d+\.\d+\.\d+$/.test(tag) ? tag : packMods.describe(to.id).factorioVersion;
+    const server = manager.get(serverId);
+    const now = server.modpack_mounted === 1 && server.applied_modpack_id ? modpacksRepo.getById(server.applied_modpack_id) : undefined;
+    return manager.templateChange(serverId, { id: to.id, name: to.name, config_json: to.config_json, version }, now?.name ?? null);
+  };
+  const bookmarks = new BookmarksJob(db, modpacksRepo, {
+    bookmarks: async () => {
+      const account = getFactorioAccount(db);
+      if (!factorioAccountConfigured(account)) return { ok: false, error: 'Add your Factorio.com account in FSM Settings to read your bookmarks.' };
+      return fetchBookmarks(account);
+    },
+    needs: async (name, have) => (await mods.resolveDependencies(name, have)).required.map((d) => d.name),
+    openDraft: (id) => drafts.open(id),
+    modsChanged: (id) => {
+      draftTests.clear(id);
+      void packMods.sync(id).catch(() => {});
+    },
+  });
   const updateCheck = new UpdateCheckJob(config);
   const telemetry = new TelemetryJob(config, db, repo);
-  return { config, db, repo, allocator, docker, dns, rcon, mods, modpacks, mapGenTemplates, manager, ddns, backups, serverUpdates, draftPrune, updateCheck, telemetry };
+  return { config, db, repo, allocator, docker, dns, rcon, mods, modpacks, modpacksRepo, templateUpdates, images, draftTests, newServerTests, drafts, mapGenTemplates, packMods, previews, packWorldGen, manager, ddns, playTime, restarts, templateChange, updateCheck, telemetry, bookmarks };
 }

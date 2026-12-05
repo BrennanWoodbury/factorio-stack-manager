@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { MapGenTemplatesRepo, type MapGenTemplateRow } from '../db/mapGenTemplatesRepo.js';
+import { ModpacksRepo } from '../db/modpacksRepo.js';
 import { ServersRepo } from '../db/serversRepo.js';
-import { serverFiles } from './serverFiles.js';
-import { DuplicateMapGenTemplateError, NotFoundError, ValidationError } from '../lib/errors.js';
+import { GAME_PRESETS, presetMapSettings } from './gamePresets.js';
+import { deepMerge, serverFiles } from './serverFiles.js';
+import { ConflictError, DuplicateMapGenTemplateError, NotFoundError, ValidationError } from '../lib/errors.js';
 
 type Settings = Record<string, unknown>;
 
@@ -10,16 +12,29 @@ export interface MapGenTemplateDto {
   id: string;
   name: string;
   description: string;
+  /** The modpack this template belongs to. */
+  modpackId: string | null;
+  modpackName: string | null;
+  /** Pre-made: it can be cloned, but not edited or deleted. */
+  builtin: boolean;
   createdAt: string;
   updatedAt: string;
 }
 export interface MapGenTemplateDetail extends MapGenTemplateDto {
   settings: Settings;
+  /** Changed enemy, pollution and research settings. */
+  mapSettings: Settings | null;
+  /** Every server made from this template uses the seed in its settings. */
+  seedLocked: boolean;
+  /** Locked seeds: what changed since, so the world may come out different. */
+  seedChanges: string[];
 }
 export interface MapGenTemplateManifest {
   name: string;
+  seedLocked?: boolean;
   description?: string;
   settings: Settings;
+  mapSettings?: Settings | null;
 }
 
 function isPlainObject(v: unknown): v is Settings {
@@ -27,16 +42,62 @@ function isPlainObject(v: unknown): v is Settings {
 }
 
 /**
- * A map seed belongs to an individual server, never to a reusable template — a
- * template that pinned a seed would make every server built from it generate the
- * identical map. Strip it whenever settings are stored, so it can't leak in from a
- * "save this server's settings as a template" snapshot, an import, or a manual edit.
+ * A template only keeps a seed when someone locked it on purpose: otherwise every
+ * server built from it would be the identical map. Stripped whenever settings are
+ * stored without a lock, so it can't leak in from a server snapshot or a manual edit.
  */
 function withoutSeed(settings: Settings): Settings {
   if (!('seed' in settings)) return settings;
   const rest = { ...settings };
   delete rest.seed;
   return rest;
+}
+
+/** A whole number Factorio accepts as a seed. */
+function isSeed(v: unknown): v is number {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 4294967295;
+}
+
+function withSeedPolicy(settings: Settings, lock: boolean): Settings {
+  if (!lock) return withoutSeed(settings);
+  if (!isSeed(settings.seed)) throw new ValidationError('Enter a seed from 0 to 4294967295, or turn off "Use a specific seed"');
+  return settings;
+}
+
+const mapSettingsJson = (v: unknown): string | null => {
+  const kept = presetMapSettings(v);
+  return kept && JSON.stringify(kept);
+};
+
+/** What a locked seed's world depends on, besides the seed. */
+export interface SeedContext {
+  factorioVersion: string;
+  baseGame: string;
+  mods: Record<string, string>;
+  modSettings: string | null;
+  settings: string;
+}
+
+/** Which parts of the setup differ from when the seed was locked. */
+function seedChanges(then: SeedContext, now: SeedContext): string[] {
+  const out: string[] = [];
+  if (then.factorioVersion !== now.factorioVersion) out.push(`Factorio version (${then.factorioVersion} → ${now.factorioVersion})`);
+  if (then.baseGame !== now.baseGame) out.push('base game');
+  const names = new Set([...Object.keys(then.mods), ...Object.keys(now.mods)]);
+  const mods = [...names].filter((n) => then.mods[n] !== now.mods[n]);
+  if (mods.length > 0) out.push(`mods (${mods.slice(0, 4).join(', ')}${mods.length > 4 ? ` and ${mods.length - 4} more` : ''})`);
+  if (then.modSettings !== now.modSettings) out.push('mod settings');
+  if (then.settings !== now.settings) out.push('world settings');
+  return out;
+}
+
+/** The same settings give the same text, whatever order the keys were saved in. */
+function stable(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(stable).join()}]`;
+  if (isPlainObject(v)) {
+    return `{${Object.keys(v).filter((k) => v[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${stable(v[k])}`).join()}}`;
+  }
+  return JSON.stringify(v) ?? 'null';
 }
 
 /**
@@ -47,10 +108,14 @@ function withoutSeed(settings: Settings): Settings {
  * afterwards does NOT retroactively change servers created from it. Templates are
  * exportable/importable as JSON manifests for sharing.
  */
+const OWN_TEMPLATE = 'A World Gen Preset belongs to a Server Template. Make it on the template, in its draft.';
+
 export class MapGenTemplateService {
   constructor(
     private readonly repo: MapGenTemplatesRepo,
     private readonly servers: ServersRepo,
+    private readonly packs: ModpacksRepo,
+    private readonly describePack?: (packId: string) => Omit<SeedContext, 'settings'>,
   ) {}
 
   /** The built-in default map-gen settings (image defaults), for a blank editor. */
@@ -63,6 +128,9 @@ export class MapGenTemplateService {
       id: row.id,
       name: row.name,
       description: row.description,
+      modpackId: row.modpack_id,
+      modpackName: (row.modpack_id && this.packs.getById(row.modpack_id)?.name) || null,
+      builtin: row.builtin === 1,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
@@ -77,6 +145,34 @@ export class MapGenTemplateService {
     }
   }
 
+  private parseMapSettings(row: MapGenTemplateRow): Settings | null {
+    try {
+      return presetMapSettings(JSON.parse(row.map_settings_json ?? 'null'));
+    } catch {
+      return null;
+    }
+  }
+
+  private toDetail(row: MapGenTemplateRow): MapGenTemplateDetail {
+    const settings = this.parseSettings(row);
+    const seedLocked = isSeed(settings.seed);
+    let changes: string[] = [];
+    if (seedLocked && row.seed_context) {
+      const now = this.seedContext(row.modpack_id, settings);
+      try {
+        if (now) changes = seedChanges(JSON.parse(row.seed_context) as SeedContext, now);
+      } catch {
+        /* unreadable: nothing to compare with */
+      }
+    }
+    return { ...this.toDto(row), settings, mapSettings: this.parseMapSettings(row), seedLocked, seedChanges: changes };
+  }
+
+  private seedContext(packId: string | null, settings: Settings): SeedContext | null {
+    if (!packId || !this.describePack || !this.packs.getById(packId)) return null;
+    return { ...this.describePack(packId), settings: stable(withoutSeed(settings)) };
+  }
+
   /**
    * Templates with their settings.
    *
@@ -86,131 +182,224 @@ export class MapGenTemplateService {
    * their origin, and would otherwise have to claim it knows nothing.
    */
   list(): MapGenTemplateDetail[] {
-    return this.repo.list().map((r) => ({ ...this.toDto(r), settings: this.parseSettings(r) }));
+    return this.repo.list().map((r) => this.toDetail(r));
   }
 
   get(id: string): MapGenTemplateDetail {
     const row = this.repo.getById(id);
-    if (!row) throw new NotFoundError('Map template');
-    return { ...this.toDto(row), settings: this.parseSettings(row) };
+    if (!row) throw new NotFoundError('World Gen Preset');
+    return this.toDetail(row);
   }
 
-  /** The stored settings for a template (for applying at server-create time). */
-  settingsOf(id: string): Settings {
-    return this.get(id).settings;
+  /** What a new server takes from a preset. */
+  worldOf(id: string): { mapGen: Settings; mapSettings: Settings | null } {
+    const { settings, mapSettings } = this.get(id);
+    return { mapGen: settings, mapSettings };
   }
 
   /** Create a template. `dedupe` auto-suffixes the name so imports never clash. */
   create(
-    input: { name: string; description?: string; settings: Settings },
+    /** No `modpackId` only for the built-in presets every template can use. */
+    input: { name: string; description?: string; settings: Settings; mapSettings?: Settings | null; modpackId?: string | null; lockSeed?: boolean; builtin?: boolean },
     dedupe = false,
   ): MapGenTemplateDetail {
     const name = input.name.trim();
     if (!name) throw new ValidationError('Template name is required');
     if (!isPlainObject(input.settings)) throw new ValidationError('Template settings must be an object');
+    if (input.modpackId && !this.packs.getById(input.modpackId)) throw new NotFoundError('Server Template');
+    const packId = input.modpackId ?? null;
+    if (packId === null && !input.builtin) throw new ValidationError(OWN_TEMPLATE);
     let finalName = name;
-    if (this.repo.getByName(finalName)) {
+    if (this.repo.getByName(finalName, packId)) {
       if (!dedupe) throw new DuplicateMapGenTemplateError(finalName);
       let n = 2;
-      while (this.repo.getByName(`${name} (${n})`)) n++;
+      while (this.repo.getByName(`${name} (${n})`, packId)) n++;
       finalName = `${name} (${n})`;
     }
     const id = randomUUID().slice(0, 8);
+    const settings = withSeedPolicy(input.settings, !!input.lockSeed);
     this.repo.insert({
       id,
       name: finalName,
       description: input.description?.trim() ?? '',
-      settings_json: JSON.stringify(withoutSeed(input.settings)),
+      settings_json: JSON.stringify(settings),
+      map_settings_json: mapSettingsJson(input.mapSettings),
+      builtin: input.builtin ? 1 : 0,
+      modpack_id: packId,
+      seed_context: input.lockSeed ? JSON.stringify(this.seedContext(packId, settings)) : null,
     });
     return this.get(id);
   }
 
+  /** The plain-game pack for templates saved without a modpack; made when needed. */
+  private homePack(gameMode = 'space_age'): string {
+    const base = gameMode === 'vanilla' || gameMode === 'modded_vanilla' ? 'vanilla' : 'space_age';
+    const builtin = this.packs.getBuiltin(base === 'vanilla' ? 'base-stable' : 'space-age-stable');
+    if (builtin) return builtin.id;
+    const name = base === 'vanilla' ? 'Vanilla' : 'Space Age';
+    const existing = this.packs.getByName(name);
+    if (existing) return existing.id;
+    const id = randomUUID().slice(0, 8);
+    this.packs.insert({
+      id, name, description: `Factorio ${name} with no extra mods.`,
+      factorio_version: '', base_game: base, factorio_tag: 'stable',
+    });
+    return id;
+  }
+
+  /** Make sure the plain-game packs exist and every template belongs to a pack. */
+  adoptOrphans(): void {
+    if (this.repo.hasOrphans()) this.repo.adoptOrphans(this.homePack());
+  }
+
+  seedVanillaPack(): void {
+    this.homePack('vanilla');
+  }
+
+  listFor(modpackId: string): MapGenTemplateDetail[] {
+    return this.repo.listByModpack(modpackId).map((r) => this.toDetail(r));
+  }
+
   update(
     id: string,
-    fields: { name?: string; description?: string; settings?: Settings },
+    fields: {
+      name?: string;
+      description?: string;
+      settings?: Settings;
+      mapSettings?: Settings | null;
+      /** Omitted: keep the template's seed as it is. */
+      lockSeed?: boolean;
+      /** Treat today's setup as the one the locked seed belongs to. */
+      acceptChanges?: boolean;
+    },
   ): MapGenTemplateDetail {
     const row = this.repo.getById(id);
-    if (!row) throw new NotFoundError('Map template');
-    const patch: Partial<Pick<MapGenTemplateRow, 'name' | 'description' | 'settings_json'>> = {};
+    if (!row) throw new NotFoundError('World Gen Preset');
+    if (row.builtin) throw new ConflictError("Built-in World Gen Presets can't be edited. Clone it and edit the copy.");
+    const patch: Partial<Pick<MapGenTemplateRow, 'name' | 'description' | 'settings_json' | 'seed_context' | 'map_settings_json'>> = {};
     if (fields.name !== undefined) {
       const name = fields.name.trim();
       if (!name) throw new ValidationError('Template name is required');
-      const existing = this.repo.getByName(name);
+      const existing = this.repo.getByName(name, row.modpack_id);
       if (existing && existing.id !== id) throw new DuplicateMapGenTemplateError(name);
       patch.name = name;
     }
     if (fields.description !== undefined) patch.description = fields.description.trim();
+    if (fields.mapSettings !== undefined) patch.map_settings_json = mapSettingsJson(fields.mapSettings);
     if (fields.settings !== undefined) {
       if (!isPlainObject(fields.settings)) throw new ValidationError('Template settings must be an object');
-      patch.settings_json = JSON.stringify(withoutSeed(fields.settings));
+      const before = this.parseSettings(row);
+      const lock = fields.lockSeed ?? isSeed(before.seed);
+      const wanted =
+        fields.lockSeed === undefined && lock ? { ...fields.settings, seed: before.seed } : fields.settings;
+      const settings = withSeedPolicy(wanted, lock);
+      patch.settings_json = JSON.stringify(settings);
+      if (!lock) patch.seed_context = null;
+      else if (settings.seed !== before.seed || !row.seed_context || fields.acceptChanges) {
+        patch.seed_context = JSON.stringify(this.seedContext(row.modpack_id, settings));
+      }
     }
     this.repo.update(id, patch);
     return this.get(id);
   }
 
+  /** An editable copy of a preset, in the given template. A locked seed comes along. */
+  clone(id: string, name: string, packId: string | null): MapGenTemplateDetail {
+    const from = this.repo.getById(id);
+    if (!from) throw new NotFoundError('World Gen Preset');
+    if (packId === null) throw new ValidationError(OWN_TEMPLATE);
+    if (!this.packs.getById(packId)) throw new NotFoundError('Server Template');
+    const wanted = name.trim();
+    if (!wanted) throw new ValidationError('Template name is required');
+    if (this.repo.getByName(wanted, packId)) throw new DuplicateMapGenTemplateError(wanted);
+    const copy = randomUUID().slice(0, 8);
+    this.repo.insert({
+      id: copy, name: wanted, description: from.description, settings_json: from.settings_json,
+      map_settings_json: from.map_settings_json ?? null, seed_context: packId === from.modpack_id ? from.seed_context : null, modpack_id: packId,
+    });
+    return this.get(copy);
+  }
+
   delete(id: string): void {
-    if (!this.repo.getById(id)) throw new NotFoundError('Map template');
+    const row = this.repo.getById(id);
+    if (!row) throw new NotFoundError('World Gen Preset');
+    if (row.builtin) throw new ConflictError("Built-in World Gen Presets can't be deleted.");
     this.repo.delete(id);
+    // A template whose default it was goes back to the built-in Default.
+    this.packs.clearDefaultPreset(id);
   }
 
   /** Snapshot a server's current (effective) map-gen settings into a new template. */
-  createFromServer(serverId: string, name: string): MapGenTemplateDetail {
+  createFromServer(serverId: string, name: string, draftOf: (packId: string) => string = (id) => id): MapGenTemplateDetail {
     const server = this.servers.getById(serverId);
     if (!server) throw new NotFoundError('Server');
-    return this.create({ name, settings: serverFiles.getMapGenSettings(server) });
+    const packId = server.applied_modpack_id;
+    return this.create({
+      name,
+      settings: serverFiles.getMapGenSettings(server),
+      mapSettings: serverFiles.storedMapSettings(server),
+      modpackId: packId && this.packs.getById(packId) ? draftOf(packId) : undefined,
+    });
   }
 
   exportManifest(id: string): MapGenTemplateManifest {
     const t = this.get(id);
-    return { name: t.name, description: t.description, settings: t.settings };
+    return { name: t.name, description: t.description, settings: t.settings, mapSettings: t.mapSettings, seedLocked: t.seedLocked };
   }
 
   /** Create a template from an exported manifest (name auto-deduped on clash). */
-  importManifest(manifest: MapGenTemplateManifest): MapGenTemplateDetail {
+  importManifest(manifest: MapGenTemplateManifest, modpackId?: string | null): MapGenTemplateDetail {
     if (!manifest?.name || !isPlainObject(manifest.settings)) {
-      throw new ValidationError('Invalid map template manifest');
+      throw new ValidationError('Not a valid World Gen Preset file');
     }
     return this.create(
-      { name: manifest.name, description: manifest.description, settings: manifest.settings },
+      {
+        name: manifest.name,
+        description: manifest.description,
+        settings: manifest.settings,
+        mapSettings: manifest.mapSettings,
+        modpackId,
+        lockSeed: manifest.seedLocked === true && isSeed(manifest.settings.seed),
+      },
       true,
     );
   }
 
-  /**
-   * Seed a couple of handy built-in templates. Idempotent by name and guarded by a
-   * kv flag at startup, so a user who deletes them won't have them reappear.
-   */
-  seedDefaults(): void {
+  /** The factory presets, in the global list. */
+  private premade() {
     const base = serverFiles.defaultMapGenSettings();
-    const withOreRichness = (mult: number): Settings => {
-      const ac = base.autoplace_controls as Record<string, Record<string, number>>;
-      const ores = ['coal', 'stone', 'copper-ore', 'iron-ore', 'uranium-ore', 'crude-oil'];
-      const autoplace: Record<string, unknown> = { ...ac };
-      for (const o of ores) autoplace[o] = { frequency: 1, size: 1.5, richness: mult };
-      return { ...base, autoplace_controls: autoplace };
-    };
-    const presets: { name: string; description: string; settings: Settings }[] = [
-      {
-        name: 'Rich resources',
-        description: 'Bigger, richer ore patches (size ×1.5, richness ×3) — less time hunting for ore.',
-        settings: withOreRichness(3),
-      },
-      {
-        name: 'Peaceful',
-        description: 'Peaceful mode on and enemy bases sparse — build without biter pressure.',
-        settings: {
-          ...base,
-          peaceful_mode: true,
-          autoplace_controls: {
-            ...(base.autoplace_controls as Record<string, unknown>),
-            'enemy-base': { frequency: 0.5, size: 0.5 },
-          },
-        },
-      },
-    ];
-    for (const p of presets) {
-      if (this.repo.getByName(p.name)) continue;
-      this.create(p);
+    return [...GAME_PRESETS.map((p) => ({ ...p, settings: deepMerge(base, p.settings) })), this.peaceful()];
+  }
+
+  /** One of the factory presets, from an exported template. */
+  isPremade(manifest: MapGenTemplateManifest): boolean {
+    const p = this.premade().find((x) => x.name === manifest.name);
+    return !!p && stable(withoutSeed(manifest.settings)) === stable(withoutSeed(p.settings));
+  }
+
+  /**
+   * Make sure the global list has the factory presets, and drop the copies templates had
+   * before there was one. `moved` is told which copy became which global preset.
+   */
+  ensureGlobals(moved: (from: string, to: string) => void = () => {}): void {
+    for (const p of this.premade()) {
+      if (!this.repo.getByName(p.name, null)) this.create({ ...p, modpackId: null, builtin: true });
     }
+    for (const copy of this.repo.builtinCopies()) {
+      const global = this.repo.getByName(copy.name, null);
+      if (global) moved(copy.id, global.id);
+      this.repo.delete(copy.id);
+    }
+  }
+
+  private peaceful() {
+    return {
+      name: 'Peaceful',
+      description: 'Peaceful mode on and enemy bases sparse — build without biter pressure.',
+      settings: deepMerge(serverFiles.defaultMapGenSettings(), {
+        peaceful_mode: true,
+        autoplace_controls: { 'enemy-base': { frequency: 0.5, size: 0.5 } },
+      }),
+    };
   }
 }

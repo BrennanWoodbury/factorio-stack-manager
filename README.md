@@ -176,7 +176,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
 | `HOST_SERVERS_DIR`      |          | autodetected                   | Host bind-mount source; detected from the manager's own mounts, only set it to override |
 | `GAME_PORT_RANGE`       |          | `34197-34297`                  | Pre-forwarded UDP game-port pool |
 | `RCON_PORT_RANGE`       |          | `27015-27115`                  | Loopback-only RCON port pool |
-| `FACTORIO_IMAGE`        |          | `factoriotools/factorio:stable`| Base game server image; per-server tag overrides just the tag |
+| `FACTORIO_IMAGE`        |          | `factoriotools/factorio:stable`| Base game server image; a Server Template's version overrides just the tag |
 | `FACTORIO_NETWORK`      |          | `factorio-net`                 | Shared Docker network for manager↔RCON |
 | `RCON_MODE`             |          | `network`                      | `network` (containerized) or `loopback` (local dev) |
 | `PUID` / `PGID`         |          | `845`                          | UID/GID the Factorio image runs as |
@@ -184,7 +184,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
 | `RESUME_SERVERS_ON_STARTUP` |      | `true`                         | On startup, resume servers that were running |
 | `SKIP_DB_BACKUP`        |          | `false`                        | Migrate without snapshotting the DB first (makes the upgrade one-way) |
 | `APP_VERSION`           |          | `dev`                          | Version override for source runs. Docker images report their embedded build version. |
-| `UPDATE_CHECK_ENABLED`  |          | `true`                         | Check GitHub for a newer release on startup and nightly; set `false` for an offline install |
+| `UPDATE_CHECK_ENABLED`  |          | `true`                         | Check GitHub for a newer release on startup and on its schedule (FSM Settings → Advanced → Schedules); set `false` for an offline install |
 | `UPDATE_CHECK_REPO`     |          | `BrennanWoodbury/factorio-stack-manager` | Repo the update check queries |
 | `TELEMETRY_ENABLED`     |          | `true`                         | Send an anonymous daily usage ping; set `false` to disable |
 | `APTABASE_HOST`         |          | —                               | Self-hosted [telemetry collector](https://github.com/BrennanWoodbury/telemetry-collector-aptabase) URL |
@@ -192,7 +192,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
 | `LOG_LEVEL`             |          | `info`                         | Winston level for manager console output (e.g. `error`, `warn`, `info`, `debug`). Settings control the retained manager log. |
 
 > **DNS / Cloudflare is not configured via env** — set the server domain, Zone ID, API token, DDNS
-> interval and IP-check URL in the dashboard (**DNS / Cloudflare settings**). The host record is
+> schedule and IP-check URL in the dashboard (**DNS / Cloudflare settings**). The host record is
 > derived automatically; settings are stored in the database.
 
 > **Anonymous usage statistics.** Once at startup and nightly, the manager sends one small ping to
@@ -210,23 +210,23 @@ It applies the `unraid` label automatically so reports remain searchable in this
 
 ## Using it
 
-- **Create a server (wizard):** a multi-step flow that starts from one of three sources —
-  **generate a new map**, **import a map exchange string**, or **load an existing save**. Progress is
-  kept server-side as a **draft**: a real server row in `lifecycle='draft'` with its ports already
-  reserved, so a half-finished server can never collide with a real one and never shows up on the
-  dashboard. Drafts are listed under "Continue new server", survive a restart, and are pruned
-  automatically after they expire. Only **finalize** promotes the row to `lifecycle='active'`,
-  allocating the subdomain and creating the SRV record. The mods step can **apply a saved modpack**
-  as well as search the portal, so a templated mod set can be chosen up front rather than rebuilt
-  by hand — the pack downloads into the draft, so **Test & Create** boots the real mod set.
-- **Test & Create:** before finalizing, the wizard can boot the server once in a throwaway
-  container and stream the result live (SSE). It reports the actual failure — bad mod, unloadable
-  map-gen settings, wrong game version — instead of leaving you to read a crash loop afterwards.
-  Anything it creates is discarded; only the generated map is kept.
-- **Test:** the same probe on its own. It reports pass or fail and stops there — nothing is
-  created — so a configuration can be tested, fixed and tested again before you commit to it. A
-  test doesn't need a name or subdomain yet, and editing anything that changes the world
-  (map-gen settings, game mode) discards the tested map so the next run really re-generates it.
+- **New server:** pick one of three ways in. **Quick start** is one page using the default
+  Server Template and its default World Gen Preset. **Bring a server from elsewhere** uploads a
+  save, makes a published Server Template from it, downloads the mods it can find and says which it
+  couldn't. **Custom** goes step by step: Template, World, Details and settings, then Test and
+  create, with a summary beside it. A custom server's world can be new, a map exchange string, or
+  taken from a save (only the save's map exchange string is used). **New server** on a template's
+  dashboard group opens a custom server on that template. Progress is kept server-side as a
+  **draft**: a real server row in `lifecycle='draft'` with its ports already reserved, so a
+  half-finished server can never collide with a real one. Drafts show in their template's
+  dashboard group with **Resume** and **Discard**, survive a restart and don't expire. Only
+  **finalize** promotes the row to `lifecycle='active'`, creating its DNS record if it has a
+  subdomain. The template decides the server's mods, Factorio version and inherited settings.
+- **Test and create:** before finalizing, a new server can be booted once in a throwaway
+  container, with the world it will have, and the result streamed live (SSE). It reports the
+  actual failure (bad mod, unloadable map-gen settings, wrong game version) instead of leaving you
+  to read a crash loop afterwards. A passed test's world becomes the server's. It's the same test
+  Server Template drafts use, and a test can be run, fixed and run again before you create anything.
 - **Load from save:** upload a `.zip` and the manager reads the save's own header (`level.dat0`, the
   world as last saved — not the map-creation snapshot in `level-init.dat`, which goes stale as mods
   change) directly — no container boot — to report the exact **Factorio version**, scenario and **full mod
@@ -237,7 +237,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
   required mod can't be fetched, creation fails loudly — which matters because Factorio itself does
   *not* error on a save with missing mods, it silently drops them and hosts a gutted world. The
   draft also adopts its **game mode from the save** (see below), so an uploaded world is never given
-  an expansion it was never built with, and the global default modpack is never layered on top of one.
+  an expansion it was never built with.
 - **Container logs:** a live viewer for the container's stdout/stderr (separate from the RCON
   console), streamed over SSE with scrollback, follow-tail, error/warning highlighting,
   and automatic re-attach when the server restarts. Works on a stopped server too — you still see
@@ -246,7 +246,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
   **Download** saves the same snapshot, even after you clear the viewer. Scripts can read it with
   `GET /api/servers/:id/logs/active` with an API key or FSM session cookie. Refresh for newer
   entries. `HEAD` checks availability without reading log lines or reporting a byte count.
-- **Manager logs:** Open **Settings → Manager config → Manager logs** to follow the last 500
+- **Manager logs:** Open **FSM Settings → Logs** to follow the last 500
   lines or download the active file or an older ZIP. **View full log** opens the entire active
   file as plain text in a new tab. For troubleshooting scripts, send
   `GET /api/system/manager-logs/active` with an API key or FSM session cookie.
@@ -258,58 +258,90 @@ It applies the `unraid` label automatically so reports remain searchable in this
   whichever comes first, and keeps three ZIP archives. **Advanced logging** lets you change
   the rotation age, file size, and archive count. Sizes over 100 MB display a warning and
   can still be saved. Set saved archives to zero to keep only the active file.
-- **Factorio.com account:** one global account (username + token), set on the Servers dashboard,
+- **Factorio.com account:** one global account (username + token), set under **FSM Settings**,
   used by **every** server for mod-portal downloads and the public server listing. There are no
   per-server credentials.
-- **Settings page:** the **Settings** tab groups shared server defaults and access lists,
-  server presets, and manager configuration. Find the Factorio.com account, DNS / Cloudflare,
-  API keys, and manager logs under **Manager config**. Each section has a direct link using
-  `#settings/<key>`.
-- **Server defaults (cascade):** the **Defaults** section sets global defaults for auto-restart and backup
-  config. These **cascade**: saving pushes the new value to every server that hasn't overridden it;
-  a server that overrode a setting keeps its own value until you click **"Reset to global default"**
-  on that field. New servers start out inheriting everything. Also sets a default **modpack** and
-  **world generation template** applied to new servers at creation (changeable in the wizard).
+- **Top bar:** **Servers**, **Server Templates**, **Global Config**, and a gear for **FSM Settings**.
+  On the left it shows whether Docker is reachable (red, with the reason on hover, when it isn't),
+  the public IP once FSM knows it, and how many servers are running, stopped and crash looping.
+  **FSM Settings** shows the running FSM version, with a link when a newer one is out.
+  **Server Templates** (`/modpacks`) has tabs for the built-in and custom templates.
+  **World Gen Presets** belong to a template, so they're made with its mods' planets and
+  settings: a template's **World Gen Presets** tab lists its own (empty when it has none, and
+  changed in its draft) and Factorio's built-in ones to view or clone into it. One of them is
+  the template's default, which a new server on it starts with (the built-in Default unless you
+  pick another with **Make default**). **Global Config**
+  (`/config`) holds what every server starts from, in the same Config editor that Server
+  Templates and servers use (`/config#<group>`, such as `#whitelist`), in two tabs: Factorio
+  settings (`#factorio`) and FSM settings (`#fsm`). **FSM Settings** holds the default Server
+  Template for new servers, the Factorio.com account, DNS / Cloudflare,
+  API keys, logs and advanced timings, each with a direct link:
+  `/settings#settings/<defaults|account|dns|api-keys|logs|advanced>`.
+- **Advanced:** FSM Settings → Advanced holds FSM's timings and limits, each with what it does,
+  its limits and a reset to its default. **Schedules** sets when the background jobs run, as cron
+  schedules in the server's time: checking templates for updates, checking for a new FSM
+  version, reading in-game time, and checking your bookmarked mods. Pick a preset (every 5 minutes to every 6 hours), **Every
+  day at…** a time, or **Custom (cron)**; each shows when it runs next. Each job also runs once
+  when FSM starts. The rest: the restart countdown and how much **Delay restart** adds, how long a test server
+  waits for **Looks good**, when an unused world preview closes and how many run at once, and
+  how many mods download at once and how often a download is retried, and whether world
+  previews refresh by themselves as settings change (turn it off on a low-resource host; a
+  preview is then only made on **Refresh**). Changes apply without restarting FSM.
+- **Config (cascade):** Global Config, a Server Template's **Config** tab and a server's
+  **Config** tab show the same editor. **Factorio settings** go to the game:
+  players (including the game password), gameplay, autosaves, and the whitelist and admin lists.
+  **FSM settings** are what FSM does around it: when servers restart by themselves. Both are tabs
+  on Global Config, each Server Template and each server. A template's restart switches reach
+  its servers as soon as it's published; its Factorio settings at their next start. A server uses its own
+  value, then its template's, then the global one. Grey rows are inherited, and a row you set has a
+  **Revert** button. Saving Global Config pushes each value to every server that hasn't set
+  its own. Exported templates leave out the player lists and the game password. New servers start
+  out inheriting everything.
 - **Lifecycle:** start / stop / restart / delete. Delete removes the container, DNS record,
   releases the ports and deletes the data dir.
 - **Console:** live RCON console + player list (over loopback / Docker network only).
+- **History:** each server's **History** tab lists what happened to it, newest first, and who did it
+  (Admin, an API key by name, or FSM itself): starts, stops, restarts, updates, failed starts,
+  changes to its settings, whitelist, admins, mods and Server Template, new saves, manual backups,
+  restores and restart countdowns. It keeps the last 500 entries per server, and a filter shows one kind.
 - **Saves:** the **Current Save** card shows the current save and, when the server is stopped,
   what it will load next. Browse numbered autosaves and manage copies in the **Save library**.
-  **Back up now** captures the current world under a name
+  **Save now** captures the current world under a name
   you choose. **Upload .zip** adds an existing world. Both stay in the library until you delete
   them. Choose **Restore** to load a library entry immediately. A stopped server starts with that
   world, and a running server restarts with it. To keep the running world first, check
   **Save before restore** and accept or edit the suggested name. The server verifies the
   manual save before it restarts. Each copy stays in the Save library until you delete it,
   and the restore event in History links back to it.
-- **History:** each server has a timeline of runs. The manager archives the numbered Factorio
-  autosave slots it observes and assigns each checkpoint a new serial. Restoring an older
-  checkpoint starts a run at that point. The next autosave continues the server-wide sequence.
-  The newest checkpoints stay available according to **Autosave slots**. During a restore you
-  can also retain specific checkpoints beyond that window. Under **History → Retained saves**,
-  each hold names the restore that created it. Releasing the last hold returns a checkpoint to
-  normal retention. Expired checkpoints remain visible in their original runs.
-- **Scheduled backups:** configure the schedule and the number of scheduled copies to keep in
-  server Settings. These appear in the Save library alongside manual saves and uploads. Rotation
-  applies only to scheduled backups. Existing manual backup archives remain available.
+- **Restore history:** at the bottom of the Saves tab, each server has a timeline of runs. The
+  manager archives the numbered Factorio autosave slots it observes and assigns each checkpoint a
+  new serial. Restoring an older checkpoint starts a run at that point. The next autosave continues
+  the server-wide sequence. The newest checkpoints stay available according to **Autosave slots**.
+  During a restore you can also retain specific checkpoints beyond that window. Under **Retained
+  saves**, each hold names the restore that created it. Releasing the last hold returns a checkpoint
+  to normal retention. Expired checkpoints remain visible in their original runs.
+- **Save library:** **Save now** keeps a copy of the world as it is, and FSM keeps one before
+  a Factorio version change or before starting without mods the world uses. Copies stay until you
+  delete them. There are no scheduled backups: autosaves and their History are the restore points
+  over time. Scheduled backups made by older versions stay listed as **Old scheduled backup**.
 - **Map generation:** the in-game map-generation sliders — resource frequency/size/richness (iron,
   copper, coal, stone, uranium, oil), water, trees, enemy bases, cliffs, starting-area size,
-  peaceful mode and map seed — available **in the create-server wizard** and on a per-server **Map
-  gen** tab. Written to `config/map-gen-settings.json` only when you customize it, and applied to the
+  peaceful mode and map seed — available when creating a server and on a server's **Map gen**
+  tab, which shows only until the server has a world. Written to `config/map-gen-settings.json` only when you customize it, and applied to the
   **next new map generated** (for example, on first start with no save); doesn't
   alter an existing world. `map-settings.json` (pollution/evolution/expansion) is left to the image's
   version-matched example — Factorio validates it strictly against the exact binary version, so a
   hand-written one isn't safe.
 - **Game modes:** each server is **Vanilla**, **Space Age**, **Space Age — without Quality**,
-  **Vanilla + modded** or **Space Age + modded** (chosen in the create wizard, editable on the Map
+  **Vanilla + modded** or **Space Age + modded** (chosen when creating a server, editable on the Map
   gen tab). The mode drives which map-gen sliders show — Vanilla is Nauvis-only; the Space Age
   modes show curated **per-planet** resource sliders (Nauvis, Vulcanus, Gleba, Fulgora, Aquilo) —
   and sets which bundled expansion mods are enabled on next start. The two **+ modded** modes name
   which base a custom mod set sits on while leaving the mod list itself to whatever owns it (a
-  modpack, or an uploaded save's header); servers created before those existed show as **Modded**
+  Server Template, or an uploaded save's header); servers created before those existed show as **Modded**
   and keep working. For a modded server, a **Detect resources from mods** button
   runs the mod set once (`get_map_exchange_string` → parsed to JSON) to populate **dynamic sliders**
-  for that modpack's actual resource controls.
+  for that mod set's actual resource controls.
 - **Bundled mods are read from the image, not hardcoded:** which expansion mods a mode enables is
   derived from the **dependency graph in the image's own `info.json` files**, read once per image
   and cached. This is not incidental — it's the difference between working across Factorio releases
@@ -323,68 +355,92 @@ It applies the `unraid` label automatically so reports remain searchable in this
   So on 2.1 the new `recycler` mod is enabled automatically — nothing in this repo names it — while
   on 2.0 the manager knows "Space Age without Quality" is impossible (`quality` comes back through
   the closure) and **refuses it with an explanation** at start / Test & Create, rather than letting
-  the container die on `Missing required dependency quality >= 2.0.0`. The wizard greys the mode out
+  the container die on `Missing required dependency quality >= 2.0.0`. The mode picker greys the mode out
   when the selected Factorio version can't run it. A future release that splits out another mod
   needs no code change here.
-- **Map preview:** on the Map gen tab (and in the wizard), a **Preview map** button renders a PNG of
+- **Map preview:** on the Map gen tab (and when creating a server), a **Preview map** button renders a PNG of
   your current (unsaved) settings via a throwaway Factorio one-shot (`--generate-map-preview`, using
   the server's mods) — click the thumbnail to expand it full-res, or reroll the seed. On Space Age
   modes you get a preview **per planet**, each rendered with that planet's own surface settings.
 
   > The modded map-gen paths (dynamic sliders, modded previews) are marked **Experimental** in the
-  > UI: they depend on each modpack exposing sane map-gen controls, and are not guaranteed to work
+  > UI: they depend on each mod set exposing sane map-gen controls, and are not guaranteed to work
   > with every mod set.
 - **Map exchange strings:** paste a `>>>…<<<` string from Factorio's in-game map generator to
   **import** it — decoded to JSON by Factorio's own parser in a one-shot (needs the same version +
   mods), which populates the sliders and attaches version-correct map settings — or **export** the
   current settings and use **Copy exchange string** to share the full export. An **Advanced** section edits the raw
   map-gen-settings JSON directly.
-- **World Generation Templates:** save a map-gen configuration as a named, reusable **template**
-  (e.g. "all ores at 300%") and pick it when creating a server. A template is just a JSON manifest +
-  DB record — no server link — that's **exportable/importable** for sharing. Managed under
-  **Settings → Server presets → World generation templates**; a couple ("Rich resources", "Peaceful") are seeded by default. "Save as
-  template" is available from any map-gen editor.
-- **Server settings:** edit the full `server-settings.json` (visibility, game password, autosave,
-  `allow_commands`, AFK kick, pause rules, non-blocking saving, …) via a structured form plus a
-  raw-JSON escape hatch. Set the global values under **Settings → Server defaults**. Autosave interval
-  and slots appear below scheduled backups. The other Factorio fields are under **Advanced defaults**.
-  Each server inherits a field until you override it. Use **reset to global** to resume tracking the default.
-- **Auto-restart on change:** an optional per-server toggle — when on, saving a change that only
-  takes effect at start (version/tag, server settings, mods, whitelist) automatically restarts the
-  server in the background if it's running (only when a value actually changed); otherwise changes
-  apply on the next manual start.
-- **Whitelist & admin list:** per-server *and* **global** player whitelists and admin lists. Each
-  effective list (global ∪ per-server) is written to `server-whitelist.json` / `server-adminlist.json`
+- **World Gen Presets:** each Server Template has its own named, reusable world settings (e.g.
+  "all ores at 300%") on its **World Gen Presets** tab, next to Factorio's built-in presets, which
+  are locked and can be cloned. The editor asks Factorio which planets and sliders the template's
+  mods define, including planets added by mods, and previews load those mods without needing a
+  server. All planets preview at once on a large screen; a change redraws only the planets it
+  affects. A preset can **lock a seed**, so every server made from it starts with that seed; it
+  notes when mods, version or settings changed since. Presets are **exportable/importable** as JSON.
+- **Server settings:** the Config tab's form covers the common `server-settings.json` fields, and
+  **Advanced → Edit game settings as JSON** covers the rest (the password stays out of the JSON).
+  Only the fields a server sets are stored, so the rest keep tracking its template and the global
+  settings. A server's name, description, DNS and delete are on its **General** tab.
+- **Restarts:** a running server that needs a restart to pick up a change shows **Restart
+  pending** with the reason; restart it, or every server that's waiting. Three switches, off by
+  default for new setups, restart a server by itself: **Auto-restart on settings change**, **for
+  new template versions** and **for game updates**. They're set on Global Config, a Server Template
+  or a server, like other config. An empty server restarts at once; otherwise players get a
+  countdown in chat (5 minutes by default) that can be delayed or canceled and survives a manager
+  restart. **Restart in 5 minutes** on a server's page, or on a template's dashboard group, starts
+  one by hand. Each restart is recorded in the server's History and in the notifications.
+- **Whitelist & admin list:** global, per-template and per-server player whitelists and admin
+  lists. Each effective list is written to `server-whitelist.json` / `server-adminlist.json`
   on start; an empty whitelist leaves the server open. Applies on next start/restart.
-- **Per-server Factorio version:** each server picks its version from a dropdown — **stable**,
-  **latest (experimental)**, or **custom** (any image tag, e.g. `2.0.55`) — overriding just the tag
-  of the configured base repo (`FACTORIO_IMAGE`). The image is **pulled on every start/restart** to
-  pick up updates to moving tags; if the registry is unreachable it falls back to the local copy.
-- **Update a server image:** choose **Check for update** on the dashboard or server page to pull
-  the server's configured tag and compare it with its container. FSM detects rebuilds even when
-  the Factorio version is the same. Choose **Apply update** to save the running world, replace the
-  container and verify that it hosts that world again. The **Saves** tab keeps a recovery copy.
-  A stopped server stays stopped.
-- **Keep up to date:** enable this in the server's **Settings → Server image updates** and choose a
-  daily time and time zone. For example, 04:00 in `America/Los_Angeles` stays at 4 AM Pacific
-  through daylight saving changes. If the chosen time falls in a skipped hour, FSM checks the
-  next day. A repeated hour runs once. An unchanged image leaves the game running. If FSM misses
-  the scheduled check while offline, it checks at the next scheduled time.
-  - **Wait until empty** sends one in-game notice and checks every five minutes until everyone
-    leaves, even beyond the scheduled hour. FSM confirms the server is empty before stopping.
-  - **Skip until tomorrow** leaves an occupied server running until the next scheduled check.
-- **Mods:** search the Factorio Mod Portal by keyword and add mods with one click; upload a mod
-  `.zip` manually; enable/disable; update all to latest; delete all; export a shareable manifest.
-  With the global Factorio.com account set, enabled mods are downloaded on save. Changes apply on
-  next start.
-- **Modpacks (Settings → Server presets):** build named, reusable mod collections once and **apply them to
-  any server** (packs are manifests only — no binaries or credentials; mods are downloaded with the
-  global Factorio.com account). Create a pack from scratch, snapshot one from a server, or
-  **import/export** a pack as a JSON manifest to share it. Editing a pack doesn't auto-change
-  servers; re-apply is explicit ("re-apply to all N servers using this pack"). A built-in
-  **"Space Age"** modpack (`space-age` / `quality` / `elevated-rails`) is seeded on first run;
-  those official expansion mods ship with the game data (they need the Space Age DLC) and are
-  never downloaded from the portal — the manager just enables them in `mod-list.json`.
+- **Factorio version:** each Server Template picks its version: **Stable**, **Experimental**, or
+  an exact version (e.g. `2.0.55`), as a tag of the configured base repo (`FACTORIO_IMAGE`). Its
+  servers run the exact version recorded on the template, so a start or a crash can't bring in an
+  untested release. Servers don't pick their own version.
+- **Updates:** on their schedules (every 30 minutes by default; FSM Settings → Advanced → Schedules) FSM checks each published Server Template, and GitHub for a new FSM release.
+  - **Factorio:** a template that follows **Stable** or **Experimental** moves to a new release once
+    its mods load in it, and its servers restart according to their **Auto-restart for game
+    updates** setting. A release its mods don't support is held, with the reason on the template.
+    To keep a template on one version, pick an exact version instead of Stable or Experimental.
+  - **Mods:** newer releases of a template's mods that fit its Factorio version are flagged on the
+    template. **Make an update draft** opens a draft with them, its note filled in as "Updating
+    mods", ready to test and publish. While the template already has a draft, the button is greyed
+    out. **Ignore mod updates**, next to the template's name and description, stops the flag. Like
+    the rest of the template, it's changed in a draft and takes effect when the draft is published.
+  - **Factorio images:** each version is a Docker image of about 400 MB, and each new Stable or
+    Experimental release leaves the old one behind (one that loses its last name shows as orphaned
+    on the host). An image is unused once no server, Server Template or draft names it and no
+    container runs from it. FSM removes unused images on each update check, and **Clean up old
+    images** (FSM Settings → Advanced → **Factorio images**) removes them right away and shows
+    the space it frees. Before naming an image after an exact Factorio
+    version, FSM checks the version stored in it, so a pinned template never runs another one.
+- **Server Templates** (`/modpacks`): named, reusable setups that servers follow: mods, Factorio
+  version, base game, World Gen Presets and config. Every server on a template mounts its mods
+  folder (`ModPacks/<folder>/mods` in the data directory), so they share its mods and mod settings.
+  - **Drafts:** a template is changed in a draft and published with a note. Publishing needs every
+    mod downloaded and, when the mods, mod settings or Factorio version changed, a passed test on a
+    temporary server. Servers pick up a published version at their next start; its restart
+    switches apply at once. Each template's **History** lists its published versions.
+  - **Mods:** search the Mod Portal and add mods with one click; the mods they need are offered.
+    Mods download a few at a time with progress, retry, resume, cancel and a download history.
+    Upload unpublished mod `.zip`s (never looked up or updated from the portal), import a mod list
+    from a save, or **import/export** a template as a JSON manifest (without player lists or the
+    game password). A clone or draft copies the mod files, so nothing downloads again.
+  - **Built-in templates:** Base Game and Space Age, each Stable or Experimental. Their official
+    expansion mods ship with the game data (Space Age needs the DLC) and are only enabled in
+    `mod-list.json`, never downloaded. Built-ins keep their name, mods and version; you can give
+    them presets and config, **Reset** them, or **Clone** one to change the rest.
+  - **Bookmarked Mods:** a built-in template holding every mod bookmarked on the Factorio.com
+    account's [mod portal](https://mods.factorio.com) and the mods they need. On its schedule
+    (FSM Settings → Advanced → Schedules, hourly by default), a minute after FSM starts and after
+    the account is saved, FSM reads the bookmarks; when they differ, it puts them into the
+    template's draft with a note of what was added and removed. Test and publish the draft to use
+    them. Mods the portal doesn't have are left out and listed; **Check bookmarks now** on the
+    template runs it straight away.
+  - A server left with its own copy of an earlier version's mods says it isn't following its
+    template, and **Follow this template again** links it back. Such a server's Mods tab can
+    search, upload, enable, update and export its own mods.
+  - A template can't be deleted while a server runs on it.
 
 ### Mods: why the Mod Portal API (not `UPDATE_MODS_ON_START`)
 
@@ -392,8 +448,8 @@ The manager downloads mods directly via the [Factorio Mod Portal API] instead of
 image's `UPDATE_MODS_ON_START`. This lets it **validate a mod name and surface download failures
 in the UI before the container starts**, rather than discovering a bad mod from a crash loop in
 container logs, and gives deterministic control over versions. Tradeoff: more code, and we handle
-mod-portal auth ourselves. Automatic dependency resolution is out of MVP scope — enabling a mod
-downloads that mod's latest release only.
+mod-portal auth ourselves. Adding a mod offers the mods it needs; a mod with no pinned version
+downloads its latest release for the template's Factorio version.
 
 [Factorio Mod Portal API]: https://wiki.factorio.com/Mod_portal_API
 
@@ -482,8 +538,10 @@ component from its own module, as in the Settings field help:
 import InfoOutlined from '@mui/icons-material/InfoOutlined';
 ```
 
-For an icon-only button, give the button an accessible name that describes its
-action (for example, `aria-label="Help for autosave slots"`).
+Pass an icon to `Button` with `icon={<InfoOutlined fontSize="inherit" />}`. For an
+icon-only button, add `iconOnly` and give it an accessible name that describes its action
+(for example, `aria-label="Help for autosave slots"`). AGENTS.md lists the other shared
+building blocks.
 
 ### Releases
 
@@ -617,15 +675,23 @@ backend/
       saveInspect.ts     read a save's version + mod list straight from its header (no boot)
       imageProfile.ts    bundled mods + dependency graph read from the Factorio image (cached)
       modService.ts      Mod Portal API downloads
-      modpackService.ts  shared modpack registry (+ seeded "Space Age" pack)
-      mapGenTemplateService.ts  reusable map-gen templates
-      globalDefaults.ts  cascading global defaults
+      modpackService.ts  Server Template registry (stored as modpacks)
+      templateDrafts.ts  template drafts: changes, publish, reset
+      packMods.ts        a template's mod folder: downloads, uploads, mod updates
+      draftTest.ts       test servers for template drafts and new servers
+      builtinTemplates.ts built-in templates (base game, Space Age, Bookmarked Mods)
+      mapGenTemplateService.ts  World Gen Presets
+      globalDefaults.ts  cascading config: server, then template, then global
       factorioAccount.ts the single global Factorio.com account
       serverManager.ts   lifecycle + wizard/draft orchestration (ties it all together)
-    jobs/
-      ddns.ts            periodic public-IP → A-record sync
-      backup.ts          per-server scheduled automatic backups
-      draftPrune.ts      expire abandoned wizard drafts (releases their ports)
+    jobs/                each on a cron schedule (lib/schedule.ts)
+      ddns.ts            public-IP → A-record sync
+      templateUpdates.ts move templates to new Factorio releases, flag mod updates
+      bookmarks.ts       Bookmarked Mods: bookmarks → the template's draft
+      restarts.ts        pending and automatic restarts with in-game countdowns
+      playTime.ts        read each running server's in-game time
+      updateCheck.ts     check GitHub for a newer FSM
+      telemetry.ts       anonymous usage ping
     routes/              REST API (auth, servers, global, mods, modpacks, mapgen-templates, system)
   test/                  node:test — port allocator, drafts, save headers, image profiles
 ```
@@ -633,7 +699,8 @@ backend/
 **SQLite tables:** `servers` (identity/config, including the `lifecycle` draft/active column and
 `draft_state_json`), `port_allocations` (atomic port registry, PK `(kind, port)` makes
 double-allocation impossible), `dns_records` (Cloudflare record bookkeeping for reconcile/cleanup),
-`modpacks` / `modpack_mods`, `map_gen_templates`, `kv` (singletons like last public IP / host
+`modpacks` / `modpack_mods` (Server Templates and their drafts), `map_gen_templates` (World Gen
+Presets), `server_events` / `restart_events` / `template_events` (History), `kv` (singletons like last public IP / host
 A-record id). Schema changes ship as numbered migrations applied on boot.
 
 ### Draft lifecycle
@@ -642,12 +709,12 @@ Every server row carries a `lifecycle` of `draft` or `active`. A wizard run crea
 front as a `draft` — with real ports reserved and a placeholder subdomain (`__draft_<id>`) — and
 stores wizard progress in `draft_state_json`. The repository's `list()` filters on
 `lifecycle='active'`, which is the single choke-point keeping drafts off the dashboard and out of
-DNS. Finalizing flips the row to `active` and assigns the real subdomain; abandoning it (or the
-prune job) deletes the row and releases its ports.
+DNS. Finalizing flips the row to `active` and assigns the real subdomain; discarding it deletes
+the row and releases its ports. Drafts don't expire.
 
 ### API keys for agents
 
-In **Settings → Manager config → API keys**, choose a name and access level. Copy the
+In **FSM Settings → API keys**, choose a name and access level. Copy the
 secret when it appears. FSM stores its hash and lists only the key’s name, access,
 ID, and creation time. Each key applies to every active server in this manager.
 
@@ -699,9 +766,8 @@ operations listed above.
 | POST | `/servers/draft/:id/finalize` | promote draft → active (allocates subdomain + SRV) |
 | GET/PATCH/DELETE | `/servers/:id` | detail / update / delete |
 | POST | `/servers/:id/{start,stop,restart}` | lifecycle |
-| POST | `/servers/:id/image-update/{check,apply}` | check the configured tag or apply the checked image ID |
-| GET/PUT | `/servers/:id/image-update/schedule` | read or configure daily server image updates |
 | GET | `/servers/:id/status` | live state + players |
+| GET | `/servers/:id/events` | the server's History: what happened, when, and who did it |
 | GET | `/servers/:id/logs` | container logs (one shot) |
 | GET/HEAD | `/servers/:id/logs/active` | inline plain-text snapshot of all retained current-container logs |
 | GET | `/servers/:id/logs/download` | text file of all available logs from the current container |
@@ -716,16 +782,26 @@ operations listed above.
 | GET/PUT | `/global/factorio` | the global Factorio.com account (mods + public listing) |
 | GET/PUT | `/global/defaults` | read or update cascading server defaults |
 | GET/PUT/PATCH | `/global/advanced-settings` | read global Factorio settings, replace overrides, or update selected fields |
+| GET | `/global/images` | Factorio images nothing uses |
+| POST | `/global/images/clean-up` | remove every unused Factorio image now; returns how many and the space freed |
 | GET/PUT | `/global/dns` · POST `/global/dns/test` | Cloudflare settings / test connection |
 | GET/POST/DELETE | `/servers/:id/saves[...]` | list / upload / create / select / restore / download / delete |
 | POST | `/servers/:id/saves/capture` | capture the current world as a named manual save |
+| GET | `/servers/:id/events` | the server's History, newest first, with who did each |
 | GET/POST/DELETE | `/servers/:id/backups[...]` | list / create / download / restore / delete |
 | GET/PUT | `/servers/:id/mods` | get / apply mod list |
 | POST | `/servers/:id/mods/{upload,update,deleteAll}` · GET `/mods/export` | mod ops |
 | GET | `/mods/search?q=` | search the mod portal catalog |
 | GET/POST | `/modpacks` · `/modpacks/import` · `/modpacks/from-server` | list / create / import / snapshot |
 | GET/PATCH/DELETE | `/modpacks/:id` | detail / update / delete |
+| GET/POST | `/modpacks/:id/worldgen` · `/modpacks/:id/preview` | planets and map sliders the pack defines / preview with its mods |
 | PUT/POST/GET | `/modpacks/:id/{mods,apply,apply-all,export}` | edit / apply / re-apply / export |
+| POST/DELETE | `/modpacks/:id/draft` | open the template's draft / discard it |
+| GET/POST/DELETE | `/modpacks/:id/test` | the draft's test server: status / start / stop |
+| POST | `/modpacks/:id/{publish,reset,clone}` | publish a draft with a note / reset a built-in / clone |
+| GET | `/modpacks/:id/history` | published versions |
+| POST | `/modpacks/:id/mod-updates/draft` | a draft with the mod updates found |
+| GET/POST | `/modpacks/:id/bookmarks` · `/modpacks/:id/bookmarks/check` | Bookmarked Mods: last check / check now |
 | POST | `/servers/:id/rcon` | run an RCON command |
 
 ---
@@ -739,7 +815,7 @@ Realistic failure modes return structured JSON errors (`{ error: { code, message
 - **Cloudflare API failure** → `502 CLOUDFLARE_ERROR` (server creation is rolled back so no ports
   are left claimed for an unreachable server)
 - **Docker daemon unreachable** → `502 DOCKER_ERROR`
-- **Container fails to start / bad mod** → surfaced live by **Test & Create** in the wizard, and via
+- **Container fails to start / bad mod** → surfaced live by **Test and create** when making a server, and via
   the container **logs** endpoint / live log stream afterwards; mod download errors are reported
   per-mod when applying a mod list
 - **Game mode impossible on the chosen Factorio version** → `400 VALIDATION` naming the conflict,

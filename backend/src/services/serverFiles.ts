@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { serversDir, config, getHostServersDir } from '../config.js';
+import { serversDir, modpacksDir, config, getHostServersDir, getHostModpacksDir } from '../config.js';
 import type { ServerRow } from '../db/models.js';
 import type { FactorioAccount } from './factorioAccount.js';
 import { NotFoundError, ValidationError } from '../lib/errors.js';
@@ -16,7 +16,7 @@ export interface ModEntry {
   version?: string;
 }
 
-/** Whether a backup was made on demand ('manual') or by the scheduler ('auto'). */
+/** Whether a backup was made on demand ('manual') or by the scheduled backups FSM used to make ('auto'). */
 export type BackupKind = 'manual' | 'auto';
 
 export interface BackupInfo {
@@ -53,7 +53,64 @@ export class ServerFilesService {
     return path.join(this.localDir(serverId), 'saves');
   }
 
+  /** The modpack a server mounts instead of having its own mods. Set at startup. */
+  linkedPack: (serverId: string) => string | null = () => null;
+
+  /** The modpack whose shared folder holds this server's (or storage id's) mods. */
+  packFor(serverId: string): string | null {
+    return /^(?:pack|preview)-([0-9a-f]{8})$/.exec(serverId)?.[1] ?? this.linkedPack(serverId);
+  }
+
+  /** Folder of a pack's current version. Set at startup. */
+  packFolder: (packId: string) => string = (packId) => packId;
+  /** Folder a linked server was last started with. Set at startup. */
+  serverFolder: (serverId: string) => string | null = () => null;
+
+  packDir(packId: string): string {
+    return path.join(modpacksDir, this.packFolder(packId));
+  }
+
+  removePackFolder(folder: string): void {
+    if (/^[0-9a-f]{8}$/.test(folder)) fs.rmSync(path.join(modpacksDir, folder), { recursive: true, force: true });
+  }
+
+  /** A pack's mods folder as the Docker daemon sees it. */
+  hostPackModsDir(packId: string): string {
+    return path.join(getHostModpacksDir(), this.packFolder(packId), 'mods');
+  }
+
+  /** The mods folder a linked server mounts: the version it was started with. */
+  hostServerModsDir(serverId: string, packId: string): string {
+    return path.join(getHostModpacksDir(), this.serverFolder(serverId) ?? this.packFolder(packId), 'mods');
+  }
+
+  /**
+   * Keep a linked server's own (unused) mods folder naming the pack's mods, so a build
+   * from before shared folders downloads them instead of loading the world without.
+   */
+  writeFallbackList(serverId: string): void {
+    const dir = this.ownModsDir(serverId);
+    fs.mkdirSync(dir, { recursive: true });
+    const list = this.readModList(serverId).map(({ name, enabled }) => ({ name, enabled }));
+    // Factorio switches on any zip its list doesn't mention.
+    for (const f of fs.readdirSync(dir)) {
+      const name = /^(.+)_\d+(?:\.\d+)*\.zip$/.exec(f)?.[1];
+      if (name && !list.some((m) => m.name === name)) list.push({ name, enabled: false });
+    }
+    fs.writeFileSync(path.join(dir, 'mod-list.json'), JSON.stringify({ mods: list }, null, 2));
+  }
+
+  /** The server's own mods folder, whether or not a modpack is mounted over it. */
+  ownModsDir(serverId: string): string {
+    return path.join(this.localDir(serverId), 'mods');
+  }
+
   modsDir(serverId: string): string {
+    const pack = this.packFor(serverId);
+    if (pack) {
+      const own = /^(?:pack|preview)-/.test(serverId) ? null : this.serverFolder(serverId);
+      return path.join(own ? path.join(modpacksDir, own) : this.packDir(pack), 'mods');
+    }
     return path.join(this.localDir(serverId), 'mods');
   }
 
@@ -240,6 +297,12 @@ export class ServerFilesService {
     }
   }
 
+  /** A server's enemy/pollution/research settings: a whole file, or only what a preset changed. */
+  storedMapSettings(server: ServerRow): Record<string, unknown> | null {
+    const stored = parseJsonObject(server.map_settings_json);
+    return Object.keys(stored).length > 0 ? stored : null;
+  }
+
   /**
    * Write config/map-gen-settings.json — but ONLY when the server has customized map
    * generation. When it hasn't, we leave the file absent so the image uses its own
@@ -247,12 +310,12 @@ export class ServerFilesService {
    * `--create`, so it must be on disk before generation. Also heals any stale
    * incomplete map-settings.json. Called before each start and before createSave.
    */
-  writeMapGenSettings(server: ServerRow): void {
+  writeMapGenSettings(server: ServerRow, mapSettings = this.storedMapSettings(server)): void {
     // map-settings.json: write the imported (version-correct) one if the server has
     // it; otherwise heal any stale incomplete file and let the image supply its own.
-    if (server.map_settings_json) {
+    if (mapSettings) {
       this.ensureDirs(server.id);
-      fs.writeFileSync(this.mapSettingsPath(server.id), server.map_settings_json);
+      fs.writeFileSync(this.mapSettingsPath(server.id), JSON.stringify(mapSettings));
     } else {
       this.healMapSettings(server.id);
     }
@@ -296,14 +359,14 @@ export class ServerFilesService {
     return path.join(this.localDir(serverId), '.import');
   }
 
-  /** Isolated server-settings for a boot probe: public listing OFF, nothing announced. */
-  writeProbeServerSettings(serverId: string): string {
-    return this.writeScenarioServerSettings(serverId);
+  /** Minimal server-settings.json required by --start-server-load-scenario. */
+
+  private writeScenarioServerSettings(serverId: string): string {
+    this.writeServerSettingsIn(this.importScratchDir(serverId));
+    return '/factorio/.import/server-settings.json';
   }
 
-  /** Minimal server-settings.json required by --start-server-load-scenario. */
-  private writeScenarioServerSettings(serverId: string): string {
-    const dir = this.importScratchDir(serverId);
+  private writeServerSettingsIn(dir: string): void {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(
       path.join(dir, 'server-settings.json'),
@@ -316,7 +379,6 @@ export class ServerFilesService {
         allow_commands: 'admins-only',
       }),
     );
-    return '/factorio/.import/server-settings.json';
   }
 
   /**
@@ -338,6 +400,46 @@ export class ServerFilesService {
       'end)\n';
     fs.writeFileSync(path.join(dir, 'control.lua'), lua);
     return this.writeScenarioServerSettings(serverId);
+  }
+
+  /**
+   * Set up a run that loads a copy of a save, with the server's mods plus a tiny mod that
+   * logs the save's map exchange string and stops. Returns the paths the container sees.
+   */
+  writeSaveReader(serverId: string, save: Buffer, gameSeries: string): { save: string; mods: string; settings: string } {
+    const dir = path.join(this.importScratchDir(serverId), 'save-reader');
+    fs.rmSync(dir, { recursive: true, force: true });
+    const mods = path.join(dir, 'mods');
+    const helper = path.join(mods, 'ftm-exchange');
+    fs.mkdirSync(helper, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'read.zip'), save);
+    // The server's mods, linked to where the container already sees them.
+    const own = this.modsDir(serverId);
+    if (fs.existsSync(own)) {
+      for (const f of fs.readdirSync(own)) {
+        if (f.endsWith('.zip') || f === 'mod-settings.dat') fs.symlinkSync(`/factorio/mods/${f}`, path.join(mods, f));
+      }
+    }
+    const list = this.readModList(serverId).filter((m) => m.name !== 'ftm-exchange');
+    fs.writeFileSync(path.join(mods, 'mod-list.json'), JSON.stringify({ mods: [...list, { name: 'ftm-exchange', enabled: true }] }));
+    fs.writeFileSync(path.join(helper, 'info.json'), JSON.stringify({
+      name: 'ftm-exchange', version: '1.0.0', title: 'FSM map string reader', author: 'FSM',
+      factorio_version: gameSeries, dependencies: ['base'],
+    }));
+    // A mod added to a save runs its on_init as the save loads.
+    fs.writeFileSync(path.join(helper, 'control.lua'),
+      'script.on_init(function()\n' +
+      '  local ok, s = pcall(function() return game.get_map_exchange_string() end)\n' +
+      '  if ok then log("FTM_BEGIN"..s.."FTM_END") else log("FTM_ERR:"..tostring(s)) end\n' +
+      '  error("FTM_STOP")\n' +
+      'end)\n');
+    const settings = this.writeScenarioServerSettings(serverId);
+    return { save: '/factorio/.import/save-reader/read.zip', mods: '/factorio/.import/save-reader/mods', settings };
+  }
+
+  /** Delete what writeSaveReader set up. */
+  removeSaveReader(serverId: string): void {
+    fs.rmSync(path.join(this.importScratchDir(serverId), 'save-reader'), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 
   /**
@@ -376,6 +478,34 @@ export class ServerFilesService {
       'end)\n';
     fs.writeFileSync(path.join(dir, 'control.lua'), lua);
     return this.writeScenarioServerSettings(serverId);
+  }
+
+  /** A scenario that reports every planet and map control the loaded mods define. */
+  writeWorldGenScenario(jobDir: string): void {
+    const dir = path.join(jobDir, 'scenarios', 'ftm-worldgen');
+    fs.mkdirSync(dir, { recursive: true });
+    const lua = `script.on_init(function()
+  local ok, data = pcall(function()
+    local out = { controls = {}, planets = {} }
+    for name, c in pairs(prototypes.autoplace_control) do
+      out.controls[#out.controls + 1] = { key = name, richness = c.richness, category = c.category, order = c.order }
+    end
+    for name, p in pairs(prototypes.space_location) do
+      local map = p.type == "planet" and p.map_gen_settings
+      if map then
+        local keys = {}
+        for key in pairs(map.autoplace_controls or {}) do keys[#keys + 1] = key end
+        out.planets[#out.planets + 1] = { key = name, order = p.order, controls = keys }
+      end
+    end
+    return helpers.table_to_json(out)
+  end)
+  if ok then log("FTM_BEGIN"..data.."FTM_END") else log("FTM_ERR:"..tostring(data)) end
+  error("FTM_STOP")
+end)
+`;
+    fs.writeFileSync(path.join(dir, 'control.lua'), lua);
+    this.writeServerSettingsIn(jobDir);
   }
 
   /** Write the map-gen settings to encode; returns the in-container path. */
@@ -489,15 +619,6 @@ export class ServerFilesService {
     if (fs.existsSync(p)) fs.rmSync(p);
   }
 
-  /** Scheduled archives rotate. User-created archives persist until explicitly deleted. */
-  pruneScheduledBackups(serverId: string, keep: number, created: string): number {
-    if (keep <= 0) return 0;
-    const others = this.listBackups(serverId).filter(b => b.kind === 'auto' && b.name !== created);
-    const stale = others.slice(keep - 1);
-    for (const b of stale) this.deleteBackup(serverId, b.name);
-    return stale.length;
-  }
-
   // ---- Admin list ----
 
   adminlistPath(serverId: string): string {
@@ -578,15 +699,18 @@ export class ServerFilesService {
   }
 
   writeModList(serverId: string, mods: ModEntry[]): void {
-    this.ensureDirs(serverId);
+    fs.mkdirSync(this.modsDir(serverId), { recursive: true });
     // Always keep base present so the game runs.
     if (!mods.some((m) => m.name === 'base')) {
       mods = [{ name: 'base', enabled: true }, ...mods];
     }
+    // Replaced in one step: a shared list may be read by a starting server right now.
+    const file = this.modListPath(serverId);
     fs.writeFileSync(
-      this.modListPath(serverId),
+      `${file}.new`,
       JSON.stringify({ mods: mods.map((m) => ({ name: m.name, enabled: m.enabled })) }, null, 2),
     );
+    fs.renameSync(`${file}.new`, file);
   }
 }
 

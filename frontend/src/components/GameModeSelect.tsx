@@ -24,7 +24,7 @@ const MODES: { value: string; label: string; hint: string; legacy?: boolean }[] 
   {
     value: 'modded',
     label: 'Modded',
-    hint: 'Custom mods (via a modpack). Import an exchange string for modded resources.',
+    hint: 'Custom mods (via a Server Template). Import an exchange string for modded resources.',
     legacy: true,
   },
 ];
@@ -70,11 +70,11 @@ export function GameModeSelect({
           </option>
         ))}
       </select>
-      <div className="small muted" style={{ marginTop: 4 }}>
+      <div className="small muted mt-4">
         {MODES.find((m) => m.value === value)?.hint}
       </div>
       {currentIssue && (
-        <div className="small" style={{ marginTop: 6, color: 'var(--red)' }}>
+        <div className="small mt-8 text-red">
           {currentIssue}
         </div>
       )}

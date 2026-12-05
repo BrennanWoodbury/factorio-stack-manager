@@ -1,12 +1,14 @@
-import { kvGet, kvSet, type DB } from '../db/index.js';
+import { kvGet, kvJson, kvSet, type DB } from '../db/index.js';
 import { ValidationError } from '../lib/errors.js';
-import { serverFiles, deepMerge, parseJsonObject, replaceSettingFields } from './serverFiles.js';
+import type { ServerRow } from '../db/models.js';
+import { parseConfig, serverConfig } from './templateConfig.js';
+import { serverFiles, deepMerge, replaceSettingFields } from './serverFiles.js';
 
 const MANAGED_KEYS = ['name', 'description', 'max_players'];
 const KV_ADVANCED = 'default_advanced_settings_json';
 
 function getStoredAdvancedSettings(db: DB): Record<string, unknown> {
-  return parseJsonObject(kvGet(db, KV_ADVANCED));
+  return kvJson<Record<string, unknown>>(db, KV_ADVANCED, {});
 }
 
 /** Global advanced server-settings defaults = hard-coded defaults ⊕ admin overrides. */
@@ -28,22 +30,21 @@ export function setGlobalAdvancedSettings(db: DB, settings: Record<string, unkno
  * the global pushes the new value into its row; a server whose flag is 1 is frozen
  * until reset. New servers are seeded from the global with the flag 0 (inheriting).
  *
- * modpackId / mapTemplateId are *creation* defaults (snapshot-at-create), not
+ * modpackId is a *creation* default (snapshot-at-create), not
  * cascading — they pre-fill a new server and are then owned by it.
  */
 export interface GlobalDefaults {
+  maxPlayers: number;
   autoRestart: boolean;
-  autoBackup: boolean;
-  backupIntervalMinutes: number;
-  backupKeep: number;
+  autoRestartTemplates: boolean;
+  autoRestartUpdates: boolean;
   backupKeepManual: number;
   modpackId: string | null;
-  mapTemplateId: string | null;
 }
 
 /** One cascading scalar setting: how it maps between API, kv and server columns. */
 export interface CascadeDef {
-  key: 'autoRestart' | 'autoBackup' | 'backupIntervalMinutes' | 'backupKeep' | 'backupKeepManual';
+  key: 'maxPlayers' | 'autoRestart' | 'autoRestartTemplates' | 'autoRestartUpdates' | 'backupKeepManual';
   kv: string;
   col: string; // server value column
   ovr: string; // server "<col>_overridden" flag column
@@ -53,15 +54,14 @@ export interface CascadeDef {
 }
 
 export const CASCADE: CascadeDef[] = [
+  { key: 'maxPlayers', kv: 'default_max_players', col: 'max_players', ovr: 'max_players_overridden', type: 'int', fallback: 0, min: 0 },
   { key: 'autoRestart', kv: 'default_auto_restart', col: 'auto_restart', ovr: 'auto_restart_overridden', type: 'bool', fallback: 0 },
-  { key: 'autoBackup', kv: 'default_auto_backup', col: 'auto_backup', ovr: 'auto_backup_overridden', type: 'bool', fallback: 0 },
-  { key: 'backupIntervalMinutes', kv: 'default_backup_interval_minutes', col: 'backup_interval_minutes', ovr: 'backup_interval_minutes_overridden', type: 'int', fallback: 15, min: 5 },
-  { key: 'backupKeep', kv: 'default_backup_keep', col: 'backup_keep', ovr: 'backup_keep_overridden', type: 'int', fallback: 10, min: 1 },
+  { key: 'autoRestartTemplates', kv: 'default_auto_restart_templates', col: 'auto_restart_templates', ovr: 'auto_restart_templates_overridden', type: 'bool', fallback: 0 },
+  { key: 'autoRestartUpdates', kv: 'default_auto_restart_updates', col: 'auto_restart_updates', ovr: 'auto_restart_updates_overridden', type: 'bool', fallback: 0 },
   { key: 'backupKeepManual', kv: 'default_backup_keep_manual', col: 'backup_keep_manual', ovr: 'backup_keep_manual_overridden', type: 'int', fallback: 10, min: 1 },
 ];
 
 const KV_MODPACK = 'default_modpack_id';
-const KV_MAP_TEMPLATE = 'default_map_template_id';
 
 /** The stored numeric column value a cascading global resolves to (clamped/normalised). */
 export function globalColumnValue(db: DB, def: CascadeDef): number {
@@ -73,13 +73,12 @@ export function globalColumnValue(db: DB, def: CascadeDef): number {
 export function getGlobalDefaults(db: DB): GlobalDefaults {
   const val = (key: CascadeDef['key']) => globalColumnValue(db, CASCADE.find((d) => d.key === key)!);
   return {
+    maxPlayers: val('maxPlayers'),
     autoRestart: val('autoRestart') === 1,
-    autoBackup: val('autoBackup') === 1,
-    backupIntervalMinutes: val('backupIntervalMinutes'),
-    backupKeep: val('backupKeep'),
+    autoRestartTemplates: val('autoRestartTemplates') === 1,
+    autoRestartUpdates: val('autoRestartUpdates') === 1,
     backupKeepManual: val('backupKeepManual'),
     modpackId: kvGet(db, KV_MODPACK) || null,
-    mapTemplateId: kvGet(db, KV_MAP_TEMPLATE) || null,
   };
 }
 
@@ -94,11 +93,9 @@ export function setGlobalDefaults(db: DB, patch: Partial<GlobalDefaults>): void 
     if (v === undefined) continue;
     const num = def.type === 'bool' ? (v ? 1 : 0) : Math.max(def.min ?? 0, Math.floor(Number(v)));
     kvSet(db, def.kv, String(num));
-    // Column names come from the CASCADE constant, never user input.
-    db.prepare(`UPDATE servers SET ${def.col} = ? WHERE ${def.ovr} = 0`).run(num);
   }
+  refreshInherited(db);
   if (patch.modpackId !== undefined) kvSet(db, KV_MODPACK, patch.modpackId ?? '');
-  if (patch.mapTemplateId !== undefined) kvSet(db, KV_MAP_TEMPLATE, patch.mapTemplateId ?? '');
 }
 
 /** Column values (+ overridden flags = 0) to seed a new server from the current globals. */
@@ -111,12 +108,50 @@ export function seedCascadeColumns(db: DB): Record<string, number> {
   return out;
 }
 
-/** Reset one server setting back to inheriting the global (value = global, flag = 0). */
+/**
+ * FSM's own settings, as opposed to the game's. A server takes its template's game settings
+ * when it starts, but these follow the template as soon as it's published.
+ */
+const LIVE_FROM_TEMPLATE = new Set<CascadeDef['key']>(['autoRestart', 'autoRestartTemplates', 'autoRestartUpdates']);
+
+/** What a server gets for a setting it doesn't set itself: its template's value, or the global one. */
+export function inheritedValue(
+  db: DB, def: CascadeDef,
+  server: { template_config_json?: string | null; applied_modpack_id?: string | null; modpack_mounted?: number },
+): { value: number; from: 'template' | 'global' } {
+  const live = LIVE_FROM_TEMPLATE.has(def.key) && server.modpack_mounted === 1 && server.applied_modpack_id
+    ? db.prepare<{ config_json: string | null }>('SELECT config_json FROM modpacks WHERE id = ?').get(server.applied_modpack_id)
+    : undefined;
+  const config = live ? parseConfig(live.config_json) : serverConfig(server);
+  const own = (config as Partial<Record<CascadeDef['key'], number | boolean>>)[def.key];
+  return own === undefined ? { value: globalColumnValue(db, def), from: 'global' } : { value: Number(own), from: 'template' };
+}
+
+/** Bring the settings servers inherit up to date; all servers, or one. */
+export function refreshInherited(db: DB, serverId?: string): void {
+  const servers = serverId
+    ? db.prepare<ServerRow>('SELECT * FROM servers WHERE id = ?').all(serverId)
+    : db.prepare<ServerRow>('SELECT * FROM servers').all();
+  for (const s of servers) {
+    for (const def of CASCADE) {
+      // Column names come from the CASCADE constant, never user input.
+      db.prepare(`UPDATE servers SET ${def.col} = ? WHERE id = ? AND ${def.ovr} = 0`).run(inheritedValue(db, def, s).value, s.id);
+    }
+  }
+}
+
+/** The game settings a server's own are laid over: global defaults, then its template's. */
+export function inheritedSettings(db: DB, server: { template_config_json?: string | null }): Record<string, unknown> {
+  return deepMerge(getGlobalAdvancedSettings(db), serverConfig(server).settings ?? {});
+}
+
+/** Reset one server setting back to what it inherits. */
 export function resetServerSetting(db: DB, serverId: string, key: string): void {
   const def = CASCADE.find((d) => d.key === key);
   if (!def) throw new ValidationError(`Unknown setting "${key}"`);
+  const server = db.prepare<ServerRow>('SELECT * FROM servers WHERE id = ?').get(serverId)!;
   db.prepare(`UPDATE servers SET ${def.col} = ?, ${def.ovr} = 0 WHERE id = ?`).run(
-    globalColumnValue(db, def),
+    inheritedValue(db, def, server).value,
     serverId,
   );
 }
@@ -124,12 +159,11 @@ export function resetServerSetting(db: DB, serverId: string, key: string): void 
 /** UI-facing view (adds resolved modpack/template names when provided). */
 export function globalDefaultsDto(
   db: DB,
-  names?: { modpackName?: string | null; mapTemplateName?: string | null },
+  names?: { modpackName?: string | null },
 ) {
   const g = getGlobalDefaults(db);
   return {
     ...g,
     modpackName: names?.modpackName ?? null,
-    mapTemplateName: names?.mapTemplateName ?? null,
   };
 }

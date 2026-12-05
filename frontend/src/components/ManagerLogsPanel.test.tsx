@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { SettingsView } from './SettingsView';
+import { stubFetch } from '../test-fetch';
 
 const base = '/api/system/manager-logs';
 const archive = { name: 'manager 1.zip', start: 1_700_000_000_000, end: 1_700_000_100_000, bytes: 2000 };
@@ -42,7 +43,7 @@ const request = vi.fn(async (url: string, init: RequestInit) => {
 
 beforeEach(() => {
   server = structuredClone(initial);
-  vi.stubGlobal('fetch', request);
+  stubFetch(request);
   vi.stubGlobal('EventSource', Stream);
 });
 afterEach(() => {
@@ -125,8 +126,8 @@ test('shows refreshed writer health and retrieves current debug status at expiry
 test('follows incoming lines while paused and replaces stale history on reconnect', async () => {
   const page = openPanel();
   await screen.findByRole('heading', { name: 'Manager logs' });
-  const nav = within(screen.getByRole('group', { name: 'Manager config' }));
-  expect(nav.getByRole('button', { name: 'Manager logs', current: 'page' })).toBeTruthy();
+  const nav = within(screen.getByRole('navigation', { name: 'FSM Settings sections' }));
+  expect(nav.getByRole('button', { name: 'Logs', current: 'page' })).toBeTruthy();
   expect(stream.url).toBe(base + '/stream');
   const output = screen.getByRole('region', { name: 'Active log output' });
   Object.defineProperty(output, 'scrollHeight', { configurable: true, value: 800 });
@@ -170,7 +171,7 @@ test('displays a slow inventory read even when it spans a polling interval', asy
     await new Promise((resolve) => setTimeout(resolve, 45_000));
     return Response.json(server);
   });
-  vi.stubGlobal('fetch', slowRead);
+  stubFetch(slowRead);
   await act(async () => { openPanel(); });
   await act(() => vi.advanceTimersByTimeAsync(45_000));
   expect(screen.getByText(/debug is off/i)).toBeTruthy();

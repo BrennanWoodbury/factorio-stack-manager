@@ -4,7 +4,7 @@ import cors from 'cors';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { config, getHostServersDir, setHostServersDir } from './config.js';
+import { config, getHostServersDir, setHostModpacksDir, setHostServersDir } from './config.js';
 import { buildContext } from './context.js';
 import { SchemaTooNewError } from './db/migrations.js';
 import { writeStartupFailure } from './services/managerLogStartupFailure.js';
@@ -16,6 +16,7 @@ import { apiKeysRouter } from './routes/apiKeys.js';
 import { serversRouter } from './routes/servers.js';
 import { modsRouter } from './routes/mods.js';
 import { modpacksRouter } from './routes/modpacks.js';
+import { ensureBuiltins } from './services/builtinTemplates.js';
 import { mapGenTemplatesRouter } from './routes/mapGenTemplates.js';
 import { globalRouter } from './routes/global.js';
 import { managerLogsRouter } from './routes/managerLogs.js';
@@ -25,6 +26,7 @@ import { systemRouter } from './routes/system.js';
 import { requireAuth } from './middleware/auth.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { attachManagerLog, describeError, getLogger, setManagerDebug } from './lib/logger.js';
+import { restartsRouter } from './routes/restarts.js';
 
 const startupLog = getLogger('startup');
 const serverLog = getLogger('server');
@@ -118,14 +120,22 @@ async function main() {
     kvSet(ctx.db, 'factorio_account_migrated', '1');
   }
 
-  // Seed the built-in map-generation templates once (same delete-safe kv guard).
-  if (kvGet(ctx.db, 'default_map_templates_seeded') !== '1') {
-    try {
-      ctx.mapGenTemplates.seedDefaults();
-    } catch (err) {
-      startupLog.warn('map template seed skipped', { error: err });
+  // Templates belong to a modpack; give the ones from before that a home.
+  try {
+    if (kvGet(ctx.db, 'vanilla_modpack_seeded') !== '1') {
+      ctx.mapGenTemplates.seedVanillaPack();
+      kvSet(ctx.db, 'vanilla_modpack_seeded', '1');
     }
-    kvSet(ctx.db, 'default_map_templates_seeded', '1');
+    ctx.mapGenTemplates.adoptOrphans();
+    ensureBuiltins(ctx.modpacksRepo, ctx.mapGenTemplates, ctx.drafts);
+    // The built-in presets live in one list every template can use; point defaults at it.
+    ctx.db.transaction(() => {
+      ctx.mapGenTemplates.ensureGlobals((from, to) => {
+        ctx.db.prepare('UPDATE modpacks SET default_preset_id = ? WHERE default_preset_id = ?').run(to, from);
+      });
+    })();
+  } catch (err) {
+    startupLog.warn('map template adoption skipped', { error: err });
   }
 
   // When containerised, learn our own Docker identity before anything spawns a
@@ -144,7 +154,15 @@ async function main() {
       startupLog.info(`host data dir resolved to ${hostData}`);
     }
   }
+  // The modpack folder has its own mapping: HOST_SERVERS_DIR only covers servers.
+  const hostDataDir = await ctx.docker.resolveHostPath(config.dataDir).catch(() => null);
+  if (hostDataDir) setHostModpacksDir(path.join(hostDataDir, 'ModPacks'));
   startupLog.info(`Factorio containers bind-mount from ${getHostServersDir()}`);
+  await ctx.docker
+    .removeLeftoverTemp()
+    .then((n) => n > 0 && startupLog.info(`removed ${n} leftover temporary container(s)`))
+    .catch((err) => startupLog.warn('temporary container cleanup skipped', { error: err }));
+  ctx.packWorldGen.cleanScratch();
 
   // One-time: repoint everything at the new DNS host label the rebrand introduced,
   // before the ordinary reconcile/DDNS loop starts touching the same records.
@@ -166,8 +184,9 @@ async function main() {
   const historyTimer = setInterval(() => {
     void ctx.manager.scanHistory().catch(err => serverLog.warn('history capture failed', { error: err }));
   }, 10_000);
-  ctx.backups.start();
-  ctx.draftPrune.start();
+  ctx.playTime.start();
+  ctx.templateUpdates.start();
+  ctx.bookmarks.start();
   ctx.updateCheck.start();
   ctx.telemetry.start();
 
@@ -182,6 +201,7 @@ async function main() {
   app.use('/api', requireAuth(config, apiKeys));
   app.use('/api/system/api-keys', apiKeysRouter(apiKeys));
   app.use('/api/servers', serversRouter(ctx));
+  app.use('/api/restarts', restartsRouter(ctx));
   app.use('/api/mods', modsRouter(ctx));
   app.use('/api/modpacks', modpacksRouter(ctx));
   app.use('/api/mapgen-templates', mapGenTemplatesRouter(ctx));
@@ -215,7 +235,7 @@ async function main() {
   let shuttingDown = false;
   void ctx.manager.reconcileStartupServers(config.resumeServersOnStartup)
     .catch(err => startupLog.error('startup recovery or resume failed', { error: err }))
-    .finally(() => { if (!shuttingDown) ctx.serverUpdates.start(); });
+    .finally(() => { if (!shuttingDown) ctx.restarts.start(); });
 
   const shutdown = async () => {
     if (shuttingDown) return; // ignore repeated signals while stopping
@@ -223,10 +243,12 @@ async function main() {
     shutdownLog.info('shutting down');
     clearInterval(historyTimer);
     ctx.manager.stopHistoryScans();
+    await ctx.previews.stopAll().catch(() => {});
     ctx.ddns.stop();
-    ctx.backups.stop();
-    ctx.draftPrune.stop();
-    const updatesDrained = ctx.serverUpdates.stop();
+    ctx.playTime.stop();
+    ctx.templateUpdates.stop();
+    ctx.bookmarks.stop();
+    ctx.restarts.stop();
     ctx.updateCheck.stop();
     ctx.telemetry.stop();
     if (config.stopServersOnShutdown) {
@@ -236,19 +258,6 @@ async function main() {
       } catch (err) {
         shutdownLog.warn('stopping managed containers failed', { error: err });
       }
-    }
-    // Start the stop sweep promptly even if a registry or RCON request is slow.
-    // Allow an update already switching containers to record its recovery state.
-    let drainTimer: NodeJS.Timeout | undefined;
-    try {
-      await Promise.race([updatesDrained, new Promise<void>(resolve => {
-        drainTimer = setTimeout(() => {
-          shutdownLog.warn('Image update still pending at shutdown');
-          resolve();
-        }, config.stopServersOnShutdown ? 5_000 : 60_000);
-      })]);
-    } finally {
-      clearTimeout(drainTimer);
     }
     await ctx.manager.captureHistory();
     await ctx.rcon.disconnectAll();

@@ -1,3 +1,6 @@
+import path from 'node:path';
+import { getHostServersDir } from '../config.js';
+import { getPlayTime, playTimeFits } from '../jobs/playTime.js';
 import { Router } from 'express';
 import { pipeline } from 'node:stream/promises';
 import multer from 'multer';
@@ -11,6 +14,11 @@ import { serverFiles } from '../services/serverFiles.js';
 import { getFactorioAccount, factorioAccountConfigured } from '../services/factorioAccount.js';
 import { getGlobalDefaults } from '../services/globalDefaults.js';
 import { getLogger } from '../lib/logger.js';
+import { serverEvents } from '../db/history.js';
+import { mountTestRoutes } from './testRoutes.js';
+import { hasSubdomain } from '../services/dnsSettings.js';
+import { importTemplateFromSave } from '../services/importFromSave.js';
+import { nameSchema, descriptionSchema, playerNameSchema, saveNameSchema } from '../lib/schemas.js';
 
 const createLog = getLogger('create');
 const finalizeLog = getLogger('finalize');
@@ -31,11 +39,12 @@ const GAME_MODE_VALUES = z.enum([
 ]);
 
 const createSchema = z.object({
-  name: z.string().min(1).max(100),
-  subdomain: z.string().min(1).max(63),
+  name: nameSchema,
+  // Empty or left out: no subdomain, so no DNS record.
+  subdomain: z.string().max(63).optional(),
   maxPlayers: z.number().int().min(0).max(500).optional(),
-  description: z.string().max(1000).optional(),
-  saveName: z.string().max(100).optional(),
+  description: descriptionSchema.optional(),
+  saveName: saveNameSchema.optional(),
   generateNewSave: z.boolean().optional(),
   factorioTag: z.string().max(128).optional(),
   autoRestart: z.boolean().optional(),
@@ -45,22 +54,24 @@ const createSchema = z.object({
   // Initial map generation: raw settings, or a template id to copy settings from.
   mapGen: z.record(z.string(), z.unknown()).optional(),
   mapGenTemplateId: z.string().min(1).optional(),
+  // The Server Template it uses; the default one when left out.
+  templateId: z.string().min(1).optional(),
 });
 
 const updateSchema = z.object({
-  name: z.string().min(1).max(100).optional(),
-  subdomain: z.string().min(1).max(63).optional(),
+  name: nameSchema.optional(),
+  // Empty removes the subdomain and its DNS record.
+  subdomain: z.string().max(63).optional(),
   maxPlayers: z.number().int().min(0).max(500).optional(),
-  description: z.string().max(1000).optional(),
+  description: descriptionSchema.optional(),
   saveName: z.never({ invalid_type_error: 'Use the save restore endpoint to change worlds.' }).optional(),
   generateNewSave: z.boolean().optional(),
   factorioTag: z.string().max(128).optional(),
   autoRestart: z.boolean().optional(),
+  autoRestartTemplates: z.boolean().optional(),
+  autoRestartUpdates: z.boolean().optional(),
   dnsEnabled: z.boolean().optional(),
   gameMode: GAME_MODE_VALUES.optional(),
-  autoBackup: z.boolean().optional(),
-  backupIntervalMinutes: z.number().int().min(5).max(10080).optional(),
-  backupKeep: z.number().int().min(1).max(1000).optional(),
   backupKeepManual: z.number().int().min(1).max(1000).optional(),
 });
 
@@ -71,7 +82,7 @@ const draftCreateSchema = z.object({
   name: z.string().max(100).optional(),
   subdomain: z.string().max(63).optional(),
   maxPlayers: z.number().int().min(0).max(500).optional(),
-  description: z.string().max(1000).optional(),
+  description: descriptionSchema.optional(),
   factorioTag: z.string().max(128).optional(),
   gameMode: GAME_MODE_VALUES.optional(),
   mapGen: z.record(z.string(), z.unknown()).optional(),
@@ -80,14 +91,16 @@ const draftCreateSchema = z.object({
 
 const draftPatchSchema = z.object({
   step: z.string().max(50).optional(),
+  flow: z.enum(['quick', 'import', 'custom']).optional(),
+  source: z.enum(['generate', 'import', 'save']).optional(),
   name: z.string().max(100).optional(),
   subdomain: z.string().max(63).optional(),
   maxPlayers: z.number().int().min(0).max(500).optional(),
-  description: z.string().max(1000).optional(),
+  description: descriptionSchema.optional(),
   factorioTag: z.string().max(128).optional(),
   gameMode: GAME_MODE_VALUES.optional(),
   mapGen: z.record(z.string(), z.unknown()).optional(),
-  mapSettings: z.record(z.string(), z.unknown()).optional(),
+  mapSettings: z.record(z.string(), z.unknown()).nullable().optional(),
   mods: z.array(modEntrySchema).optional(),
   exchangeString: z.string().max(200000).optional(),
   saveStaged: z.boolean().optional(),
@@ -124,10 +137,27 @@ export function serversRouter(ctx: AppContext): Router {
   // Save files can be large; cap at 1 GiB and buffer in memory (single-host tool).
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 1024 * 1024 * 1024 } });
 
+  // The last play time read, unless the server's save has changed since.
+  const currentPlayTime = (id: string) => {
+    const time = getPlayTime(ctx.db, id);
+    if (!time) return null;
+    let world: { name: string; file: string } | null = null;
+    try {
+      world = manager.currentWorld(id);
+    } catch {
+      return null;
+    }
+    return playTimeFits(time, world) ? { seconds: time.seconds, at: time.at } : null;
+  };
+
   const dtoOf = (row: Parameters<typeof toDto>[0]) =>
     toDto(row, manager.connectHost(row), ctx.docker.imageFor(row), {
       // Credentials are a single global setting now; the same flag applies to every server.
       hasFactorioCredentials: factorioAccountConfigured(getFactorioAccount(ctx.db)),
+      hasWorld: !!serverFiles.latestSaveName(row.id),
+      templateName: row.applied_modpack_id ? (ctx.modpacksRepo.getById(row.applied_modpack_id)?.name ?? null) : null,
+      folder: path.join(getHostServersDir(), row.id),
+      playTime: currentPlayTime(row.id),
     });
 
   // ---- CRUD ----
@@ -142,28 +172,24 @@ export function serversRouter(ctx: AppContext): Router {
   r.post(
     '/',
     asyncHandler(async (req, res) => {
-      const { mapGenTemplateId, ...input } = parse(createSchema, req.body);
+      const { mapGenTemplateId, templateId, ...input } = parse(createSchema, req.body);
       const defaults = getGlobalDefaults(ctx.db);
-      // Map generation: an explicit template/settings wins; otherwise fall back to the
-      // global default map template (creation-time snapshot).
-      if (mapGenTemplateId) input.mapGen = ctx.mapGenTemplates.settingsOf(mapGenTemplateId);
-      else if (!input.mapGen && defaults.mapTemplateId) {
+      const template = ctx.modpacks.requirePublished(templateId ?? defaults.modpackId);
+      // Map generation: an explicit preset/settings wins; otherwise the template's default
+      // World Gen Preset (creation-time snapshot), or the built-in Default.
+      if (mapGenTemplateId) Object.assign(input, ctx.mapGenTemplates.worldOf(mapGenTemplateId));
+      else if (!input.mapGen) {
+        const preset = template.default_preset_id ?? ctx.mapGenTemplates.list().find((t) => t.builtin && t.name === 'Default')?.id;
         try {
-          input.mapGen = ctx.mapGenTemplates.settingsOf(defaults.mapTemplateId);
+          if (preset) Object.assign(input, ctx.mapGenTemplates.worldOf(preset));
         } catch {
-          /* template was deleted — ignore */
+          /* the preset was deleted — the game's defaults apply */
         }
       }
-      const row = await manager.create(input);
-      // Default modpack (creation-time): apply best-effort when the wizard didn't set
-      // its own mods. A download failure doesn't fail creation — mods can be re-applied.
-      if (!input.mods?.length && defaults.modpackId) {
-        try {
-          await ctx.modpacks.apply(defaults.modpackId, row.id);
-        } catch (err) {
-          createLog.warn(`default modpack apply failed for ${row.id}`, { error: err });
-        }
-      }
+      await ctx.packMods.ensure(template.id);
+      const { id } = await manager.create(input);
+      await ctx.modpacks.apply(template.id, id);
+      const row = manager.get(id);
       res.status(201).json({ server: dtoOf(row) });
     }),
   );
@@ -203,41 +229,22 @@ export function serversRouter(ctx: AppContext): Router {
   r.delete(
     '/draft/:id',
     asyncHandler(async (req, res) => {
+      ctx.newServerTests.clear(req.params.id);
       manager.discardDraft(req.params.id);
       res.status(204).end();
     }),
   );
 
-  // Finalize = turn the draft into a real server. This is the "create without
-  // testing" path today; the pre-flight boot probe wraps it in a later slice.
+  // Finalize = turn the draft into a real server, with the tested world if there is one.
   r.post(
     '/draft/:id/finalize',
     asyncHandler(async (req, res) => {
       const draft = manager.getDraft(req.params.id); // 404 unless a draft
-      let state: DraftState = { source: 'generate' };
-      try {
-        if (draft.draft_state_json) state = JSON.parse(draft.draft_state_json) as DraftState;
-      } catch {
-        /* ignore */
-      }
+      ctx.modpacks.requirePublished(draft.applied_modpack_id);
       const { start } = parse(z.object({ start: z.boolean().optional() }), req.body ?? {});
-      const row = await manager.finalize(req.params.id, {
-        // Load-from-save: fetch what the save's header says it needs, pinned to the
-        // versions the world was built with.
-        downloadMod: async (name, version) =>
-          void (await ctx.mods.downloadMod(manager.getDraft(req.params.id), name, version)),
-      });
-      // Default modpack (creation-time) when the draft chose no mods — mirrors POST /.
-      // Never for an uploaded save: its own header decides its mod set, and a pack
-      // layered on top is how a world comes up with mods it was never built with.
-      const defaults = getGlobalDefaults(ctx.db);
-      if (state.source !== 'save' && !state.mods?.length && defaults.modpackId) {
-        try {
-          await ctx.modpacks.apply(defaults.modpackId, row.id);
-        } catch (err) {
-          finalizeLog.warn(`default modpack apply failed for ${row.id}`, { error: err });
-        }
-      }
+      ctx.newServerTests.clear(req.params.id);
+      const row = await manager.finalize(req.params.id);
+      ctx.modpacks.linkNew(row.id);
       let started = false;
       if (start) {
         try {
@@ -251,107 +258,40 @@ export function serversRouter(ctx: AppContext): Router {
     }),
   );
 
-  // Test & Create: stream a pre-flight boot probe (SSE), then — only if it passes —
-  // finalize the draft into a real server. `create=0` runs the probe on its own and
-  // leaves the draft untouched, so the wizard can test without committing.
-  // Events: status | log | failed | passed (test-only) | done (created).
-  r.get(
-    '/draft/:id/test-create',
+  // The same test as a template draft's, with the world this server will have.
+  mountTestRoutes(r, '/draft/:id/test', ctx.newServerTests, (id) => !!manager.getDraft(id).applied_modpack_id);
+
+  // The Server Template a new server will use.
+  r.put(
+    '/draft/:id/template',
     asyncHandler(async (req, res) => {
-      const id = req.params.id;
-      const draft = manager.getDraft(id); // 404 unless a draft
-      const createAfter = req.query.create !== '0';
-      const start = createAfter && req.query.start === '1';
-      let mods: DraftState['mods'];
-      let source: DraftState['source'] = 'generate';
-      try {
-        if (draft.draft_state_json) {
-          const state = JSON.parse(draft.draft_state_json) as DraftState;
-          mods = state.mods;
-          source = state.source;
-        }
-      } catch {
-        /* ignore */
-      }
-
-      res.writeHead(200, {
-        'Content-Type': 'text/event-stream',
-        'Cache-Control': 'no-cache, no-transform',
-        Connection: 'keep-alive',
-        'X-Accel-Buffering': 'no',
-      });
-      const send = (event: string, data: unknown) =>
-        res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-      const heartbeat = setInterval(() => res.write(': ping\n\n'), 15_000);
-      let aborted = false;
-      req.on('close', () => {
-        aborted = true;
-      });
-
-      try {
-        send('status', { message: 'Preparing…' });
-        // Apply the default modpack up front so the probe tests the real mod set.
-        // Never for an uploaded save — its header owns its mod set (see finalize).
-        const defaults = getGlobalDefaults(ctx.db);
-        if (source !== 'save' && !mods?.length && defaults.modpackId) {
-          send('status', { message: 'Downloading default modpack…' });
-          try {
-            await ctx.modpacks.apply(defaults.modpackId, id);
-          } catch (err) {
-            send('log', { line: `Default modpack apply failed: ${(err as Error).message}` });
-          }
-        }
-
-        const result = await manager.probeDraft(
-          id,
-          {
-            line: (line) => !aborted && send('log', { line }),
-            status: (message) => !aborted && send('status', { message }),
-          },
-          // Smart-load: fetch the mods a Load-from-save draft's save requires, pinned
-          // to the versions recorded in the save header.
-          {
-            downloadMod: async (name, version) =>
-              void (await ctx.mods.downloadMod(manager.getDraft(id), name, version)),
-          },
-        );
-        if (aborted) return;
-        if (!result.ok) {
-          send('failed', { errors: result.errors });
-          return;
-        }
-
-        if (!createAfter) {
-          send('passed', { message: 'Test passed — this configuration boots.' });
-          return;
-        }
-
-        send('status', { message: 'Test passed — creating server…' });
-        const row = await manager.finalize(id, {
-          downloadMod: async (name, version) =>
-            void (await ctx.mods.downloadMod(manager.getDraft(id), name, version)),
-        });
-        let started = false;
-        if (start) {
-          send('status', { message: 'Starting server…' });
-          try {
-            await manager.start(row.id);
-            started = true;
-          } catch (err) {
-            send('log', { line: `Start failed: ${(err as Error).message}` });
-          }
-        }
-        send('done', { server: dtoOf(manager.get(row.id)), started });
-      } catch (err) {
-        send('failed', { errors: [(err as Error).message] });
-      } finally {
-        clearInterval(heartbeat);
-        res.end();
-      }
+      const draft = manager.getDraft(req.params.id);
+      const { templateId } = parse(z.object({ templateId: z.string().min(1) }), req.body);
+      await ctx.modpacks.useForDraft(templateId, draft.id);
+      if (draft.applied_modpack_id !== templateId) manager.dropTestedWorld(draft.id);
+      await manager.updateDraft(draft.id, { templateId });
+      res.json({ ...draftBody(manager.getDraft(draft.id)), missing: manager.draftMissingMods(draft.id) });
     }),
   );
 
-  // Upload a save into a Load-from-save draft; makes it the boot target.
+  // Bring a server from elsewhere: a published template made from the uploaded save. Its mods
+  // download in the background; any that can't be found are left out, and the draft is told.
+  r.post(
+    '/draft/:id/import',
+    asyncHandler(async (req, res) => {
+      const draft = manager.getDraft(req.params.id);
+      if (!serverFiles.saveExists(draft.id, draft.save_name)) throw new ValidationError('Upload a save first.');
+      const { name } = parse(z.object({ name: nameSchema }), req.body);
+      const { templateId } = await importTemplateFromSave(
+        { modpacks: ctx.modpacks, packs: ctx.modpacksRepo, packMods: ctx.packMods, updateDraft: (id, patch) => manager.updateDraft(id, patch) },
+        draft.id,
+        serverFiles.savePath(draft.id, draft.save_name),
+        name,
+      );
+      res.status(202).json({ templateId });
+    }),
+  );
+
   r.post(
     '/draft/:id/save',
     upload.single('file'),
@@ -360,6 +300,17 @@ export function serversRouter(ctx: AppContext): Router {
       if (!req.file) throw new ValidationError('Expected a multipart file field named "file"');
       const filename = (req.body?.name as string) || req.file.originalname || 'save.zip';
       res.status(201).json(await manager.stageDraftSave(req.params.id, req.file.buffer, filename));
+    }),
+  );
+
+  // Pull a save's map exchange string for a new server's world settings. The save isn't kept.
+  r.post(
+    '/draft/:id/exchange-from-save',
+    upload.single('file'),
+    asyncHandler(async (req, res) => {
+      manager.getDraft(req.params.id);
+      if (!req.file) throw new ValidationError('Expected a multipart file field named "file"');
+      res.json({ exchangeString: await manager.exchangeStringFromSave(req.params.id, req.file.buffer) });
     }),
   );
 
@@ -390,42 +341,20 @@ export function serversRouter(ctx: AppContext): Router {
 
   // ---- Lifecycle ----
 
-  r.post(
-    '/:id/image-update/check',
-    asyncHandler(async (req, res) => {
-      res.json(await manager.checkImageUpdate(req.params.id));
-    }),
-  );
+  r.get('/:id/events', (req, res) => {
+    manager.get(req.params.id);
+    res.json({ events: serverEvents(ctx.db, req.params.id) });
+  });
 
-  r.post(
-    '/:id/image-update/apply',
-    asyncHandler(async (req, res) => {
-      const { targetId } = parse(z.object({ targetId: z.string().regex(/^sha256:[0-9a-f]{64}$/) }), req.body);
-      await manager.applyImageUpdate(req.params.id, targetId);
-      res.json({ ok: true });
-    }),
-  );
+  r.get('/:id/template-change', asyncHandler(async (req, res) => {
+    const { templateId } = parse(z.object({ templateId: z.string().min(1) }), req.query);
+    res.json(await ctx.templateChange(req.params.id, templateId));
+  }));
 
-  r.get(
-    '/:id/image-update/schedule',
-    asyncHandler(async (req, res) => {
-      res.json(ctx.serverUpdates.get(req.params.id));
-    }),
-  );
-
-  r.put(
-    '/:id/image-update/schedule',
-    asyncHandler(async (req, res) => {
-      const schedule = parse(z.object({
-        enabled: z.boolean(),
-        time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
-        timeZone: z.string().min(1).max(100),
-        players: z.enum(['wait', 'skip']),
-      }), req.body);
-      res.json(ctx.serverUpdates.configure(req.params.id, schedule));
-    }),
-  );
-
+  r.delete('/:id/world-warning', (req, res) => {
+    manager.dismissWorldWarning(req.params.id);
+    res.status(204).end();
+  });
 
   r.post(
     '/:id/start',
@@ -645,14 +574,14 @@ export function serversRouter(ctx: AppContext): Router {
   r.get(
     '/:id/whitelist',
     asyncHandler(async (req, res) => {
-      res.json({ whitelist: manager.getServerWhitelist(req.params.id) });
+      res.json({ whitelist: manager.getServerWhitelist(req.params.id), inherited: manager.inheritedNames(req.params.id, 'whitelist') });
     }),
   );
 
   r.put(
     '/:id/whitelist',
     asyncHandler(async (req, res) => {
-      const body = parse(z.object({ whitelist: z.array(z.string().max(100)) }), req.body);
+      const body = parse(z.object({ whitelist: z.array(playerNameSchema) }), req.body);
       res.json({ whitelist: await manager.setServerWhitelist(req.params.id, body.whitelist) });
     }),
   );
@@ -662,14 +591,14 @@ export function serversRouter(ctx: AppContext): Router {
   r.get(
     '/:id/adminlist',
     asyncHandler(async (req, res) => {
-      res.json({ adminlist: manager.getServerAdminlist(req.params.id) });
+      res.json({ adminlist: manager.getServerAdminlist(req.params.id), inherited: manager.inheritedNames(req.params.id, 'adminlist') });
     }),
   );
 
   r.put(
     '/:id/adminlist',
     asyncHandler(async (req, res) => {
-      const body = parse(z.object({ adminlist: z.array(z.string().max(100)) }), req.body);
+      const body = parse(z.object({ adminlist: z.array(playerNameSchema) }), req.body);
       res.json({ adminlist: await manager.setServerAdminlist(req.params.id, body.adminlist) });
     }),
   );
@@ -743,7 +672,7 @@ export function serversRouter(ctx: AppContext): Router {
   r.post(
     '/:id/saves/create',
     asyncHandler(async (req, res) => {
-      const body = parse(z.object({ name: z.string().min(1).max(100) }), req.body);
+      const body = parse(z.object({ name: nameSchema }), req.body);
       const result = await manager.createSave(req.params.id, body.name);
       res.status(201).json({ ...result, ...manager.listSaves(req.params.id) });
     }),
@@ -752,7 +681,7 @@ export function serversRouter(ctx: AppContext): Router {
   r.post(
     '/:id/saves/capture',
     asyncHandler(async (req, res) => {
-      const body = parse(z.object({ name: z.string().min(1).max(100) }), req.body);
+      const body = parse(z.object({ name: nameSchema }), req.body);
       const result = await manager.captureSave(req.params.id, body.name);
       res.status(201).json({ ...result, ...manager.listSaves(req.params.id) });
     }),
@@ -802,7 +731,7 @@ export function serversRouter(ctx: AppContext): Router {
   r.post(
     '/:id/backups',
     asyncHandler(async (req, res) => {
-      const body = parse(z.object({ saveName: z.string().max(100).optional() }), req.body ?? {});
+      const body = parse(z.object({ saveName: saveNameSchema.optional() }), req.body ?? {});
       const result = await manager.backupNow(req.params.id, body.saveName);
       res.status(201).json({ ...result, backups: manager.listBackups(req.params.id) });
     }),
@@ -849,12 +778,25 @@ export function serversRouter(ctx: AppContext): Router {
     }),
   );
 
+  /** A shared modpack folder is only changed on the modpack itself. */
+  /** The server whose own mods a request changes; refused for one that shares its template's. */
+  const ownModsServer = (id: string) => {
+    const row = manager.get(id);
+    if (row.modpack_mounted === 1) {
+      throw new ValidationError('This server uses a Server Template. Change its mods on the template’s page.');
+    }
+    return row;
+  };
+
   r.put(
     '/:id/mods',
     asyncHandler(async (req, res) => {
-      const row = manager.get(req.params.id);
+      const row = ownModsServer(req.params.id);
       const body = parse(z.object({ mods: z.array(modEntrySchema) }), req.body);
+      const before = mods.getModList(row.id);
       const result = await mods.applyModList(row, body.mods);
+      const change = modChange(before, mods.getModList(row.id));
+      if (change) manager.event(row.id, 'mods', change);
       await manager.maybeAutoRestart(row.id, true);
       // Reported here rather than only at start: this is where the user is standing
       // when they create the problem, and start() refuses on the same list.
@@ -886,9 +828,10 @@ export function serversRouter(ctx: AppContext): Router {
     '/:id/mods/upload',
     upload.single('file'),
     asyncHandler(async (req, res) => {
-      const row = manager.get(req.params.id);
+      const row = ownModsServer(req.params.id);
       if (!req.file) throw new ValidationError('Expected a multipart file field named "file"');
       const result = mods.uploadModZip(row.id, req.file.buffer);
+      manager.event(row.id, 'mods', `Uploaded mod ${req.file.originalname}.`);
       await manager.maybeAutoRestart(row.id, true);
       res.status(201).json({ ...result, mods: mods.getModList(row.id) });
     }),
@@ -897,8 +840,9 @@ export function serversRouter(ctx: AppContext): Router {
   r.post(
     '/:id/mods/deleteAll',
     asyncHandler(async (req, res) => {
-      const row = manager.get(req.params.id);
+      const row = ownModsServer(req.params.id);
       mods.deleteAllMods(row.id);
+      manager.event(row.id, 'mods', 'Removed all mods.');
       await manager.maybeAutoRestart(row.id, true);
       res.json({ mods: mods.getModList(row.id) });
     }),
@@ -907,8 +851,11 @@ export function serversRouter(ctx: AppContext): Router {
   r.post(
     '/:id/mods/update',
     asyncHandler(async (req, res) => {
-      const row = manager.get(req.params.id);
+      const row = ownModsServer(req.params.id);
       const result = await mods.updateAll(row);
+      if (result.updated.length > 0) {
+        manager.event(row.id, 'mods', `Updated mods: ${result.updated.map((u) => `${u.name} ${u.version}`).join(', ')}.`);
+      }
       await manager.maybeAutoRestart(row.id, true);
       res.json({ mods: mods.getModList(row.id), ...result });
     }),
@@ -920,7 +867,7 @@ export function serversRouter(ctx: AppContext): Router {
       const row = manager.get(req.params.id);
       const manifest = mods.exportManifest(row.id);
       res.setHeader('Content-Type', 'application/json');
-      res.setHeader('Content-Disposition', `attachment; filename="${row.subdomain}-mods.json"`);
+      res.setHeader('Content-Disposition', `attachment; filename="${hasSubdomain(row.subdomain) ? row.subdomain : row.id}-mods.json"`);
       res.send(JSON.stringify(manifest, null, 2));
     }),
   );
@@ -938,4 +885,20 @@ export function serversRouter(ctx: AppContext): Router {
   );
 
   return r;
+}
+
+/** A History line for a server's own mod list changing, or null if nothing did. */
+function modChange(before: { name: string; enabled: boolean }[], after: { name: string; enabled: boolean }[]): string | null {
+  const was = new Map(before.map((m) => [m.name, m.enabled]));
+  const now = new Map(after.map((m) => [m.name, m.enabled]));
+  const parts: [string, string[]][] = [
+    ['Added', after.filter((m) => !was.has(m.name)).map((m) => m.name)],
+    ['removed', before.filter((m) => !now.has(m.name)).map((m) => m.name)],
+    ['turned on', after.filter((m) => was.get(m.name) === false && m.enabled).map((m) => m.name)],
+    ['turned off', after.filter((m) => was.get(m.name) === true && !m.enabled).map((m) => m.name)],
+  ];
+  const said = parts.filter(([, names]) => names.length > 0).map(([verb, names]) => `${verb} ${names.join(', ')}`);
+  if (said.length === 0) return null;
+  const text = said.join('; ');
+  return `Mods: ${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
 }

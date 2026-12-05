@@ -1,9 +1,10 @@
 import type { DB } from '../db/index.js';
 import { kvGet, kvSet } from '../db/index.js';
 import type { DnsRecordRow, ServerRow } from '../db/models.js';
-import { CloudflareClient, type SrvData } from '../lib/cloudflare.js';
+import { CloudflareClient, type CloudflareRecord, type SrvData } from '../lib/cloudflare.js';
 import { CloudflareError, DnsSettingsConflictError } from '../lib/errors.js';
 import { getLogger } from '../lib/logger.js';
+import { scheduleFromSeconds } from '../lib/schedule.js';
 
 const log = getLogger('dns');
 import {
@@ -126,6 +127,7 @@ export class DnsService {
           ? current.cloudflareToken
           : candidate.cloudflareToken.trim(),
       ddnsIntervalSeconds: candidate.ddnsIntervalSeconds ?? current.ddnsIntervalSeconds,
+      ddnsSchedule: candidate.ddnsSchedule ?? (candidate.ddnsIntervalSeconds !== undefined ? scheduleFromSeconds(candidate.ddnsIntervalSeconds) : current.ddnsSchedule),
       ipCheckUrl:
         candidate.ipCheckUrl === undefined ? current.ipCheckUrl : candidate.ipCheckUrl.trim(),
     };
@@ -158,10 +160,11 @@ export class DnsService {
     const s = this.settings();
     const cf = this.cf(s);
     if (!cf || !serverDnsEnabled(server)) return;
-    const record = await cf.createSrv(
-      this.fullSrvName(s, server.subdomain),
-      this.srvData(s, server.subdomain, server.game_port),
-    );
+    const name = this.fullSrvName(s, server.subdomain);
+    const data = this.srvData(s, server.subdomain, server.game_port);
+    // A record left at this name, such as from a server deleted while DNS was off, is taken over.
+    const made = await tryCreate(() => cf.createSrv(name, data), () => cf.findRecords('SRV', name));
+    const record = 'created' in made ? made.created : await cf.updateSrv(made[0].id, name, data);
     this.db
       .prepare(
         `INSERT INTO dns_records (server_id, type, name, cloudflare_record_id, content)
@@ -435,8 +438,21 @@ export class DnsService {
     let publicIp: string | undefined = knownPublicIp;
     try {
       publicIp ??= await this.detectPublicIp(s.ipCheckUrl);
-      const found = forceCreate ? [] : await cf.findRecords('A', s.hostRecordName);
-      if (found.length > 0) {
+      // Fresh records when the setup changed, unless Cloudflare already has one by this name.
+      const found = forceCreate
+        ? await tryCreate(() => cf.createA(s.hostRecordName, publicIp!), () => cf.findRecords('A', s.hostRecordName))
+        : await cf.findRecords('A', s.hostRecordName);
+      if ('created' in found) {
+        records.push({
+          type: 'A',
+          name: s.hostRecordName,
+          ok: true,
+          action: 'created',
+          recordId: found.created.id,
+          content: publicIp,
+          created: true,
+        });
+      } else if (found.length > 0) {
         await cf.updateA(found[0].id, s.hostRecordName, publicIp);
         records.push({
           type: 'A',
@@ -470,12 +486,26 @@ export class DnsService {
     const servers = this.db
       .prepare<ServerRow>("SELECT * FROM servers WHERE lifecycle = 'active' ORDER BY created_at ASC")
       .all();
-    for (const server of servers) {
+    // Servers opted out of DNS, or without a subdomain, get no record.
+    for (const server of servers.filter((x) => serverDnsEnabled(x))) {
       const name = this.fullSrvName(s, server.subdomain);
       const content = `${s.hostRecordName}:${server.game_port}`;
       try {
-        const found = forceCreate ? [] : await cf.findRecords('SRV', name);
-        if (found.length > 0) {
+        const found = forceCreate
+          ? await tryCreate(() => cf.createSrv(name, this.srvData(s, server.subdomain, server.game_port)), () => cf.findRecords('SRV', name))
+          : await cf.findRecords('SRV', name);
+        if ('created' in found) {
+          records.push({
+            type: 'SRV',
+            name,
+            serverId: server.id,
+            ok: true,
+            action: 'created',
+            recordId: found.created.id,
+            content,
+            created: true,
+          });
+        } else if (found.length > 0) {
           await cf.updateSrv(found[0].id, name, this.srvData(s, server.subdomain, server.game_port));
           records.push({
             type: 'SRV',
@@ -682,5 +712,29 @@ export class DnsService {
     }
     this.lastReconciliation = run.result;
     return run.result;
+  }
+}
+
+/** Cloudflare's answer when a record by that name and type is already there. */
+export function isRecordExistsError(err: unknown): boolean {
+  return err instanceof CloudflareError && /\b8105[378]\b/.test(err.message);
+}
+
+/**
+ * Create a record, or when Cloudflare already has one by that name, find it instead so
+ * the caller updates it. Records left behind, such as after DNS was turned off, are
+ * taken over rather than failing the whole setup.
+ */
+async function tryCreate<R>(
+  create: () => Promise<R>,
+  find: () => Promise<CloudflareRecord[]>,
+): Promise<{ created: R } | CloudflareRecord[]> {
+  try {
+    return { created: await create() };
+  } catch (err) {
+    if (!isRecordExistsError(err)) throw err;
+    const found = await find();
+    if (found.length === 0) throw err;
+    return found;
   }
 }

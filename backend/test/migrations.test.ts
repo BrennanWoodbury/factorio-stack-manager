@@ -9,8 +9,7 @@ import {
   runMigrations,
   schemaVersion,
   LATEST_SCHEMA_VERSION,
-  SchemaTooNewError,
-} from '../src/db/migrations.js';
+  SchemaTooNewError, INTERRUPTED_IMAGE_UPDATE } from '../src/db/migrations.js';
 
 function tmpDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'ftm-mig-'));
@@ -231,7 +230,7 @@ test('opening v17 cancels staged loads across upgrades and keeps interrupted res
   }
 });
 
-test('opening v18 moves only image boots and converts occupied-server countdowns to waiting', t => {
+test('an image update an older build left unfinished leaves its server stopped with a warning', t => {
   const dir = tmpDir();
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'manager.db');
@@ -258,33 +257,24 @@ test('opening v18 moves only image boots and converts occupied-server countdowns
 
   const db = openDb(file);
   try {
-    assert.deepEqual({ ...db.prepare('SELECT server_id, container_id, phase, target_json FROM pending_image_updates').get() },
-      { server_id: 'factory', container_id: 'replacement', phase: 'booting', target_json: image });
+    assert.equal(db.prepare('SELECT 1 FROM pending_image_updates').get(), undefined);
     assert.deepEqual({ ...db.prepare('SELECT * FROM history_boot_intents').get() },
       { server_id: 'other', container_id: 'manual-container', target_json: restore });
-    assert.deepEqual({ ...db.prepare("SELECT time, time_zone, enabled, players, phase, target_id, image_ref, wait_notified FROM server_update_schedules WHERE server_id='factory'").get() },
-      { time: '04:00', time_zone: 'America/Los_Angeles', enabled: 1, players: 'wait', phase: 'wait',
-        target_id: 'sha256:new', image_ref: 'repo:stable', wait_notified: 0 });
-    assert.deepEqual({ ...db.prepare("SELECT players, phase, next_check FROM server_update_schedules WHERE server_id='other'").get() },
-      { players: 'wait', phase: 'daily', next_check: 999 });
-    assert.equal(db.prepare("SELECT value FROM kv WHERE key='schema_min_compatible'").get()?.value, '3');
-    assert.equal(db.prepare("SELECT value FROM kv WHERE key='active-save:factory'").get()?.value, '');
-    assert.equal(db.prepare("SELECT value FROM kv WHERE key='active-save:other'").get(), undefined);
-    // An older build can accept a new restore for the same server after a downgrade.
-    db.prepare('INSERT INTO history_boot_intents VALUES (?, ?, ?)').run('factory', 'later-container', restore);
-    db.exec("UPDATE server_update_schedules SET players='warn' WHERE server_id='other'");
+    assert.equal(db.prepare("SELECT desired_state FROM servers WHERE id='factory'").get()?.desired_state, 'stopped');
+    assert.deepEqual(db.prepare('SELECT server_id, kind, message FROM restart_events').all().map((r) => ({ ...r })),
+      [{ server_id: 'factory', kind: 'warning', message: INTERRUPTED_IMAGE_UPDATE }]);
+    // An older build can write one again after a rollback.
+    db.prepare('INSERT INTO pending_image_updates (server_id, phase, container_id, target_json) VALUES (?, ?, ?, ?)')
+      .run('other', 'booting', 'replacement', image);
+    db.prepare("INSERT INTO kv (key, value) VALUES ('image-update-recovery:other', '{}')").run();
   } finally {
     db.close();
   }
   const reopened = openDb(file);
   try {
     assert.equal(reopened.prepare('SELECT 1 FROM pending_image_updates').get(), undefined);
-    assert.equal(reopened.prepare("SELECT target_json FROM history_boot_intents WHERE server_id='factory'").get()?.target_json, restore);
-    assert.equal(reopened.prepare("SELECT players FROM server_update_schedules WHERE server_id='other'").get()?.players, 'wait');
-    reopened.prepare('INSERT INTO pending_image_updates (server_id, phase, container_id, target_json) VALUES (?, ?, ?, ?)')
-      .run('other', 'booting', 'replacement', image);
-    reopened.exec("DELETE FROM servers WHERE id='other'");
-    assert.equal(reopened.prepare('SELECT 1 FROM pending_image_updates').get(), undefined);
+    assert.equal(reopened.prepare("SELECT 1 FROM kv WHERE key LIKE 'image-update-recovery:%'").get(), undefined);
+    assert.equal(reopened.prepare("SELECT COUNT(*) AS n FROM restart_events WHERE kind = 'warning'").get()?.n, 2);
   } finally {
     reopened.close();
   }
@@ -305,6 +295,77 @@ test('older managers can supersede a pending image update by stopping or changin
     prepare.run();
     db.exec("UPDATE servers SET factorio_tag='stable' WHERE id='factory'");
     assert.equal(pending.get(), undefined);
+  } finally {
+    db.close();
+  }
+});
+
+test('v34 removes shared custom presets and gives each template the old default it can still use', t => {
+  const dir = tmpDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'manager.db');
+  const old = openDb(file);
+  old.exec(`
+    PRAGMA user_version = 33;
+    UPDATE modpacks SET default_preset_id = NULL;
+    INSERT INTO modpacks (id, name, description, factorio_version) VALUES ('a','A','',''), ('b','B','','');
+    INSERT INTO map_gen_templates (id, name, description, settings_json, builtin, modpack_id) VALUES
+      ('shared','Shared','','{}',0,NULL), ('builtin','Rich','','{}',1,NULL), ('own','Own','','{}',0,'a');
+    INSERT OR REPLACE INTO kv (key, value) VALUES ('default_map_template_id', 'own');
+  `);
+  old.close();
+
+  const db = openDb(file);
+  try {
+    const ids = db.prepare<{ id: string }>('SELECT id FROM map_gen_templates WHERE id IN (\'shared\',\'builtin\',\'own\') ORDER BY id').all().map((r) => r.id);
+    assert.deepEqual(ids, ['builtin', 'own']);
+    const defaults = Object.fromEntries(db.prepare<{ id: string; d: string | null }>("SELECT id, default_preset_id AS d FROM modpacks WHERE id IN ('a','b')").all().map((r) => [r.id, r.d]));
+    assert.deepEqual(defaults, { a: 'own', b: null }, 'only the template that owns it takes it');
+    assert.equal(db.prepare("SELECT 1 FROM kv WHERE key = 'default_map_template_id'").get(), undefined);
+  } finally {
+    db.close();
+  }
+});
+
+test('v35 adds server History and says who acted on restart countdowns, keeping old ones as FSM', t => {
+  const dir = tmpDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'manager.db');
+  const old = openDb(file);
+  old.exec(`
+    DROP TABLE server_events;
+    DROP TABLE restart_events;
+    CREATE TABLE restart_events (id INTEGER PRIMARY KEY AUTOINCREMENT, server_id TEXT NOT NULL, at TEXT NOT NULL, kind TEXT NOT NULL, message TEXT NOT NULL);
+    INSERT INTO restart_events (server_id, at, kind, message) VALUES ('s', '2026-01-01', 'countdown', 'Restarts in 5 minutes.');
+    PRAGMA user_version = 34;
+  `);
+  old.close();
+
+  const db = openDb(file);
+  try {
+    assert.equal(db.prepare<{ actor: string }>('SELECT actor FROM restart_events').get()?.actor, 'FSM');
+    assert.ok(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='server_events'").get());
+  } finally {
+    db.close();
+  }
+});
+
+test('v36 forgets the scheduled backup defaults and timers, and nothing else', t => {
+  const dir = tmpDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'manager.db');
+  const old = openDb(file);
+  old.exec(`
+    INSERT OR REPLACE INTO kv (key, value) VALUES ('default_auto_backup', '1'), ('default_backup_keep', '5'),
+      ('backup_last_s1', '1'), ('backup_mark_s1', 'x'), ('default_backup_keep_manual', '7'), ('backuplast', 'keep');
+    PRAGMA user_version = 35;
+  `);
+  old.close();
+
+  const db = openDb(file);
+  try {
+    const keys = db.prepare<{ key: string }>("SELECT key FROM kv WHERE key LIKE '%backup%' ORDER BY key").all().map((r) => r.key);
+    assert.deepEqual(keys, ['backuplast', 'default_backup_keep_manual']);
   } finally {
     db.close();
   }

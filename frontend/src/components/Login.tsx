@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api } from '../api';
 import { toastError } from '../ui';
+import { Button } from './Button';
 
 export function Login({ onLoggedIn }: { onLoggedIn: (version?: string) => void }) {
   const [password, setPassword] = useState('');
@@ -31,9 +32,9 @@ export function Login({ onLoggedIn }: { onLoggedIn: (version?: string) => void }
           autoFocus
           onChange={(e) => setPassword(e.target.value)}
         />
-        <button className="primary" style={{ width: '100%', marginTop: 16 }} disabled={busy}>
+        <Button variant="primary" style={{ width: '100%', marginTop: 16 }} disabled={busy}>
           {busy ? 'Signing in…' : 'Sign in'}
-        </button>
+        </Button>
       </form>
     </div>
   );

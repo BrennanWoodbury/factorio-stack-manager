@@ -346,6 +346,91 @@ test('failed activation preserves stored settings and removes newly-created reco
   db.close();
 });
 
+function cloudflareExists(code: number, message: string): Response {
+  return new Response(
+    JSON.stringify({ success: false, errors: [{ code, message }], result: null }),
+    { status: 400, headers: { 'Content-Type': 'application/json' } },
+  );
+}
+
+test('turning DNS on takes over records Cloudflare already has, instead of failing', async () => {
+  const db = openDb(':memory:');
+  insertServer(db, 'alpha', 'alpha', 34197);
+  const writes: string[] = [];
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    const method = init?.method ?? 'GET';
+    if (url.endsWith('/zones/zone-123')) {
+      return cloudflareResult({ id: 'zone-123', name: 'example.com', status: 'active' });
+    }
+    if (url === 'https://ip.example.test') return new Response('203.0.113.42');
+    if (url.includes('/dns_records?')) {
+      const type = new URL(url).searchParams.get('type');
+      if (type === 'A') return cloudflareResult([{ id: 'left-a', type: 'A', name: 'x', content: '198.51.100.1' }]);
+      if (type === 'SRV') return cloudflareResult([{ id: 'left-srv', type: 'SRV', name: 'x', content: '' }]);
+      return cloudflareResult([]);
+    }
+    if (url.endsWith('/dns_records') && method === 'POST') {
+      const body = JSON.parse(String(init?.body)) as { type: string };
+      writes.push(`POST ${body.type}`);
+      return body.type === 'A'
+        ? cloudflareExists(81057, 'Record already exists.')
+        : cloudflareExists(81058, 'An identical record already exists.');
+    }
+    if (method === 'PUT') {
+      writes.push(`PUT ${url.split('/').at(-1)}`);
+      return cloudflareResult({ id: url.split('/').at(-1) });
+    }
+    throw new Error(`Unexpected request: ${method} ${url}`);
+  };
+
+  const { reconciliation } = await new DnsService(db).activateSettings({
+    baseDomain: 'games.example.com',
+    cloudflareZoneId: 'zone-123',
+    cloudflareToken: 'token-123',
+    ipCheckUrl: 'https://ip.example.test',
+  });
+
+  assert.equal(reconciliation?.ok, true);
+  assert.deepEqual(writes, ['POST A', 'PUT left-a', 'POST SRV', 'PUT left-srv']);
+  assert.equal(getDnsSettings(db).cloudflareZoneId, 'zone-123');
+  assert.equal(kvGet(db, 'host_a_record_id'), 'left-a');
+  assert.deepEqual(
+    db.prepare<{ id: string }>('SELECT cloudflare_record_id AS id FROM dns_records').all().map((r) => r.id),
+    ['left-srv'],
+  );
+  db.close();
+});
+
+test('a new server takes over an SRV record left at its name', async () => {
+  const db = openDb(':memory:');
+  configureDns(db);
+  insertServer(db, 'alpha', 'alpha', 34197);
+  const writes: string[] = [];
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    const method = init?.method ?? 'GET';
+    if (url.endsWith('/dns_records') && method === 'POST') {
+      writes.push('POST');
+      return cloudflareExists(81057, 'Record already exists.');
+    }
+    if (url.includes('/dns_records?')) return cloudflareResult([{ id: 'left-srv', type: 'SRV', name: 'x', content: '' }]);
+    if (method === 'PUT') {
+      writes.push(`PUT ${url.split('/').at(-1)}`);
+      return cloudflareResult({ id: 'left-srv' });
+    }
+    throw new Error(`Unexpected request: ${method} ${url}`);
+  };
+  const server = db.prepare<never>("SELECT * FROM servers WHERE id = 'alpha'").get();
+  await new DnsService(db).createServerSrv(server as never);
+  assert.deepEqual(writes, ['POST', 'PUT left-srv']);
+  assert.deepEqual(
+    db.prepare<{ id: string }>('SELECT cloudflare_record_id AS id FROM dns_records').all().map((r) => r.id),
+    ['left-srv'],
+  );
+  db.close();
+});
+
 test('successful topology change swaps bookkeeping and removes old-zone records', async () => {
   const db = openDb(':memory:');
   configureDns(db);
@@ -463,6 +548,7 @@ test('concurrent admin saves cannot restore a stale DNS token', async () => {
   await service.activateSettings({ ddnsIntervalSeconds: 600 }, refreshedRevision);
   assert.equal(getDnsSettings(db).cloudflareToken, 'replacement-token');
   assert.equal(getDnsSettings(db).ddnsIntervalSeconds, 600);
+  assert.equal(getDnsSettings(db).ddnsSchedule, '*/10 * * * *', 'an interval from an older client becomes the schedule');
   assert.deepEqual(zoneAuthorizations, [
     'Bearer replacement-token',
     'Bearer replacement-token',
@@ -835,5 +921,35 @@ test('host-label migration retries on the next call after a partial SRV failure'
     'factorio-stack-manager.games.example.com:34198',
   );
   assert.deepEqual(deleted, ['old-a']);
+  db.close();
+});
+
+test('servers without a subdomain, or opted out, get no record, even from a full sync', async () => {
+  const db = openDb(':memory:');
+  configureDns(db);
+  insertServer(db, 'pub', 'public', 34197);
+  insertServer(db, 'none', '__none_none', 34198);
+  insertServer(db, 'off', 'private', 34199);
+  db.prepare('UPDATE servers SET dns_enabled = 0 WHERE id = ?').run('off');
+  const dns = new DnsService(db);
+  const { writes } = captureCloudflare();
+  await dns.createServerSrv(serverRow(db, 'none'));
+  assert.deepEqual(writes, [], 'nothing is sent for a server without a subdomain');
+
+  const result = await dns.reconcile();
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.records.filter((r) => r.type === 'SRV').map((r) => r.name), ['_factorio._udp.public.games.example.com']);
+  db.close();
+});
+
+test('the DDNS schedule is made from the interval until one is saved, and a bad one is refused', () => {
+  const db = openDb(':memory:');
+  assert.equal(getDnsSettings(db).ddnsSchedule, '*/5 * * * *');
+  setDnsSettings(db, { ddnsSchedule: '0 * * * *' });
+  assert.equal(getDnsSettings(db).ddnsSchedule, '0 * * * *');
+  assert.equal(getDnsSettings(db).ddnsIntervalSeconds, 300, 'the interval stays, for a rollback');
+  assert.throws(() => setDnsSettings(db, { ddnsSchedule: 'hourly' }), /DDNS schedule/);
+  setDnsSettings(db, { ddnsIntervalSeconds: 60 });
+  assert.equal(getDnsSettings(db).ddnsSchedule, '* * * * *', 'an older client saving an interval still takes effect');
   db.close();
 });

@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ApiError } from '../api';
 import { toastError } from '../ui';
 import { manualSaveNameError, normalizeSaveName, suggestedPreRestoreName } from '../manualSaveName';
 import type { Checkpoint, CheckpointRestore, ServerHistory } from '../types';
+import { Modal } from './Modal';
+import { Button } from './Button';
+import { formatTime } from '../format';
 
-export const localDate = (date: string) => new Date(date).toLocaleString();
+export const localDate = (date: string) => formatTime(date);
 
 function restoreName(history: ServerHistory, id: number) {
   const run = history.runs.find(r => r.id === id)!;
@@ -38,22 +41,21 @@ function Dialog({ title, busy, onCancel, onConfirm, confirm, confirmDisabled, ch
   confirmDisabled?: boolean;
   children: ReactNode;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const dialog = ref.current!;
-    dialog.showModal();
-    return () => dialog.close();
-  }, []);
   return (
-    <dialog ref={ref} className="checkpoint-dialog" aria-labelledby="checkpoint-dialog-title"
-      onCancel={e => { e.preventDefault(); if (!busy) onCancel(); }}>
-      <h2 id="checkpoint-dialog-title">{title}</h2>
-      {children}
-      <div className="row history-actions">
-        <button autoFocus disabled={busy} onClick={onCancel}>Cancel</button>
-        <button className="danger" disabled={busy || confirmDisabled} onClick={onConfirm}>{busy ? 'Working…' : confirm}</button>
-      </div>
-    </dialog>
+    <Modal
+      title={title}
+      size="medium"
+      closeDisabled={busy}
+      onClose={onCancel}
+      actions={
+        <>
+          <Button autoFocus disabled={busy} onClick={onCancel}>Cancel</Button>
+          <Button variant="danger" disabled={busy || confirmDisabled} onClick={onConfirm}>{busy ? 'Working…' : confirm}</Button>
+        </>
+      }
+    >
+      <div className="checkpoint-dialog">{children}</div>
+    </Modal>
   );
 }
 

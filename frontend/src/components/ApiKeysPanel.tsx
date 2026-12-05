@@ -3,6 +3,9 @@ import { api } from '../api';
 import { copyText } from '../clipboard';
 import type { ApiKey } from '../types';
 import { run } from '../ui';
+import { askConfirm } from './ConfirmHost';
+import { Button } from './Button';
+import { formatTime } from '../format';
 
 const accessLabels = { read: 'Read only', write: 'Read and write' };
 
@@ -44,7 +47,11 @@ export function ApiKeysPanel() {
   }
 
   async function revoke(key: ApiKey) {
-    if (!keys || busy || !window.confirm(`Revoke “${key.name}”? Clients using this key will lose access immediately.`)) return;
+    if (!keys || busy) return;
+    const yes = await askConfirm({
+      title: `Revoke “${key.name}”?`, body: 'Clients using this key will lose access immediately.', confirmLabel: 'Revoke key',
+    });
+    if (!yes) return;
     setBusy(true);
     setError('');
     try {
@@ -65,7 +72,7 @@ export function ApiKeysPanel() {
       {error && <p role="alert">{error}</p>}
       {keys === null ? (
         error
-          ? <button onClick={() => setAttempt(attempt + 1)}>Retry</button>
+          ? <Button onClick={() => setAttempt(attempt + 1)}>Retry</Button>
           : <p role="status">Loading keys…</p>
       ) : (
         <>
@@ -75,9 +82,9 @@ export function ApiKeysPanel() {
               <p id="api-key-hint" className="small muted">Copy this key now. The secret is shown only once.</p>
               <input id="created-api-key" className="mono" aria-describedby="api-key-hint"
                 readOnly autoFocus value={created.token} onFocus={(event) => event.target.select()} />
-              <div className="row" style={{ marginTop: 8 }}>
-                <button onClick={() => void run(() => copyText(created.token), 'Key copied')}>Copy key</button>
-                <button onClick={() => setCreated(null)}>Done</button>
+              <div className="row mt-8">
+                <Button onClick={() => void run(() => copyText(created.token), 'Key copied')}>Copy key</Button>
+                <Button onClick={() => setCreated(null)}>Done</Button>
               </div>
             </div>
           ) : (
@@ -95,7 +102,7 @@ export function ApiKeysPanel() {
                   <option value="write">{accessLabels.write}</option>
                 </select>
               </div>
-              <button type="submit" className="primary" disabled={busy || !name.trim()}>Create key</button>
+              <Button type="submit" variant="primary" disabled={busy || !name.trim()}>Create key</Button>
               <p id="api-key-permissions" className="small muted" style={{ flexBasis: '100%', margin: 0 }}>
                 This key can list servers, check their status, and read logs.
                 {access === 'write' && ' It can also start, stop, and restart servers, change debug capture, and edit each server’s name, description, player limit, and auto-restart setting.'}
@@ -115,10 +122,10 @@ export function ApiKeysPanel() {
                     <tr key={key.id}>
                       <td style={{ overflowWrap: 'anywhere' }}>{key.name}</td>
                       <td>{accessLabels[key.access]}</td>
-                      <td><time dateTime={key.createdAt}>{new Date(key.createdAt).toLocaleString()}</time></td>
+                      <td><time dateTime={key.createdAt}>{formatTime(key.createdAt)}</time></td>
                       <td>
-                        <button className="danger ghost small" disabled={busy} aria-label={`Revoke ${key.name}`}
-                          onClick={() => void revoke(key)}>Revoke</button>
+                        <Button variant="danger-ghost" size="small" disabled={busy} aria-label={`Revoke ${key.name}`}
+                          onClick={() => void revoke(key)}>Revoke</Button>
                       </td>
                     </tr>
                   ))}

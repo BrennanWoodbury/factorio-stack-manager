@@ -2,7 +2,7 @@ import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import { SCHEMA_SQL } from './schema.js';
-import { adoptLegacyImageUpdates, runMigrations, schemaVersion } from './migrations.js';
+import { dropInterruptedImageUpdates, runMigrations, schemaVersion } from './migrations.js';
 import { getLogger } from '../lib/logger.js';
 
 const log = getLogger('db');
@@ -112,11 +112,10 @@ export function openDb(filename: string): DB {
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
   db.exec(SCHEMA_SQL);
-  const previousVersion = schemaVersion(db);
   runMigrations(db, {
     onBeforeMigrate: isNew ? undefined : (from) => snapshotBeforeMigrate(db, filename, from),
   });
-  if (previousVersion >= 19) adoptLegacyImageUpdates(db);
+  dropInterruptedImageUpdates(db);
   cancelLegacyQueuedRestores(db);
   return db;
 }
@@ -202,6 +201,26 @@ function snapshotBeforeMigrate(db: DB, filename: string, fromVersion: number): v
 export function kvGet(db: DB, key: string): string | undefined {
   const row = db.prepare<{ value: string }>('SELECT value FROM kv WHERE key = ?').get(key);
   return row?.value;
+}
+
+/**
+ * A JSON value kept in the kv table, or `fallback` when it's missing or damaged. Pass a
+ * zod schema to check its shape too. Use this rather than JSON.parse(kvGet(...)).
+ */
+export function kvJson<T>(db: DB, key: string, fallback: T, schema?: { parse: (v: unknown) => T }): T {
+  const raw = kvGet(db, key);
+  if (!raw) return fallback;
+  try {
+    const value = JSON.parse(raw) as unknown;
+    return schema ? schema.parse(value) : (value as T);
+  } catch {
+    return fallback;
+  }
+}
+
+/** Keep a JSON value in the kv table. */
+export function setKvJson(db: DB, key: string, value: unknown): void {
+  kvSet(db, key, JSON.stringify(value));
 }
 
 export function kvSet(db: DB, key: string, value: string): void {

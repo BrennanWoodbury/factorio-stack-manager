@@ -1,4 +1,6 @@
 import { kvGet, kvSet, type DB } from '../db/index.js';
+import { scheduleFromSeconds, scheduleProblem } from '../lib/schedule.js';
+import { ValidationError } from '../lib/errors.js';
 
 /**
  * DNS / Cloudflare settings, persisted in the DB (kv) and edited entirely from the
@@ -20,6 +22,8 @@ export interface DnsSettings {
   cloudflareZoneName: string;
   cloudflareToken: string;
   ddnsIntervalSeconds: number;
+  /** When the public IP is checked, as a cron schedule (lib/schedule.ts). Made from the interval until one is saved. */
+  ddnsSchedule: string;
   ipCheckUrl: string;
 }
 
@@ -35,6 +39,7 @@ const K = {
   zoneName: 'dns_zone_name',
   token: 'dns_token',
   interval: 'dns_ddns_interval_seconds',
+  schedule: 'dns_ddns_schedule',
   ipCheckUrl: 'dns_ip_check_url',
   revision: 'dns_settings_revision',
 } as const;
@@ -83,6 +88,7 @@ export function getDnsSettings(db: DB): DnsSettings {
     cloudflareZoneName: kvGet(db, K.zoneName) ?? '',
     cloudflareToken: kvGet(db, K.token) ?? '',
     ddnsIntervalSeconds: Number.isFinite(interval) && interval > 0 ? interval : DEFAULT_DDNS_INTERVAL,
+    ddnsSchedule: ddnsScheduleOf(kvGet(db, K.schedule), Number.isFinite(interval) && interval > 0 ? interval : DEFAULT_DDNS_INTERVAL),
     ipCheckUrl: kvGet(db, K.ipCheckUrl) || DEFAULT_IP_CHECK_URL,
   };
 }
@@ -95,6 +101,7 @@ export interface DnsSettingsPatch {
   cloudflareZoneName?: string;
   cloudflareToken?: string; // '' clears it (disables DNS)
   ddnsIntervalSeconds?: number;
+  ddnsSchedule?: string;
   ipCheckUrl?: string;
 }
 
@@ -126,6 +133,14 @@ export function setDnsSettings(db: DB, patch: DnsSettingsPatch): void {
   if (patch.ddnsIntervalSeconds !== undefined) {
     changed = true;
     kvSet(db, K.interval, String(Math.max(30, Math.floor(patch.ddnsIntervalSeconds))));
+    // An interval from an older client replaces the schedule, unless one comes with it.
+    if (patch.ddnsSchedule === undefined) kvSet(db, K.schedule, '');
+  }
+  if (patch.ddnsSchedule !== undefined) {
+    const problem = scheduleProblem(patch.ddnsSchedule);
+    if (problem) throw new ValidationError(`DDNS schedule: ${problem}`);
+    changed = true;
+    kvSet(db, K.schedule, patch.ddnsSchedule.trim());
   }
   if (patch.ipCheckUrl !== undefined) {
     changed = true;
@@ -154,8 +169,21 @@ export function dnsEnabled(s: DnsSettings): boolean {
  * private or throwaway server can be kept out of public DNS while every other
  * server still gets records. Absent/legacy rows count as participating.
  */
-export function serverDnsEnabled(server: { dns_enabled?: number }): boolean {
-  return server.dns_enabled !== 0;
+export function serverDnsEnabled(server: { dns_enabled?: number; subdomain?: string }): boolean {
+  return server.dns_enabled !== 0 && (server.subdomain === undefined || hasSubdomain(server.subdomain));
+}
+
+/**
+ * A server without a subdomain stores a placeholder that can't be a DNS label (it starts
+ * with underscores), so the column stays unique. Drafts use the same trick.
+ */
+export function hasSubdomain(subdomain: string): boolean {
+  return subdomain !== '' && !subdomain.startsWith('__');
+}
+
+/** The placeholder a server without a subdomain stores. */
+export function noSubdomain(id: string): string {
+  return `__none_${id}`;
 }
 
 /** UI-facing view: token is never returned, only whether it's set. */
@@ -168,6 +196,7 @@ export function dnsSettingsDto(s: DnsSettings) {
     cloudflareZoneName: s.cloudflareZoneName,
     hasToken: s.cloudflareToken !== '',
     ddnsIntervalSeconds: s.ddnsIntervalSeconds,
+    ddnsSchedule: s.ddnsSchedule,
     ipCheckUrl: s.ipCheckUrl,
     /** The switch — what the checkbox binds to. */
     enabled: s.enabled,
@@ -176,4 +205,9 @@ export function dnsSettingsDto(s: DnsSettings) {
     /** Switched on and configured: DNS automation is really running. */
     active: dnsEnabled(s),
   };
+}
+
+/** The saved DDNS schedule if it can be used, else one made from the interval. */
+function ddnsScheduleOf(saved: string | undefined, intervalSeconds: number): string {
+  return saved && !scheduleProblem(saved) ? saved : scheduleFromSeconds(intervalSeconds);
 }

@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react';
+import { Modal } from './Modal';
+import { Button } from './Button';
 
 /**
- * Small centered confirmation modal. Renders above other overlays (z-index 20 vs the
- * wizard's 10). Backdrop click and the cancel button both cancel; confirm is styled
- * danger by default since these gates guard destructive actions.
+ * A question with Cancel and a confirm button, on Modal. The confirm is styled danger by
+ * default since these gates guard destructive actions. For a one-off question from code,
+ * askConfirm (ConfirmHost) shows this without any state of your own.
  */
 export function ConfirmDialog({
   title,
@@ -11,6 +13,8 @@ export function ConfirmDialog({
   confirmLabel = 'Confirm',
   cancelLabel = 'Cancel',
   danger = true,
+  confirmDisabled = false,
+  extra,
   onConfirm,
   onCancel,
 }: {
@@ -19,38 +23,30 @@ export function ConfirmDialog({
   confirmLabel?: string;
   cancelLabel?: string;
   danger?: boolean;
+  confirmDisabled?: boolean;
+  /** A third choice, between cancel and confirm. */
+  extra?: ReactNode;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
   return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        background: 'rgba(0,0,0,0.55)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        zIndex: 20,
-      }}
-      onClick={onCancel}
-    >
-      <div className="panel" style={{ width: 400, margin: 16 }} onClick={(e) => e.stopPropagation()}>
-        <h3 style={{ marginTop: 0 }}>{title}</h3>
-        {body != null && (
-          <div className="small muted" style={{ marginBottom: 16 }}>
-            {body}
-          </div>
-        )}
-        <div className="row" style={{ justifyContent: 'flex-end' }}>
-          <button className="ghost" onClick={onCancel}>
+    <Modal
+      title={title}
+      size={extra ? 'medium' : 'small'}
+      onClose={onCancel}
+      actions={
+        <>
+          <Button variant="ghost" onClick={onCancel}>
             {cancelLabel}
-          </button>
-          <button className={danger ? 'danger' : 'primary'} onClick={onConfirm} autoFocus>
+          </Button>
+          {extra}
+          <Button variant={danger ? 'danger' : 'primary'} disabled={confirmDisabled} onClick={onConfirm} autoFocus>
             {confirmLabel}
-          </button>
-        </div>
-      </div>
-    </div>
+          </Button>
+        </>
+      }
+    >
+      {body != null && <div className="small muted">{body}</div>}
+    </Modal>
   );
 }

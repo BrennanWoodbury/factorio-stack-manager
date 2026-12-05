@@ -3,9 +3,54 @@ import { api } from '../api';
 import type { ModEntry, ModProblem, Server } from '../types';
 import { run, toastError, toastSuccess } from '../ui';
 import { ModSearchBox } from './ModSearchBox';
-import { ApplyModpack } from './ApplyModpack';
+import { ApplyModpack, FollowTemplate } from './ApplyModpack';
+import { askConfirm } from './ConfirmHost';
+import { Button, ButtonLink } from './Button';
+import { ModItem, ModList } from './ModItem';
+import { isBuiltin } from '../builtinMods';
+import { PanelHead } from './Panel';
+import { Checkbox } from './Checkbox';
 
-export function ModsPanel({ server }: { server: Server }) {
+export function ModsPanel({ server, onChanged }: { server: Server; onChanged: () => void }) {
+  if (server.modpackMounted) return <SharedMods server={server} onChanged={onChanged} />;
+  return <OwnMods server={server} onChanged={onChanged} />;
+}
+
+/** The server runs on its modpack's folder: shown here, changed on the modpack. */
+function SharedMods({ server, onChanged }: { server: Server; onChanged: () => void }) {
+  const [mods, setMods] = useState<ModEntry[]>([]);
+  const [problems, setProblems] = useState<ModProblem[]>([]);
+  const [packName, setPackName] = useState('its modpack');
+  const packId = server.appliedModpackId;
+
+  useEffect(() => {
+    void api.getMods(server.id).then((r) => setMods(r.mods)).catch((err) => toastError((err as Error).message));
+    void api.getModProblems(server.id).then((r) => setProblems(r.problems)).catch(() => {});
+    if (packId) void api.getModpack(packId).then((d) => setPackName(d.pack.name)).catch(() => {});
+  }, [server.id, packId]);
+
+  return (
+    <div className="panel">
+      <PanelHead
+        title="Mods"
+        note={<>This server shares the mods of <strong>{packName}</strong>. Changes to the Server Template load at the next restart.</>}
+        actions={<ButtonLink variant="primary" href={`/modpacks/${packId}`}>Open template</ButtonLink>}
+      />
+      {problems.map((p, i) => (
+        <div key={i} className="small mod-failed">{p.mod}: {p.detail}</div>
+      ))}
+      <ModList label="Mods" empty="Only the game's own mods.">
+        {mods.map((m) => (
+          <ModItem key={m.name} name={m.name} tag={server.factorioTag || 'stable'} version={m.version ?? null} included={isBuiltin(m.name)}
+            after={<span className="small muted">{m.enabled ? 'On' : 'Off'}</span>} />
+        ))}
+      </ModList>
+      <ApplyModpack serverId={server.id} appliedModpackId={packId} onApplied={onChanged} />
+    </div>
+  );
+}
+
+function OwnMods({ server, onChanged }: { server: Server; onChanged: () => void }) {
   const [mods, setMods] = useState<ModEntry[]>([]);
   const [problems, setProblems] = useState<ModProblem[]>([]);
   const [saving, setSaving] = useState(false);
@@ -54,68 +99,88 @@ export function ModsPanel({ server }: { server: Server }) {
 
   return (
     <div className="panel">
-      <div className="spread" style={{ marginBottom: 12 }}>
-        <h2 style={{ margin: 0 }}>Mods</h2>
-        <div className="row">
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".zip"
-            style={{ display: 'none' }}
-            onChange={async (e) => {
-              const f = e.target.files?.[0];
-              e.target.value = '';
-              if (!f) return;
-              const ok = await run(() => api.uploadMod(server.id, f), 'Mod uploaded');
-              if (ok) await load();
+      <PanelHead
+        title="Mods"
+        actions={
+          <>
+              <input
+                ref={fileRef}
+                type="file"
+                accept=".zip"
+                style={{ display: 'none' }}
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!f) return;
+                  const ok = await run(() => api.uploadMod(server.id, f), 'Mod uploaded');
+                  if (ok) await load();
+                }}
+              />
+              <Button onClick={() => fileRef.current?.click()} title="Upload a mod .zip">
+                Upload .zip
+              </Button>
+              <Button
+                onClick={async () => {
+                  const r = await api.updateMods(server.id).catch((err) => {
+                    toastError((err as Error).message);
+                    return null;
+                  });
+                  if (r) {
+                    setMods(r.mods);
+                    toastSuccess(
+                      r.updated.length
+                        ? `Updated: ${r.updated.map((u) => `${u.name}@${u.version}`).join(', ')}`
+                        : 'Nothing to update',
+                    );
+                  }
+                }}
+                title="Re-download the latest release of every enabled mod"
+              >
+                Update all
+              </Button>
+              <ButtonLink href={api.exportModsUrl(server.id)} title="Download a shareable manifest">Export</ButtonLink>
+              <Button
+                variant="danger"
+                onClick={async () => {
+                  const yes = await askConfirm({ title: 'Remove all mods?', body: 'Only the base game is left.', confirmLabel: 'Remove all mods' });
+                  if (!yes) return;
+                  const r = await api.deleteAllMods(server.id).catch((err) => {
+                    toastError((err as Error).message);
+                    return null;
+                  });
+                  if (r) {
+                    setMods(r.mods);
+                    toastSuccess('All mods removed');
+                  }
+                }}
+              >
+                Delete all
+              </Button>
+              <Button variant="primary" disabled={saving} onClick={() => void run(save)}>
+                {saving ? 'Applying…' : 'Save & download'}
+              </Button>
+          </>
+        }
+      />
+
+      {server.appliedModpackId && server.templateName && (
+        <div className="pack-warning mb-12">
+          <div className="small" style={{ flex: '1 1 320px' }}>
+            This server isn&apos;t following <strong>{server.templateName}</strong>. It has its own copy of the mods
+            from an earlier version, so the template&apos;s changes don&apos;t reach it. Following it again swaps
+            these mods for the template&apos;s from the next start.
+          </div>
+          <FollowTemplate
+            serverId={server.id}
+            templateId={server.appliedModpackId}
+            templateName={server.templateName}
+            onApplied={() => {
+              void load();
+              onChanged();
             }}
           />
-          <button onClick={() => fileRef.current?.click()} title="Upload a mod .zip">
-            Upload .zip
-          </button>
-          <button
-            onClick={async () => {
-              const r = await api.updateMods(server.id).catch((err) => {
-                toastError((err as Error).message);
-                return null;
-              });
-              if (r) {
-                setMods(r.mods);
-                toastSuccess(
-                  r.updated.length
-                    ? `Updated: ${r.updated.map((u) => `${u.name}@${u.version}`).join(', ')}`
-                    : 'Nothing to update',
-                );
-              }
-            }}
-            title="Re-download the latest release of every enabled mod"
-          >
-            Update all
-          </button>
-          <a href={api.exportModsUrl(server.id)}>
-            <button title="Download a shareable manifest">Export</button>
-          </a>
-          <button
-            className="danger"
-            onClick={async () => {
-              if (!confirm('Remove ALL mods (reset to base only)?')) return;
-              const r = await api.deleteAllMods(server.id).catch((err) => {
-                toastError((err as Error).message);
-                return null;
-              });
-              if (r) {
-                setMods(r.mods);
-                toastSuccess('All mods removed');
-              }
-            }}
-          >
-            Delete all
-          </button>
-          <button className="primary" disabled={saving} onClick={() => void run(save)}>
-            {saving ? 'Applying…' : 'Save & download'}
-          </button>
         </div>
-      </div>
+      )}
 
       {problems.length > 0 && (
         <div
@@ -125,10 +190,10 @@ export function ModsPanel({ server }: { server: Server }) {
             padding: '10px 12px',
             borderRadius: 6,
             border: '1px solid var(--red)',
-            background: 'rgba(229,83,60,0.10)',
+            background: 'color-mix(in srgb, var(--red) 10%, transparent)',
           }}
         >
-          <strong style={{ color: 'var(--red)' }}>
+          <strong className="text-red">
             This mod set won&apos;t load — the server will refuse to start:
           </strong>
           <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
@@ -142,57 +207,46 @@ export function ModsPanel({ server }: { server: Server }) {
       )}
 
       {!server.hasFactorioCredentials && (
-        <div className="small muted" style={{ marginBottom: 10 }}>
+        <div className="small muted mb-12">
           No global Factorio.com account set (Servers dashboard → Factorio.com account). You can still
           edit the list, but enabled mods can't be downloaded until it's provided. Restart the server
           to apply changes.
         </div>
       )}
 
-      <table>
-        <tbody>
-          {mods.map((m, i) => (
-            <tr key={m.name}>
-              <td className="mono">
-                {m.name}
-                {m.name === 'base' && <span className="small muted"> (required)</span>}
-              </td>
-              <td style={{ width: 90 }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 6, margin: 0 }}>
-                  <input
-                    type="checkbox"
-                    style={{ width: 'auto' }}
-                    checked={m.enabled}
-                    disabled={m.name === 'base'}
-                    onChange={(e) =>
-                      setMods((cur) =>
-                        cur.map((x, j) => (j === i ? { ...x, enabled: e.target.checked } : x)),
-                      )
-                    }
-                  />
-                  enabled
-                </label>
-              </td>
-              <td style={{ width: 60 }}>
+      <ModList label="Mods" empty="Only the base game.">
+        {mods.map((m, i) => (
+          <ModItem
+            key={m.name}
+            name={m.name}
+            tag={server.factorioTag || 'stable'}
+            version={m.version ?? null}
+            included={isBuiltin(m.name)}
+            after={
+              <>
+                <Checkbox
+                  aria-label={`${m.name} enabled`}
+                  checked={m.enabled}
+                  disabled={m.name === 'base'}
+                  onChange={(on) => setMods((cur) => cur.map((x, j) => (j === i ? { ...x, enabled: on } : x)))}
+                  label={m.name === 'base' ? 'Required' : 'Enabled'}
+                />
                 {m.name !== 'base' && (
-                  <button
-                    className="danger ghost"
-                    onClick={() => setMods((cur) => cur.filter((_, j) => j !== i))}
-                  >
-                    ✕
-                  </button>
+                  <Button variant="danger-ghost" size="small" aria-label={`Remove ${m.name}`} onClick={() => setMods((cur) => cur.filter((_, j) => j !== i))}>
+                    Remove
+                  </Button>
                 )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+              </>
+            }
+          />
+        ))}
+      </ModList>
 
       <div style={{ marginTop: 18, borderTop: '1px solid var(--border)', paddingTop: 14 }}>
         <ModSearchBox onAdd={addByName} installed={mods.map((m) => m.name)} />
       </div>
 
-      <div className="small muted" style={{ marginTop: 12 }}>
+      <div className="small muted mt-12">
         Added mods still need <strong>Save &amp; download</strong> above, then take effect on the
         next server start/restart.
       </div>
@@ -200,7 +254,10 @@ export function ModsPanel({ server }: { server: Server }) {
       <ApplyModpack
         serverId={server.id}
         appliedModpackId={server.appliedModpackId}
-        onApplied={load}
+        onApplied={() => {
+          void load();
+          onChanged();
+        }}
       />
     </div>
   );

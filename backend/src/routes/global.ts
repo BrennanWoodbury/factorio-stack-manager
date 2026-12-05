@@ -4,7 +4,9 @@ import type { AppContext } from '../context.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
 import { ValidationError } from '../lib/errors.js';
 import { dnsSettingsDto, getDnsSettings } from '../services/dnsSettings.js';
+import { ADVANCED, advanced, SCHEDULE_DEFAULTS, setAdvanced } from '../services/advancedSettings.js';
 import { factorioAccountDto, getFactorioAccount, setFactorioAccount, testFactorioAccount } from '../services/factorioAccount.js';
+import { playerNameSchema } from '../lib/schemas.js';
 import {
   getGlobalDefaults,
   globalDefaultsDto,
@@ -48,6 +50,7 @@ export function globalRouter(ctx: AppContext): Router {
           // Only sent when the admin (re)enters it. '' explicitly clears it.
           cloudflareToken: z.string().max(200).optional(),
           ddnsIntervalSeconds: z.number().int().min(30).max(86400).optional(),
+          ddnsSchedule: z.string().max(100).optional(),
           ipCheckUrl: z.string().url().max(300).optional(),
           expectedRevision: z.number().int().nonnegative().optional(),
         }),
@@ -94,11 +97,39 @@ export function globalRouter(ctx: AppContext): Router {
     const modpackName = g.modpackId
       ? (ctx.modpacks.list().find((m) => m.id === g.modpackId)?.name ?? null)
       : null;
-    const mapTemplateName = g.mapTemplateId
-      ? (ctx.mapGenTemplates.list().find((t) => t.id === g.mapTemplateId)?.name ?? null)
-      : null;
-    return globalDefaultsDto(ctx.db, { modpackName, mapTemplateName });
+    return globalDefaultsDto(ctx.db, { modpackName });
   };
+
+  // ---- Advanced: FSM's timings and limits ----
+
+  // ---- Factorio images ----
+
+  r.get(
+    '/images',
+    asyncHandler(async (_req, res) => {
+      res.json({ unused: await ctx.images.unused() });
+    }),
+  );
+
+  r.post(
+    '/images/clean-up',
+    asyncHandler(async (_req, res) => {
+      res.json(await ctx.images.cleanUp());
+    }),
+  );
+
+  r.get('/advanced', (_req, res) => void res.json({ settings: advanced(ctx.db), limits: ADVANCED, scheduleDefaults: SCHEDULE_DEFAULTS }));
+
+  r.put('/advanced', (req, res) => {
+    const patch = parse(z.record(z.string(), z.unknown()), req.body);
+    const settings = setAdvanced(ctx.db, patch);
+    // The waits already under way start over with the new intervals.
+    ctx.templateUpdates.reschedule();
+    ctx.updateCheck.reschedule();
+    ctx.playTime.reschedule();
+    ctx.bookmarks.reschedule();
+    res.json({ settings, limits: ADVANCED, scheduleDefaults: SCHEDULE_DEFAULTS });
+  });
 
   r.get('/defaults', asyncHandler(async (_req, res) => res.json({ defaults: defaultsDto() })));
 
@@ -127,35 +158,17 @@ export function globalRouter(ctx: AppContext): Router {
     }),
   );
 
-  // Global settings such as server-settings.json defaults only take effect on a
-  // server's next (re)start, so the UI offers to restart running instances right
-  // after a save instead of silently waiting for their next natural restart.
-  r.get(
-    '/running-count',
-    asyncHandler(async (_req, res) => {
-      res.json({ count: await ctx.manager.runningCount() });
-    }),
-  );
-
-  r.post(
-    '/restart-running',
-    asyncHandler(async (_req, res) => {
-      res.json(await ctx.manager.restartRunning());
-    }),
-  );
-
   r.put(
     '/defaults',
     asyncHandler(async (req, res) => {
       const body = parse(
         z.object({
+          maxPlayers: z.number().int().min(0).max(500).optional(),
           autoRestart: z.boolean().optional(),
-          autoBackup: z.boolean().optional(),
-          backupIntervalMinutes: z.number().int().min(5).max(10080).optional(),
-          backupKeep: z.number().int().min(1).max(1000).optional(),
+          autoRestartTemplates: z.boolean().optional(),
+          autoRestartUpdates: z.boolean().optional(),
           backupKeepManual: z.number().int().min(1).max(1000).optional(),
           modpackId: z.string().nullable().optional(),
-          mapTemplateId: z.string().nullable().optional(),
         }),
         req.body,
       );
@@ -185,6 +198,8 @@ export function globalRouter(ctx: AppContext): Router {
         req.body,
       );
       setFactorioAccount(ctx.db, body);
+      // A new account has other bookmarks.
+      void ctx.bookmarks.run();
       res.json({ factorio: factorioAccountDto(getFactorioAccount(ctx.db)) });
     }),
   );
@@ -210,7 +225,7 @@ export function globalRouter(ctx: AppContext): Router {
   r.put(
     '/whitelist',
     asyncHandler(async (req, res) => {
-      const parsed = z.object({ whitelist: z.array(z.string().max(100)) }).safeParse(req.body);
+      const parsed = z.object({ whitelist: z.array(playerNameSchema) }).safeParse(req.body);
       if (!parsed.success) throw new ValidationError('whitelist must be an array of names');
       res.json({ whitelist: await ctx.manager.setGlobalWhitelist(parsed.data.whitelist) });
     }),
@@ -226,7 +241,7 @@ export function globalRouter(ctx: AppContext): Router {
   r.put(
     '/adminlist',
     asyncHandler(async (req, res) => {
-      const parsed = z.object({ adminlist: z.array(z.string().max(100)) }).safeParse(req.body);
+      const parsed = z.object({ adminlist: z.array(playerNameSchema) }).safeParse(req.body);
       if (!parsed.success) throw new ValidationError('adminlist must be an array of names');
       res.json({ adminlist: await ctx.manager.setGlobalAdminlist(parsed.data.adminlist) });
     }),

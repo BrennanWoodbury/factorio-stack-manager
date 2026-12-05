@@ -184,7 +184,11 @@ export function parseSaveHeader(dat: Buffer): SaveHeader {
  * only the fallback for a save without a readable `level.dat0`.
  */
 export function readSaveHeader(savePath: string): SaveHeader {
-  const zip = fs.readFileSync(savePath);
+  return readSaveHeaderFromZip(fs.readFileSync(savePath));
+}
+
+/** readSaveHeader for a save already in memory, such as an upload. */
+export function readSaveHeaderFromZip(zip: Buffer): SaveHeader {
   const entry = (file: string) => (n: string) => n === file || n.endsWith(`/${file}`);
 
   let currentError: Error | undefined;

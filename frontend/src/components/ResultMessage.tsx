@@ -1,3 +1,5 @@
+import { OkMark } from './OkMark';
+
 export interface ResultMessageValue {
   ok: boolean;
   message: string;
@@ -8,9 +10,7 @@ export function ResultMessage({ result }: { result: ResultMessageValue | null })
     <div role="status">
       {result && (
         <div className="result-message">
-          <span aria-hidden="true" style={{ color: result.ok ? 'var(--green)' : 'var(--red)' }}>
-            {result.ok ? '✓' : '✗'}
-          </span>
+          <OkMark ok={result.ok} />
           <span>{result.message}</span>
         </div>
       )}

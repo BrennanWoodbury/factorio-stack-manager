@@ -11,7 +11,40 @@ const apiMocks = vi.hoisted(() => ({
   systemStatus: vi.fn(),
   listDrafts: vi.fn(),
   listModpacks: vi.fn(),
-  getModpack: async () => ({ pack: { name: 'Base pack', description: '' }, mods: [], usedBy: [] }),
+  createModpack: vi.fn(),
+  updateMapGenTemplate: vi.fn(),
+  mapGenDefaults: async () => ({ settings: {} }),
+  factorioImageInfo: async () => ({ known: false }),
+  getModpack: async () => ({
+    pack: { id: 'base', name: 'Base pack', description: '', baseGame: 'space_age', factorioTag: 'stable' },
+    mods: [],
+    usedBy: [],
+    templates: [{ id: 'rich', name: 'Rich resources', description: '', settings: {}, modpackId: 'base' }],
+  }),
+  draftTest: vi.fn(async (): Promise<unknown> => ({ test: null })),
+  startDraftTest: vi.fn(async (): Promise<unknown> => ({})),
+  stopDraftTest: vi.fn(),
+  builtinMods: async () => ({ gameVersion: '2.1.25', mods: [
+    { name: 'base', requires: [], vanilla: true, space_age: true },
+    { name: 'elevated-rails', requires: [], vanilla: false, space_age: true },
+    { name: 'quality', requires: ['recycler'], vanilla: false, space_age: true },
+    { name: 'recycler', requires: [], vanilla: false, space_age: true },
+    { name: 'space-age', requires: ['elevated-rails', 'recycler'], vanilla: false, space_age: true },
+  ] }),
+  factorioVersions: async () => ({ versions: ['2.1.26', '2.1.25'] }),
+  modUpdates: vi.fn(),
+  draftChanges: async () => ({ changes: [] }),
+  packWorldGen: async () => ({
+    planets: [
+      { key: 'nauvis', controls: [{ key: 'iron-ore', richness: true, category: 'resource' }] },
+      { key: 'test_moon', controls: [{ key: 'moon-dust', richness: true, category: 'resource' }] },
+    ],
+  }),
+  packDownloads: async () => ({ ready: true, working: false, done: 0, total: 0, error: null, mods: [], revision: 'r' }),
+  openPreviewSession: async () => undefined,
+  closePreviewSession: () => undefined,
+  previewPack: async () => new Blob(),
+  tempContainers: async () => ({ containers: [] }),
   exportModpackUrl: (id: string) => `/api/modpacks/${id}/export`,
   listMapGenTemplates: vi.fn(),
   getMapGenTemplate: vi.fn(),
@@ -30,7 +63,7 @@ vi.mock('./api', () => ({ api: apiMocks, ApiError: class ApiError extends Error 
 
 beforeEach(() => {
   window.history.pushState(null, '', '/');
-  const template = { id: 'rich', name: 'Rich resources', description: '', settings: {} };
+  const template = { id: 'rich', name: 'Rich resources', description: '', settings: {}, modpackId: 'base' };
   apiMocks.listMapGenTemplates.mockResolvedValue({ templates: [template] });
   apiMocks.getMapGenTemplate.mockResolvedValue(template);
   apiMocks.me.mockResolvedValue({ authenticated: true });
@@ -75,93 +108,196 @@ describe('App navigation', () => {
   test('each tab switch is a real history entry, so Back steps through in-app pages', async () => {
     render(<App />);
 
-    await screen.findByRole('button', { name: 'Settings' });
+    const settings = await screen.findByRole('button', { name: 'FSM Settings' });
+    // A gear, with no text of its own.
+    expect(settings.textContent).toBe('');
     expect(window.location.pathname).toBe('/servers');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
-    await screen.findByRole('heading', { name: 'Server defaults' });
+    fireEvent.click(screen.getByRole('button', { name: 'Global Config' }));
+    await screen.findByRole('heading', { name: 'Global Config' });
 
     act(() => window.history.back());
     await waitFor(() => expect(window.location.pathname).toBe('/servers'));
   });
 
-  const libraryUrl = '/settings#settings/world-generation-templates';
-
-  async function expectTemplateLibrary() {
-    await screen.findByRole('heading', { name: 'World Generation Templates' });
-    await screen.findByText('Rich resources', { selector: 'strong' });
-    expect(window.location.pathname + window.location.hash).toBe(libraryUrl);
-    expect(screen.getByRole('button', { name: 'Settings' }).classList.contains('primary')).toBe(true);
-    expect(screen.getByRole('button', { name: 'World generation templates' }).classList.contains('active')).toBe(true);
-    expect(screen.queryByRole('button', { name: 'World Generation' })).toBeNull();
-  }
-
-  test('selects the library in Settings and restores it on a fresh app mount', async () => {
-    window.history.replaceState(null, '', '/settings');
-    const app = render(<App />);
-    const presets = within(await screen.findByRole('group', { name: 'Server presets' }));
-    expect(presets.getByRole('button', { name: 'Modpacks' })).toBeTruthy();
-    const manager = within(screen.getByRole('group', { name: 'Manager config' }));
-    expect(manager.getByRole('button', { name: 'Factorio.com account' })).toBeTruthy();
-    fireEvent.click(presets.getByRole('button', { name: 'World generation templates' }));
-    await expectTemplateLibrary();
-
-    app.unmount();
+  test('Server Templates and Global Config are pages of their own; FSM Settings starts with Defaults', async () => {
+    window.history.replaceState(null, '', '/servers');
     render(<App />);
-    await expectTemplateLibrary();
+    expect(await screen.findByRole('button', { name: 'Servers' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Server Configuration' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Server Templates' }));
+    await screen.findByRole('heading', { name: 'Server Templates' });
+    expect(window.location.pathname).toBe('/modpacks');
+    const sections = screen.getByRole('navigation', { name: 'Server Template sections' });
+    expect(sections.classList.contains('sub-tabs')).toBe(false);
+    // World Gen Presets are on each template, not a list of their own.
+    expect(within(sections).queryByRole('button', { name: 'World Gen Presets' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Server Templates' }).classList.contains('primary')).toBe(true);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Global Config' }));
+    await screen.findByRole('heading', { name: 'Global Config' });
+    expect(window.location.pathname).toBe('/config');
+    expect(screen.getByRole('navigation', { name: 'Global Config sections' }).classList.contains('sub-tabs')).toBe(false);
+    expect(screen.getByRole('button', { name: 'Global Config' }).classList.contains('primary')).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'FSM Settings' }));
+    const tabs = within(await screen.findByRole('navigation', { name: 'FSM Settings sections' }));
+    expect(window.location.pathname).toBe('/settings');
+    expect(tabs.getByRole('button', { name: 'Defaults', current: 'page' })).toBeTruthy();
+    await screen.findByLabelText('Default Server Template');
+    fireEvent.click(tabs.getByRole('button', { name: 'Factorio.com account' }));
+    await screen.findByRole('heading', { name: 'Factorio.com account Not set' });
+    fireEvent.click(tabs.getByRole('button', { name: 'DNS / Cloudflare' }));
+    await screen.findByRole('heading', { name: 'DNS / Cloudflare Off' });
+    expect(tabs.getByRole('button', { name: 'DNS / Cloudflare', current: 'page' })).toBeTruthy();
+  });
+
+  test('the /defaults address opens Defaults in FSM Settings', async () => {
+    window.history.replaceState(null, '', '/defaults');
+    render(<App />);
+    await screen.findByLabelText('Default Server Template');
+    expect(window.location.pathname + window.location.hash).toBe('/settings#settings/defaults');
+  });
+
+  test("a pack's template shows the planets and sliders its mods define, and saves", async () => {
+    apiMocks.updateMapGenTemplate.mockResolvedValue({});
+    window.history.replaceState(null, '', '/modpacks/base');
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'World Gen Presets' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
     expect(await screen.findByDisplayValue('Rich resources')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Save template' })).toBeTruthy();
-
-    for (const [label, heading] of [
-      ['Factorio.com account', 'Factorio.com account Not set'],
-      ['Server defaults', 'Server defaults'],
-      ['Modpacks', 'Modpacks'],
-      ['Global whitelist', 'Global whitelist'],
-      ['Global admin list', 'Global admins'],
-      ['DNS / Cloudflare', 'DNS / Cloudflare Off'],
-    ]) {
-      const tab = screen.getByRole('button', { name: label });
-      fireEvent.click(tab);
-      await screen.findByRole('heading', { name: heading });
-      expect(tab.classList.contains('active')).toBe(true);
-    }
+    expect((await screen.findAllByText('Test moon')).length).toBeGreaterThan(0);
+    expect(screen.getByRole('group', { name: 'Moon dust' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Vulcanus' })).toBeNull();
+    fireEvent.change(screen.getByDisplayValue('Rich resources'), { target: { value: 'Richer' } });
+    fireEvent.click(screen.getByLabelText('Use a specific seed'));
+    fireEvent.change(screen.getByLabelText('Map seed'), { target: { value: '42' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save World Gen Preset' }));
+    await waitFor(() =>
+      expect(apiMocks.updateMapGenTemplate).toHaveBeenCalledWith(
+        'rich',
+        expect.objectContaining({ name: 'Richer', lockSeed: true, settings: expect.objectContaining({ seed: 42 }) }),
+      ),
+    );
+    await waitFor(() => expect(window.location.pathname).toBe('/modpacks/base'));
   });
 
-  test('advanced defaults start collapsed and the old bookmark opens the drawer', async () => {
-    window.history.replaceState(null, '', '/settings#settings/defaults');
-    const app = render(<App />);
-    const summary = (await screen.findByText('Advanced defaults')).closest('summary')!;
-    const drawer = summary.closest('details')!;
-    expect(drawer.open).toBe(false);
-    fireEvent.click(summary);
-    expect(drawer.open).toBe(true);
-    await screen.findByRole('heading', { name: 'Default advanced server settings' });
-
-    app.unmount();
-    window.history.replaceState(null, '', '/settings#settings/advanced');
-    render(<App />);
-    expect((await screen.findByText('Advanced defaults')).closest('details')!.open).toBe(true);
-    expect(screen.getByRole('button', { name: 'Server defaults', current: 'page' })).toBeTruthy();
-  });
-
-  test('the old modpack library bookmark opens its Settings tab and preserves editor URLs', async () => {
-    apiMocks.listModpacks.mockResolvedValue({ modpacks: [{ id: 'base', name: 'Base pack', modCount: 0 }] });
+  test('a new modpack is created with its name and description', async () => {
+    apiMocks.createModpack.mockResolvedValue({ pack: { id: 'base' } });
     window.history.replaceState(null, '', '/modpacks');
     render(<App />);
-    fireEvent.click(await screen.findByText('Base pack'));
-    await screen.findByRole('heading', { name: 'Modpack' });
-    expect(window.location.pathname).toBe('/modpacks/base');
-    expect(screen.getByRole('button', { name: 'Modpacks', current: 'page' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /Back to modpacks/ }));
-    await screen.findByRole('heading', { name: 'Modpacks' });
-    expect(window.location.hash).toBe('#settings/modpacks');
+    fireEvent.click(await screen.findByRole('button', { name: 'New template' }));
+    fireEvent.change(await screen.findByLabelText('Name *'), { target: { value: ' Trains ' } });
+    fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Rail mods' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create draft' }));
+    await waitFor(() =>
+      expect(apiMocks.createModpack).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'Trains', description: 'Rail mods', mods: [] }),
+      ),
+    );
+    await waitFor(() => expect(window.location.pathname).toBe('/modpacks/base'));
   });
 
-  test.each([libraryUrl, '/templates'])('opens the template library from %s', async (url) => {
-    window.history.replaceState(null, '', url);
+  test.each([
+    ['#settings/defaults', '/settings', 'FSM Settings'],
+    ['#settings/advanced', '/settings', 'FSM Settings'],
+    ['#settings/whitelist', '/config', 'Global Config'],
+    ['#settings/dns', '/settings', 'FSM Settings'],
+    ['#settings/account', '/settings', 'FSM Settings'],
+  ])('the old Settings bookmark %s opens %s', async (hash, path, heading) => {
+    window.history.replaceState(null, '', `/settings${hash}`);
     render(<App />);
-    await expectTemplateLibrary();
+    await screen.findByRole('heading', { name: heading });
+    expect(window.location.pathname).toBe(path);
+  });
+
+  test('opens a modpack from its tab and returns to the list', async () => {
+    apiMocks.listModpacks.mockResolvedValue({ modpacks: [{ id: 'base', name: 'Base pack', modCount: 0 }] });
+    window.history.replaceState(null, '', '/settings#settings/modpacks');
+    render(<App />);
+    fireEvent.click(await screen.findByText('Base pack'));
+    await screen.findByRole('heading', { level: 1, name: 'Base pack' });
+    expect(window.location.pathname).toBe('/modpacks/base');
+    expect(screen.getByRole('button', { name: 'Server Templates' }).classList.contains('primary')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: /Back to Server Templates/ }));
+    await screen.findByRole('heading', { name: 'Server Templates' });
+    expect(window.location.pathname).toBe('/modpacks');
+  });
+
+  test('the old /presets address opens Server Templates', async () => {
+    window.history.replaceState(null, '', '/presets');
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Server Templates' });
+    expect(window.location.pathname).toBe('/modpacks');
+  });
+
+  test.each(['/settings#settings/world-generation-templates', '/templates'])(
+    'the old address %s opens modpacks and templates',
+    async (url) => {
+      window.history.replaceState(null, '', url);
+      render(<App />);
+      await screen.findByRole('heading', { name: 'Server Templates' });
+      expect(window.location.pathname).toBe('/modpacks');
+    },
+  );
+
+  test('a new template has no title until it is saved', async () => {
+    window.history.replaceState(null, '', '/modpacks/new');
+    render(<App />);
+    await screen.findByRole('heading', { name: 'New Server Template' });
+    expect(screen.queryAllByRole('heading', { level: 1 }).map((h) => h.textContent)).toEqual(['Factorio Stack Manager']);
+  });
+
+  test('a built-in preset in a draft is locked and can be cloned', async () => {
+    const before = apiMocks.getMapGenTemplate.getMockImplementation();
+    const live = apiMocks.getModpack;
+    apiMocks.getModpack = (async () => ({
+      pack: { id: 'draft', name: 'Base pack', description: '', baseGame: 'space_age', factorioTag: 'stable', published: false, draftOf: 'base' },
+      mods: [], usedBy: [], templates: [],
+    })) as never;
+    apiMocks.getMapGenTemplate.mockImplementation((async (id: string) => ({
+      id, name: id === 'rich' ? 'Rich resources' : 'Mine', description: '', settings: {}, modpackId: 'draft', builtin: id === 'rich',
+    })) as never);
+    const clone = vi.fn().mockResolvedValue({ id: 'mine', modpackId: 'draft' });
+    (apiMocks as Record<string, unknown>).cloneMapGenTemplate = clone;
+    window.history.replaceState(null, '', '/modpacks/draft/templates/rich');
+    render(<App />);
+    await screen.findByText(/Built-in World Gen Preset/);
+    expect(screen.getByRole('heading', { level: 1, name: 'Rich resources' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save World Gen Preset' })).toBeNull();
+    expect((document.querySelector('#template-name') as HTMLInputElement).matches(':disabled')).toBe(true);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Clone' }).pop()!);
+    fireEvent.change(screen.getByLabelText('Name of the copy'), { target: { value: 'Mine' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Clone' }).pop()!);
+    await waitFor(() => expect(window.location.pathname).toBe('/modpacks/draft/templates/mine'));
+    expect(clone).toHaveBeenCalledWith('rich', 'Mine', 'draft');
+    await screen.findByRole('button', { name: 'Save World Gen Preset' });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Mine' })).toBeTruthy();
+    expect((document.querySelector('#template-name') as HTMLInputElement).matches(':disabled')).toBe(false);
+    apiMocks.getMapGenTemplate.mockImplementation(before!);
+    apiMocks.getModpack = live;
+  });
+
+  test('a live preset is view-only and opens the same preset in the draft', async () => {
+    const live = apiMocks.getModpack;
+    const at = (id: string) => ({
+      pack: { id, name: 'Base pack', description: '', baseGame: 'space_age', factorioTag: 'stable', published: id === 'base', draftOf: id === 'base' ? null : 'base' },
+      mods: [], usedBy: [],
+      templates: [{ id: id === 'base' ? 'rich' : 'rich-draft', name: 'Rich resources', description: '', settings: {}, modpackId: id }],
+    });
+    apiMocks.getModpack = (async (id: string) => at(id)) as never;
+    (apiMocks as Record<string, unknown>).openDraft = async () => at('draft');
+    window.history.replaceState(null, '', '/modpacks/base/templates/rich');
+    render(<App />);
+    expect((await screen.findAllByText('Live: view only')).length).toBeGreaterThan(0);
+    await screen.findByRole('group', { name: 'Moon dust' });
+    expect(screen.queryByRole('button', { name: 'Save World Gen Preset' })).toBeNull();
+    expect((document.querySelector('#template-name') as HTMLInputElement).matches(':disabled')).toBe(true);
+    for (const el of document.querySelectorAll('.mapgen-sections input')) expect(el.matches(':disabled')).toBe(true);
+    const edit = screen.getAllByRole('button', { name: 'Edit in a draft' }).pop()!;
+    fireEvent.click(edit);
+    await waitFor(() => expect(window.location.pathname).toBe('/modpacks/draft/templates/rich-draft'));
+    await waitFor(() => expect((document.querySelector('#template-name') as HTMLInputElement).matches(':disabled')).toBe(false));
+    apiMocks.getModpack = live;
   });
 });

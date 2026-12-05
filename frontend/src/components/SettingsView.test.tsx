@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { BrowserRouter } from 'react-router-dom';
-import { SettingsView } from './SettingsView';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { GlobalConfigView, SettingsView } from './SettingsView';
+import { NewServersPanel } from './NewServersPanel';
 
 const apiMocks = vi.hoisted(() => ({
   getGlobalDefaults: vi.fn(),
@@ -9,97 +10,185 @@ const apiMocks = vi.hoisted(() => ({
   getGlobalAdvancedSettings: vi.fn(),
   setGlobalAdvancedSettings: vi.fn(),
   getRunningCount: vi.fn(),
-  listModpacks: vi.fn(),
-  listMapGenTemplates: vi.fn(),
   getGlobalWhitelist: vi.fn(),
   setGlobalWhitelist: vi.fn(),
   getGlobalAdminlist: vi.fn(),
   setGlobalAdminlist: vi.fn(),
+  listModpacks: vi.fn(),
+  listMapGenTemplates: vi.fn(),
 }));
 
 vi.mock('../api', () => ({ api: apiMocks }));
 
+const defaults = {
+  maxPlayers: 0, autoRestart: true, autoRestartTemplates: true, autoRestartUpdates: false,
+  backupKeepManual: 20, modpackId: null, mapTemplateId: null,
+};
+
 beforeEach(() => {
-  window.location.hash = '#settings/whitelist';
+  apiMocks.getGlobalDefaults.mockResolvedValue({ defaults });
+  apiMocks.setGlobalDefaults.mockResolvedValue({ defaults });
+  apiMocks.getGlobalAdvancedSettings.mockResolvedValue({ settings: { game_password: 'secret', auto_pause: true, autosave_interval: 10 } });
+  apiMocks.setGlobalAdvancedSettings.mockResolvedValue({ settings: {} });
   apiMocks.getGlobalWhitelist.mockResolvedValue({ whitelist: ['WhitelistUser'] });
-  apiMocks.setGlobalWhitelist.mockResolvedValue({ whitelist: ['WhitelistUser'] });
+  apiMocks.setGlobalWhitelist.mockResolvedValue({ whitelist: [] });
   apiMocks.getGlobalAdminlist.mockResolvedValue({ adminlist: ['AdminUser'] });
-  apiMocks.setGlobalAdminlist.mockResolvedValue({ adminlist: ['AdminUser'] });
+  apiMocks.setGlobalAdminlist.mockResolvedValue({ adminlist: [] });
+  apiMocks.listModpacks.mockResolvedValue({ modpacks: [] });
+  apiMocks.listMapGenTemplates.mockResolvedValue({ templates: [] });
 });
 
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
-  window.location.hash = '';
 });
 
-describe('SettingsView user lists', () => {
-  test('keeps the global whitelist and admin list isolated when switching sections', async () => {
-    render(
-      <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-        <SettingsView />
-      </BrowserRouter>,
-    );
+const open = () =>
+  render(
+    <MemoryRouter initialEntries={['/config']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <GlobalConfigView />
+    </MemoryRouter>,
+  );
 
+describe('Global Config', () => {
+  test('shows the lists and a masked password, and saves only what changed', async () => {
+    open();
     expect(await screen.findByDisplayValue('WhitelistUser')).toBeTruthy();
-    expect(screen.getByText('Add user to whitelist')).toBeTruthy();
+    expect(screen.getByDisplayValue('AdminUser')).toBeTruthy();
+    const password = screen.getByLabelText('Game password') as HTMLInputElement;
+    expect(password.type).toBe('password');
+    fireEvent.click(screen.getByRole('button', { name: 'Show password' }));
+    expect(password.type).toBe('text');
+    expect((screen.getByRole('button', { name: 'Save changes' }) as HTMLButtonElement).disabled).toBe(true);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Global admin list' }));
+    const admins = within(screen.getByRole('region', { name: 'Server admins' }));
+    fireEvent.change(admins.getByDisplayValue('AdminUser'), { target: { value: 'Other' } });
+    fireEvent.change(password, { target: { value: 'new' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
-    expect(await screen.findByDisplayValue('AdminUser')).toBeTruthy();
-    expect(screen.queryByDisplayValue('WhitelistUser')).toBeNull();
-    expect(screen.getByText('Add user to admin list')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Save admin list' })).toBeTruthy();
-    expect(apiMocks.getGlobalAdminlist).toHaveBeenCalledOnce();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Save admin list' }));
-    await waitFor(() => expect(apiMocks.setGlobalAdminlist).toHaveBeenCalledWith(['AdminUser']));
+    await waitFor(() => expect(apiMocks.setGlobalAdminlist).toHaveBeenCalledWith(['Other']));
+    expect(apiMocks.setGlobalAdvancedSettings).toHaveBeenCalledWith({ game_password: 'new', auto_pause: true, autosave_interval: 10 });
     expect(apiMocks.setGlobalWhitelist).not.toHaveBeenCalled();
+    expect(apiMocks.setGlobalDefaults).not.toHaveBeenCalled();
+  });
+
+  test('the JSON editor leaves the password out and keeps it', async () => {
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit game settings as JSON…' }));
+    const json = screen.getByLabelText('Game settings JSON') as HTMLTextAreaElement;
+    expect(json.value).not.toContain('secret');
+    fireEvent.change(json, { target: { value: '{"auto_pause": false}' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply to form' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(apiMocks.setGlobalAdvancedSettings).toHaveBeenCalledWith({ auto_pause: false, game_password: 'secret' }));
   });
 });
 
-test('saves autosave defaults beside scheduled backups and offers a restart', async () => {
-  window.location.hash = '#settings/defaults';
-  const settings = { autosave_interval: 0, autosave_slots: 5, auto_pause: true };
-  const defaults = { autoBackup: false, autoRestart: true, backupIntervalMinutes: 10, backupKeep: 50 };
-  apiMocks.getGlobalDefaults.mockResolvedValue({ defaults });
-  apiMocks.setGlobalDefaults.mockResolvedValue({ defaults });
-  apiMocks.listModpacks.mockResolvedValue({ modpacks: [] });
-  apiMocks.listMapGenTemplates.mockResolvedValue({ templates: [] });
-  apiMocks.getGlobalAdvancedSettings.mockResolvedValue({ settings });
-  apiMocks.setGlobalAdvancedSettings.mockResolvedValue({ settings: { ...settings, autosave_slots: 0 } });
-  apiMocks.getRunningCount.mockResolvedValue({ count: 1 });
-  render(<BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><SettingsView /></BrowserRouter>);
+describe('Defaults', () => {
+  test('saves the default template', async () => {
+    apiMocks.listModpacks.mockResolvedValue({ modpacks: [{ id: 'sa', name: 'Space Age (Stable)', published: true }] });
+    render(<NewServersPanel />);
+    const template = (await screen.findByLabelText('Default Server Template')) as HTMLSelectElement;
+    fireEvent.change(template, { target: { value: 'sa' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(apiMocks.setGlobalDefaults).toHaveBeenCalledWith({ modpackId: 'sa' }));
+  });
 
-  const backup = await screen.findByRole('checkbox', { name: 'Scheduled backups' });
-  const slots = await screen.findByRole('spinbutton', { name: 'Autosave slots' });
-  expect(backup.closest('.panel')).toBe(slots.closest('.panel'));
-  expect((slots as HTMLInputElement).value).toBe('5');
-  fireEvent.click(screen.getByText('Advanced defaults'));
-  fireEvent.click(screen.getByRole('button', { name: 'Edit as raw JSON…' }));
-  const raw = screen.getByRole('textbox');
-  fireEvent.change(raw, { target: { value: JSON.stringify({ ...settings, auto_pause: false }) } });
-  fireEvent.change(slots, { target: { value: '0' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
-  await screen.findByRole('heading', { name: 'Restart running servers?' });
-  expect(apiMocks.setGlobalAdvancedSettings).toHaveBeenCalledWith({ autosave_slots: 0 }, ['autosave_slots']);
-  expect(apiMocks.setGlobalDefaults).not.toHaveBeenCalled();
-
-  fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Apply to form' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-  await screen.findByRole('heading', { name: 'Restart running servers?' });
-  expect(apiMocks.setGlobalAdvancedSettings).toHaveBeenLastCalledWith({ auto_pause: false }, ['auto_pause']);
+  test('is not on Global Config', async () => {
+    open();
+    await screen.findByDisplayValue('WhitelistUser');
+    expect(screen.queryByLabelText('Default Server Template')).toBeNull();
+  });
 });
 
-test('a failed preset catalog does not hide the advanced defaults bookmark', async () => {
-  window.location.hash = '#settings/advanced';
-  apiMocks.getGlobalDefaults.mockResolvedValue({ defaults: { autoBackup: false, autoRestart: true } });
-  apiMocks.listModpacks.mockRejectedValueOnce(new Error('Cannot load modpacks'));
-  apiMocks.listMapGenTemplates.mockResolvedValue({ templates: [] });
-  apiMocks.getGlobalAdvancedSettings.mockResolvedValue({ settings: { autosave_slots: 0, autosave_interval: 10 } });
-  render(<BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><SettingsView /></BrowserRouter>);
+describe('Global Config tabs', () => {
+  test('Factorio settings and FSM settings are separate tabs that share one save', async () => {
+    render(
+      <MemoryRouter initialEntries={['/config']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <GlobalConfigView />
+      </MemoryRouter>,
+    );
+    const tabs = within(screen.getByRole('navigation', { name: 'Global Config sections' }));
+    expect(tabs.getByRole('button', { name: 'Factorio settings', current: 'page' })).toBeTruthy();
+    expect(await screen.findByRole('region', { name: 'Players' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Restarts' })).toBeNull();
+    fireEvent.change(screen.getByLabelText('Autosave slots'), { target: { value: '30' } });
 
-  expect(await screen.findByRole('heading', { name: 'Default advanced server settings' })).toBeTruthy();
-  expect(await screen.findByRole('checkbox', { name: 'Scheduled backups' })).toBeTruthy();
+    fireEvent.click(tabs.getByRole('button', { name: 'FSM settings' }));
+    expect(await screen.findByRole('region', { name: 'Restarts' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Players' })).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('Unsaved changes');
+  });
+
+  test('a link to a group opens its tab', async () => {
+    render(
+      <MemoryRouter initialEntries={['/config#restarts']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <GlobalConfigView />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('button', { name: 'FSM settings', current: 'page' })).toBeTruthy();
+  });
+});
+
+describe('Advanced', () => {
+  test('shows each setting with what it does, saves only changes, and resets to the default', async () => {
+    const settings = {
+      restartCountdownMinutes: 5, restartDelayMinutes: 15,
+      testRunMinutes: 10, previewIdleMinutes: 10, previewsAtOnce: 3, autoPreviews: 1, modDownloadsAtOnce: 3, modDownloadAttempts: 3,
+    };
+    const limits = Object.fromEntries(Object.entries(settings).map(([k, v]) => [k, { default: v, min: 1, max: 60 }]));
+    const scheduleDefaults = { updateCheckSchedule: '*/30 * * * *', templateUpdateSchedule: '*/30 * * * *', playTimeSchedule: '*/10 * * * *', bookmarksSchedule: '15 * * * *' };
+    const all = { ...settings, ...scheduleDefaults };
+    Object.assign(apiMocks, {
+      getAdvanced: vi.fn().mockResolvedValue({ settings: all, limits, scheduleDefaults }),
+      setAdvanced: vi.fn().mockResolvedValue({ settings: { ...all, restartCountdownMinutes: 2, playTimeSchedule: '0 4 * * *' }, limits, scheduleDefaults }),
+      getUnusedImages: vi.fn().mockResolvedValue({ unused: [] }),
+    });
+    render(
+      <MemoryRouter initialEntries={['/settings#settings/advanced']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <SettingsView />
+      </MemoryRouter>,
+    );
+    const countdown = (await screen.findByLabelText('Countdown before a restart')) as HTMLInputElement;
+    expect(screen.getByText(/warned in chat this long before/)).toBeTruthy();
+    fireEvent.change(countdown, { target: { value: '99' } });
+    expect(screen.getByText('From 1 to 60')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Save changes' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(countdown, { target: { value: '2' } });
+    expect(screen.getByRole('button', { name: 'Reset Countdown before a restart to 5' })).toBeTruthy();
+    // A schedule: a preset, or every day at a time.
+    expect((screen.getByLabelText('Read in-game time') as HTMLSelectElement).selectedOptions[0].textContent).toBe('Every 10 minutes');
+    fireEvent.change(screen.getByLabelText('Read in-game time'), { target: { value: 'daily' } });
+    fireEvent.change(screen.getByLabelText('Read in-game time: time of day'), { target: { value: '04:00' } });
+    expect(screen.getAllByText(/^Next run: /).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect((apiMocks as unknown as { setAdvanced: ReturnType<typeof vi.fn> }).setAdvanced).toHaveBeenCalledWith({ restartCountdownMinutes: 2, playTimeSchedule: '0 4 * * *' }));
+  });
+
+  test('automatic world previews are a checkbox, saved as 0 when turned off', async () => {
+    const settings = {
+      restartCountdownMinutes: 5, restartDelayMinutes: 15,
+      testRunMinutes: 10, previewIdleMinutes: 10, previewsAtOnce: 3, autoPreviews: 1, modDownloadsAtOnce: 3, modDownloadAttempts: 3,
+    };
+    const limits = Object.fromEntries(Object.entries(settings).map(([k, v]) => [k, { default: v, min: k === 'autoPreviews' ? 0 : 1, max: 60 }]));
+    const scheduleDefaults = { updateCheckSchedule: '*/30 * * * *', templateUpdateSchedule: '*/30 * * * *', playTimeSchedule: '*/10 * * * *', bookmarksSchedule: '15 * * * *' };
+    const setAdvanced = vi.fn().mockResolvedValue({ settings: { ...settings, ...scheduleDefaults, autoPreviews: 0 }, limits, scheduleDefaults });
+    Object.assign(apiMocks, {
+      getAdvanced: vi.fn().mockResolvedValue({ settings: { ...settings, ...scheduleDefaults }, limits, scheduleDefaults }),
+      setAdvanced,
+      getUnusedImages: vi.fn().mockResolvedValue({ unused: [] }),
+    });
+    render(
+      <MemoryRouter initialEntries={['/settings#settings/advanced']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <SettingsView />
+      </MemoryRouter>,
+    );
+    const box = (await screen.findByLabelText('Refresh world previews automatically')) as HTMLInputElement;
+    expect(box.type).toBe('checkbox');
+    expect(box.checked).toBe(true);
+    fireEvent.click(box);
+    expect(screen.getByRole('button', { name: 'Reset Refresh world previews automatically to on' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(setAdvanced).toHaveBeenCalledWith({ autoPreviews: 0 }));
+  });
 });

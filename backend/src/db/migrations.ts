@@ -58,6 +58,34 @@ export function adoptLegacyImageUpdates(db: DB): void {
   `))();
 }
 
+/** What a server says when FSM finds an image update an older build didn't finish. */
+export const INTERRUPTED_IMAGE_UPDATE =
+  "FSM restarted during an image update and didn't finish it, so this server was left as it was. " +
+  'Check that it runs the world you expect (a copy from before the update is in Saves), then start or restart it.';
+
+/**
+ * Per-server image updates are gone. One an older build left unfinished, or wrote again
+ * after a rollback, isn't finished: the server stays stopped and gets a warning instead.
+ * Runs each time the database opens.
+ */
+export function dropInterruptedImageUpdates(db: DB): string[] {
+  const ids = db.prepare<{ server_id: string }>(`
+    SELECT server_id FROM pending_image_updates
+    UNION SELECT server_id FROM history_boot_intents
+      WHERE json_valid(target_json) AND json_type(target_json, '$.imageId') = 'text'`).all().map((r) => r.server_id);
+  const at = new Date().toISOString();
+  db.transaction(() => {
+    for (const id of ids) {
+      db.prepare('DELETE FROM pending_image_updates WHERE server_id = ?').run(id);
+      db.prepare('DELETE FROM history_boot_intents WHERE server_id = ?').run(id);
+      db.prepare("UPDATE servers SET desired_state = 'stopped' WHERE id = ?").run(id);
+      db.prepare("INSERT INTO restart_events (server_id, at, kind, message) VALUES (?, ?, 'warning', ?)").run(id, at, INTERRUPTED_IMAGE_UPDATE);
+    }
+    db.prepare("DELETE FROM kv WHERE key LIKE 'pending-stopped-image:%' OR key LIKE 'image-update-recovery:%'").run();
+  })();
+  return ids;
+}
+
 const MIGRATIONS: Migration[] = [
   {
     version: 1,
@@ -337,6 +365,297 @@ const MIGRATIONS: Migration[] = [
         token_hash TEXT NOT NULL UNIQUE
       );
     `),
+  },
+  {
+    version: 21,
+    backwardCompatible: true,
+    up: (db) => {
+      // World-generation templates belong to a modpack, and the pack says what it runs
+      // on. No foreign key: an older build may delete packs without knowing about
+      // templates, so startup re-homes any template whose pack is gone.
+      const add = (table: string, column: string, type: string) => {
+        const have = db.prepare<{ name: string }>(`PRAGMA table_info(${table})`).all();
+        if (have.length === 0 || have.some((c) => c.name === column)) return;
+        db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+      };
+      add('map_gen_templates', 'modpack_id', 'TEXT');
+      add('modpacks', 'base_game', "TEXT NOT NULL DEFAULT 'space_age'");
+      add('modpacks', 'factorio_tag', "TEXT NOT NULL DEFAULT 'stable'");
+    },
+  },
+  {
+    version: 22,
+    backwardCompatible: true,
+    // An older build ignores the link and uses the server's own mods folder, where
+    // serverFiles.writeFallbackList keeps the list it needs to download from.
+    up: (db) => {
+      const add = (table: string, column: string, type: string) => {
+        const have = db.prepare<{ name: string }>(`PRAGMA table_info(${table})`).all();
+        if (have.length === 0 || have.some((c) => c.name === column)) return;
+        db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+      };
+      add('servers', 'modpack_mounted', 'INTEGER NOT NULL DEFAULT 0');
+      add('map_gen_templates', 'seed_context', 'TEXT');
+    },
+  },
+  {
+    version: 23,
+    backwardCompatible: true,
+    up: (db) => db.exec(`
+      CREATE TABLE IF NOT EXISTS mod_downloads (
+        id          INTEGER PRIMARY KEY,
+        modpack_id  TEXT NOT NULL,
+        mod         TEXT NOT NULL,
+        version     TEXT,
+        started_at  TEXT NOT NULL,
+        finished_at TEXT NOT NULL,
+        bytes       INTEGER NOT NULL,
+        attempts    INTEGER NOT NULL,
+        result      TEXT NOT NULL,
+        error       TEXT
+      );
+      CREATE INDEX IF NOT EXISTS mod_downloads_pack ON mod_downloads (modpack_id, id);
+    `),
+  },
+  {
+    version: 24,
+    backwardCompatible: true,
+    // Server Templates: drafts, published versions with their own mod folder, history.
+    up: (db) => {
+      const columns = (table: string) => db.prepare<{ name: string }>(`PRAGMA table_info(${table})`).all();
+      const add = (table: string, column: string, type: string) => {
+        const have = columns(table);
+        if (have.length === 0 || have.some((c) => c.name === column)) return;
+        db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+      };
+      add('modpacks', 'draft_of', 'TEXT');
+      add('modpacks', 'draft_name', 'TEXT');
+      add('modpacks', 'published', 'INTEGER NOT NULL DEFAULT 1');
+      add('modpacks', 'folder', 'TEXT');
+      add('servers', 'mods_folder', 'TEXT');
+      add('map_gen_templates', 'origin_id', 'TEXT');
+      if (columns('servers').some((c) => c.name === 'applied_modpack_id')) {
+        db.exec('UPDATE servers SET mods_folder = applied_modpack_id WHERE modpack_mounted = 1 AND mods_folder IS NULL');
+      }
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS template_events (
+          id          INTEGER PRIMARY KEY,
+          template_id TEXT NOT NULL,
+          at          TEXT NOT NULL,
+          kind        TEXT NOT NULL,
+          actor       TEXT NOT NULL,
+          note        TEXT NOT NULL,
+          changes     TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS template_events_template ON template_events (template_id, id);`);
+      // Preset names only have to differ within one template. SQLite can't drop the
+      // old rule, so the table is rebuilt.
+      const sql = db.prepare<{ sql: string }>("SELECT sql FROM sqlite_master WHERE name = 'map_gen_templates'").get()?.sql ?? '';
+      if (/name\s+TEXT NOT NULL UNIQUE/i.test(sql)) {
+        const names = columns('map_gen_templates').map((c) => c.name).join(', ');
+        // Same table minus the rule, so columns from other builds survive. Not renamed:
+        // SQLite then re-checks every trigger, and those can name columns not added yet.
+        db.exec(`
+          CREATE TEMP TABLE keep_templates AS SELECT * FROM map_gen_templates;
+          DROP TABLE map_gen_templates;`);
+        db.exec(sql.replace(/(name\s+TEXT NOT NULL) UNIQUE/i, '$1'));
+        db.exec(`
+          INSERT INTO map_gen_templates (${names}) SELECT ${names} FROM keep_templates;
+          DROP TABLE keep_templates;`);
+      }
+    },
+  },
+  {
+    version: 25,
+    backwardCompatible: true,
+    // Built-in templates, and the exact Factorio version each template runs.
+    up: (db) => {
+      const have = db.prepare<{ name: string }>('PRAGMA table_info(modpacks)').all().map((c) => c.name);
+      if (have.length === 0) return;
+      for (const c of ['builtin', 'resolved_tag', 'held_json']) {
+        if (!have.includes(c)) db.exec(`ALTER TABLE modpacks ADD COLUMN ${c} TEXT`);
+      }
+    },
+  },
+  {
+    version: 26,
+    backwardCompatible: true,
+    // The last test of a draft's mods.
+    up: (db) => {
+      const have = db.prepare<{ name: string }>('PRAGMA table_info(modpacks)').all();
+      if (have.length > 0 && !have.some((c) => c.name === 'test_json')) db.exec('ALTER TABLE modpacks ADD COLUMN test_json TEXT');
+    },
+  },
+  {
+    version: 27,
+    backwardCompatible: true,
+    // Enemy, pollution and research settings a preset changes.
+    up: (db) => {
+      const have = db.prepare<{ name: string }>('PRAGMA table_info(map_gen_templates)').all();
+      if (have.length > 0 && !have.some((c) => c.name === 'map_settings_json')) {
+        db.exec('ALTER TABLE map_gen_templates ADD COLUMN map_settings_json TEXT');
+      }
+    },
+  },
+  {
+    version: 28,
+    backwardCompatible: true,
+    // Pre-made presets, which can be cloned but not edited.
+    up: (db) => {
+      const have = db.prepare<{ name: string }>('PRAGMA table_info(map_gen_templates)').all();
+      if (have.length > 0 && !have.some((c) => c.name === 'builtin')) {
+        db.exec('ALTER TABLE map_gen_templates ADD COLUMN builtin INTEGER NOT NULL DEFAULT 0');
+      }
+    },
+  },
+  {
+    version: 29,
+    backwardCompatible: true,
+    up: (db) => {
+      const have = db.prepare<{ name: string }>('PRAGMA table_info(modpack_mods)').all();
+      if (have.length > 0 && !have.some((c) => c.name === 'uploaded')) {
+        db.exec('ALTER TABLE modpack_mods ADD COLUMN uploaded TEXT');
+      }
+    },
+  },
+  {
+    version: 30,
+    backwardCompatible: true,
+    up: (db) => {
+      const add = (table: string, column: string, type: string) => {
+        const have = db.prepare<{ name: string }>(`PRAGMA table_info(${table})`).all();
+        if (have.length === 0 || have.some((c) => c.name === column)) return false;
+        db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+        return true;
+      };
+      add('modpacks', 'config_json', 'TEXT');
+      add('servers', 'template_config_json', 'TEXT');
+      // A limit someone set stays that server's own.
+      const servers = db.prepare<{ name: string }>('PRAGMA table_info(servers)').all().map((c) => c.name);
+      if (add('servers', 'max_players_overridden', 'INTEGER NOT NULL DEFAULT 0') && servers.includes('max_players')) {
+        db.exec('UPDATE servers SET max_players_overridden = 1 WHERE max_players > 0');
+      }
+    },
+  },
+  {
+    version: 31,
+    backwardCompatible: true,
+    up: (db) => {
+      const have = db.prepare<{ name: string }>('PRAGMA table_info(servers)').all().map((c) => c.name);
+      if (have.length > 0) {
+        const add = (column: string, type: string) => {
+          if (!have.includes(column)) db.exec(`ALTER TABLE servers ADD COLUMN ${column} ${type}`);
+        };
+        add('applied_json', 'TEXT');
+        for (const c of ['auto_restart_templates', 'auto_restart_updates']) {
+          add(c, 'INTEGER NOT NULL DEFAULT 0');
+          add(`${c}_overridden`, 'INTEGER NOT NULL DEFAULT 0');
+        }
+      }
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS server_restarts (
+          server_id  TEXT PRIMARY KEY REFERENCES servers(id) ON DELETE CASCADE,
+          state      TEXT NOT NULL CHECK (state IN ('counting','canceled','failed')),
+          -- The change this is about, so a new change starts over.
+          change     TEXT NOT NULL,
+          at         INTEGER,
+          announced  INTEGER NOT NULL DEFAULT 0,
+          delayed    INTEGER NOT NULL DEFAULT 0,
+          error      TEXT
+        );
+        CREATE TABLE IF NOT EXISTS restart_events (
+          id         INTEGER PRIMARY KEY AUTOINCREMENT,
+          server_id  TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+          at         TEXT NOT NULL,
+          kind       TEXT NOT NULL,
+          message    TEXT NOT NULL
+        );
+      `);
+    },
+  },
+  {
+    version: 32,
+    backwardCompatible: true,
+    up: (db) => {
+      const have = db.prepare<{ name: string }>('PRAGMA table_info(servers)').all();
+      if (have.length > 0 && !have.some((c) => c.name === 'world_warning_json')) {
+        db.exec('ALTER TABLE servers ADD COLUMN world_warning_json TEXT');
+      }
+    },
+  },
+  {
+    version: 33,
+    backwardCompatible: true,
+    // Mod updates found for a template, whether it ignores them, and a draft's prefilled publish note.
+    up: (db) => {
+      const have = db.prepare<{ name: string }>('PRAGMA table_info(modpacks)').all().map((c) => c.name);
+      if (have.length === 0) return;
+      if (!have.includes('ignore_mod_updates')) db.exec('ALTER TABLE modpacks ADD COLUMN ignore_mod_updates INTEGER NOT NULL DEFAULT 0');
+      for (const c of ['mod_updates_json', 'draft_note']) {
+        if (!have.includes(c)) db.exec(`ALTER TABLE modpacks ADD COLUMN ${c} TEXT`);
+      }
+    },
+  },
+  {
+    version: 34,
+    backwardCompatible: true,
+    // World Gen Presets belong to a Server Template now, and each template has its own default.
+    // Custom presets shared by every template are removed; built-in ones stay. A template
+    // starts with the old global default when it can still use it.
+    up: (db) => {
+      const have = db.prepare<{ name: string }>('PRAGMA table_info(modpacks)').all().map((c) => c.name);
+      if (have.length === 0) return;
+      if (!have.includes('default_preset_id')) db.exec('ALTER TABLE modpacks ADD COLUMN default_preset_id TEXT');
+      const presets = db.prepare<{ name: string }>("SELECT name FROM sqlite_master WHERE type='table' AND name='map_gen_templates'").get();
+      if (!presets) return;
+      db.exec('DELETE FROM map_gen_templates WHERE modpack_id IS NULL AND builtin = 0');
+      const kv = db.prepare<{ name: string }>("SELECT name FROM sqlite_master WHERE type='table' AND name='kv'").get();
+      const old = kv ? db.prepare<{ value: string }>("SELECT value FROM kv WHERE key = 'default_map_template_id'").get()?.value : undefined;
+      const preset = old ? db.prepare<{ modpack_id: string | null }>('SELECT modpack_id FROM map_gen_templates WHERE id = ?').get(old) : undefined;
+      if (old && preset) {
+        if (preset.modpack_id === null) db.prepare('UPDATE modpacks SET default_preset_id = ?').run(old);
+        else db.prepare('UPDATE modpacks SET default_preset_id = ? WHERE id = ?').run(old, preset.modpack_id);
+      }
+      if (kv) db.exec("DELETE FROM kv WHERE key = 'default_map_template_id'");
+    },
+  },
+  {
+    version: 35,
+    backwardCompatible: true,
+    // Each server's History: starts, stops, updates, changes and restores, and who did them.
+    // Restart countdowns say who delayed or canceled them too.
+    up: (db) => {
+      const servers = db.prepare<{ name: string }>("SELECT name FROM sqlite_master WHERE type='table' AND name='servers'").get();
+      if (!servers) return;
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS server_events (
+          id         INTEGER PRIMARY KEY AUTOINCREMENT,
+          server_id  TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+          at         TEXT NOT NULL,
+          kind       TEXT NOT NULL,
+          message    TEXT NOT NULL,
+          actor      TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS server_events_server ON server_events(server_id, id);
+      `);
+      const restarts = db.prepare<{ name: string }>('PRAGMA table_info(restart_events)').all();
+      if (restarts.length > 0 && !restarts.some((c) => c.name === 'actor')) {
+        db.exec("ALTER TABLE restart_events ADD COLUMN actor TEXT NOT NULL DEFAULT 'FSM'");
+      }
+    },
+  },
+  {
+    version: 36,
+    backwardCompatible: true,
+    // Scheduled backups were removed: autosaves and their history cover them. Their global
+    // defaults and timers go; the server columns stay unused so an older build still runs,
+    // and backup files already made stay where they are.
+    up: (db) => {
+      const kv = db.prepare<{ name: string }>("SELECT name FROM sqlite_master WHERE type='table' AND name='kv'").get();
+      if (!kv) return;
+      db.exec(`DELETE FROM kv WHERE key IN ('default_auto_backup', 'default_backup_interval_minutes', 'default_backup_keep')
+        OR key LIKE 'backup\\_last\\_%' ESCAPE '\\' OR key LIKE 'backup\\_mark\\_%' ESCAPE '\\'`);
+    },
   },
 ];
 

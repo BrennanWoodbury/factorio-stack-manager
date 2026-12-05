@@ -2,21 +2,22 @@ import { isCompleteZip, withLiveSave } from './liveCapture.js';
 import { knownSaveOrigins, recordSaveOrigin, saveRevision, type SaveReference } from './saveOrigins.js';
 import fs from 'node:fs';
 import { setImmediate } from 'node:timers/promises';
-import { randomUUID, randomBytes } from 'node:crypto';
+import { createHash, randomUUID, randomBytes } from 'node:crypto';
 import type { AppConfig } from '../config.js';
-import { kvGet, kvSet, type DB } from '../db/index.js';
-import type { ServerRow, DraftState } from '../db/models.js';
+import { kvGet, kvJson, kvSet, type DB } from '../db/index.js';
+import type { WorldWarning, ServerRow, DraftState } from '../db/models.js';
 import { ServersRepo } from '../db/serversRepo.js';
 import { PortAllocator } from './portAllocator.js';
 import { DockerService, containerStatusLabel, conflictingHostPorts, type ContainerStatus } from './dockerService.js';
 import { DnsService } from './dnsService.js';
-import { serverDnsEnabled } from './dnsSettings.js';
+import { hasSubdomain, noSubdomain, serverDnsEnabled } from './dnsSettings.js';
 import { RconService } from './rconService.js';
-import { DEFAULT_AUTOSAVE_SLOTS, serverFiles, sanitizeName, replaceSettingFields, type ModEntry } from './serverFiles.js';
+import { deepMerge, DEFAULT_AUTOSAVE_SLOTS, serverFiles, sanitizeName, replaceSettingFields, type ModEntry } from './serverFiles.js';
 import { SaveHistory } from './saveHistory.js';
 import { getFactorioAccount } from './factorioAccount.js';
 import {
   readSaveHeader,
+  readSaveHeaderFromZip,
   portalModsFor,
   bundledModsFor,
   gameModeForSave,
@@ -29,17 +30,74 @@ import {
   KNOWN_BUNDLED_MODS,
   type ImageProfile,
 } from './imageProfile.js';
-import { describeProblems, validateModSet, type ModProblem } from './modCompat.js';
+import { describeProblems, validateModSet, type ModProblem, compareVersions } from './modCompat.js';
 import type { ModService } from './modService.js';
 import {
   CASCADE,
   getGlobalDefaults,
-  getGlobalAdvancedSettings,
+  inheritedSettings,
+  inheritedValue,
+  refreshInherited,
   resetServerSetting,
   type CascadeDef,
 } from './globalDefaults.js';
 import { AppError, DockerError, DuplicateSubdomainError, NotFoundError, ValidationError } from '../lib/errors.js';
 import { getLogger, logStage } from '../lib/logger.js';
+import { addRestartEvent, addServerHistory, type ServerEventKind } from '../db/history.js';
+import { serverConfig } from './templateConfig.js';
+
+type Inherited = ReturnType<typeof inheritedValue>;
+
+/** What a server was started with. */
+interface Applied {
+  at: string;
+  template: string | null;
+  folder: string | null;
+  tag: string;
+  config: string | null;
+  parts: { settings: string; whitelist: string; admins: string; mods: string };
+}
+
+/** What a template gives a server's next start. */
+export interface NextStart {
+  template: string | null;
+  name: string;
+  folder: string | null;
+  tag: string;
+  config: string | null;
+}
+
+/** What a server would get from another template. */
+export interface TemplateChange {
+  /** Why it can't be done. */
+  blocked: string | null;
+  from: string | null;
+  to: string;
+  /** Mods the world uses that the template doesn't have. */
+  missing: string[];
+  version: { from: string; to: string } | null;
+  settings: { what: string; from: string; to: string }[];
+  /** Players who could join or admin only because of the old template. */
+  whitelistLost: string[];
+  adminsLost: string[];
+  /** Nobody is on the whitelist any more, so anyone could join. */
+  opens: boolean;
+}
+
+const SETTING_NAMES: Record<string, string> = {
+  maxPlayers: 'Max players',
+  autoRestart: 'Auto-restart on settings change', autoRestartTemplates: 'Auto-restart for new template versions',
+  autoRestartUpdates: 'Auto-restart for game updates',
+  visibility: 'Visibility', require_user_verification: 'Require factorio.com verification', allow_commands: 'Lua commands',
+  autosave_interval: 'Minutes between autosaves', autosave_slots: 'Autosaves to keep', afk_autokick_interval: 'AFK autokick minutes',
+  auto_pause: 'Pause when empty', only_admins_can_pause_the_game: 'Only admins can pause', non_blocking_saving: 'Non-blocking saving',
+};
+
+export interface RestartReason {
+  /** Which automatic restart switch it belongs to. */
+  kind: 'template' | 'settings' | 'update';
+  text: string;
+}
 
 const draftLog = getLogger('draft');
 const finalizeLog = getLogger('finalize');
@@ -79,7 +137,8 @@ function extractProbeErrors(logs: string): string[] {
 
 export interface CreateServerInput {
   name: string;
-  subdomain: string;
+  /** Empty for none. */
+  subdomain?: string;
   maxPlayers?: number;
   description?: string;
   saveName?: string;
@@ -92,6 +151,7 @@ export interface CreateServerInput {
   mods?: ModEntry[];
   /** Initial map-gen-settings for the server's first generated map (optional). */
   mapGen?: Record<string, unknown>;
+  mapSettings?: Record<string, unknown> | null;
 }
 
 export interface UpdateServerInput {
@@ -102,21 +162,14 @@ export interface UpdateServerInput {
   generateNewSave?: boolean;
   factorioTag?: string;
   autoRestart?: boolean;
+  autoRestartTemplates?: boolean;
+  autoRestartUpdates?: boolean;
   dnsEnabled?: boolean;
   gameMode?: string;
-  autoBackup?: boolean;
-  backupIntervalMinutes?: number;
-  backupKeep?: number;
   backupKeepManual?: number;
 }
 
 class RestoreLoadFailed extends DockerError {}
-class ImageWorldUnverified extends DockerError {
-  constructor(expected: string, readonly loaded?: string) {
-    super(loaded ? `Factorio loaded "${loaded}" instead of the verified world "${expected}"`
-      : `Could not verify that Factorio loaded "${expected}" from its boot logs`);
-  }
-}
 
 interface RestoreSelection {
   retain: number[];
@@ -137,25 +190,6 @@ interface RestoreTarget {
   selection?: RestoreSelection;
   preRestoreSave?: SaveReference;
   continueRun?: boolean;
-  imageId?: string;
-  imageUpdateId?: string;
-  finalRevision?: string;
-  recoverySave?: SaveReference;
-  resumeAfterShutdown?: boolean;
-}
-
-interface StoppingImageUpdate extends RestoreTarget {
-  outgoingImage: string;
-  startedAt?: string;
-  beforeRevision?: string;
-  selectedSave: string;
-  generateNewSave: number;
-}
-
-interface PendingImageUpdate {
-  phase: 'stopping' | 'prepared' | 'booting';
-  container_id: string;
-  target_json: string;
 }
 
 const SUBDOMAIN_RE = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -199,6 +233,13 @@ export class ServerManager {
   private readonly recoveryStarts = new Set<Promise<void>>();
   private backgroundHistoryCapture?: Promise<void>;
 
+  /** Shared modpack folders. Set at startup. */
+  packMods?: { ensure(packId: string): Promise<void> };
+  templates?: {
+    nextStart(serverId: string): NextStart | null;
+    publishNote(templateId: string | null, since: string): string;
+    useNewest(serverId: string): void; nextVersion(serverId: string): string | null; releaseFolder(folder?: string | null): void };
+
   constructor(
     private readonly db: DB,
     private readonly repo: ServersRepo,
@@ -237,6 +278,8 @@ export class ServerManager {
    * buried in the container log.
    */
   private async applyGameModeMods(row: ServerRow, profile?: ImageProfile): Promise<void> {
+    // A mounted modpack owns its list, which other servers may share.
+    if (serverFiles.linkedPack(row.id)) return;
     profile ??= await this.imageProfiles.forServer(row);
     const issue = gameModeIssue(row.game_mode, profile);
     if (issue) throw new ValidationError(issue);
@@ -250,6 +293,16 @@ export class ServerManager {
       else modList.push({ name, enabled });
     }
     serverFiles.writeModList(row.id, modList);
+  }
+
+  /** The subdomain to store: a checked, free label, or a placeholder when there is none. */
+  private claimSubdomain(id: string, subdomain: string | undefined, current?: string): string {
+    const wanted = (subdomain ?? '').trim();
+    if (!wanted) return noSubdomain(id);
+    if (wanted === current) return wanted;
+    this.validateSubdomain(wanted);
+    if (this.repo.getBySubdomain(wanted)) throw new DuplicateSubdomainError(wanted);
+    return wanted;
   }
 
   private validateSubdomain(subdomain: string): void {
@@ -287,12 +340,8 @@ export class ServerManager {
   }
 
   async create(input: CreateServerInput): Promise<ServerRow> {
-    this.validateSubdomain(input.subdomain);
-    if (this.repo.getBySubdomain(input.subdomain)) {
-      throw new DuplicateSubdomainError(input.subdomain);
-    }
-
     const id = randomUUID().slice(0, 8);
+    const subdomain = this.claimSubdomain(id, input.subdomain);
     const rconPassword = randomBytes(18).toString('base64url');
     const saveName = input.saveName?.trim() || 'default';
     // New servers inherit every cascading setting from the current global defaults
@@ -302,7 +351,7 @@ export class ServerManager {
     const baseRow: ServerRow = {
       id,
       name: input.name.trim(),
-      subdomain: input.subdomain,
+      subdomain,
       description: input.description?.trim() ?? '',
       max_players: input.maxPlayers ?? 0,
       game_port: 0,
@@ -325,18 +374,12 @@ export class ServerManager {
       dns_enabled: input.dnsEnabled === false ? 0 : 1,
       adminlist_json: null,
       desired_state: 'stopped',
-      auto_backup: g.autoBackup ? 1 : 0,
-      backup_interval_minutes: g.backupIntervalMinutes,
-      backup_keep: g.backupKeep,
       backup_keep_manual: g.backupKeepManual,
       auto_restart_overridden: 0,
-      auto_backup_overridden: 0,
-      backup_interval_minutes_overridden: 0,
-      backup_keep_overridden: 0,
       backup_keep_manual_overridden: 0,
       map_gen_settings_json:
         input.mapGen && Object.keys(input.mapGen).length > 0 ? JSON.stringify(input.mapGen) : null,
-      map_settings_json: null,
+      map_settings_json: input.mapSettings ? JSON.stringify(input.mapSettings) : null,
       game_mode: cleanGameMode(input.gameMode),
       lifecycle: 'active',
       expires_at: null,
@@ -351,6 +394,7 @@ export class ServerManager {
     // is never claimed without a server, nor a server left without ports.
     const persist = this.db.transaction((): ServerRow => {
       this.repo.insert(baseRow);
+        refreshInherited(this.db, id);
       const { gamePort, rconPort } = this.allocator.allocatePair(id, inUse);
       this.db
         .prepare('UPDATE servers SET game_port = ?, rcon_port = ? WHERE id = ?')
@@ -362,7 +406,7 @@ export class ServerManager {
     // Phase 2: filesystem (idempotent, safe to leave behind if later steps fail).
     try {
       serverFiles.ensureDirs(id);
-      serverFiles.writeServerSettings(row, getGlobalAdvancedSettings(this.db), getFactorioAccount(this.db));
+      serverFiles.writeServerSettings(row, inheritedSettings(this.db, row), getFactorioAccount(this.db));
       if (input.mods && input.mods.length > 0) {
         serverFiles.writeModList(id, input.mods);
       }
@@ -380,21 +424,16 @@ export class ServerManager {
       throw err;
     }
 
+    this.event(id, 'created', 'Server created.');
     return row;
   }
 
   // ---- Draft lifecycle (new-server wizard) ----
 
-  /** How long an untouched draft survives before the prune job removes it. */
-  private static readonly DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
-  private draftExpiry(): string {
-    return new Date(Date.now() + ServerManager.DRAFT_TTL_MS).toISOString();
-  }
-
   /**
    * Create a wizard draft — a persisted but inactive server row (no ports, no DNS)
    * that the new-server wizard fills in and later finalizes. Survives restarts, is
-   * hidden from every operational listing, and is pruned once its TTL passes. The
+   * hidden from every operational listing, and stays until it is created or discarded. The
    * intended subdomain lives in draft state (the row's `subdomain` column holds an
    * unusable placeholder) so two drafts can target the same name; uniqueness is only
    * enforced at finalize.
@@ -444,28 +483,23 @@ export class ServerManager {
       dns_enabled: input.dnsEnabled === false ? 0 : 1,
       adminlist_json: null,
       desired_state: 'stopped',
-      auto_backup: g.autoBackup ? 1 : 0,
-      backup_interval_minutes: g.backupIntervalMinutes,
-      backup_keep: g.backupKeep,
       backup_keep_manual: g.backupKeepManual,
       auto_restart_overridden: 0,
-      auto_backup_overridden: 0,
-      backup_interval_minutes_overridden: 0,
-      backup_keep_overridden: 0,
       backup_keep_manual_overridden: 0,
       map_gen_settings_json:
         input.mapGen && Object.keys(input.mapGen).length > 0 ? JSON.stringify(input.mapGen) : null,
       map_settings_json: null,
       game_mode: gameMode,
       lifecycle: 'draft',
-      expires_at: this.draftExpiry(),
+      expires_at: null,
       draft_state_json: JSON.stringify(state),
     };
     this.repo.insert(row);
+        refreshInherited(this.db, id);
     // Filesystem is best-effort/idempotent; a draft with no dir is still resumable.
     try {
       serverFiles.ensureDirs(id);
-      serverFiles.writeServerSettings(row, getGlobalAdvancedSettings(this.db), getFactorioAccount(this.db));
+      serverFiles.writeServerSettings(row, inheritedSettings(this.db, row), getFactorioAccount(this.db));
       if (input.mods && input.mods.length > 0) serverFiles.writeModList(id, input.mods);
     } catch (err) {
       draftLog.warn(`file init failed for ${id}`, { error: err });
@@ -485,8 +519,7 @@ export class ServerManager {
   }
 
   /**
-   * Merge wizard progress into a draft: persist the resume state, refresh the prune
-   * deadline, and mirror the fields that live on real columns (so finalize/start use
+   * Merge wizard progress into a draft: persist the resume state and mirror the fields that live on real columns (so finalize/start use
    * them). Returns the updated draft row.
    */
   async updateDraft(id: string, patch: Partial<DraftState>): Promise<ServerRow> {
@@ -495,6 +528,16 @@ export class ServerManager {
       ? (JSON.parse(row.draft_state_json) as DraftState)
       : { source: 'generate' };
     const next: DraftState = { ...prev, ...patch };
+    // Leaving a save behind: its file goes, and the world is generated again.
+    if (patch.source && patch.source !== prev.source && prev.source === 'save') {
+      try {
+        if (prev.saveStaged && row.save_name) serverFiles.deleteSave(id, row.save_name);
+      } catch (err) {
+        draftLog.warn(`${id}: could not drop the uploaded save`, { error: err });
+      }
+      this.repo.update(id, { generate_new_save: 1 } as never);
+      for (const k of ['saveStaged', 'saveFileName', 'saveGameVersion', 'saveScenario', 'saveMods'] as const) delete next[k];
+    }
 
     // A passing probe pins the save it generated, so what gets created is exactly
     // what was tested. Editing the world afterwards invalidates that save: drop it
@@ -513,10 +556,16 @@ export class ServerManager {
     const cols: Record<string, string | number> = {};
     if (patch.name !== undefined) cols.name = patch.name.trim();
     if (patch.description !== undefined) cols.description = patch.description.trim();
-    if (patch.maxPlayers !== undefined) cols.max_players = patch.maxPlayers;
-    if (patch.factorioTag !== undefined) cols.factorio_tag = this.cleanTag(patch.factorioTag);
-    if (patch.gameMode !== undefined) cols.game_mode = cleanGameMode(patch.gameMode);
+    if (patch.maxPlayers !== undefined) {
+      cols.max_players = patch.maxPlayers;
+      cols.max_players_overridden = patch.maxPlayers > 0 ? 1 : 0;
+    }
+    // Its template decides these.
+    const own = !row.applied_modpack_id;
+    if (own && patch.factorioTag !== undefined) cols.factorio_tag = this.cleanTag(patch.factorioTag);
+    if (own && patch.gameMode !== undefined) cols.game_mode = cleanGameMode(patch.gameMode);
     if (Object.keys(cols).length > 0) this.repo.update(id, cols as never);
+    refreshInherited(this.db, id);
     if (patch.mapGen !== undefined) this.repo.setMapGenSettingsJson(id, JSON.stringify(patch.mapGen));
     if (patch.mapSettings !== undefined)
       this.repo.setMapSettingsJson(id, patch.mapSettings ? JSON.stringify(patch.mapSettings) : null);
@@ -528,7 +577,7 @@ export class ServerManager {
         draftLog.warn(`mod-list write failed for ${id}`, { error: err });
       }
     }
-    this.repo.setDraftState(id, JSON.stringify(next), this.draftExpiry());
+    this.repo.setDraftState(id, JSON.stringify(next));
     return this.repo.getById(id)!;
   }
 
@@ -549,7 +598,138 @@ export class ServerManager {
     )
       return true;
     // Game mode drives which bundled mods are on, and those generate the map.
-    return patch.gameMode !== undefined && cleanGameMode(patch.gameMode) !== row.game_mode;
+    return !row.applied_modpack_id && patch.gameMode !== undefined && cleanGameMode(patch.gameMode) !== row.game_mode;
+  }
+
+  /** The draft runs on something else now, so a world made for the test no longer fits. */
+  dropTestedWorld(id: string): void {
+    const row = this.getDraft(id);
+    const { source } = JSON.parse(row.draft_state_json ?? '{"source":"generate"}') as DraftState;
+    if (source === 'save' || row.generate_new_save !== 0) return;
+    if (row.save_name) serverFiles.deleteSave(id, row.save_name);
+    this.repo.update(id, { generate_new_save: 1 } as never);
+  }
+
+  /** The mods a world uses that a template doesn't have on. Empty when it can't be read. */
+  missingMods(savePath: string, templateId: string): string[] {
+    let header: SaveHeader;
+    try {
+      header = readSaveHeader(savePath);
+    } catch {
+      return [];
+    }
+    const on = new Set(serverFiles.readModList(`pack-${templateId}`).filter((m) => m.enabled).map((m) => m.name));
+    return header.mods.map((m) => m.name).filter((n) => n !== 'base' && !on.has(n)).sort();
+  }
+
+  /** What a new server's uploaded save uses that its template doesn't have. */
+  draftMissingMods(id: string): string[] {
+    const row = this.getDraft(id);
+    if (!row.applied_modpack_id || row.generate_new_save !== 0 || !serverFiles.saveExists(id, row.save_name)) return [];
+    return this.missingMods(serverFiles.savePath(id, row.save_name), row.applied_modpack_id);
+  }
+
+  /** The world a start loads, if it loads one. */
+  /** The save a server loads: its name and file, or null before it has one. */
+  currentWorld(id: string): { name: string; file: string } | null {
+    return this.worldFile(this.get(id));
+  }
+
+  private worldFile(row: ServerRow): { name: string; file: string } | null {
+    // Set to make a world, it still loads the one it made before under that name.
+    const names = row.generate_new_save !== 0 ? [row.save_name] : [this.activeSaveName(row), row.save_name, serverFiles.latestSaveName(row.id)];
+    const name = names.find((n) => n && serverFiles.saveExists(row.id, n));
+    return name ? { name, file: serverFiles.savePath(row.id, name) } : null;
+  }
+
+  /**
+   * The game quietly drops what a world made with mods it can't find. Keep a copy of the
+   * world first; without one the server isn't started.
+   */
+  private async backupBeforeMissingMods(id: string): Promise<WorldWarning | null> {
+    const next = this.templates?.nextStart(id);
+    const world = next && this.worldFile(this.get(id));
+    if (!next?.template || !world) return null;
+    await this.packMods?.ensure(next.template);
+    const missing = this.missingMods(world.file, next.template);
+    if (missing.length === 0) return null;
+    const keep = (file: string, source: string) => serverFiles.backupSave(id, source, 'manual', file);
+    try {
+      const running = (await this.docker.status(id)).running;
+      const backup = running
+        ? await this.withCurrentWorld(id, keep)
+        // Never started, or stopped: the file is the world.
+        : await this.withCurrentWorld(id, keep).catch(() => keep(world.file, world.name));
+      return { at: new Date().toISOString(), missing, backup };
+    } catch (err) {
+      throw new AppError(
+        `Its world uses mods its template doesn't have (${missing.join(', ')}), and it couldn't be backed up first, so the server wasn't started: ${(err as Error).message}`,
+        409, 'BACKUP_FAILED',
+      );
+    }
+  }
+
+  /** What a server would get from another template. `version` is the Factorio it runs. */
+  async templateChange(
+    id: string,
+    template: { id: string; name: string; config_json?: string | null; version: string },
+    from: string | null,
+  ): Promise<TemplateChange> {
+    const row = this.get(id);
+    const world = this.worldFile(row);
+    let saved: string | null = null;
+    try {
+      saved = world && readSaveHeader(world.file).gameVersion;
+    } catch {
+      /* an unreadable world says nothing about its version */
+    }
+    const ran = (await this.docker.status(id).catch(() => null))?.factorioVersion ?? saved;
+    const exact = /^\d+\.\d+/;
+    const known = (v: string | null): v is string => !!v && exact.test(v);
+    // The newest version that has had the world open.
+    const newest = [saved, ran].filter(known).sort(compareVersions).pop() ?? null;
+    const blocked = world && newest && known(template.version) && compareVersions(template.version, newest) < 0
+      ? `The world was last used in Factorio ${newest}. ${template.name} runs ${template.version}, and Factorio can't open worlds from a newer version.`
+      : null;
+
+    const next = { ...row, template_config_json: template.config_json ?? null };
+    const settings: TemplateChange['settings'] = [];
+    const show = (v: unknown) =>
+      v === true ? 'on' : v === false ? 'off' : typeof v === 'object' && v !== null
+        ? Object.entries(v).map(([k, x]) => `${k} ${x ? 'on' : 'off'}`).join(', ') : String(v ?? 'not set');
+    const compare = (what: string, a: unknown, b: unknown) => {
+      if (JSON.stringify(a) !== JSON.stringify(b)) settings.push({ what, from: show(a), to: show(b) });
+    };
+    for (const def of CASCADE) {
+      if ((row as unknown as Record<string, unknown>)[def.ovr] === 1) continue; // the server's own
+      const [a, b] = [row, next].map((r) => inheritedValue(this.db, def, r).value);
+      compare(SETTING_NAMES[def.key] ?? def.key, def.type === 'bool' ? a === 1 : a, def.type === 'bool' ? b === 1 : b);
+    }
+    const game = [row, next].map((r) => serverFiles.getAdvancedSettings(r, inheritedSettings(this.db, r)));
+    for (const key of new Set([...Object.keys(game[0]), ...Object.keys(game[1])])) {
+      compare(SETTING_NAMES[key] ?? key, game[0][key], game[1][key]);
+    }
+    const names = (list: 'whitelist' | 'adminlist', r: ServerRow) => {
+      const [global, own] = list === 'whitelist'
+        ? [this.getGlobalWhitelist(), this.getServerWhitelist(id)] : [this.getGlobalAdminlist(), this.getServerAdminlist(id)];
+      return this.sanitizeNames([...global, ...(serverConfig(r)[list] ?? []), ...own]);
+    };
+    const lost = (list: 'whitelist' | 'adminlist') => {
+      const after = new Set(names(list, next));
+      return names(list, row).filter((n) => !after.has(n));
+    };
+    return {
+      blocked, from, to: template.name,
+      missing: world ? this.missingMods(world.file, template.id) : [],
+      version: known(newest) && known(template.version) && newest !== template.version ? { from: newest, to: template.version } : null,
+      settings, whitelistLost: lost('whitelist'), adminsLost: lost('adminlist'),
+      opens: names('whitelist', row).length > 0 && names('whitelist', next).length === 0,
+    };
+  }
+
+  dismissWorldWarning(id: string): void {
+    this.get(id);
+    this.repo.update(id, { world_warning_json: null } as never);
   }
 
   /** Store an uploaded save into a Load-from-save draft and make it the boot target. */
@@ -605,32 +785,17 @@ export class ServerManager {
   }
 
   /**
-   * Finalize a draft into a real server: install what an uploaded save needs,
+   * Finalize a draft into a real server:
    * validate + claim its subdomain, allocate ports, flip it active, and create its
    * DNS record. ("Create without testing" calls this directly; the boot probe calls
    * it once the probe passes.)
    */
-  async finalize(
-    id: string,
-    hooks: { downloadMod?: (name: string, version?: string) => Promise<void> } = {},
-  ): Promise<ServerRow> {
+  async finalize(id: string): Promise<ServerRow> {
     const draft = this.getDraft(id);
     const state: DraftState = draft.draft_state_json
       ? (JSON.parse(draft.draft_state_json) as DraftState)
       : { source: 'generate' };
-    const subdomain = (state.subdomain ?? '').trim();
-    this.validateSubdomain(subdomain);
-    if (this.repo.getBySubdomain(subdomain)) throw new DuplicateSubdomainError(subdomain);
-
-    // An uploaded save's mods have to be installed on every path that creates a
-    // server from it, not just the one that boots a test first. Factorio does not
-    // error on a save whose mods are missing — it drops them and hosts a gutted
-    // world — so this fails creation loudly instead, before anything is claimed.
-    const saveName = sanitizeName(draft.save_name || 'default');
-    if (state.source === 'save' && serverFiles.saveExists(id, saveName)) {
-      const failures = await this.resolveSaveMods(draft, saveName, {}, hooks);
-      if (failures.length > 0) throw new ValidationError(failures.join('\n'));
-    }
+    const subdomain = this.claimSubdomain(id, state.subdomain);
 
     const inUse = await this.docker.hostPortsInUse();
     // Claim ports + flip active atomically.
@@ -642,7 +807,7 @@ export class ServerManager {
 
     try {
       serverFiles.ensureDirs(id);
-      serverFiles.writeServerSettings(row, getGlobalAdvancedSettings(this.db), getFactorioAccount(this.db));
+      serverFiles.writeServerSettings(row, inheritedSettings(this.db, row), getFactorioAccount(this.db));
     } catch (err) {
       // Non-fatal: settings are rewritten on start too.
       finalizeLog.warn(`settings write failed for ${id}`, { error: err });
@@ -653,200 +818,22 @@ export class ServerManager {
       await this.dns.createServerSrv(row);
     } catch (err) {
       this.allocator.releaseServerPorts(id);
-      this.repo.demoteToDraft(id, this.draftExpiry());
+      this.repo.demoteToDraft(id);
       throw err;
     }
+    this.event(id, 'created', 'Server created.');
     return row;
   }
 
-  /**
-   * Pre-flight "Test & Create" boot probe for a Generate draft: generate the map with
-   * the real mods (catches map-gen + mod-load failures), then boot `--start-server`
-   * isolated (public listing off, no host ports) and watch for the hosting-ready line
-   * (catches runtime/mod-conflict failures). Streams log lines + coarse status via
-   * `emit`. On success, pins the tested save so start() loads exactly what was verified.
-   */
-  async probeDraft(
-    id: string,
-    emit: { line?: (l: string) => void; status?: (s: string) => void } = {},
-    hooks: { downloadMod?: (name: string, version?: string) => Promise<void> } = {},
-  ): Promise<{ ok: boolean; errors: string[] }> {
+  /** The world a test made and was called good becomes the new server's. */
+  keepTestedWorld(id: string, file: string): void {
     const row = this.getDraft(id);
-    let source: DraftState['source'] = 'generate';
-    try {
-      if (row.draft_state_json) source = (JSON.parse(row.draft_state_json) as DraftState).source;
-    } catch {
-      /* default generate */
-    }
+    const name = sanitizeName(row.save_name || 'default');
     serverFiles.ensureDirs(id);
-    serverFiles.writeServerSettings(row, getGlobalAdvancedSettings(this.db), getFactorioAccount(this.db));
-    // Apply the game mode's bundled-mod enablement to the mod list (as start() does).
-    // An impossible mode is reported here rather than thrown: the caller is streaming
-    // this to the wizard, where it belongs in the result list like any other failure.
-    try {
-      await this.applyGameModeMods(row);
-    } catch (err) {
-      return { ok: false, errors: [(err as Error).message] };
-    }
-    serverFiles.writeMapGenSettings(row);
-
-    const saveName = sanitizeName(row.save_name || 'default');
-    const savePath = `/factorio/saves/${saveName}.zip`;
-    const probeSettings = serverFiles.writeProbeServerSettings(id);
-    const onLine = emit.line;
-
-    // 0) Load-from-save: resolve the save's mods from its own header BEFORE booting.
-    // The boot log can't tell us — a headless server silently drops mods it doesn't
-    // have and reports success — so an uploaded save is inspected directly and its
-    // mods fetched at the exact versions the world was built with.
-    if (source === 'save' && serverFiles.saveExists(id, saveName)) {
-      const resolved = await this.resolveSaveMods(row, saveName, emit, hooks);
-      if (resolved.length > 0) return { ok: false, errors: resolved };
-    }
-
-    // 1) Generate the map with the real mods — catches map-gen + mod-load failures.
-    if (!serverFiles.saveExists(id, saveName)) {
-      emit.status?.('Generating map…');
-      const genArgs = ['--create', savePath, '--mod-directory', '/factorio/mods'];
-      if (row.map_gen_settings_json)
-        genArgs.push('--map-gen-settings', '/factorio/config/map-gen-settings.json');
-      if (row.map_settings_json)
-        genArgs.push('--map-settings', '/factorio/config/map-settings.json');
-      const gen = await this.docker.runProbe(row, serverFiles.hostDir(id), genArgs, { onLine });
-      if (gen.exitCode !== 0 || !serverFiles.saveExists(id, saveName)) {
-        const errs = extractProbeErrors(gen.logs);
-        return {
-          ok: false,
-          errors: errs.length ? errs : [`Map generation failed (exit ${gen.exitCode ?? '?'}).`],
-        };
-      }
-      // This is an original world. Its display classification must never enroll it in restore-copy cleanup.
-      recordSaveOrigin(this.db, id, saveName, 'generated');
-    }
-
-    // 2) Boot the save — catches hosting/runtime failures.
-    emit.status?.('Booting server to test…');
-    const bootArgs = ['--start-server', savePath, '--server-settings', probeSettings, '--mod-directory', '/factorio/mods'];
-    const readyPatterns = [...hostingPatterns, /Starting RCON/i];
-    const boot = await this.docker.runProbe(row, serverFiles.hostDir(id), bootArgs, { readyPatterns, onLine });
-    if (!boot.matched) {
-      if (boot.timedOut)
-        return { ok: false, errors: ['Timed out waiting for the server to reach "hosting" — see the log above.'] };
-      const errs = extractProbeErrors(boot.logs);
-      return {
-        ok: false,
-        errors: errs.length ? errs : [`Server exited (code ${boot.exitCode ?? '?'}) before it started hosting.`],
-      };
-    }
-
-    // Success: pin the tested save so start() loads exactly what we verified.
-    this.repo.update(id, { generate_new_save: 0, save_name: saveName } as never);
-    return { ok: true, errors: [] };
-  }
-
-  /**
-   * Make the installed mod set match what an uploaded save actually needs, reading
-   * the requirement from the save's own header rather than from a boot log.
-   *
-   * The header is authoritative for the bundled expansion mods — they're switched on
-   * or off in mod-list.json to match it exactly, so a vanilla world doesn't run with
-   * Space Age forced on. Everything else is fetched from the portal pinned to the
-   * version recorded in the save. Returns the list of failures (empty means the
-   * save's mods are satisfied) — a mod we can't fetch is fatal, because booting
-   * anyway would silently drop it and report a healthy server built on a gutted world.
-   *
-   * Safe to call more than once: a mod already installed at the version the save
-   * wants isn't downloaded again, so the probe and finalize don't duplicate work.
-   */
-  private async resolveSaveMods(
-    row: ServerRow,
-    saveName: string,
-    emit: { line?: (l: string) => void; status?: (s: string) => void },
-    hooks: { downloadMod?: (name: string, version?: string) => Promise<void> },
-  ): Promise<string[]> {
-    const id = row.id;
-    let header: SaveHeader;
-    try {
-      header = readSaveHeader(serverFiles.savePath(id, saveName));
-    } catch (err) {
-      // An unreadable header shouldn't block creation — fall through to the probe,
-      // which still catches anything that actually stops the server booting.
-      emit.line?.(`Could not read the save's mod list: ${(err as Error).message}`);
-      return [];
-    }
-
-    // Split against what this image actually ships, so a save from a newer Factorio
-    // doesn't send a newly-bundled mod (2.1's `recycler`) to the mod portal.
-    let profile: ImageProfile | null = null;
-    try {
-      profile = await this.imageProfiles.forServer(row);
-    } catch {
-      /* fall back to the cross-version superset */
-    }
-    const bundledNames = profile ? new Set(profile.mods.keys()) : undefined;
-    const bundled = bundledModsFor(header, bundledNames);
-    const portal = portalModsFor(header, bundledNames);
-    emit.status?.(
-      `Save was built with Factorio ${header.gameVersion} and ${header.mods.length} mod(s)`,
-    );
-
-    const modList = serverFiles.readModList(id);
-    const setEnabled = (name: string, enabled = true) => {
-      const e = modList.find((m) => m.name === name);
-      if (e) e.enabled = enabled;
-      else modList.push({ name, enabled });
-    };
-
-    // Bundled expansion mods ship in the image, so matching the save is purely a
-    // matter of enablement — including switching off the ones it doesn't use.
-    const wanted = new Set(bundled);
-    for (const name of bundledNames ?? KNOWN_BUNDLED_MODS) {
-      if (name === 'base') continue; // always enabled, never toggled
-      if (wanted.has(name)) emit.line?.(`Enabling bundled mod "${name}" (required by the save)`);
-      setEnabled(name, wanted.has(name));
-    }
-
-    // What's already on disk at the version the save asks for. Resolution runs on
-    // both the probe and the create path, and mod zips are big.
-    const installed = new Map(this.mods.installedMods(id).map((m) => [m.name, m.version]));
-
-    const failures: string[] = [];
-    for (const mod of portal) {
-      if (installed.get(mod.name) === mod.version) {
-        setEnabled(mod.name);
-        continue;
-      }
-      if (!hooks.downloadMod) {
-        failures.push(`The save needs "${mod.name}" ${mod.version}, which isn't installed.`);
-        continue;
-      }
-      try {
-        emit.status?.(`Fetching "${mod.name}" ${mod.version} required by the save…`);
-        await hooks.downloadMod(mod.name, mod.version);
-        setEnabled(mod.name);
-      } catch (err) {
-        failures.push(
-          `Could not fetch "${mod.name}" ${mod.version} that the save needs: ${(err as Error).message}`,
-        );
-      }
-    }
-
-    serverFiles.writeModList(id, modList);
-    return failures;
-  }
-
-  /** Delete drafts past their TTL (row + on-disk dir). Runs on an interval. */
-  pruneDrafts(): number {
-    const ids = this.repo.deleteExpiredDrafts(new Date().toISOString());
-    for (const id of ids) {
-      try {
-        serverFiles.removeAll(id);
-      } catch (err) {
-        draftLog.warn(`dir cleanup failed for ${id}`, { error: err });
-      }
-    }
-    if (ids.length > 0) draftLog.info(`pruned ${ids.length} expired draft(s)`);
-    return ids.length;
+    serverFiles.writeSave(id, name, fs.readFileSync(file));
+    // Its display classification must never enroll it in restore-copy cleanup.
+    recordSaveOrigin(this.db, id, name, 'generated');
+    this.repo.update(id, { generate_new_save: 0, save_name: name } as never);
   }
 
   async update(id: string, input: UpdateServerInput): Promise<ServerRow> {
@@ -865,18 +852,20 @@ export class ServerManager {
     if (input.name !== undefined && input.name.trim() !== current.name) set('name', input.name.trim(), true);
     if (input.description !== undefined && input.description.trim() !== current.description)
       set('description', input.description.trim(), true);
-    if (input.maxPlayers !== undefined && input.maxPlayers !== current.max_players)
-      set('max_players', input.maxPlayers, true);
     if (input.generateNewSave !== undefined) {
       const gen = input.generateNewSave ? 1 : 0;
       if (gen !== current.generate_new_save) set('generate_new_save', gen, true);
     }
     if (input.factorioTag !== undefined) {
       const tag = this.cleanTag(input.factorioTag);
+      if (tag !== (current.factorio_tag ?? '') && current.modpack_mounted === 1)
+        throw new ValidationError('This server’s Server Template decides its Factorio version. Change it there.');
       if (tag !== (current.factorio_tag ?? '')) set('factorio_tag', tag, true);
     }
     if (input.gameMode !== undefined) {
       const gm = cleanGameMode(input.gameMode);
+      if (gm !== current.game_mode && current.modpack_mounted === 1)
+        throw new ValidationError('This server’s Server Template decides its game mode. Change it there.');
       if (gm !== current.game_mode) set('game_mode', gm, true); // changes mods → restart-relevant
     }
     // DNS participation is a Cloudflare-only concern: the container is unaffected,
@@ -893,27 +882,25 @@ export class ServerManager {
     // it overridden, so it stops tracking the global default until reset. Never
     // restart-worthy (auto_restart toggling and backup config apply without a restart).
     const cascadeInput: Record<CascadeDef['key'], number | boolean | undefined> = {
+      maxPlayers: input.maxPlayers,
       autoRestart: input.autoRestart,
-      autoBackup: input.autoBackup,
-      backupIntervalMinutes: input.backupIntervalMinutes,
-      backupKeep: input.backupKeep,
+      autoRestartTemplates: input.autoRestartTemplates,
+      autoRestartUpdates: input.autoRestartUpdates,
       backupKeepManual: input.backupKeepManual,
     };
     for (const def of CASCADE) {
       const v = cascadeInput[def.key];
       if (v === undefined) continue;
       const num = def.type === 'bool' ? (v ? 1 : 0) : Math.max(def.min ?? 0, Math.floor(Number(v)));
-      set(def.col, num, false);
+      // Max players is in the game's own settings file, which is read when it starts.
+      set(def.col, num, def.key === 'maxPlayers' && num !== current.max_players);
       set(def.ovr, 1, false); // an explicit edit overrides the global
     }
 
     let subdomainChanged = false;
-    if (input.subdomain !== undefined && input.subdomain !== current.subdomain) {
-      this.validateSubdomain(input.subdomain);
-      if (this.repo.getBySubdomain(input.subdomain)) {
-        throw new DuplicateSubdomainError(input.subdomain);
-      }
-      fields.subdomain = input.subdomain; // SRV record only — no game restart needed
+    const nextSubdomain = input.subdomain === undefined ? current.subdomain : this.claimSubdomain(id, input.subdomain, current.subdomain);
+    if (nextSubdomain !== current.subdomain) {
+      fields.subdomain = nextSubdomain; // SRV record only — no game restart needed
       subdomainChanged = true;
     }
 
@@ -924,6 +911,12 @@ export class ServerManager {
       this.repo.update(id, fields as never);
     })();
     const updated = this.get(id);
+    const changed = Object.keys(fields).filter(
+      (k) => !k.endsWith('_overridden') && fields[k] !== (current as unknown as Record<string, unknown>)[k],
+    );
+    if (changed.length > 0) {
+      this.event(id, 'settings', `Changed ${changed.map((k) => SETTING_LABELS[k] ?? words(k)).join(', ')}.`);
+    }
 
     // A subdomain change must update the SRV record name, and flipping the DNS
     // toggle must create or remove the record. Both live, neither needs a restart.
@@ -941,59 +934,81 @@ export class ServerManager {
   resetSetting(id: string, key: string): ServerRow {
     this.get(id); // 404 if unknown
     resetServerSetting(this.db, id, key);
+    this.event(id, 'settings', `Set ${words(key)} back to the global default.`);
+    if (key === 'maxPlayers') this.onRestartNeeded(id);
     return this.get(id);
   }
 
+  /** Something a running server only reads when it starts may have changed. Set at startup. */
+  onRestartNeeded: (id: string) => void = () => {};
+
+  async maybeAutoRestart(id: string, requiresRestart: boolean): Promise<void> {
+    if (requiresRestart) this.onRestartNeeded(id);
+  }
+
+  runningIds(): Promise<string[]> {
+    return this.docker.runningServerIds();
+  }
+
   /**
-   * If a restart-requiring change was made, the server has auto-restart enabled,
-   * and it's currently running, kick off a restart in the background to apply it.
-   * Returns whether a restart was triggered.
+   * What a server would start with, as hashes, so passwords and player names aren't kept
+   * twice. `config` is the template settings to work it out with.
    */
-  async maybeAutoRestart(id: string, requiresRestart: boolean): Promise<boolean> {
-    if (!requiresRestart) return false;
+  private startParts(row: ServerRow, config: string | null): Applied['parts'] {
+    const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 16);
+    const at = { ...row, template_config_json: config };
+    const limit = CASCADE.find((d) => d.key === 'maxPlayers')!;
+    if (row.max_players_overridden !== 1) at.max_players = inheritedValue(this.db, limit, at).value;
+    const names = (list: 'whitelist' | 'adminlist') => {
+      const global = list === 'whitelist' ? this.getGlobalWhitelist() : this.getGlobalAdminlist();
+      const own = list === 'whitelist' ? this.getServerWhitelist(row.id) : this.getServerAdminlist(row.id);
+      return this.sanitizeNames([...global, ...(serverConfig(at)[list] ?? []), ...own]).sort();
+    };
+    return {
+      settings: hash(serverFiles.effectiveSettings(at, inheritedSettings(this.db, at))),
+      whitelist: hash(names('whitelist')),
+      admins: hash(names('adminlist')),
+      mods: row.modpack_mounted === 1 ? 'template' : hash(this.ownMods(row)),
+    };
+  }
+
+  /** The game adds its own entries to the list, so only what someone chose counts. */
+  private ownMods(row: ServerRow): unknown {
+    const versions = new Map(this.mods.installedMods(row.id).map((m) => [m.name, m.version]));
+    const on = serverFiles.readModList(row.id).filter((m) => m.enabled && !KNOWN_BUNDLED_MODS.has(m.name));
+    return [row.game_mode, on.map((m) => `${m.name}@${versions.get(m.name) ?? ''}`).sort()];
+  }
+
+  /** What this start uses, kept until the start has worked. */
+  private readonly starting = new Map<string, Applied>();
+
+  /** What a running server has and what its next start would have, where they differ. */
+  restartReasons(id: string): RestartReason[] {
     const row = this.get(id);
-    if (row.auto_restart !== 1) return false;
-    // Don't let a Docker hiccup fail the settings save — just skip the restart.
-    let running = false;
-    try {
-      running = (await this.docker.status(id)).running;
-    } catch (err) {
-      managerLog.warn(`auto-restart status check failed for ${id}`, { error: err });
-      return false;
+    if (!row.applied_json) return [];
+    const was = JSON.parse(row.applied_json) as Applied;
+    const next = this.templates?.nextStart(id) ?? { template: null, name: '', folder: null, tag: row.factorio_tag ?? '', config: null };
+    const reasons: RestartReason[] = [];
+    if (was.template !== next.template || was.folder !== next.folder || was.config !== next.config) {
+      const note = this.templates?.publishNote(next.template, was.at) ?? '';
+      const text = was.template === next.template ? `New version of ${next.name ?? 'its template'}` : 'Server Template changed';
+      reasons.push({ kind: 'template', text: was.template === next.template && note ? `${text}: ${note}` : text });
+    } else if (was.tag !== next.tag) {
+      reasons.push(next.template ? { kind: 'update', text: `Factorio ${was.tag} → ${next.tag}` } : { kind: 'settings', text: 'Factorio version changed' });
     }
-    if (!running) return false;
-    managerLog.info(`auto-restarting ${id} to apply config change`);
-    // Fire-and-forget: don't make the settings request wait for the restart. The
-    // UI reflects it via status polling.
-    void this.restart(id).catch((err) =>
-      managerLog.error(`auto-restart of ${id} failed`, { error: err }),
-    );
-    return true;
+    const now = this.startParts(row, was.config);
+    if (now.settings !== was.parts.settings) reasons.push({ kind: 'settings', text: 'Settings changed' });
+    if (now.whitelist !== was.parts.whitelist) reasons.push({ kind: 'settings', text: 'Whitelist changed' });
+    if (now.admins !== was.parts.admins) reasons.push({ kind: 'settings', text: 'Admins changed' });
+    if (was.template === next.template && now.mods !== was.parts.mods) reasons.push({ kind: 'settings', text: 'Mods changed' });
+    return reasons;
   }
 
-  /** How many servers currently have a running container. */
-  async runningCount(): Promise<number> {
-    return (await this.docker.runningServerIds()).length;
-  }
-
-  /**
-   * Restart every currently-running server. Used when an admin explicitly opts in
-   * (after a global-settings save) to applying the change immediately, rather than
-   * waiting for each server's own next (re)start to pick it up.
-   */
-  async restartRunning(): Promise<{ restarted: string[]; failed: { id: string; error: string }[] }> {
-    const ids = await this.docker.runningServerIds();
-    const restarted: string[] = [];
-    const failed: { id: string; error: string }[] = [];
-    for (const id of ids) {
-      try {
-        await this.restart(id);
-        restarted.push(id);
-      } catch (err) {
-        failed.push({ id, error: (err as Error).message });
-      }
-    }
-    return { restarted, failed };
+  /** Identifies the next start, to tell one change from another. */
+  nextStartKey(id: string): string {
+    const row = this.get(id);
+    const next = this.templates?.nextStart(id) ?? { tag: row.factorio_tag, config: null };
+    return createHash('sha256').update(JSON.stringify([next, this.startParts(row, next.config)])).digest('hex').slice(0, 16);
   }
 
   /**
@@ -1005,13 +1020,18 @@ export class ServerManager {
     settings: Record<string, unknown>;
     overridden: string[];
     globalDefaults: Record<string, unknown>;
+    /** Which of those come from the server's template. */
+    fromTemplate: string[];
+    inherited: Record<CascadeDef['key'], Inherited>;
   } {
     const row = this.get(id);
-    const globalDefaults = getGlobalAdvancedSettings(this.db);
+    const globalDefaults = inheritedSettings(this.db, row);
     return {
       settings: serverFiles.getAdvancedSettings(row, globalDefaults),
       overridden: Object.keys(serverFiles.getServerOverrides(row)),
       globalDefaults,
+      fromTemplate: Object.keys(serverConfig(row).settings ?? {}),
+      inherited: Object.fromEntries(CASCADE.map((def) => [def.key, inheritedValue(this.db, def, row)])) as Record<CascadeDef['key'], Inherited>,
     };
   }
 
@@ -1024,12 +1044,40 @@ export class ServerManager {
     const row = this.get(id);
     const clean = fields ? replaceSettingFields(serverFiles.getServerOverrides(row), overrides, fields) : { ...overrides };
     for (const k of ['name', 'description', 'max_players']) delete clean[k];
+    const before = JSON.parse(this.get(id).settings_json || '{}') as Record<string, unknown>;
     this.repo.setSettingsJson(id, JSON.stringify(clean));
+    const changed = [...new Set([...Object.keys(before), ...Object.keys(clean)])]
+      .filter((k) => JSON.stringify(before[k]) !== JSON.stringify(clean[k]));
+    if (changed.length > 0) this.event(id, 'settings', `Changed server settings: ${changed.map(words).join(', ')}.`);
     await this.maybeAutoRestart(id, true);
     return this.getSettings(id);
   }
 
   // ---- Map generation (new-save settings) ----
+
+  private readonly exampleMapSettings = new Map<string, Record<string, unknown>>();
+
+  /**
+   * Factorio refuses a map-settings file with anything missing, and what it needs depends
+   * on the version. A preset's few changes are laid over the server image's own example.
+   */
+  async fullMapSettings(row: ServerRow): Promise<Record<string, unknown> | null> {
+    const stored = serverFiles.storedMapSettings(row);
+    if (!stored || 'path_finder' in stored) return stored;
+    const image = this.docker.imageFor(row);
+    const key = (await this.docker.imageIdentity(image, { pullIfMissing: true }))?.id ?? image;
+    let example = this.exampleMapSettings.get(key);
+    if (!example) {
+      const raw = await this.docker.runImageShell(image, 'cat /opt/factorio/data/map-settings.example.json');
+      try {
+        example = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)) as Record<string, unknown>;
+      } catch {
+        throw new DockerError("could not read this Factorio version's default map settings");
+      }
+      this.exampleMapSettings.set(key, example);
+    }
+    return deepMerge(example, stored);
+  }
 
   /** Effective map-gen-settings for a server (defaults filled) + any imported map-settings. */
   getMapGen(id: string): { mapGen: Record<string, unknown>; mapSettings: Record<string, unknown> | null } {
@@ -1061,6 +1109,7 @@ export class ServerManager {
     if (input.mapSettings !== undefined) {
       this.repo.setMapSettingsJson(id, input.mapSettings ? JSON.stringify(input.mapSettings) : null);
     }
+    this.event(id, 'settings', 'Changed the map generation settings for new saves.');
     return this.getMapGen(id);
   }
 
@@ -1095,18 +1144,13 @@ export class ServerManager {
     this.get(id); // 404 if unknown
     const clean = this.sanitizeNames(names);
     this.repo.setWhitelistJson(id, JSON.stringify(clean));
+    this.event(id, 'settings', `Changed the whitelist (${clean.length} player${clean.length === 1 ? '' : 's'}).`);
     await this.maybeAutoRestart(id, true);
     return clean;
   }
 
   getGlobalWhitelist(): string[] {
-    const raw = kvGet(this.db, 'global_whitelist');
-    if (!raw) return [];
-    try {
-      return JSON.parse(raw) as string[];
-    } catch {
-      return [];
-    }
+    return kvJson<string[]>(this.db, 'global_whitelist', []);
   }
 
   async setGlobalWhitelist(names: string[]): Promise<string[]> {
@@ -1120,9 +1164,15 @@ export class ServerManager {
     return clean;
   }
 
-  /** Effective whitelist for a server = global ∪ per-server (deduped). */
+  /** Names a server gets from the global list and its template. */
+  inheritedNames(id: string, list: 'whitelist' | 'adminlist'): string[] {
+    const global = list === 'whitelist' ? this.getGlobalWhitelist() : this.getGlobalAdminlist();
+    return this.sanitizeNames([...global, ...(serverConfig(this.get(id))[list] ?? [])]);
+  }
+
+  /** Effective whitelist for a server = global ∪ template ∪ per-server (deduped). */
   effectiveWhitelist(id: string): string[] {
-    return this.sanitizeNames([...this.getGlobalWhitelist(), ...this.getServerWhitelist(id)]);
+    return this.sanitizeNames([...this.inheritedNames(id, 'whitelist'), ...this.getServerWhitelist(id)]);
   }
 
   // ---- Admin list (same shape as the whitelist) ----
@@ -1141,18 +1191,13 @@ export class ServerManager {
     this.get(id);
     const clean = this.sanitizeNames(names);
     this.repo.setAdminlistJson(id, JSON.stringify(clean));
+    this.event(id, 'settings', `Changed the admins (${clean.length} player${clean.length === 1 ? '' : 's'}).`);
     await this.maybeAutoRestart(id, true);
     return clean;
   }
 
   getGlobalAdminlist(): string[] {
-    const raw = kvGet(this.db, 'global_adminlist');
-    if (!raw) return [];
-    try {
-      return JSON.parse(raw) as string[];
-    } catch {
-      return [];
-    }
+    return kvJson<string[]>(this.db, 'global_adminlist', []);
   }
 
   async setGlobalAdminlist(names: string[]): Promise<string[]> {
@@ -1164,9 +1209,9 @@ export class ServerManager {
     return clean;
   }
 
-  /** Effective admin list for a server = global ∪ per-server (deduped). */
+  /** Effective admin list for a server = global ∪ template ∪ per-server (deduped). */
   effectiveAdminlist(id: string): string[] {
-    return this.sanitizeNames([...this.getGlobalAdminlist(), ...this.getServerAdminlist(id)]);
+    return this.sanitizeNames([...this.inheritedNames(id, 'adminlist'), ...this.getServerAdminlist(id)]);
   }
 
   private historyKeep(id: string): number {
@@ -1174,39 +1219,18 @@ export class ServerManager {
     return typeof slots === 'number' && Number.isSafeInteger(slots) && slots >= 0 ? slots : DEFAULT_AUTOSAVE_SLOTS;
   }
 
-  private pendingImage(id: string): PendingImageUpdate | undefined {
-    return this.db.prepare<PendingImageUpdate>(
-      'SELECT phase, container_id, target_json FROM pending_image_updates WHERE server_id = ?',
-    ).get(id);
-  }
-
-  private requireImagePhase(id: string, target: RestoreTarget, phase: PendingImageUpdate['phase'], containerId?: string): void {
-    const pending = this.pendingImage(id);
-    if (pending?.phase !== phase || (containerId && pending.container_id !== containerId) ||
-        (JSON.parse(pending.target_json) as RestoreTarget).imageUpdateId !== target.imageUpdateId) {
-      throw new AppError('The image update was superseded.', 409, 'IMAGE_CHANGED');
-    }
-  }
-
   private hasBootIntent(id: string): boolean {
-    return !!(this.db.prepare('SELECT 1 FROM history_boot_intents WHERE server_id = ?').get(id) || this.pendingImage(id));
+    return !!this.db.prepare('SELECT 1 FROM history_boot_intents WHERE server_id = ?').get(id);
   }
 
-  private clearImageUpdate(id: string): void {
-    this.db.prepare('DELETE FROM pending_image_updates WHERE server_id = ?').run(id);
-  }
-
-  private requireIdle(id: string, allowPendingImage = false): void {
+  private requireIdle(id: string): void {
     if (this.lifecycleBusy.has(id) || this.db.prepare('SELECT 1 FROM history_boot_intents WHERE server_id = ?').get(id)) {
       throw new AppError('A server operation is in progress. Try again once it finishes.', 409, 'SERVER_BUSY');
     }
-    if (!allowPendingImage && this.pendingImage(id)) {
-      throw new AppError('An image update is in progress. To cancel recovery, stop the server or restore a save.', 409, 'SERVER_BUSY');
-    }
   }
 
-  private async withLifecycle<T>(id: string, action: () => Promise<T>, allowPendingImage = false): Promise<T> {
-    this.requireIdle(id, allowPendingImage);
+  private async withLifecycle<T>(id: string, action: () => Promise<T>): Promise<T> {
+    this.requireIdle(id);
     this.lifecycleBusy.add(id);
     try {
       return await action();
@@ -1227,8 +1251,7 @@ export class ServerManager {
   }
 
   private interruptedServers(): Set<string> {
-    const intents = this.db.prepare<{ server_id: string }>(`SELECT server_id FROM history_boot_intents
-      UNION SELECT server_id FROM pending_image_updates`).all();
+    const intents = this.db.prepare<{ server_id: string }>('SELECT server_id FROM history_boot_intents').all();
     return new Set(intents.map(row => row.server_id));
   }
 
@@ -1254,16 +1277,6 @@ export class ServerManager {
   stopHistoryScans(): void {
     this.historyStopping = true;
     this.pendingHistoryRecoveries.clear();
-    if (this.config.stopServersOnShutdown) {
-      this.db.prepare(`UPDATE pending_image_updates SET target_json = json_set(target_json, '$.resumeAfterShutdown', 1)
-        WHERE phase = 'booting'`).run();
-    }
-  }
-
-  private checkImageUpdateShutdown(): void {
-    if (this.historyStopping && this.config.stopServersOnShutdown) {
-      throw new AppError('The manager is shutting down. The verified image boot can resume on startup.', 409, 'SHUTTING_DOWN');
-    }
   }
 
   private async startTracked(id: string, containerId?: string): Promise<void> {
@@ -1333,12 +1346,6 @@ export class ServerManager {
       'SELECT container_id, target_json FROM history_boot_intents WHERE server_id = ?',
     );
     const boot = intent.get(id);
-    const image = this.pendingImage(id);
-    if (image) {
-      // An explicit v17 restore may be pending itself.
-      if (boot) this.clearImageUpdate(id);
-      else return this.recoverImageUpdate(id, image);
-    }
     if (!boot) return;
     // Docker may reply after shutdown begins or after this attempt was replaced.
     const stillCurrent = () => {
@@ -1490,7 +1497,6 @@ export class ServerManager {
   }
 
   private cleanWorkingSaves(id: string): void {
-    if (this.pendingImage(id)) return;
     const selected = this.get(id).save_name;
     const stale = this.db.prepare<{ save_name: string }>(
       'SELECT save_name FROM history_working_saves WHERE server_id = ? AND save_name <> ?',
@@ -1567,11 +1573,11 @@ export class ServerManager {
   async restoreCheckpoint(id: string, serial: number, selection: RestoreSelection, preRestoreSaveName?: string) {
     return this.withLifecycle(id, async () => {
       this.validateRestore(id, serial, selection);
-      await this.startArchivedWorld(id, this.saveHistory.pathFor(id, serial), `checkpoint-${serial}`, {
+      await this.restoring(id, `autosave #${serial}`, () => this.startArchivedWorld(id, this.saveHistory.pathFor(id, serial), `checkpoint-${serial}`, {
         source: `Autosave #${serial}`, sourceSerial: serial, selection,
-      }, preRestoreSaveName);
+      }, preRestoreSaveName));
       return this.saveHistory.view(id, this.historyKeep(id));
-    }, true);
+    });
   }
 
   private activeSaveName(row: ServerRow): string | undefined {
@@ -1581,28 +1587,53 @@ export class ServerManager {
   }
 
   async start(id: string): Promise<void> {
-    return this.withLifecycle(id, () => this.startServer(id));
+    return this.withLifecycle(id, async () => {
+      const was = await this.docker.status(id).then((s) => s.running, () => false);
+      let reasons: RestartReason[] = [];
+      try {
+        reasons = this.restartReasons(id);
+      } catch {
+        // Nothing to compare with yet.
+      }
+      try {
+        await this.startServer(id);
+      } catch (err) {
+        this.event(id, 'failed', `${was ? 'Restart' : 'Start'} failed: ${(err as Error).message}`);
+        throw err;
+      }
+      const updated = reasons.some((r) => r.kind === 'update' || r.kind === 'template');
+      const what = updated ? (was ? 'Updated and restarted' : 'Updated and started') : was ? 'Restarted' : 'Started';
+      this.event(id, updated ? 'update' : was ? 'restart' : 'start', reasons.length ? `${what}: ${reasons.map((r) => r.text).join('; ')}.` : `${what}.`);
+    });
   }
 
-  private async waitForRestore(id: string, target?: RestoreTarget, containerId?: string): Promise<void> {
+  /** Write down something that happened to this server, for its History. */
+  event(id: string, kind: ServerEventKind, message: string): void {
+    try {
+      addServerHistory(this.db, id, kind, message);
+    } catch (err) {
+      managerLog.warn(`could not record a history event for ${id}`, { error: err });
+    }
+  }
+
+  /** Run a restore, writing down how it went. */
+  private async restoring<T>(id: string, what: string, run: () => Promise<T>): Promise<T> {
+    try {
+      const out = await run();
+      this.event(id, 'restore', `Restored ${what}.`);
+      return out;
+    } catch (err) {
+      this.event(id, 'failed', `Restoring ${what} failed: ${(err as Error).message}`);
+      throw err;
+    }
+  }
+
+  private async waitForRestore(id: string): Promise<void> {
     const deadline = Date.now() + 180_000;
     while (Date.now() < deadline) {
-      const boot = target?.imageId ? await this.docker.status(id) : undefined;
-      const logs = await this.docker.logs(id, boot ? 2000 : 200, boot);
-      const hosted = hostingPatterns.some(pattern => pattern.test(logs));
-      if (hosted && !target?.imageId) return;
+      const logs = await this.docker.logs(id, 200);
+      if (hostingPatterns.some(pattern => pattern.test(logs))) return;
       const state = await this.docker.status(id);
-      if (target?.imageId) {
-        this.checkImageUpdateShutdown();
-        this.requireImagePhase(id, target, 'booting', containerId);
-      }
-      if (target?.imageId && (boot?.containerId !== containerId || boot?.startedAt !== state.startedAt || state.containerId !== containerId || state.imageId !== target.imageId)) {
-        throw new DockerError('The replacement container changed before hosting could be verified');
-      }
-      if (hosted && target?.imageId && state.running && !state.restartCount) {
-        this.verifyHostedWorld(logs, target.saveName);
-        return;
-      }
       if (!state.running || state.restartCount) {
         const details = extractProbeErrors(logs).join('\n');
         throw new RestoreLoadFailed(`Restored server exited before hosting. ${details}`.trim());
@@ -1612,31 +1643,39 @@ export class ServerManager {
     throw new AppError('Factorio is still loading the restored world. History will update once it starts hosting.', 409, 'RESTORE_PENDING');
   }
 
-  private verifyHostedWorld(logs: string, saveName: string): void {
-    const loaded = [...logs.matchAll(/^\s*\d+\.\d+ Loading map \/factorio\/saves\/([^\r\n]+?)\.zip(?=[:\s]|$)/gm)].at(-1)?.[1];
-    if (loaded !== saveName) throw new ImageWorldUnverified(saveName, loaded);
-  }
-
-  private async handleUnverifiedWorld(id: string, containerId: string, failure: ImageWorldUnverified): Promise<void> {
+  /** Keep a copy of the world before a template moves this server to another Factorio version. */
+  private async backupBeforeGameUpdate(id: string): Promise<void> {
+    const next = this.templates?.nextVersion(id);
+    if (!next) return;
+    const ran = (await this.docker.status(id)).factorioVersion;
+    if (!ran || ran === next || !serverFiles.latestSaveName(id)) return;
     try {
-      // A rotated startup log is insufficient evidence to interrupt a live game.
-      if (failure.loaded) {
-        await this.docker.stopForImageUpdate(containerId);
-        const state = await this.docker.status(id);
-        if (state.containerId === containerId && state.running) {
-          throw new DockerError('The replacement is still running after the graceful stop');
-        }
-        this.repo.setStatus(id, containerStatusLabel(state), state.containerId ?? null);
-      }
-    } finally {
-      // The selected final ZIP and the independent recovery capture remain available.
-      this.clearImageUpdate(id);
+      await this.withCurrentWorld(id, (file, source) => ({ name: serverFiles.backupSave(id, source, 'manual', file), source }));
+    } catch (err) {
+      throw new AppError(
+        `The world couldn't be backed up before moving from Factorio ${ran} to ${next}, so the server wasn't started: ${(err as Error).message}`,
+        409, 'BACKUP_FAILED',
+      );
     }
   }
 
   private async startServer(id: string, restore?: RestoreTarget, preRestoreSaveName?: string): Promise<void> {
+    // An image update or restore keeps the version the server already runs.
+    let warning: WorldWarning | null = null;
+    if (!restore) {
+      await this.backupBeforeGameUpdate(id);
+      warning = await this.backupBeforeMissingMods(id);
+      this.templates?.useNewest(id);
+    } else if (this.get(id).modpack_mounted === 1) {
+      // The save being restored is kept as it is, so there is nothing to copy.
+      const missing = this.missingMods(serverFiles.savePath(id, restore.saveName), this.get(id).applied_modpack_id!);
+      if (missing.length > 0) warning = { at: new Date().toISOString(), missing, backup: null };
+    }
     const row = this.get(id);
-    return logStage(managerLog, row.id, 'server start', () => this.bootServer(row, restore, preRestoreSaveName));
+    await logStage(managerLog, row.id, 'server start', () => this.bootServer(row, restore, preRestoreSaveName));
+    if (!warning) return;
+    this.repo.update(id, { world_warning_json: JSON.stringify(warning) } as never);
+    addRestartEvent(this.db, id, 'warning', `Started without mods its world uses: ${warning.missing.join(', ')}.${warning.backup ? ` Backup: ${warning.backup}.` : ''}`, new Date(warning.at));
   }
 
   private async bootServer(row: ServerRow, restore?: RestoreTarget, preRestoreSaveName?: string): Promise<void> {
@@ -1707,7 +1746,7 @@ export class ServerManager {
     const id = row.id;
     // Recreate the container each start so it always reflects current config
     // (env vars, ports). Data lives in the bind mount, so this is cheap.
-    serverFiles.writeServerSettings(row, getGlobalAdvancedSettings(this.db), getFactorioAccount(this.db));
+    serverFiles.writeServerSettings(row, inheritedSettings(this.db, row), getFactorioAccount(this.db));
     // Enforce the game mode's bundled-mod enablement in the mod list, preserving any
     // other mods. Modded leaves the mod list to the applied modpack.
     await this.applyGameModeMods(row, profile);
@@ -1715,7 +1754,14 @@ export class ServerManager {
     // downloads run, so a failure part-way leaves mods enabled with no zips —
     // recoverable only by re-saving the list by hand. Healing here makes the
     // download happen when it is actually needed.
-    const failed = await this.mods.downloadMissing(row);
+    const pack = serverFiles.linkedPack(id);
+    if (pack) {
+      // A server still on an older version already has its files.
+      const current = serverFiles.packFolder(pack) === (serverFiles.serverFolder(id) ?? pack);
+      if (current) await this.packMods?.ensure(pack);
+      serverFiles.writeFallbackList(id);
+    }
+    const failed = pack ? [] : await this.mods.downloadMissing(row);
     if (failed.length > 0) {
       throw new ValidationError(
         `Could not download ${failed.length} mod(s) this server needs:\n` +
@@ -1731,42 +1777,46 @@ export class ServerManager {
     // Custom map-gen settings (if any) written to config/ so the image's `--create`
     // (GENERATE_NEW_SAVE=true, or first start with no saves) honours them; also heals
     // any stale incomplete map-settings.json left by an earlier build.
-    serverFiles.writeMapGenSettings(row);
+    serverFiles.writeMapGenSettings(row, await this.fullMapSettings(row));
     // The image reads its RCON password from config/rconpw (ignoring the env var),
     // so write our stored password there so the manager can authenticate.
     serverFiles.writeRconPassword(id, row.rcon_password);
     // Effective whitelist / admin list = global ∪ per-server. Written each start.
     serverFiles.writeWhitelist(id, this.effectiveWhitelist(id));
     serverFiles.writeAdminlist(id, this.effectiveAdminlist(id));
+    const follows = row.modpack_mounted === 1;
+    this.starting.set(id, {
+      at: new Date().toISOString(),
+      template: follows ? (row.applied_modpack_id ?? null) : null,
+      folder: follows ? (row.mods_folder ?? row.applied_modpack_id ?? null) : null,
+      tag: row.factorio_tag ?? '',
+      config: follows ? (row.template_config_json ?? null) : null,
+      parts: this.startParts(row, follows ? (row.template_config_json ?? null) : null),
+    });
   }
 
   private finishStart(id: string, containerId: string, restore: RestoreTarget | undefined, running: boolean): void {
-    const previous = restore?.recoverySave && kvGet(this.db, 'image-update-recovery:' + id);
     this.db.transaction(() => {
-      if (restore?.imageId) this.requireImagePhase(id, restore, 'booting', containerId);
       if (restore) {
-        if (restore.recoverySave) kvSet(this.db, 'image-update-recovery:' + id, JSON.stringify(restore.recoverySave));
         this.repo.update(id, { save_name: restore.saveName, generate_new_save: 0 });
         if (!restore.continueRun) {
           this.saveHistory.recordRestore(
             id, restore.source, restore.sourceSerial, restore.selection?.retain ?? [], this.historyKeep(id), restore.preRestoreSave,
           );
         }
-        if (restore.imageId) this.clearImageUpdate(id);
-        else this.clearBootIntent(id);
+        this.clearBootIntent(id);
       }
       kvSet(this.db, 'active-save:' + id, this.get(id).save_name);
-      this.db.prepare('DELETE FROM kv WHERE key IN (?, ?)').run('replaced-active:' + id, 'pending-stopped-image:' + id);
+      this.db.prepare('DELETE FROM kv WHERE key = ?').run('replaced-active:' + id);
       this.repo.setStatus(id, running ? 'running' : 'stopped', containerId);
       this.repo.setDesiredState(id, 'running');
-    })();
-    if (previous) {
-      const prior = JSON.parse(previous) as SaveReference;
-      if (prior.revision === saveRevision(id, prior.name)) {
-        serverFiles.deleteSave(id, prior.name);
-        recordSaveOrigin(this.db, id, prior.name, null);
+      const applied = this.starting.get(id);
+      if (applied) {
+        this.repo.update(id, { applied_json: JSON.stringify(applied) } as never);
+        this.db.prepare('DELETE FROM server_restarts WHERE server_id = ?').run(id);
       }
-    }
+      this.starting.delete(id);
+    })();
   }
 
   /**
@@ -1787,7 +1837,7 @@ export class ServerManager {
    * at this point (removed further down, in this same loop), so without the
    * exclusion its own ports would look "taken" and get moved on every restart.
    */
-  private async startWithFreePorts(id: string, restore?: RestoreTarget, outgoingContainerId?: string): Promise<string> {
+  private async startWithFreePorts(id: string, restore?: RestoreTarget): Promise<string> {
     const blocked = new Set(await this.docker.hostPortsInUse(id));
     let retrySelection: RestoreSelection | undefined;
     for (let attempt = 1; ; attempt++) {
@@ -1811,14 +1861,7 @@ export class ServerManager {
       }
       // An archive-copy failure must surface while the outgoing game can still run.
       if (!restore?.selection) this.saveHistory.sync(id, this.historyKeep(id));
-      if (restore?.imageId) {
-        this.checkImageUpdateShutdown();
-        this.requireImagePhase(id, restore, 'prepared');
-        if (outgoingContainerId && attempt === 1) await this.docker.removeStopped(outgoingContainerId);
-      } else {
-        if (restore) this.clearImageUpdate(id);
-        await this.docker.remove(id);
-      }
+      await this.docker.remove(id);
       this.repo.setStatus(id, 'stopped');
       // Attribute any last slot rotation to the outgoing run before a named restore.
       if (restore) {
@@ -1828,33 +1871,20 @@ export class ServerManager {
         }
         row = { ...row, save_name: restore.saveName, generate_new_save: 0 };
       }
-      const containerId = await this.docker.createContainer(row, serverFiles.hostDir(id), restore?.imageId, restore?.imageUpdateId);
-      if (restore?.imageId) {
-        this.requireImagePhase(id, restore, 'prepared');
-        this.recordImageBoot(id, containerId, restore);
-      } else if (restore) {
+      const containerId = await this.docker.createContainer(row, serverFiles.hostDir(id));
+      if (restore) {
         this.db.prepare('INSERT INTO history_boot_intents (server_id, container_id, target_json) VALUES (?, ?, ?)')
           .run(id, containerId, JSON.stringify(restore));
       }
       try {
-        if (restore?.imageId) {
-          this.checkImageUpdateShutdown();
-          await this.startTracked(id, containerId);
-          this.checkImageUpdateShutdown();
-        } else {
-          await this.docker.start(id);
-        }
+        await this.docker.start(id);
         return containerId;
       } catch (err) {
         const conflicts = conflictingHostPorts(err);
         // A lost response may mean Docker started the game. Recovery inspects
         // that container before deciding whether to commit or discard the restore.
         if (conflicts.length === 0) throw err;
-        if (restore?.imageId) {
-          // Persist the retry before removing this rejected container.
-          this.db.prepare("UPDATE pending_image_updates SET phase = 'prepared' WHERE server_id = ?").run(id);
-          await this.docker.removeStopped(containerId);
-        } else if (restore) await this.discardFailedRestore(id);
+        if (restore) await this.discardFailedRestore(id);
         if (attempt >= MAX_PORT_ATTEMPTS) throw err;
         for (const port of conflicts) blocked.add(port);
         managerLog.warn(
@@ -1893,7 +1923,11 @@ export class ServerManager {
    * log tail if generation fails.
    */
   async createSave(id: string, saveName: string): Promise<{ name: string }> {
-    return this.withLifecycle(id, () => this.generateSave(id, persistentSaveName(saveName)));
+    return this.withLifecycle(id, async () => {
+      const out = await this.generateSave(id, persistentSaveName(saveName));
+      this.event(id, 'save', `Made a new save, ${out.name}.`);
+      return out;
+    });
   }
 
   private async generateSave(id: string, name: string): Promise<{ name: string }> {
@@ -1911,7 +1945,7 @@ export class ServerManager {
     // our custom map-gen file (if the server has one) and pass it explicitly. We don't
     // pass --map-settings: omitting it uses Factorio's built-in, version-correct
     // defaults (a hand-written file risks the strict-schema crash).
-    serverFiles.writeMapGenSettings(row);
+    serverFiles.writeMapGenSettings(row, await this.fullMapSettings(row));
     const args = ['--create', `/factorio/saves/${name}.zip`];
     if (row.map_gen_settings_json) {
       args.push('--map-gen-settings', '/factorio/config/map-gen-settings.json');
@@ -1919,7 +1953,9 @@ export class ServerManager {
     if (row.map_settings_json) {
       args.push('--map-settings', '/factorio/config/map-settings.json');
     }
-    const { exitCode, logs } = await this.docker.runOneShot(row, serverFiles.hostDir(id), args);
+    const { exitCode, logs } = await this.docker.runOneShot(row, serverFiles.hostDir(id), args, 120_000, {
+      what: 'Creating a new save', why: row.name, loses: 'The unfinished save will be lost.',
+    });
     if (exitCode !== 0 || !serverFiles.saveExists(id, name)) {
       throw new DockerError(`save generation failed (exit ${exitCode}): ${logs.slice(-500)}`);
     }
@@ -1937,9 +1973,9 @@ export class ServerManager {
     return this.withLifecycle(id, async () => {
       this.get(id);
       const name = sanitizeName(saveName);
-      await this.startServer(id, { saveName: name, source: `Save ${name}`, sourceSerial: null }, preRestoreSaveName);
+      await this.restoring(id, `save ${name}`, () => this.startServer(id, { saveName: name, source: `Save ${name}`, sourceSerial: null }, preRestoreSaveName));
       return this.get(id);
-    }, true);
+    });
   }
 
   /**
@@ -1975,7 +2011,7 @@ export class ServerManager {
     }
     if (planet) args.push('--map-preview-planet', planet);
     if (opts.seed !== undefined && Number.isFinite(opts.seed)) args.push('--map-gen-seed', String(Math.floor(opts.seed)));
-    const { exitCode, logs } = await this.docker.runOneShot(row, serverFiles.hostDir(id), args, 90_000);
+    const { exitCode, logs } = await this.docker.runOneShot(row, serverFiles.hostDir(id), args, 90_000, { what: 'Drawing a map preview', why: row.name });
     if (exitCode !== 0) {
       throw new DockerError(`map preview failed (exit ${exitCode}): ${logs.slice(-500)}`);
     }
@@ -2003,6 +2039,7 @@ export class ServerManager {
       serverFiles.hostDir(id),
       ['--start-server-load-scenario', 'ftm-decode', '--server-settings', '/factorio/.import/server-settings.json'],
       60_000,
+      { what: 'Reading a map string', why: row.name },
     );
     const json = extractMarker(logs);
     if (!json) {
@@ -2016,6 +2053,45 @@ export class ServerManager {
     const data = JSON.parse(json) as { map_gen_settings?: Record<string, unknown>; map_settings?: Record<string, unknown> };
     if (!data.map_gen_settings) throw new DockerError('decode produced no map_gen_settings');
     return { mapGen: data.map_gen_settings, mapSettings: data.map_settings ?? {} };
+  }
+
+  /**
+   * A save's map exchange string, so a new server can start a world with the same settings.
+   * Loads a copy of the save for a moment with the draft's mods and a helper mod; the save
+   * itself isn't kept.
+   */
+  async exchangeStringFromSave(id: string, save: Buffer): Promise<string> {
+    const row = this.getDraft(id);
+    let version = '';
+    try {
+      version = readSaveHeaderFromZip(save).gameVersion;
+    } catch (err) {
+      throw new ValidationError(`Not a Factorio save: ${(err as Error).message}`);
+    }
+    serverFiles.ensureDirs(id);
+    const series = version.split('.').slice(0, 2).join('.');
+    const reader = serverFiles.writeSaveReader(id, save, series);
+    try {
+      const { logs } = await this.docker.runOneShot(
+        row,
+        serverFiles.hostDir(id),
+        ['--start-server', reader.save, '--server-settings', reader.settings, '--mod-directory', reader.mods],
+        180_000,
+        { what: 'Reading a save\'s map string', why: row.name || 'New server' },
+      );
+      const s = extractMarker(logs);
+      if (s?.startsWith('>>>')) return s;
+      if (/newer|version/i.test(logs) && !/FTM_ERR/.test(logs)) {
+        throw new ValidationError(`This save is from Factorio ${version}, which is newer than the template runs, so it can't be read.`);
+      }
+      throw new ValidationError("Couldn't pull the map exchange string from this save.");
+    } finally {
+      try {
+        serverFiles.removeSaveReader(id);
+      } catch (err) {
+        draftLog.warn(`${id}: could not delete the save copy`, { error: err });
+      }
+    }
   }
 
   /**
@@ -2042,6 +2118,7 @@ export class ServerManager {
         '/factorio/mods',
       ],
       90_000,
+      { what: 'Reading map settings', why: row.name },
     );
     const json = extractMarker(logs);
     if (!json) throw new DockerError(`map-gen baseline failed: ${logs.slice(-400)}`);
@@ -2072,6 +2149,7 @@ export class ServerManager {
         mgsPath,
       ],
       60_000,
+      { what: 'Making a map string', why: row.name },
     );
     const str = extractMarker(logs);
     if (!str || !str.startsWith('>>>')) throw new DockerError(`exchange encode failed: ${logs.slice(-400)}`);
@@ -2084,7 +2162,7 @@ export class ServerManager {
     const row = this.get(id);
     const active = this.activeSaveName(row);
     const working = active && this.db.prepare('SELECT 1 FROM history_working_saves WHERE server_id=? AND save_name=?').get(id, active);
-    const label = active && !working ? active : row.subdomain;
+    const label = active && !working ? active : hasSubdomain(row.subdomain) ? row.subdomain : sanitizeName(row.name) || row.id;
     if ((await this.docker.status(id)).running) {
       return withLiveSave(row, this.rcon, file => consume(file, label));
     }
@@ -2111,6 +2189,7 @@ export class ServerManager {
 
   async captureSave(id: string, requested: string): Promise<{ name: string }> {
     const { name } = await this.withLifecycle(id, () => this.captureLibrarySave(id, requested));
+    this.event(id, 'save', `Saved the world as ${name}.`);
     return { name };
   }
 
@@ -2147,25 +2226,18 @@ export class ServerManager {
     }, liveOnly);
   }
 
-  async backupNow(
-    id: string,
-    saveName?: string,
-    kind: 'manual' | 'auto' = 'manual',
-  ): Promise<{ name: string; source: string }> {
+  async backupNow(id: string, saveName?: string): Promise<{ name: string; source: string }> {
     return this.withLifecycle(id, async () => {
       const row = this.get(id);
       const save = (file: string, source: string) => ({
-        name: serverFiles.backupSave(id, source, kind, file), source,
+        name: serverFiles.backupSave(id, source, 'manual', file), source,
       });
-      const stage = kind === 'auto' ? 'scheduled backup capture' : 'manual backup capture';
+      const stage = 'manual backup capture';
       const result = await logStage(backupLog, row.id, stage, async () =>
         saveName !== undefined ? save(serverFiles.savePath(id, saveName), sanitizeName(saveName))
           : this.withCurrentWorld(id, save),
       );
-      if (kind === 'auto') {
-        serverFiles.pruneScheduledBackups(id, row.backup_keep, result.name);
-        kvSet(this.db, `backup_last_${id}`, String(Date.now()));
-      }
+      this.event(id, 'backup', `Backed up ${result.source}: ${result.name}.`);
       return result;
     });
   }
@@ -2178,6 +2250,7 @@ export class ServerManager {
   deleteBackup(id: string, name: string): void {
     this.get(id);
     serverFiles.deleteBackup(id, name);
+    this.event(id, 'backup', `Deleted backup ${name}.`);
   }
 
   async restoreBackup(id: string, name: string, preRestoreSaveName?: string): Promise<string> {
@@ -2186,44 +2259,20 @@ export class ServerManager {
       this.saveHistory.sync(id, this.historyKeep(id));
       const backup = serverFiles.backupPath(id, name);
       if (!fs.existsSync(backup)) throw new NotFoundError(`Backup "${name}"`);
-      return this.startArchivedWorld(id, backup, 'backup-restore', { source: `Backup ${name}`, sourceSerial: null }, preRestoreSaveName);
-    }, true);
-  }
-
-  /** Run scheduled backups for any auto-backup server whose interval has elapsed. */
-  async runDueBackups(): Promise<void> {
-    const now = Date.now();
-    for (const row of this.repo.list()) {
-      if (row.auto_backup !== 1) continue;
-      const last = Number(kvGet(this.db, `backup_last_${row.id}`) ?? 0);
-      if (now - last < row.backup_interval_minutes * 60_000) continue;
-      try {
-        const { name } = await this.backupNow(row.id, undefined, 'auto');
-        backupLog.info(`auto-backed up ${row.subdomain}: ${name}`);
-      } catch (err) {
-        backupLog.warn(`auto-backup of ${row.id} failed`, { error: err });
-      }
-    }
+      return this.restoring(id, `backup ${name}`, () => this.startArchivedWorld(id, backup, 'backup-restore', { source: `Backup ${name}`, sourceSerial: null }, preRestoreSaveName));
+    });
   }
 
   async stop(id: string): Promise<void> {
     return this.withLifecycle(id, async () => {
       this.get(id);
-      const interrupted = this.pendingImage(id);
-      if (interrupted) {
-        // Persist cancellation before Docker can stop the game or lose its reply.
-        this.db.transaction(() => {
-          this.clearImageUpdate(id);
-          this.repo.setDesiredState(id, 'stopped');
-        })();
-      }
       await this.rcon.disconnect(id);
-      const state = interrupted && await this.docker.status(id);
-      if (!state || state.exists) await this.docker.stop(id);
-      this.repo.setStatus(id, 'stopped', state ? state.containerId ?? null : undefined);
-      if (!interrupted) this.repo.setDesiredState(id, 'stopped');
+      await this.docker.stop(id);
+      this.repo.setStatus(id, 'stopped');
+      this.repo.setDesiredState(id, 'stopped');
       this.saveHistory.sync(id, this.historyKeep(id));
-    }, true);
+      this.event(id, 'stop', 'Stopped.');
+    });
   }
 
   /** Ordinary servers can resume while interrupted restores are being reconciled. */
@@ -2258,294 +2307,12 @@ export class ServerManager {
         if (resume && current.desired_state === 'running' && !state.running &&
             !this.hasBootIntent(row.id)) {
           await this.start(row.id);
-          startupLog.info(`resumed ${row.subdomain} (${row.id})`);
+          startupLog.info(`resumed ${row.name} (${row.id})`);
         }
       } catch (err) {
         startupLog.warn(`startup reconcile skipped for ${row.id}`, { error: err });
       }
     }
-  }
-
-  private activeImageServer(id: string): ServerRow {
-    const row = this.get(id);
-    if (row.lifecycle !== 'active') throw new NotFoundError('Server');
-    return row;
-  }
-
-  async checkImageUpdate(id: string, signal?: AbortSignal) {
-    const image = this.docker.imageFor(this.activeImageServer(id));
-    await this.docker.pullImage(image, signal);
-    const target = await this.docker.imageIdentity(image, { pullIfMissing: false });
-    if (!target) throw new DockerError(`Cannot inspect the pulled image ${image}`);
-    const current = await this.docker.status(id);
-    const currentId = current.imageId ?? null;
-    if (current.exists && !currentId) throw new DockerError('Cannot identify the current container image');
-    const currentVersion = current.factorioVersion ?? (currentId
-      ? (await this.docker.imageIdentity(currentId, { pullIfMissing: false }))?.factorioVersion
-      : undefined);
-    if (this.docker.imageFor(this.get(id)) !== image) {
-      throw new AppError('The configured image changed. Check again.', 409, 'IMAGE_CHANGED');
-    }
-    return {
-      image, currentId, targetId: target.id, currentVersion, targetVersion: target.factorioVersion,
-      available: currentId !== null ? currentId !== target.id : !!kvGet(this.db, 'pending-stopped-image:' + id),
-      running: current.running,
-    };
-  }
-
-  private async prepareFinalImage(id: string, containerId: string, stopped: ContainerStatus, intent: StoppingImageUpdate): Promise<RestoreTarget> {
-    if (stopped.containerId !== containerId || stopped.imageId !== intent.outgoingImage || stopped.running ||
-        stopped.state !== 'exited' || stopped.startedAt !== intent.startedAt) {
-      throw new DockerError('Could not verify a clean shutdown of the original container');
-    }
-    const logs = await this.docker.logs(id, 2000, stopped);
-    const signal = /^\s*\d+\.\d+ Quitting: signal\.\s*$/gm;
-    const lastSignal = [...logs.matchAll(signal)].at(-1)?.index;
-    const shutdown = lastSignal === undefined ? '' : logs.slice(lastSignal);
-    const save = [...shutdown.matchAll(/^\s*\d+\.\d+ Info MainLoop\.cpp:\d+: Saving map as \/factorio\/saves\/(.+)\.zip\s*$/gm)].at(-1);
-    const afterSave = save ? shutdown.slice(save.index + save[0].length) : '';
-    // The entrypoint can terminate the process during multiplayer teardown, after the save
-    // has finished but before Goodbye. Require both game milestones in order for that case.
-    const progress = /^\s*\d+\.\d+ Info MainLoop\.cpp:\d+: Saving progress: 100(?:\.0+)?%\s*$/m.exec(afterSave);
-    const disconnected = /^\s*\d+\.\d+ Info ServerMultiplayerManager\.cpp:\d+: Disconnecting multiplayer connection\.\s*$/m.exec(afterSave);
-    const finishedSaving = progress && disconnected && progress.index < disconnected.index &&
-      !/^\s*\d+\.\d+ Error /m.test(afterSave.slice(0, disconnected.index));
-    const goodbye = /^\s*\d+\.\d+ Goodbye\s*$/m.test(afterSave);
-    const cleanExit = !stopped.oomKilled && (stopped.exitCode === 0 || (stopped.exitCode === 143 && (goodbye || finishedSaving)));
-    await this.rcon.disconnect(id);
-    this.requireImagePhase(id, intent, 'stopping', containerId);
-    const active = intent.saveName;
-    const after = saveRevision(id, active);
-    if (!cleanExit || save?.[1] !== sanitizeName(active) || !after || intent.beforeRevision === after ||
-        !isCompleteZip(serverFiles.savePath(id, active))) {
-      throw new DockerError(`Could not verify the shutdown save "${active}"`);
-    }
-    const saveName = this.copyWorkingSave(id, serverFiles.savePath(id, active), 'world');
-    const target: RestoreTarget = {
-      saveName, source: 'Image update', sourceSerial: null, continueRun: true, imageId: intent.imageId,
-      recoverySave: intent.recoverySave, imageUpdateId: intent.imageUpdateId, finalRevision: saveRevision(id, saveName),
-    };
-    this.db.transaction(() => {
-      this.repo.setStatus(id, 'stopped', containerId);
-      this.repo.update(id, { save_name: saveName, generate_new_save: 0 });
-      this.db.prepare("UPDATE pending_image_updates SET phase = 'prepared', target_json = ? WHERE server_id = ?")
-        .run(JSON.stringify(target), id);
-    })();
-    return target;
-  }
-
-  private recordImageBoot(id: string, containerId: string, target: RestoreTarget): void {
-    if (this.historyStopping && this.config.stopServersOnShutdown) target.resumeAfterShutdown = true;
-    this.db.prepare(`UPDATE pending_image_updates SET phase = 'booting', container_id = ?, target_json = ?
-      WHERE server_id = ?`).run(containerId, JSON.stringify(target), id);
-  }
-
-  private async recoverImageUpdate(id: string, pending: PendingImageUpdate): Promise<void> {
-    let target = JSON.parse(pending.target_json) as RestoreTarget;
-    const row = this.get(id);
-    const outgoing = target as StoppingImageUpdate;
-    const selected = pending.phase === 'stopping' ? outgoing.selectedSave : target.saveName;
-    const generate = pending.phase === 'stopping' ? outgoing.generateNewSave : 0;
-    // A v17 operator may restore another world, change the next boot selection, or
-    // upload new bytes under the same filename. Factorio's writes invalidate a
-    // file's recorded upload revision, so a current upload is distinguishable.
-    const uploaded = knownSaveOrigins(this.db, id).get(target.saveName) === 'uploaded' &&
-      (pending.phase !== 'stopping' || saveRevision(id, target.saveName) !== outgoing.beforeRevision);
-    if (row.desired_state !== 'stopped' || row.save_name !== selected || row.generate_new_save !== generate || uploaded) {
-      this.clearImageUpdate(id);
-      return;
-    }
-    const state = await this.docker.status(id);
-    if (this.historyStopping) return;
-    this.requireImagePhase(id, target, pending.phase, pending.container_id);
-    if (pending.phase === 'booting') {
-      await this.recoverImageBoot(id, pending, target, state);
-      return;
-    }
-    if (pending.phase === 'stopping') {
-      if (state.containerId !== pending.container_id) {
-        this.clearImageUpdate(id);
-        return;
-      }
-      // A stop request can still be in flight. Reissuing it could disconnect players
-      // who joined after a scheduled update checked the server was empty.
-      if (state.running) return;
-      target = await this.prepareFinalImage(id, pending.container_id, state, target as StoppingImageUpdate);
-    }
-    if (this.historyStopping) return;
-    if (state.exists && state.containerId !== pending.container_id) {
-      // Docker may have accepted create just before the process lost its response.
-      // A container created by an operator on v17 has no matching operation label.
-      if (target.imageUpdateId && state.imageUpdateId === target.imageUpdateId &&
-          state.imageId === target.imageId && state.saveName === target.saveName && state.containerId) {
-        this.recordImageBoot(id, state.containerId, target);
-        await this.recoverHistoryBoot(id);
-      } else {
-        this.clearImageUpdate(id);
-      }
-      return;
-    }
-    if (state.running || !target.finalRevision || target.finalRevision !== saveRevision(id, target.saveName)) {
-      throw new DockerError('The verified shutdown world or container changed. Stop the server or restore a save to cancel recovery.');
-    }
-    await this.startWithFreePorts(id, target, state.containerId);
-    if (!this.historyStopping) await this.recoverHistoryBoot(id);
-  }
-
-  private async recoverImageBoot(id: string, pending: PendingImageUpdate, target: RestoreTarget, state: ContainerStatus): Promise<void> {
-    if (state.containerId !== pending.container_id || state.imageId !== target.imageId) {
-      this.clearImageUpdate(id);
-      return;
-    }
-    const resumed = target.resumeAfterShutdown && state.state === 'exited' &&
-      (state.exitCode === 0 || state.exitCode === 143);
-    if (state.state === 'created' || resumed) {
-      if (state.startError || (state.saveName && state.saveName !== target.saveName) ||
-          !serverFiles.saveExists(id, target.saveName) ||
-          (state.state === 'created' && target.finalRevision && saveRevision(id, target.saveName) !== target.finalRevision)) {
-        throw new DockerError('Cannot verify the replacement boot file. Stop the server or restore a save to cancel recovery.');
-      }
-      if (resumed) {
-        const logs = await this.docker.logs(id, 2000, state);
-        if (this.historyStopping) return;
-        this.requireImagePhase(id, target, 'booting', state.containerId);
-        try {
-          this.verifyHostedWorld(logs, target.saveName);
-        } catch (err) {
-          this.clearImageUpdate(id);
-          throw err;
-        }
-      }
-      await this.startTracked(id, state.containerId);
-      if (resumed && !this.historyStopping) {
-        this.requireImagePhase(id, target, 'booting', state.containerId);
-        delete target.resumeAfterShutdown;
-        this.recordImageBoot(id, state.containerId, target);
-      }
-      return;
-    }
-    if (!state.running || state.restartCount) {
-      this.clearImageUpdate(id);
-      managerLog.warn(`Image update for ${id} did not reach hosting. Recovery save: ${target.recoverySave?.name}`);
-      return;
-    }
-    const logs = await this.docker.logs(id, 2000, state);
-    if (this.historyStopping) return;
-    this.requireImagePhase(id, target, 'booting', state.containerId);
-    if (!hostingPatterns.some(pattern => pattern.test(logs))) {
-      const started = Date.parse(state.startedAt ?? '');
-      if (Number.isFinite(started) && Date.now() - started < 180_000) return;
-      this.clearImageUpdate(id);
-      managerLog.warn(`Cannot verify the hosted world for ${id}. Recovery save: ${target.recoverySave?.name}`);
-      return;
-    }
-    try {
-      this.verifyHostedWorld(logs, target.saveName);
-    } catch (err) {
-      if (err instanceof ImageWorldUnverified) await this.handleUnverifiedWorld(id, state.containerId, err);
-      throw err;
-    }
-    this.finishStart(id, state.containerId, target, true);
-    this.cleanWorkingSaves(id);
-  }
-
-  async applyImageUpdate(id: string, targetId: string, beforeStop?: (running: boolean) => Promise<void>): Promise<void> {
-    return this.withLifecycle(id, async () => {
-      const row = this.activeImageServer(id);
-      const image = this.docker.imageFor(row);
-      const requireTarget = async () => {
-        const target = await this.docker.imageIdentity(image, { pullIfMissing: false });
-        if (!target || target.id !== targetId || this.docker.imageFor(this.get(id)) !== image) {
-          throw new AppError('The selected image changed. Check again before applying.', 409, 'IMAGE_CHANGED');
-        }
-      };
-      await requireTarget();
-      const current = await this.docker.status(id);
-      const pendingStopped = kvGet(this.db, 'pending-stopped-image:' + id);
-      if (current.exists ? !current.containerId || !current.imageId : !pendingStopped) {
-        throw new ValidationError('Start this server once before applying an image update.');
-      }
-      if (current.imageId === targetId) return;
-      await this.docker.ensureNetwork();
-      const profile = await this.imageProfiles.peekImage(targetId);
-      if (!profile) throw new DockerError('The checked image is no longer available locally. Check again.');
-      await this.prepareServer(row, profile);
-      if (!current.running) {
-        await requireTarget();
-        await beforeStop?.(false);
-        // A crashed manager or a failed create can retry this stopped replacement.
-        this.db.transaction(() => {
-          kvSet(this.db, 'pending-stopped-image:' + id, targetId);
-          this.repo.setDesiredState(id, 'stopped');
-        })();
-        if (current.containerId) await this.docker.removeStopped(current.containerId);
-        this.repo.setStatus(id, 'stopped', null);
-        const replacement = await this.docker.createContainer(row, serverFiles.hostDir(id), targetId);
-        this.db.transaction(() => {
-          this.repo.setStatus(id, 'stopped', replacement);
-          this.db.prepare('DELETE FROM kv WHERE key = ?').run('pending-stopped-image:' + id);
-        })();
-        return;
-      }
-
-      if (!current.containerId) throw new DockerError('Cannot identify the running container');
-      const active = current.saveName || this.activeSaveName(row);
-      if (!active) throw new ValidationError('Cannot identify the active world for this image update.');
-      const capture = await this.captureLibrarySave(id, 'image-update-recovery-' + randomUUID(), true);
-      let before: string | undefined;
-      try {
-        await requireTarget();
-        const live = await this.docker.status(id);
-        if (!live.running || live.containerId !== current.containerId || live.startedAt !== current.startedAt) {
-          throw new AppError('The running container changed during the image update. Check again.', 409, 'CONTAINER_CHANGED');
-        }
-        this.saveHistory.sync(id, this.historyKeep(id));
-        before = saveRevision(id, active);
-        await beforeStop?.(true);
-        this.checkImageUpdateShutdown();
-      } catch (err) {
-        serverFiles.deleteSave(id, capture.name);
-        recordSaveOrigin(this.db, id, capture.name, null);
-        throw err;
-      }
-
-      const intent: StoppingImageUpdate = {
-        saveName: active, source: 'Image update', sourceSerial: null, continueRun: true, imageId: targetId,
-        imageUpdateId: randomUUID(), recoverySave: capture, beforeRevision: before,
-        outgoingImage: current.imageId!, startedAt: current.startedAt,
-        selectedSave: row.save_name, generateNewSave: row.generate_new_save,
-      };
-      this.db.transaction(() => {
-        this.repo.setDesiredState(id, 'stopped');
-        this.db.prepare(`INSERT INTO pending_image_updates (server_id, phase, container_id, target_json)
-          VALUES (?, 'stopping', ?, ?)`).run(id, current.containerId!, JSON.stringify(intent));
-        if (kvGet(this.db, 'active-save:' + id) === undefined) kvSet(this.db, 'active-save:' + id, active);
-      })();
-      try {
-        await this.docker.stopForImageUpdate(current.containerId);
-        const stopped = await this.docker.status(id);
-        const target = await this.prepareFinalImage(id, current.containerId, stopped, intent);
-        const replacement = await this.startWithFreePorts(id, target, current.containerId);
-        try {
-          await this.waitForRestore(id, target, replacement);
-          this.checkImageUpdateShutdown();
-        } catch (err) {
-          if (err instanceof RestoreLoadFailed) this.clearImageUpdate(id);
-          if (err instanceof ImageWorldUnverified) await this.handleUnverifiedWorld(id, replacement, err);
-          throw err;
-        }
-        this.finishStart(id, replacement, target, true);
-        this.cleanWorkingSaves(id);
-      } catch (err) {
-        // An interrupted Docker response can leave a graceful shutdown still in flight.
-        // Keep automatic resume off until the stored final world can be trusted.
-        const state = await this.docker.status(id).catch(() => undefined);
-        if (state) this.repo.setStatus(id, containerStatusLabel(state));
-        const message = `${(err as Error).message}. Recovery save "${capture.name}" is available in Saves.`;
-        if (err instanceof AppError) throw new AppError(message, err.status, err.code);
-        throw new DockerError(message);
-      }
-    });
   }
 
   async restart(id: string): Promise<void> {
@@ -2554,7 +2321,7 @@ export class ServerManager {
   }
 
   async delete(id: string): Promise<void> {
-    return this.withLifecycle(id, () => this.deleteServer(id), true);
+    return this.withLifecycle(id, () => this.deleteServer(id));
   }
 
   private async deleteServer(id: string): Promise<void> {
@@ -2573,15 +2340,12 @@ export class ServerManager {
       managerLog.warn('SRV delete during delete failed', { error: err });
     }
     this.hardDelete(id);
-    void row;
+    this.templates?.releaseFolder(row.mods_folder);
   }
 
   /** DB + filesystem teardown. Ports/dns rows cascade from the servers delete. */
   private hardDelete(id: string): void {
     this.db.transaction(() => {
-      this.db.prepare('DELETE FROM kv WHERE key IN (?, ?)').run(
-        'pending-stopped-image:' + id, 'image-update-recovery:' + id,
-      );
       this.allocator.releaseServerPorts(id);
       this.repo.delete(id);
     })();
@@ -2623,4 +2387,21 @@ export class ServerManager {
     }
     return result;
   }
+}
+
+/** Names for the server fields a History entry mentions. */
+const SETTING_LABELS: Record<string, string> = {
+  generate_new_save: 'generate a new save on start',
+  factorio_tag: 'Factorio version',
+  dns_enabled: 'DNS',
+  max_players: 'max players',
+  auto_restart: 'automatic restarts',
+  auto_restart_templates: 'restarts for template changes',
+  auto_restart_updates: 'restarts for updates',
+  backup_keep_manual: 'manual backups kept',
+};
+
+/** "max_upload_slots" or "maxPlayers" in words. */
+function words(key: string): string {
+  return key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ').toLowerCase();
 }
