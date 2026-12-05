@@ -2,14 +2,14 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, scratch-pad]
   pull_request:
-    branches: [main]
-    types: [opened, synchronize, reopened]
+    branches: [main, scratch-pad]
+    types: [opened, synchronize, reopened, edited]
 
-# A newer push to the same ref supersedes an in-flight run.
+# Scratch checks are per revision so rerunning an old SHA cannot cancel a newer publish.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref == 'refs/heads/scratch-pad' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -110,7 +110,7 @@ jobs:
     # through the Unraid template.
     # Gated on the Docker Hub target being configured (repository variable
     # DOCKERHUB_IMAGE, e.g. "youruser/factorio-stack-manager") so a fork stays green.
-    if: github.event_name == 'push' && vars.DOCKERHUB_IMAGE != ''
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DOCKERHUB_IMAGE != ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -136,3 +136,31 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  preview-image:
+    name: Build preview artifact
+    needs: [governance-tests, backend, frontend, template]
+    if: github.event_name == 'push' && github.ref_name == 'scratch-pad' && vars.DOCKERHUB_IMAGE != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          outputs: type=oci,dest=${{ runner.temp }}/image.tar
+          build-args: APP_VERSION=scratch-${{ github.sha }}
+          labels: org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=scratch
+          cache-to: type=gha,scope=scratch,mode=max
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: preview-image-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/image.tar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

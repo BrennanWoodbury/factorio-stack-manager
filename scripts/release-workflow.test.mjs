@@ -65,3 +65,28 @@ test('deployment links follow successful publication of latest and identify the 
   assert.ok(step.includes('https://hub.docker.com/r/'));
   assert.ok(step.includes('https://ca.unraid.net/apps/factorio-stack-manager-1hsrhtm1yyirfi'));
 });
+
+test('scratch PRs run branch CI and a tested push builds the scratch artifact', () => {
+  for (const event of ['push', 'pull_request']) {
+    assert.match(ci, new RegExp(event + ':\\n    branches: \\[main, scratch-pad\\]'));
+  }
+  const [edge, producer] = ci.slice(ci.indexOf('\n  image:')).split('\n  preview-image:');
+  assert.match(edge, /github\.ref == 'refs\/heads\/main'/);
+  assert.ok(producer, 'expected a preview-image job');
+  assert.match(producer, /name: Build preview artifact/);
+  assert.match(producer, /needs: \[governance-tests, backend, frontend, template\]/);
+  assert.match(producer, /github\.event_name == 'push' && github\.ref_name == 'scratch-pad'/);
+  assert.ok(producer.includes('APP_VERSION=scratch-${{ github.sha }}'));
+  assert.ok(producer.includes('org.opencontainers.image.revision=${{ github.sha }}'));
+});
+
+test('scratch exports the OCI archive for this run attempt without registry access', () => {
+  const producer = ci.split('\n  preview-image:')[1];
+  assert.ok(producer, 'expected a preview-image job');
+  assert.match(producer, /permissions:\s+contents: read\s+steps:/);
+  assert.ok(producer.includes('outputs: type=oci,dest=${{ runner.temp }}/image.tar'));
+  assert.ok(producer.includes('name: preview-image-${{ github.run_id }}-${{ github.run_attempt }}'));
+  assert.ok(producer.includes('path: ${{ runner.temp }}/image.tar'));
+  assert.match(producer, /if-no-files-found: error/);
+  assert.doesNotMatch(producer, /secrets\.|environment:|docker\/login-action|push: true|push-by-digest|imagetools/);
+});
