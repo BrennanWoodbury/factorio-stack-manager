@@ -14,6 +14,7 @@ export const SCHEDULE_PRESETS: SchedulePreset[] = [
   { label: 'Every 15 minutes', cron: '*/15 * * * *' },
   { label: 'Every 30 minutes', cron: '*/30 * * * *' },
   { label: 'Every hour', cron: '0 * * * *' },
+  { label: 'Every hour, at quarter past', cron: '15 * * * *' },
   { label: 'Every 6 hours', cron: '0 */6 * * *' },
 ];
 
@@ -44,7 +45,14 @@ export function ScheduleField({ id, label, value, onChange, presets = SCHEDULE_P
   presets?: SchedulePreset[];
   disabled?: boolean;
 }) {
-  const [mode, setMode] = useState<Mode>(() => modeOf(value, presets));
+  // The mode picked here, for the value it gave. A value from outside (Reset, Undo, a save)
+  // shows in the mode that fits it.
+  const [picked, setPicked] = useState<{ mode: Mode; value: string } | null>(null);
+  const mode = picked && picked.value === value ? picked.mode : modeOf(value, presets);
+  const emit = (m: Mode, cron: string) => {
+    setPicked({ mode: m, value: cron });
+    if (cron !== value) onChange(cron);
+  };
   const daily = DAILY.exec(value.trim());
   const time = daily ? `${pad(Number(daily[2]))}:${pad(Number(daily[1]))}` : '04:00';
   const problem = scheduleProblem(value);
@@ -52,9 +60,9 @@ export function ScheduleField({ id, label, value, onChange, presets = SCHEDULE_P
 
   const pick = (m: string) => {
     const chosen: Mode = m === 'daily' || m === 'custom' ? m : Number(m);
-    setMode(chosen);
-    if (typeof chosen === 'number') onChange(presets[chosen].cron);
-    else if (chosen === 'daily') onChange(atTime(time));
+    if (typeof chosen === 'number') emit(chosen, presets[chosen].cron);
+    else if (chosen === 'daily') emit(chosen, atTime(time));
+    else emit(chosen, value);
   };
   const atTime = (hhmm: string) => {
     const [h, m] = hhmm.split(':').map(Number);
@@ -70,7 +78,7 @@ export function ScheduleField({ id, label, value, onChange, presets = SCHEDULE_P
           <option value="custom">Custom (cron)</option>
         </select>
         {mode === 'daily' && (
-          <input type="time" aria-label={`${label}: time of day`} className="w-auto" value={time} disabled={disabled} onChange={(e) => onChange(atTime(e.target.value))} />
+          <input type="time" aria-label={`${label}: time of day`} className="w-auto" value={time} disabled={disabled} onChange={(e) => emit('daily', atTime(e.target.value))} />
         )}
         {mode === 'custom' && (
           <input
@@ -80,7 +88,7 @@ export function ScheduleField({ id, label, value, onChange, presets = SCHEDULE_P
             placeholder="*/30 * * * *"
             value={value}
             disabled={disabled}
-            onChange={(e) => onChange(e.target.value)}
+            onChange={(e) => emit('custom', e.target.value)}
           />
         )}
       </div>

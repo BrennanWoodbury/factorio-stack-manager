@@ -281,7 +281,7 @@ export function AdvancedPanel() {
                   {row.unit && <span className="small muted">{row.unit}</span>}
                 </div>
                 <div className="small muted advanced-row-default">
-                  {bad && !row.schedule ? <span className="text-red">{bad}</span> : bad ? null : form[row.key] === String(def) ? 'Default' : (
+                  {bad && !row.schedule ? <span className="text-red">{bad}</span> : form[row.key] === String(def) ? 'Default' : (
                     <Button variant="ghost" size="small" aria-label={`Reset ${row.label} to ${row.toggle ? (def ? 'on' : 'off') : def}`} onClick={() => setForm({ ...form, [row.key]: String(def) })}>
                       {row.schedule ? 'Reset' : `Reset to ${row.toggle ? (def ? 'on' : 'off') : def}`}
                     </Button>
