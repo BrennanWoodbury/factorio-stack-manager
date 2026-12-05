@@ -41,7 +41,7 @@ import {
   resetServerSetting,
   type CascadeDef,
 } from './globalDefaults.js';
-import { AppError, DockerError, DuplicateSubdomainError, NotFoundError, ValidationError } from '../lib/errors.js';
+import { AppError, ConflictError, DockerError, DuplicateSubdomainError, NotFoundError, ValidationError } from '../lib/errors.js';
 import { getLogger, logStage } from '../lib/logger.js';
 import { addRestartEvent, addServerHistory, type ServerEventKind } from '../db/history.js';
 import { serverConfig } from './templateConfig.js';
@@ -2327,11 +2327,12 @@ export class ServerManager {
   private async deleteServer(id: string): Promise<void> {
     const row = this.get(id);
     await this.rcon.disconnect(id);
-    // Remove the container (best-effort; ignore if already gone).
+    // A container that's already gone is fine. One Docker couldn't remove may still be running
+    // on the server's ports, so the server stays until it can be.
     try {
       await this.docker.remove(id);
     } catch (err) {
-      managerLog.warn('container remove during delete failed', { error: err });
+      throw new ConflictError(`Couldn't remove the server's container, so nothing was deleted. Try again once Docker answers. (${(err as Error).message})`);
     }
     // Remove DNS records (best-effort).
     try {
