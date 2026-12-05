@@ -313,7 +313,9 @@ It applies the `unraid` label automatically so reports remain searchable in this
     the copies FSM makes before a Factorio version change or before starting without mods the
     world uses. Old scheduled backups from earlier versions are listed here too. They stay until
     you delete them. **New world…** makes a fresh world from the server's map settings and seed,
-    as if never played, and can start the server on it.
+    as if never played, and can start the server on it. A new server's world is kept here as
+    `starting-world`, as it was made and before anyone played; a server made from an uploaded
+    save keeps that upload here instead.
   - **Forks (n):** restoring starts the world again from an earlier point. Every restore asks
     whether to keep the autosaves it leaves behind (those newer than the point restored) as a
     fork until you release it, which is the default. Each fork names the restore that made it;

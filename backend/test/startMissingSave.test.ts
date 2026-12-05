@@ -1159,3 +1159,35 @@ test('a new world is made from the map settings; starting on it keeps the whole 
   assert.equal(after.runs[0].source, 'New world fresh-2');
   assert.deepEqual(after.checkpoints.filter((c) => c.holds.includes(after.runs[0].id)).map((c) => c.serial), [before.checkpoints[0].serial]);
 });
+
+test('a new server keeps its world, as it was made, in Manual saves; one from an upload keeps the upload', async () => {
+  const { repo, manager } = harness();
+  // A tested world: kept straight away when the server is created.
+  const tested = await manager.createDraft({ source: 'generate', name: 'Tested' });
+  const testedFile = path.join(os.tmpdir(), `tested-${tested.id}.zip`);
+  fs.writeFileSync(testedFile, world('tested map'));
+  manager.keepTestedWorld(tested.id, testedFile);
+  await manager.finalize(tested.id);
+  assert.equal(label(serverFiles.readSave(tested.id, 'starting-world')), 'tested map');
+  assert.equal(manager.listSaves(tested.id).saves.find((s) => s.name === 'starting-world')?.origin, 'manual');
+
+  // A world Factorio makes at the first start: kept at the first check once it's there, once.
+  const made = await manager.createDraft({ source: 'generate', name: 'Made' });
+  await manager.finalize(made.id);
+  await manager.scanHistory({ captureAutosaves: false });
+  assert.equal(serverFiles.saveExists(made.id, 'starting-world'), false, 'nothing yet');
+  serverFiles.writeSave(made.id, repo.getById(made.id)!.save_name, world('fresh map'));
+  await manager.scanHistory({ captureAutosaves: false });
+  assert.equal(label(serverFiles.readSave(made.id, 'starting-world')), 'fresh map');
+  serverFiles.writeSave(made.id, repo.getById(made.id)!.save_name, world('played'));
+  await manager.scanHistory({ captureAutosaves: false });
+  assert.equal(serverFiles.saveExists(made.id, 'starting-world-2'), false, 'only the first time');
+
+  // From an uploaded save: the upload itself is the kept copy, listed as uploaded.
+  const uploaded = await manager.createDraft({ source: 'save', name: 'Uploaded' });
+  await manager.stageDraftSave(uploaded.id, world('their world'), 'their.zip');
+  await manager.finalize(uploaded.id);
+  await manager.scanHistory({ captureAutosaves: false });
+  assert.equal(serverFiles.saveExists(uploaded.id, 'starting-world'), false);
+  assert.equal(manager.listSaves(uploaded.id).saves.find((s) => s.name === 'their')?.origin, 'uploaded');
+});

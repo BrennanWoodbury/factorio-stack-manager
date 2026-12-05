@@ -210,6 +210,9 @@ const savedAt = (file: string): number | null => {
   }
 };
 
+/** kv key prefix: a new server whose unplayed world hasn't been copied to Manual saves yet. */
+const STARTING_WORLD = 'starting-world:';
+
 const exactVersion = (tag: string | null | undefined): string | null => (tag && /^\d+\.\d+\.\d+$/.test(tag) ? tag : null);
 
 const SUBDOMAIN_RE = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -445,6 +448,7 @@ export class ServerManager {
     }
 
     this.event(id, 'created', 'Server created.');
+    if (row.generate_new_save) this.markStartingWorld(id);
     return row;
   }
 
@@ -843,6 +847,8 @@ export class ServerManager {
       throw err;
     }
     this.event(id, 'created', 'Server created.');
+    // A server brought from an upload keeps that upload; a new world gets an unplayed copy.
+    if (state.source !== 'save') this.markStartingWorld(id);
     return row;
   }
 
@@ -1278,6 +1284,7 @@ export class ServerManager {
 
   async scanHistory({ captureAutosaves = true } = {}): Promise<void> {
     if (this.historyStopping) return;
+    for (const s of this.repo.list()) this.keepStartingWorld(s.id);
     for (const id of this.interruptedServers()) {
       if (!this.lifecycleBusy.has(id)) this.pendingHistoryRecoveries.add(id);
     }
@@ -1293,6 +1300,34 @@ export class ServerManager {
       workers.push(this.backgroundHistoryCapture);
     }
     await Promise.all(workers);
+  }
+
+  /** A new server's world, once it exists, is kept unplayed in Manual saves. */
+  private markStartingWorld(id: string): void {
+    kvSet(this.db, STARTING_WORLD + id, 'pending');
+    this.keepStartingWorld(id);
+  }
+
+  /**
+   * Keep an unplayed copy of a new server's world in Manual saves, the first time it exists:
+   * straight away for a tested world, at the first check after the first start for one Factorio
+   * makes, before anyone has had time to play.
+   */
+  private keepStartingWorld(id: string): void {
+    if (kvGet(this.db, STARTING_WORLD + id) !== 'pending') return;
+    try {
+      const world = this.worldFile(this.get(id));
+      // Not made yet, or still being written.
+      if (!world || !savedIn(world.file)) return;
+      let name = 'starting-world';
+      for (let n = 2; serverFiles.saveExists(id, name); n++) name = `starting-world-${n}`;
+      fs.copyFileSync(world.file, serverFiles.savePath(id, name));
+      recordSaveOrigin(this.db, id, name, 'manual');
+      this.db.prepare('DELETE FROM kv WHERE key = ?').run(STARTING_WORLD + id);
+      this.event(id, 'save', `Kept the world as it was made, before anyone played, as ${name}.`);
+    } catch (err) {
+      managerLog.warn(`could not keep the starting world of ${id}`, { error: err });
+    }
   }
 
   stopHistoryScans(): void {
