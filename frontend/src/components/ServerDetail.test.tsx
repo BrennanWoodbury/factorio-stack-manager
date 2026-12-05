@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { Server } from '../types';
 import { ServerDetail } from './ServerDetail';
 import { ServerGeneralTab } from './ServerGeneralTab';
@@ -15,6 +15,11 @@ const apiMocks = vi.hoisted(() => ({
   getSettings: vi.fn().mockResolvedValue({ settings: null }),
   getAdminlist: vi.fn().mockResolvedValue({ adminlist: [] }),
   getWhitelist: vi.fn().mockResolvedValue({ whitelist: [] }),
+  listModpacks: vi.fn().mockResolvedValue({ modpacks: [
+    { id: 't1', name: 'Trains', published: true, modCount: 3 }, { id: 't2', name: 'Vanilla', published: true, modCount: 0 },
+  ] }),
+  templateChange: vi.fn(),
+  applyModpack: vi.fn(),
 }));
 
 vi.mock('../api', () => ({ api: apiMocks }));
@@ -78,13 +83,23 @@ describe('ServerDetail overview', () => {
   });
 });
 
-test('the General tab shows the Factorio version without letting it be picked', async () => {
-  const { rerender } = render(<ServerGeneralTab server={{ ...server('container'), modpackMounted: true, factorioTag: '2.1.25' }} onChanged={vi.fn()} onDeleted={vi.fn()} />);
-  expect(await screen.findByText('2.1.25')).toBeTruthy();
-  expect(screen.getByText('Set by its Server Template.')).toBeTruthy();
-  expect(screen.queryByRole('option', { name: /stable/i })).toBeNull();
+test('the General tab shows the Server Template, its Factorio version, and how to change it', async () => {
+  const { rerender } = render(<ServerGeneralTab server={{ ...server('container'), modpackMounted: true, appliedModpackId: 't1', templateName: 'Trains', factorioTag: '2.1.25' }} onChanged={vi.fn()} onDeleted={vi.fn()} />);
+  const section = within(screen.getByRole('region', { name: 'Server Template' }));
+  expect((section.getByRole('link', { name: 'Trains' }) as HTMLAnchorElement).getAttribute('href')).toBe('/modpacks/t1');
+  expect(section.getByText(/It follows this template/)).toBeTruthy();
+  expect(section.getByText('2.1.25')).toBeTruthy();
+  const change = (await section.findByLabelText('Change template')) as HTMLSelectElement;
+  expect([...change.options].map((o) => o.textContent)).toEqual(['Choose a Server Template…', 'Vanilla (0 mods)']);
+  expect(section.queryByRole('button', { name: 'Follow this template again' })).toBeNull();
+
+  // Its own copy from an earlier version: a way back.
+  rerender(<ServerGeneralTab server={{ ...server('container'), modpackMounted: false, appliedModpackId: 't1', templateName: 'Trains' }} onChanged={vi.fn()} onDeleted={vi.fn()} />);
+  expect(section.getByRole('button', { name: 'Follow this template again' })).toBeTruthy();
+  expect(section.getByText(/own copy of the mods/)).toBeTruthy();
+
   rerender(<ServerGeneralTab server={server('container')} onChanged={vi.fn()} onDeleted={vi.fn()} />);
-  expect(screen.getByText(/has no Server Template/)).toBeTruthy();
+  expect(section.getByText(/has no Server Template/)).toBeTruthy();
 });
 
 test('the Map gen tab is only there until the server has a world', async () => {
