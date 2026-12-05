@@ -126,6 +126,8 @@ export function buildContext(config: AppConfig): AppContext {
   drafts.testPassed = (id) => draftTests.passed(id);
   drafts.onClosing = (id) => draftTests.stop(id);
   drafts.onPublished = () => {
+    // Restart switches follow a published template straight away.
+    refreshInherited(db);
     void templateUpdates.run();
     void restarts.check();
   };

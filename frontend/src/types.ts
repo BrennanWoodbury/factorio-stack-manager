@@ -485,14 +485,14 @@ export interface TemplateConfig {
   maxPlayers?: number;
   whitelist?: string[];
   adminlist?: string[];
-}
-
-/** What a page of config sets: a template's, plus the restart choices servers and the global defaults have. */
-export interface ServerConfig extends TemplateConfig {
+  /** When its servers restart by themselves (FSM settings). */
   autoRestart?: boolean;
   autoRestartTemplates?: boolean;
   autoRestartUpdates?: boolean;
 }
+
+/** What a page of config sets: the same for a template, a server and the global defaults. */
+export type ServerConfig = TemplateConfig;
 
 export interface TemplateConfigResult {
   config: TemplateConfig;

@@ -70,8 +70,8 @@ remove them right away. A template's **Ignore mod updates** keeps
 its value, and is now changed in a draft like the rest of the template.
 
 **Scheduled backups are removed**: autosaves and their History on the Saves tab already keep
-the world over time. Their settings are dropped from Global Config, templates and servers,
-and a template's Config no longer has an FSM settings tab, as it had nothing else there.
+the world over time. Their settings are dropped from Global Config, templates and servers.
+A template's FSM settings tab now holds the restart switches, which templates can set too.
 Backups FSM already made are kept: they stay in each server's `backups/` folder and in its
 Save library as **Old scheduled backup**, to restore, download or delete. Nothing prunes them
 any more. **Back up now**, renamed **Save now** (it makes a manual save), and the copies FSM makes before a Factorio version change are

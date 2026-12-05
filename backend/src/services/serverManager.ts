@@ -86,6 +86,8 @@ export interface TemplateChange {
 
 const SETTING_NAMES: Record<string, string> = {
   maxPlayers: 'Max players',
+  autoRestart: 'Auto-restart on settings change', autoRestartTemplates: 'Auto-restart for new template versions',
+  autoRestartUpdates: 'Auto-restart for game updates',
   visibility: 'Visibility', require_user_verification: 'Require factorio.com verification', allow_commands: 'Lua commands',
   autosave_interval: 'Minutes between autosaves', autosave_slots: 'Autosaves to keep', afk_autokick_interval: 'AFK autokick minutes',
   auto_pause: 'Pause when empty', only_admins_can_pause_the_game: 'Only admins can pause', non_blocking_saving: 'Non-blocking saving',
