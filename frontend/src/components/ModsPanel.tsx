@@ -208,9 +208,9 @@ function OwnMods({ server, onChanged }: { server: Server; onChanged: () => void 
 
       {!server.hasFactorioCredentials && (
         <div className="small muted mb-12">
-          No global Factorio.com account set (Servers dashboard → Factorio.com account). You can still
-          edit the list, but enabled mods can't be downloaded until it's provided. Restart the server
-          to apply changes.
+          No Factorio.com account is set (FSM Settings → Factorio.com account). You can still edit
+          the list, but enabled mods can't be downloaded until it's set. Restart the server to apply
+          changes.
         </div>
       )}
 
