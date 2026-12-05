@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
-import type { DraftSummary, DraftTest, PackDownloads, TemplateEvent } from '../types';
+import type { DraftTest, PackDownloads, TemplateEvent } from '../types';
 import { toastError, toastSuccess } from '../ui';
 import { DraftTestPanel } from './DraftTestPanel';
+import { HistoryList } from './HistoryList';
 import { TabHead } from './PageHeader';
+import { Button } from './Button';
+import { useLoad } from '../useLoad';
 
 /** Testing and publishing a draft. Discarding it is in the template's top bar. */
 export function DraftBar({ id, draftOf, builtin = false, unsaved, downloads, servers, reloadKey, onPublished, onMissing, hasMod, onAddMod }: {
@@ -23,25 +26,14 @@ export function DraftBar({ id, draftOf, builtin = false, unsaved, downloads, ser
   hasMod: (name: string) => boolean;
   onAddMod: (name: string) => Promise<void>;
 }) {
-  const [summary, setSummary] = useState<DraftSummary | null>(null);
   const [test, setTest] = useState<DraftTest | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   /** What was typed; until then the suggestion is used. */
   const [typed, setTyped] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const revision = downloads?.revision;
+  const { data: summary } = useLoad(() => api.draftChanges(id), [id, reloadKey, revision], { onError: 'silent' });
 
-  useEffect(() => {
-    let stopped = false;
-    api.draftChanges(id).then((r) => {
-      if (stopped) return;
-      setSummary(r);
-      setFailed(null);
-    }).catch(() => {});
-    return () => {
-      stopped = true;
-    };
-  }, [id, reloadKey, revision]);
 
   // Once per test, so it doesn't fight with switching back.
   const missingIn = test?.current && test.problems.some((p) => p.missing) ? test.startedAt : null;
@@ -88,7 +80,7 @@ export function DraftBar({ id, draftOf, builtin = false, unsaved, downloads, ser
       {summary?.needsTest === false ? (
         <section className="draft-test" aria-label="Mod test">
           <strong>No test needed</strong>
-          <div className="small muted info-note" style={{ marginBottom: 8 }}>
+          <div className="small muted info-note mb-8">
             {builtin
               ? "A built-in template's mods and Factorio version never change, so its drafts never need a test."
               : 'Only World Gen Presets or config differ from the live version, and they don\'t change what Factorio loads. Change a mod, its settings or the Factorio version and a test is needed again.'}
@@ -105,12 +97,12 @@ export function DraftBar({ id, draftOf, builtin = false, unsaved, downloads, ser
       />}
       <div className="draft-publish">
         {summary?.warning && <div className="small mod-failed">{summary.warning}</div>}
-        {failed && <div className="small mod-failed" style={{ whiteSpace: 'pre-wrap' }} role="alert">{failed}</div>}
+        {failed && <div className="small mod-failed pre-wrap" role="alert">{failed}</div>}
         {servers.length > 0 && <div className="small">Publishing affects: {servers.join(', ')}</div>}
         <textarea aria-label="Publish note" placeholder="What changed? (required)" required rows={2} maxLength={4000} value={note} onChange={(e) => setTyped(e.target.value)} />
         <div className="draft-actions">
-          <button
-            className="primary"
+          <Button
+            variant="primary"
             disabled={busy || !!blocked}
             onClick={() =>
               void act(async () => {
@@ -125,7 +117,7 @@ export function DraftBar({ id, draftOf, builtin = false, unsaved, downloads, ser
             }
           >
             {busy ? 'Publishing…' : 'Publish'}
-          </button>
+          </Button>
         </div>
         <div className="small muted draft-blocked">{blocked}</div>
       </div>
@@ -135,28 +127,18 @@ export function DraftBar({ id, draftOf, builtin = false, unsaved, downloads, ser
 
 /** What each published version changed, in the publisher's words. */
 export function TemplateHistory({ id }: { id: string }) {
-  const [events, setEvents] = useState<TemplateEvent[] | null>(null);
-  useEffect(() => {
-    let stopped = false;
-    api
-      .templateHistory(id)
-      .then((r) => !stopped && setEvents(r.events))
-      .catch((err: Error) => toastError(err.message));
-    return () => {
-      stopped = true;
-    };
-  }, [id]);
+  const { data, error } = useLoad(() => api.templateHistory(id), [id]);
+  const events: TemplateEvent[] | null = data?.events ?? null;
   return (
     <>
       <TabHead description="Each published version of this template, newest first, with its note and any update FSM made to it." />
       <section className="panel" aria-label="History">
-        {events?.length === 0 && <div className="small muted">Nothing published yet.</div>}
-        {events?.map((e, i) => (
-          <div key={e.id} style={{ padding: '8px 0', borderTop: i === 0 ? undefined : '1px solid var(--border)' }}>
-            <div className="small muted">{new Date(e.at).toLocaleString()}</div>
-            <div style={{ whiteSpace: 'pre-wrap' }}>{e.note || 'No note'}</div>
-          </div>
-        ))}
+        <HistoryList
+          error={error}
+          entries={events && events.map((e) => ({ id: e.id, at: e.at, message: e.note || 'No note', by: e.by || undefined }))}
+          label="Published versions"
+          empty="Nothing published yet."
+        />
       </section>
     </>
   );

@@ -23,6 +23,7 @@ import type {
   GlobalDefaults,
   AdvancedSettings,
   AdvancedLimits,
+  ScheduleKey,
   UnusedImage,
   ManagerDebugChange,
   ManagerLogRetention,
@@ -471,9 +472,9 @@ export const api = {
     req<{ adminlist: string[] }>('PUT', '/global/adminlist', { adminlist }),
 
   // global server defaults (cascading, per-server overridable)
-  getAdvanced: () => req<{ settings: AdvancedSettings; limits: AdvancedLimits }>('GET', '/global/advanced'),
+  getAdvanced: () => req<{ settings: AdvancedSettings; limits: AdvancedLimits; scheduleDefaults: Record<ScheduleKey, string> }>('GET', '/global/advanced'),
   setAdvanced: (settings: Partial<AdvancedSettings>) =>
-    req<{ settings: AdvancedSettings; limits: AdvancedLimits }>('PUT', '/global/advanced', settings),
+    req<{ settings: AdvancedSettings; limits: AdvancedLimits; scheduleDefaults: Record<ScheduleKey, string> }>('PUT', '/global/advanced', settings),
   getUnusedImages: () => req<{ unused: UnusedImage[] }>('GET', '/global/images'),
   cleanUpImages: () =>
     req<{ removed: number; freedBytes: number; failed: { image: string; error: string }[] }>('POST', '/global/images/clean-up'),

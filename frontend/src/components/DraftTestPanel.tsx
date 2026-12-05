@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { api } from '../api';
 import type { DraftTest } from '../types';
 import { toastError } from '../ui';
+import { Button } from './Button';
 
 const RESULT = {
   running: 'Testing', passed: 'Passed', failed: 'Problems found', stopped: 'Stopped without a result',
@@ -21,7 +22,8 @@ export interface TestSource {
   changed: string;
 }
 
-const TEMPLATE: TestSource = {
+/** Testing a Server Template's draft. */
+export const TEMPLATE_TEST: TestSource = {
   get: (id) => api.draftTest(id),
   start: (id) => api.startDraftTest(id),
   approve: (id) => api.approveDraftTest(id),
@@ -36,7 +38,35 @@ const TEMPLATE: TestSource = {
   changed: 'The draft changed after this test. Run it again.',
 };
 
-export function DraftTestPanel({ id, source = TEMPLATE, blocked, revision, reloadKey, onTest, hasMod, onAddMod }: {
+/**
+ * Testing a new server before it's made. `beforeStart` saves what is on screen first, so
+ * what is tested is what the user sees; `keepsWorld` is false when the world is their own save.
+ */
+export function newServerTest(beforeStart: (id: string) => Promise<unknown>, keepsWorld: boolean): TestSource {
+  return {
+    get: (id) => api.newServerTest(id),
+    start: async (id) => {
+      await beforeStart(id);
+      return api.startNewServerTest(id);
+    },
+    approve: (id) => api.approveNewServerTest(id),
+    stop: (id) => api.stopNewServerTest(id),
+    label: 'Server test',
+    button: 'Test server',
+    notes: [
+      "Starts a temporary server with this world and the template's mods.",
+      'Check the log for any problems, then click Looks good.',
+      ...(keepsWorld ? ['The tested world becomes the world of your new server.'] : []),
+    ],
+    changed: 'Something changed after this test. Run it again.',
+  };
+}
+
+/**
+ * The test server panel, for both kinds of test: a template draft's (TEMPLATE_TEST) and a
+ * new server's (newServerTest). The backend side is BootTests in services/draftTest.ts.
+ */
+export function DraftTestPanel({ id, source = TEMPLATE_TEST, blocked, revision, reloadKey, onTest, hasMod, onAddMod }: {
   id: string;
   source?: TestSource;
   /** Why a test can't start now. */
@@ -117,30 +147,30 @@ export function DraftTestPanel({ id, source = TEMPLATE, blocked, revision, reloa
   const warnings = test?.problems.filter((p) => !p.serious) ?? [];
   return (
     <section className="draft-test" aria-label={source.label}>
-      <div className="row" style={{ alignItems: 'center' }}>
+      <div className="row items-center">
         {running ? (
           <>
-            <button
-              className="primary"
+            <Button
+              variant="primary"
               disabled={busy || !test.ready}
               title={test.ready ? undefined : 'Available once the server has run for 5 seconds'}
               onClick={() => void act(() => source.approve(id))}
             >
               Looks good{test.ready ? '' : ` (${left})`}
-            </button>
-            <button className="danger ghost" disabled={busy} onClick={() => void act(() => source.stop(id))}>
+            </Button>
+            <Button variant="danger-ghost" disabled={busy} onClick={() => void act(() => source.stop(id))}>
               Stop test
-            </button>
+            </Button>
           </>
         ) : (
-          <button
+          <Button
             className={passed ? undefined : 'primary test-start'}
             disabled={busy || !!blocked}
             title={blocked ?? undefined}
             onClick={() => void act(() => source.start(id))}
           >
             {passed ? <ReplayIcon fontSize="inherit" /> : <ScienceOutlined fontSize="inherit" />} {passed ? 'Test again' : source.button}
-          </button>
+          </Button>
         )}
         {test && (
           <span className={tone} role="status">
@@ -150,7 +180,7 @@ export function DraftTestPanel({ id, source = TEMPLATE, blocked, revision, reloa
           </span>
         )}
       </div>
-      <div className="small muted info-note" style={{ marginBottom: 8 }}>
+      <div className="small muted info-note mb-8">
         {source.notes.map((n) => <div key={n}>{n}</div>)}
       </div>
       {test && !running && !test.current && <div className="small mod-waiting">{source.changed}</div>}
@@ -161,15 +191,15 @@ export function DraftTestPanel({ id, source = TEMPLATE, blocked, revision, reloa
               {p.mod && <strong>{p.mod}: </strong>}
               {p.text}
               {p.missing && onAddMod && hasMod && (
-                <button
-                  className="small"
+                <Button
+                  size="small"
                   style={{ marginLeft: 8 }}
                   disabled={adding !== null || hasMod(p.missing)}
                   aria-label={hasMod(p.missing) ? `${p.missing} is queued` : `Queue ${p.missing}, needed by ${p.mod}`}
                   onClick={() => void add(p.missing!)}
                 >
                   {hasMod(p.missing) ? 'Queued' : adding === p.missing ? 'Checking…' : `Add ${p.missing}`}
-                </button>
+                </Button>
               )}
             </li>
           ))}

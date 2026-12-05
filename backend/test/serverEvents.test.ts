@@ -11,7 +11,7 @@ const { openDb } = await import('../src/db/index.js');
 const { ServersRepo } = await import('../src/db/serversRepo.js');
 const { ServerManager } = await import('../src/services/serverManager.js');
 const { serverFiles } = await import('../src/services/serverFiles.js');
-const { serverEvents } = await import('../src/db/serverEvents.js');
+const { serverEvents } = await import('../src/db/history.js');
 const { actAs } = await import('../src/lib/actor.js');
 
 // Satisfies the default 'space_age' game mode's dependency closure so

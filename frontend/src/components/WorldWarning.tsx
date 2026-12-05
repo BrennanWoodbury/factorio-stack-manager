@@ -1,6 +1,7 @@
 import { api } from '../api';
 import type { Server } from '../types';
 import { run } from '../ui';
+import { Button } from './Button';
 
 /** The last start left out mods the world uses. */
 export function WorldWarning({ server, onChanged }: { server: Server; onChanged: () => void }) {
@@ -16,7 +17,7 @@ export function WorldWarning({ server, onChanged }: { server: Server; onChanged:
         </div>
       </div>
       <div className="row">
-        <button className="small" onClick={() => void run(() => api.dismissWorldWarning(server.id)).then(onChanged)}>Dismiss</button>
+        <Button size="small" onClick={() => void run(() => api.dismissWorldWarning(server.id)).then(onChanged)}>Dismiss</Button>
       </div>
     </div>
   );

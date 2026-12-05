@@ -133,7 +133,7 @@ export function buildContext(config: AppConfig): AppContext {
   const playTime = new PlayTimeJob(db, {
     servers: () => manager.list(),
     running: async (id) => (await docker.status(id)).running,
-    time: (server) => rcon.send(server, '/time'),
+    time: (server) => rcon.gameTime(server),
     world: (id) => manager.currentWorld(id),
   });
   const restarts = new RestartJob(db, manager, {

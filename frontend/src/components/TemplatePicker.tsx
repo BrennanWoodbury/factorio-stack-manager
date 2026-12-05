@@ -1,5 +1,6 @@
 import { groupTemplates, usePublishedTemplates } from '../publishedTemplates';
 import { toastError } from '../ui';
+import { Button } from './Button';
 
 /** Published Server Templates as cards, Built-in first, then Custom, each in name order. */
 export function TemplatePicker({ value, busy, onChange }: {
@@ -12,11 +13,11 @@ export function TemplatePicker({ value, busy, onChange }: {
   return (
     <>
       {groupTemplates(templates).map(([label, list]) => (
-        <div key={label} role="radiogroup" aria-label={label} style={{ marginBottom: 14 }}>
+        <div className="mb-16" key={label} role="radiogroup" aria-label={label}>
           <div className="small muted" style={{ marginBottom: 6, textTransform: 'uppercase', letterSpacing: '.04em' }}>{label}</div>
           <div className="template-picker">
             {list.map((t) => (
-              <button
+              <Button
                 key={t.id}
                 type="button"
                 role="radio"
@@ -30,7 +31,7 @@ export function TemplatePicker({ value, busy, onChange }: {
                   {[t.runsVersion && `Factorio ${t.runsVersion}`, `${t.modCount} mod${t.modCount === 1 ? '' : 's'}`].filter(Boolean).join(' · ')}
                 </span>
                 {t.description && <span className="small muted template-option-text">{t.description}</span>}
-              </button>
+              </Button>
             ))}
           </div>
         </div>

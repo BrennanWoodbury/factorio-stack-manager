@@ -29,6 +29,7 @@ import { Footer } from './components/Footer';
 import { Toaster } from './ui';
 import { ConfirmHost } from './components/ConfirmHost';
 import { RestartWatcher } from './useRestarts';
+import { Button } from './components/Button';
 
 export function App() {
   const [session, setSession] = useState<{ authenticated: boolean; version?: string } | null>(null);
@@ -191,35 +192,35 @@ function Shell({ version, onLoggedOut }: { version?: string; onLoggedOut: () => 
             </div>
             <ServerCounts onOpen={() => navigate('/servers')} />
           </div>
-          <div className="row" style={{ alignItems: 'center' }}>
+          <div className="row items-center">
             {TABS.map((t) => (
-              <button
+              <Button
                 key={t.path}
                 className={t.within.some((p) => location.pathname.startsWith(p)) ? 'primary' : 'ghost'}
                 onClick={() => navigate(t.path)}
               >
                 {t.label}
-              </button>
+              </Button>
             ))}
             <TempContainersFlag />
             <NotificationsCenter />
-            <button
-              className={`icon-only ${location.pathname.startsWith('/settings') ? 'primary' : 'ghost'}`}
+            <Button
+              variant={location.pathname.startsWith('/settings') ? 'primary' : 'ghost'}
+              iconOnly
+              icon={<SettingsIcon fontSize="small" />}
               aria-label="FSM Settings"
               title="FSM Settings"
               onClick={() => navigate('/settings')}
-            >
-              <SettingsIcon fontSize="small" />
-            </button>
-            <button
-              className="ghost"
+            />
+            <Button
+              variant="ghost"
               onClick={async () => {
                 await api.logout();
                 onLoggedOut();
               }}
             >
               Log out
-            </button>
+            </Button>
           </div>
         </header>
         <div className={location.pathname.startsWith('/modpacks') || location.pathname.startsWith('/presets') || location.pathname.startsWith('/servers') || location.pathname.startsWith('/settings') || location.pathname.startsWith('/config') ? 'container wide' : 'container'}>

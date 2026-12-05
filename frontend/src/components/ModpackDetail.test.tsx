@@ -227,7 +227,7 @@ test('a download shows its progress and can be canceled', async () => {
       onCancel={onCancel}
     />,
   );
-  expect(screen.getByText('50 MB of 200 MB · 2.0 MB/s · 1m 15s left · try 2 of 3')).toBeTruthy();
+  expect(screen.getByText('50 MB of 200 MB · 2 MB/s · 1m 15s left · try 2 of 3')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Cancel big' }));
   expect(onCancel).toHaveBeenCalled();
 });

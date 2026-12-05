@@ -1,6 +1,7 @@
 import type { PackDownloads } from '../types';
 import { ModItem } from './ModItem';
 import { inDownloads, ModState } from './ModListBuilder';
+import { PanelHead } from './Panel';
 
 const SHOWN = ['downloading', 'failed', 'canceled', 'waiting'];
 
@@ -19,12 +20,7 @@ export function DownloadsPanel({ downloads, uploaded, tag, onDownload, onCancel 
   if (!downloads || mods.length === 0) return null;
   return (
     <section className="panel" aria-label="Downloads">
-      <div className="spread">
-        <h2>Downloads</h2>
-        <span className="small muted">
-          {downloads.done} of {downloads.total} mods ready
-        </span>
-      </div>
+      <PanelHead title="Downloads" actions={<span className="small muted">{downloads.done} of {downloads.total} mods ready</span>} />
       <div className="mod-pane-list downloads-list">
         {mods.map((m) => (
           <ModItem

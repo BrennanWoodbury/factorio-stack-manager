@@ -5,12 +5,9 @@ import { manualSaveNameError, manualSaveNames, normalizeSaveName, saveTimestamp 
 import { SaveRestoreDialog } from './CheckpointDialog';
 import { run, toastSuccess } from '../ui';
 import { askConfirm, askText } from './ConfirmHost';
-
-function fmtSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-}
+import { Button, ButtonLink } from './Button';
+import { formatBytes, formatTime } from '../format';
+import { PanelHead } from './Panel';
 
 interface LibraryEntry {
   archive: boolean;
@@ -141,7 +138,7 @@ export function SaveLibrary({ server, catalog, backups, stopped, running, onChan
   };
 
   const remove = async (entry: LibraryEntry) => {
-    const date = new Date(entry.date).toLocaleString();
+    const date = formatTime(entry.date);
     const yes = await askConfirm({ title: `Delete “${entry.label}”?`, body: `This ${entry.type.toLowerCase()} is from ${date}.`, confirmLabel: entry.archive ? 'Delete backup' : 'Delete save' });
     if (!yes) return;
     const ok = await run(() => entry.archive
@@ -152,25 +149,23 @@ export function SaveLibrary({ server, catalog, backups, stopped, running, onChan
 
   return (
     <section className="panel save-library" aria-labelledby="save-library-title">
-      <div className="spread" style={{ marginBottom: 12 }}>
-        <div>
-          <h2 id="save-library-title">Save library</h2>
-          <p className="muted small">
-            Copies of the world you can download, restore or delete. They stay until you delete them.
-            For older points in time, restore an autosave from History.
-          </p>
-        </div>
-        <div className="row">
-          <button className="primary" disabled={busy} onClick={() => void capture()}>Save now</button>
-          <input ref={fileRef} type="file" aria-label="Upload save ZIP" accept=".zip" hidden
-            onChange={event => {
-              const file = event.target.files?.[0];
-              if (file) void upload(file);
-              event.target.value = '';
-            }} />
-          <button disabled={busy} onClick={() => fileRef.current?.click()}>Upload .zip</button>
-        </div>
-      </div>
+      <PanelHead
+        title="Save library"
+        titleId="save-library-title"
+        note="Copies of the world you can download, restore or delete. They stay until you delete them. For older points in time, restore an autosave from History."
+        actions={
+          <>
+            <Button variant="primary" disabled={busy} onClick={() => void capture()}>Save now</Button>
+            <input ref={fileRef} type="file" aria-label="Upload save ZIP" accept=".zip" hidden
+              onChange={event => {
+                const file = event.target.files?.[0];
+                if (file) void upload(file);
+                event.target.value = '';
+              }} />
+            <Button disabled={busy} onClick={() => fileRef.current?.click()}>Upload .zip</Button>
+          </>
+        }
+      />
       {error && <p role="alert">{error}</p>}
       {entries.length === 0 ? <p className="small muted">Nothing here yet. Save now saves the world as it is.</p> : (
         <div className="save-table-wrap">
@@ -185,15 +180,15 @@ export function SaveLibrary({ server, catalog, backups, stopped, running, onChan
                   tabIndex={!entry.archive && entry.name === focusSaveName ? -1 : undefined}>
                   <td><strong>{entry.label}</strong></td>
                   <td>{entry.type}</td>
-                  <td className="small muted"><time dateTime={entry.date} title={new Date(entry.date).toLocaleString()}>{new Date(entry.date).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</time></td>
-                  <td>{fmtSize(entry.bytes)}</td>
+                  <td className="small muted"><time dateTime={entry.date} title={formatTime(entry.date)}>{new Date(entry.date).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</time></td>
+                  <td>{formatBytes(entry.bytes)}</td>
                   <td>
                     <div className="row checkpoint-actions">
-                      <a className="button-link small" href={entry.archive
+                      <ButtonLink size="small" href={entry.archive
                         ? api.downloadBackupUrl(server.id, entry.name)
-                        : api.downloadSaveUrl(server.id, entry.name)}>Download</a>
-                      <button className="small" disabled={busy} onClick={() => setChoice(entry)}>Restore</button>
-                      <button className="danger small" disabled={busy} onClick={() => void remove(entry)}>Delete</button>
+                        : api.downloadSaveUrl(server.id, entry.name)}>Download</ButtonLink>
+                      <Button size="small" disabled={busy} onClick={() => setChoice(entry)}>Restore</Button>
+                      <Button variant="danger" size="small" disabled={busy} onClick={() => void remove(entry)}>Delete</Button>
                     </div>
                   </td>
                 </tr>
@@ -203,7 +198,7 @@ export function SaveLibrary({ server, catalog, backups, stopped, running, onChan
         </div>
       )}
       {choice && <SaveRestoreDialog title={`Restore ${choice.type.toLowerCase()} “${choice.label}”?`} confirm="Restore"
-        description={<p>{`Saved ${new Date(choice.date).toLocaleString()}. `}{stopped ? 'This starts the server with that world.'
+        description={<p>{`Saved ${formatTime(choice.date)}. `}{stopped ? 'This starts the server with that world.'
           : 'This restarts the server with that world.'}</p>}
         {...{ busy, running, saveNames }} onCancel={() => setChoice(null)} onConfirm={name => restore(choice, name)} />}
     </section>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
-import type { BuiltinMod, Modpack, ModpackDetail as Detail, ModpackMod, TemplateConfig, TemplateConfigResult } from '../types';
+import type { Modpack, ModpackDetail as Detail, ModpackMod, TemplateConfig, TemplateConfigResult } from '../types';
 import type { PickedMod } from '../useModSearch';
 import { checkRemovals, type RemovalProblems } from '../modRemovalCheck';
 import { builtinChanges, builtinStates, builtinTitle, dependents, isBuiltin, setBuiltin } from '../builtinMods';
@@ -22,6 +22,11 @@ import { PackTemplates } from './PackTemplates';
 import { DownloadHistory, PreviewWarning } from './PackDownloads';
 import { usePackDownloads } from '../usePackDownloads';
 import { ConfirmDialog } from './ConfirmDialog';
+import { Button, ButtonLink } from './Button';
+import { TabBar } from './PageHeader';
+import { useLoad } from '../useLoad';
+import { Loading } from './Loading';
+import { Checkbox } from './Checkbox';
 
 /** Create (no id) or edit a shared modpack: name, description, mod list, re-apply to servers, export. */
 export function ModpackDetail({
@@ -53,7 +58,6 @@ export function ModpackDetail({
   const [modTab, setModTab] = useState<ModTab | null>(null);
   const addMod = useRef<((name: string) => Promise<void>) | null>(null);
   const [turnOff, setTurnOff] = useState<{ name: string; also: string[] } | null>(null);
-  const [builtins, setBuiltins] = useState<BuiltinMod[] | null>(null);
   const [askTemplates, setAskTemplates] = useState(false);
   // Where to go once the save that is under way succeeds.
   const afterSave = useRef<(() => void) | null>(null);
@@ -94,13 +98,7 @@ export function ModpackDetail({
     setTagPicker((n) => n + 1);
   }, []);
 
-  useEffect(() => {
-    let stopped = false;
-    api.builtinMods(factorioTag).then((r) => !stopped && setBuiltins(r.mods), (err: Error) => !stopped && toastError(err.message));
-    return () => {
-      stopped = true;
-    };
-  }, [factorioTag]);
+  const builtins = useLoad(() => api.builtinMods(factorioTag), [factorioTag], { onError: 'toast' }).data?.mods ?? null;
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -160,7 +158,7 @@ export function ModpackDetail({
     JSON.stringify(mods) !== JSON.stringify(detail?.mods ?? []);
   useEffect(() => onDirty?.(worldDirty), [worldDirty, onDirty]);
 
-  if (id && !detail) return <div className="muted">Loading…</div>;
+  if (id && !detail) return <Loading />;
 
   const live = isLive(detail?.pack);
   // Built-in templates keep their name, mods and version.
@@ -329,9 +327,9 @@ export function ModpackDetail({
   return (
     <>
       <div className="save-bar">
-        <button className="ghost" onClick={() => (dirty ? setLeaving(true) : onBack())}>
+        <Button variant="ghost" onClick={() => (dirty ? setLeaving(true) : onBack())}>
           ← Back to Server Templates
-        </button>
+        </Button>
         <TemplateState pack={detail?.pack} />
         <span className="grow small muted" role="status">
           {queued.length > 0 || removed.size > 0
@@ -341,55 +339,53 @@ export function ModpackDetail({
               : ''}
         </span>
         {id && detail && !builtin && !detail.pack.draftOf && (
-          <button className="danger ghost" onClick={() => setDeleting(true)}>
+          <Button variant="danger-ghost" onClick={() => setDeleting(true)}>
             Delete
-          </button>
+          </Button>
         )}
         {id && detail && builtin && live && (
-          <button
-            className="danger ghost"
+          <Button
+            variant="danger-ghost"
             disabled={!customized}
             title={customized ? undefined : 'It is already as it came'}
             onClick={() => setResetting(true)}
           >
             Reset
-          </button>
+          </Button>
         )}
         {id && (
-          <a href={api.exportModpackUrl(id)}>
-            <button className="ghost">Export</button>
-          </a>
+          <ButtonLink variant="ghost" href={api.exportModpackUrl(id)}>Export</ButtonLink>
         )}
         {id && (
-          <button className="ghost" disabled={dirty} onClick={() => setCloning(true)}>
+          <Button variant="ghost" disabled={dirty} onClick={() => setCloning(true)}>
             Clone
-          </button>
+          </Button>
         )}
         {live ? (
-          <button className="primary" onClick={() => void openDraft()}>
+          <Button variant="primary" onClick={() => void openDraft()}>
             {detail?.pack.draftId ? 'Resume draft' : 'Edit in a draft'}
-          </button>
+          </Button>
         ) : (
           <>
             {detail?.pack.draftOf && (
-              <button className="danger ghost" disabled={saving} onClick={() => setDiscarding(true)}>
+              <Button variant="danger-ghost" disabled={saving} onClick={() => setDiscarding(true)}>
                 Discard draft
-              </button>
+              </Button>
             )}
-            <button disabled={!dirty || saving} onClick={() => {
+            <Button disabled={!dirty || saving} onClick={() => {
                 show(detail);
                 setConfig(savedConfig?.config ?? null);
               }}>
               Undo unsaved changes
-            </button>
-            <button
-              className="primary"
+            </Button>
+            <Button
+              variant="primary"
               disabled={saving || !name.trim() || (!!id && !dirty) || (!!config && configProblem(config) !== null)}
               title={id && !dirty ? 'Nothing has changed' : undefined}
               onClick={() => startSave()}
             >
               {saving ? 'Updating…' : saveText}
-            </button>
+            </Button>
           </>
         )}
       </div>
@@ -423,7 +419,7 @@ export function ModpackDetail({
       )}
       {detail?.pack.held && (
         <div className="pack-warning">
-          <div style={{ whiteSpace: 'pre-wrap' }}>
+          <div className="pre-wrap">
             {detail.pack.runsVersion
               ? `The update to Factorio ${detail.pack.held.version} is on hold because of this template's mods:`
               : `These mods don't load in Factorio ${detail.pack.held.version}:`}
@@ -480,61 +476,32 @@ export function ModpackDetail({
         {!builtin && <IgnoreModUpdates ignore={ignoreModUpdates} onChange={setIgnoreModUpdates} />}
         </fieldset>
         {sharing.length > 0 && (
-          <div className="small muted" style={{ marginTop: 14 }}>
+          <div className="small muted mt-16">
             Used by {sharing.map((s) => s.name).join(', ')}. They load published changes at their next start.
           </div>
         )}
         {copies.length > 0 && (
-          <div className="small muted" style={{ marginTop: 14 }}>
+          <div className="small muted mt-16">
             {copies.map((s) => s.name).join(', ')} {copies.length === 1 ? "isn't" : "aren't"} following it: {copies.length === 1 ? 'it has its' : 'they have their'} own
             copy of the mods from an earlier version.{' '}
-            <button className="ghost small" disabled={dirty} onClick={() => void reapplyAll()}>
+            <Button variant="ghost" size="small" disabled={dirty} onClick={() => void reapplyAll()}>
               {copies.length === 1 ? 'Make it follow this template again' : 'Make them follow this template again'}
-            </button>
+            </Button>
           </div>
         )}
       </div>
 
-      <nav className="tabs server-tabs" aria-label="Template sections">
-        <button
-          type="button"
-          className={`tab ${shownTab === 'mods' ? 'active' : ''}`}
-          aria-current={shownTab === 'mods' ? 'page' : undefined}
-          onClick={() => setTab('mods')}
-        >
-          Mods
-        </button>
-        <button
-          type="button"
-          className={`tab ${shownTab === 'templates' ? 'active' : ''}`}
-          aria-current={shownTab === 'templates' ? 'page' : undefined}
-          disabled={!id}
-          title={id ? undefined : 'Create the draft first'}
-          onClick={() => (tab === 'mods' && worldDirty ? setAskTemplates(true) : setTab('templates'))}
-        >
-          World Gen Presets
-        </button>
-        <button
-          type="button"
-          className={`tab ${shownTab === 'config' ? 'active' : ''}`}
-          aria-current={shownTab === 'config' ? 'page' : undefined}
-          disabled={!id}
-          title={id ? undefined : 'Create the draft first'}
-          onClick={() => setTab('config')}
-        >
-          Config
-        </button>
-        {id && !detail?.pack.draftOf && (
-          <button
-            type="button"
-            className={`tab ${shownTab === 'history' ? 'active' : ''}`}
-            aria-current={shownTab === 'history' ? 'page' : undefined}
-            onClick={() => setTab('history')}
-          >
-            History
-          </button>
-        )}
-      </nav>
+      <TabBar
+        label="Template sections"
+        current={shownTab}
+        onChange={(t) => (t === 'templates' && tab === 'mods' && worldDirty ? setAskTemplates(true) : setTab(t))}
+        tabs={[
+          ['mods', 'Mods'],
+          ['templates', 'World Gen Presets', { disabled: !id, title: id ? undefined : 'Create the draft first' }],
+          ['config', 'Config', { disabled: !id, title: id ? undefined : 'Create the draft first' }],
+          ...(id && !detail?.pack.draftOf ? [['history', 'History'] as const] : []),
+        ]}
+      />
 
       {shownTab === 'mods' && id && (
         <DownloadsPanel
@@ -647,14 +614,14 @@ export function ModpackDetail({
           confirmLabel="Update draft and continue"
           danger={false}
           extra={
-            <button
+            <Button
               onClick={() => {
                 setAskTemplates(false);
                 setTab('templates');
               }}
             >
               Continue without updating
-            </button>
+            </Button>
           }
           cancelLabel="Stay here"
           onCancel={() => setAskTemplates(false)}
@@ -762,8 +729,8 @@ function ModUpdatesFlag({ updates, draftExists, onMake }: {
           </div>
         </div>
         <span title={draftExists ? 'A current draft already exists' : undefined}>
-          <button
-            className="primary"
+          <Button
+            variant="primary"
             disabled={draftExists || busy}
             onClick={async () => {
               setBusy(true);
@@ -772,7 +739,7 @@ function ModUpdatesFlag({ updates, draftExists, onMake }: {
             }}
           >
             {busy ? 'Making the draft…' : 'Make an update draft'}
-          </button>
+          </Button>
         </span>
       </div>
     </div>
@@ -782,12 +749,9 @@ function ModUpdatesFlag({ updates, draftExists, onMake }: {
 /** Whether the update job flags newer mod releases for this template. Part of the template, so it's changed in a draft. */
 function IgnoreModUpdates({ ignore, onChange }: { ignore: boolean; onChange: (ignore: boolean) => void }) {
   return (
-    <div style={{ marginTop: 14 }}>
-      <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: 0 }}>
-        <input type="checkbox" style={{ width: 'auto' }} checked={ignore} onChange={(e) => onChange(e.target.checked)} />
-        <span style={{ color: 'var(--text)' }}>Ignore mod updates</span>
-      </label>
-      <div className="small muted" style={{ marginTop: 4 }}>
+    <div className="mt-16">
+      <Checkbox checked={ignore} onChange={onChange} label="Ignore mod updates" />
+      <div className="small muted mt-4">
         Stops newer mod releases from being flagged for this template. To also stop Factorio updates, pick an exact
         version instead of Stable or Experimental.
       </div>

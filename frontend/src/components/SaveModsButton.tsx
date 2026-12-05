@@ -6,6 +6,7 @@ import type { SaveMods } from '../types';
 import { toastError } from '../ui';
 import type { PickedMod } from '../useModSearch';
 import { ConfirmDialog } from './ConfirmDialog';
+import { Button } from './Button';
 
 /** Reads a save's mod list and queues what the mod portal has. */
 export function SaveModsButton({ tag, hasMod, builtinOn, onAdd }: {
@@ -40,9 +41,9 @@ export function SaveModsButton({ tag, hasMod, builtinOn, onAdd }: {
 
   return (
     <>
-      <button className="icon-text" disabled={busy} onClick={() => input.current?.click()}>
-        <UploadFile fontSize="inherit" /> {busy ? 'Reading save…' : 'Add mods from save file'}
-      </button>
+      <Button disabled={busy} onClick={() => input.current?.click()} icon={<UploadFile fontSize="inherit" />}>
+        {busy ? 'Reading save…' : 'Add mods from save file'}
+      </Button>
       <input ref={input} type="file" accept=".zip" hidden aria-label="Save file" onChange={(e) => void read(e.target)} />
       {found && (
         <ConfirmDialog
@@ -60,7 +61,7 @@ export function SaveModsButton({ tag, hasMod, builtinOn, onAdd }: {
               {line("Couldn't check, so not added", absent(found.unchecked))}
               {line('Turn these on in Built-in Mods', found.builtin.filter((n) => !builtinOn(n)).map(builtinTitle))}
               {line('Already in this template', all.filter(hasMod), false)}
-              <div className="muted" style={{ marginTop: 8 }}>
+              <div className="muted mt-8">
                 The save is from Factorio {found.gameVersion}. The newest mod versions that fit this template are used.
               </div>
             </div>

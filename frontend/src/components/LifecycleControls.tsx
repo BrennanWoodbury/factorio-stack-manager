@@ -3,6 +3,7 @@ import { minutes, useAdvanced } from '../useAdvanced';
 import { api } from '../api';
 import { run } from '../ui';
 import { refreshRestarts } from '../useRestarts';
+import { Button } from './Button';
 
 /**
  * Start / Stop / Restart controls for a server, shown depending on its running
@@ -40,15 +41,15 @@ export function LifecycleControls({
     <div className={`lifecycle ${busy ? 'busy' : ''}`} onClick={(e) => e.stopPropagation()}>
       {running ? (
         <>
-          <button
+          <Button
             className={`tint-blue ${cls}`}
             disabled={busy}
             onClick={(e) => act(e, () => api.restart(id), 'Restarted')}
           >
             Restart
-          </button>
+          </Button>
           {countdown && (
-            <button
+            <Button
               className={`tint-blue ${cls}`}
               disabled={busy}
               title={`Warns players in chat and restarts in ${countdown_}, like an automatic restart`}
@@ -58,24 +59,24 @@ export function LifecycleControls({
               }, `Restart in ${countdown_} started`)}
             >
               Restart in {countdown_}
-            </button>
+            </Button>
           )}
-          <button
+          <Button
             className={`tint-red ${cls}`}
             disabled={busy}
             onClick={(e) => act(e, () => api.stop(id), 'Stopped')}
           >
             Stop
-          </button>
+          </Button>
         </>
       ) : (
-        <button
+        <Button
           className={`tint-green ${cls}`}
           disabled={busy}
           onClick={(e) => act(e, () => api.start(id), 'Started')}
         >
           Start
-        </button>
+        </Button>
       )}
       {busy && (
         <div className="lifecycle-overlay">

@@ -4,8 +4,11 @@ import type { DnsSettings, Server } from '../types';
 import { run } from '../ui';
 import { DnsNamePreview } from './DnsNamePreview';
 import { askConfirm } from './ConfirmHost';
-import { PanelHead, SaveButtons } from './ConfigEditor';
+import { SaveButtons } from './ConfigEditor';
+import { PanelHead } from './Panel';
 import { useDnsActive } from '../useDnsActive';
+import { Button } from './Button';
+import { Checkbox } from './Checkbox';
 
 /** A server's name, address and deleting it. Its game settings are on Config. */
 export function ServerGeneralTab({ server, onChanged, onDeleted }: {
@@ -62,21 +65,18 @@ export function ServerGeneralTab({ server, onChanged, onDeleted }: {
             <label htmlFor="server-subdomain">Subdomain (optional; changing it updates the DNS record)</label>
             <input id="server-subdomain" value={form.subdomain} onChange={(e) => setForm({ ...form, subdomain: e.target.value.toLowerCase() })} placeholder="none" />
             <DnsNamePreview subdomain={form.subdomain} baseDomain={dns?.baseDomain} enabled={dns?.enabled ?? false} />
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 14 }}>
-              <input
-                type="checkbox"
-                style={{ width: 'auto' }}
-                checked={server.dnsEnabled}
-                onChange={(e) =>
-                  void run(
-                    () => api.updateServer(server.id, { dnsEnabled: e.target.checked }),
-                    e.target.checked ? 'DNS record created' : 'DNS record removed',
-                  ).then((ok) => ok && onChanged())
-                }
-              />
-              <span style={{ color: 'var(--text)' }}>Publish this server in DNS</span>
-            </label>
-            <div className="small muted" style={{ marginTop: 4 }}>
+            <Checkbox
+              className="mt-12"
+              checked={server.dnsEnabled}
+              label="Publish this server in DNS"
+              onChange={(on) =>
+                void run(
+                  () => api.updateServer(server.id, { dnsEnabled: on }),
+                  on ? 'DNS record created' : 'DNS record removed',
+                ).then((ok) => ok && onChanged())
+              }
+            />
+            <div className="small muted mt-4">
               {server.dnsEnabled
                 ? "Players connect by hostname. Turning this off removes this server's Cloudflare record right away; the server keeps running and stays reachable at its IP:port."
                 : 'This server is left out of Cloudflare, so players connect by IP:port. Other servers are unaffected.'}
@@ -94,12 +94,12 @@ export function ServerGeneralTab({ server, onChanged, onDeleted }: {
       </div>
 
       <div className="panel" style={{ borderColor: 'var(--red)' }}>
-        <h2 style={{ color: 'var(--red)' }}>Danger zone</h2>
+        <h2 className="text-red">Danger zone</h2>
         <div className="spread">
           <span className="muted small">Permanently delete this server, its container, DNS record, port allocation and data.</span>
-          <button className="danger" onClick={() => void remove()}>
+          <Button variant="danger" onClick={() => void remove()}>
             Delete server
-          </button>
+          </Button>
         </div>
       </div>
     </>

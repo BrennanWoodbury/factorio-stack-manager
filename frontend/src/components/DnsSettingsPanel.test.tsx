@@ -25,6 +25,7 @@ const unconfiguredDns: DnsSettings = {
   cloudflareZoneName: '',
   hasToken: false,
   ddnsIntervalSeconds: 300,
+  ddnsSchedule: '*/5 * * * *',
   ipCheckUrl: 'https://api.ipify.org',
   enabled: true,
   configured: false,
@@ -119,7 +120,7 @@ describe('DnsSettingsPanel', () => {
       baseDomain: 'games.example.com',
       cloudflareZoneId: '0123456789abcdef0123456789abcdef',
       cloudflareToken: 'candidate-token',
-      ddnsIntervalSeconds: 300,
+      ddnsSchedule: '*/5 * * * *',
       ipCheckUrl: 'https://api.ipify.org',
     });
     expect(apiMocks.setDns.mock.calls[0][0]).not.toHaveProperty('hostRecordName');

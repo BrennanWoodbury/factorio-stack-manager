@@ -1,3 +1,4 @@
+import { Button } from './Button';
 /** Factorio usernames, one per row, with at least one row to type into. */
 export function NameRows({ rows, onChange, addLabel, note, disabled = false }: {
   rows: string[];
@@ -12,7 +13,7 @@ export function NameRows({ rows, onChange, addLabel, note, disabled = false }: {
     <>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         {shown.map((name, i) => (
-          <div key={i} className="row" style={{ alignItems: 'center' }}>
+          <div key={i} className="row items-center">
             <input
               className="grow mono"
               placeholder="Factorio username"
@@ -24,20 +25,20 @@ export function NameRows({ rows, onChange, addLabel, note, disabled = false }: {
               }}
             />
             {!disabled && (
-              <button
-                className="danger ghost"
+              <Button
+                variant="danger-ghost"
                 title="Remove"
                 onClick={() => onChange(shown.filter((_, j) => j !== i))}
                 style={{ flex: '0 0 auto' }}
               >
                 ✕
-              </button>
+              </Button>
             )}
           </div>
         ))}
       </div>
-      <div className="row" style={{ marginTop: 10, alignItems: 'center' }}>
-        {!disabled && <button onClick={add}>{addLabel}</button>}
+      <div className="row mt-12 items-center">
+        {!disabled && <Button onClick={add}>{addLabel}</Button>}
         <span className="small muted">{note}</span>
       </div>
     </>

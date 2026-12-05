@@ -4,7 +4,8 @@ import { openDb } from '../src/db/index.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { getPlayTime, parseFactorioTime, playTimeFits, PlayTimeJob } from '../src/jobs/playTime.js';
+import { getPlayTime, playTimeFits, PlayTimeJob } from '../src/jobs/playTime.js';
+import { parseFactorioTime, parsePlayers } from '../src/lib/factorioReplies.js';
 import type { ServerRow } from '../src/db/models.js';
 
 test('Factorio\'s /time reply becomes seconds', () => {
@@ -15,6 +16,12 @@ test('Factorio\'s /time reply becomes seconds', () => {
   assert.equal(parseFactorioTime('Unknown command'), null);
 });
 
+test('the player list reply gives the declared count and the names', () => {
+  assert.deepEqual(parsePlayers('Online players (2):\n  alice (online)\n  bob (online)'), { declared: 2, names: ['alice', 'bob'] });
+  assert.deepEqual(parsePlayers('Online players (0):'), { declared: 0, names: [] });
+  assert.deepEqual(parsePlayers('Unknown command'), { declared: null, names: ['Unknown command'] });
+});
+
 test('the job keeps each running server\'s play time, and a stopped one keeps its last', async () => {
   const db = openDb(':memory:');
   const servers = [{ id: 'a' }, { id: 'b' }] as ServerRow[];
@@ -23,7 +30,7 @@ test('the job keeps each running server\'s play time, and a stopped one keeps it
   const job = new PlayTimeJob(db, {
     servers: () => servers,
     running: async (id) => running.has(id),
-    time: async (s) => replies[s.id],
+    time: async (s) => parseFactorioTime(replies[s.id]),
     world: () => ({ name: 'world', file: '/nowhere' }),
   });
   await job.run();

@@ -6,6 +6,7 @@ import { MapGenEditor, type Planet } from './MapGenEditor';
 import { PackPreviews } from './PackPreviews';
 import { PreviewStarting } from './PreviewStarting';
 import { newViewer, toPlanets } from './TemplateDetail';
+import { Button } from './Button';
 
 /** A new server's world, with the same previews and settings as a preset's page. */
 export function ServerWorld({ templateId, value, mapSettings, onChange, onSeed, onMapSettings }: {
@@ -50,8 +51,8 @@ export function ServerWorld({ templateId, value, mapSettings, onChange, onSeed, 
   if (error) {
     return (
       <>
-        <div className="small mod-failed" style={{ whiteSpace: 'pre-wrap', marginBottom: 10 }}>{error}</div>
-        <button onClick={() => void load()}>Try again</button>
+        <div className="small mod-failed pre-wrap mb-12">{error}</div>
+        <Button onClick={() => void load()}>Try again</Button>
       </>
     );
   }

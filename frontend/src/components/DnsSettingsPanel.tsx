@@ -5,6 +5,11 @@ import type { DnsReconcileResult, DnsSettings } from '../types';
 import { run, toastError, toastSuccess } from '../ui';
 import { dnsActiveChanged } from '../useDnsActive';
 import { askConfirm } from './ConfirmHost';
+import { Button, ButtonLink } from './Button';
+import { formatTime } from '../format';
+import { Checkbox } from './Checkbox';
+import { scheduleProblem } from '../schedule';
+import { SCHEDULE_PRESETS, ScheduleField } from './ScheduleField';
 
 /**
  * Cloudflare / DNS settings, edited entirely here (nothing in env). Configuring
@@ -17,7 +22,7 @@ export function DnsSettingsPanel() {
   const [zoneId, setZoneId] = useState('');
   const [zoneName, setZoneName] = useState('');
   const [token, setToken] = useState('');
-  const [interval, setIntervalSecs] = useState(300);
+  const [schedule, setSchedule] = useState('*/5 * * * *');
   const [ipCheckUrl, setIpCheckUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -42,7 +47,7 @@ export function DnsSettingsPanel() {
       setBaseDomain(dns.baseDomain);
       setZoneId(dns.cloudflareZoneId);
       setZoneName(dns.cloudflareZoneName);
-      setIntervalSecs(dns.ddnsIntervalSeconds);
+      setSchedule(dns.ddnsSchedule ?? '*/5 * * * *');
       setIpCheckUrl(dns.ipCheckUrl);
       setToken('');
       setTestResult(null);
@@ -77,7 +82,7 @@ export function DnsSettingsPanel() {
       enabled,
       baseDomain,
       cloudflareZoneId: zoneId,
-      ddnsIntervalSeconds: interval,
+      ddnsSchedule: schedule.trim(),
       ipCheckUrl,
     };
     // Only send the token when the admin actually typed one (blank keeps the current).
@@ -155,7 +160,7 @@ export function DnsSettingsPanel() {
     DOMAIN.test(baseDomain.trim()),
     ZONE_ID.test(zoneId.trim()),
     Boolean(token.trim() || dns.hasToken),
-    /^https?:\/\/\S+$/.test(ipCheckUrl.trim()) && interval >= 30,
+    /^https?:\/\/\S+$/.test(ipCheckUrl.trim()) && !scheduleProblem(schedule),
   ];
   /** The first step still to do before step `n`, or null when it's open. With DNS off, nothing is locked. */
   const waitingOn = (n: number) => {
@@ -170,7 +175,7 @@ export function DnsSettingsPanel() {
     <>
       {dns.active && (
         <div className="panel" aria-label="DNS synchronization" role="region">
-          <div className="spread" style={{ alignItems: 'center' }}>
+          <div className="spread items-center">
             <div>
               <h2 style={{ display: 'inline', margin: 0 }}>DNS synchronization</h2>
               {reconciliation && (
@@ -182,19 +187,19 @@ export function DnsSettingsPanel() {
                 </span>
               )}
             </div>
-            <button onClick={() => void reconcile()} disabled={syncing}>
+            <Button onClick={() => void reconcile()} disabled={syncing}>
               {syncing ? 'Syncing…' : 'Sync DNS now'}
-            </button>
+            </Button>
           </div>
           {!reconciliation && (
-            <div className="small muted" style={{ marginTop: 8 }}>
+            <div className="small muted mt-8">
               No synchronization has run since the manager started.
             </div>
           )}
           {reconciliation && (
-            <div className="small" style={{ marginTop: 8 }}>
+            <div className="small mt-8">
               <div className="muted">
-                Last run {new Date(reconciliation.lastRun).toLocaleString()}
+                Last run {formatTime(reconciliation.lastRun)}
                 {reconciliation.publicIp ? ` · public IP ${reconciliation.publicIp}` : ''}
               </div>
               <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -215,7 +220,7 @@ export function DnsSettingsPanel() {
         </div>
       )}
     <div className="panel">
-      <h2 style={{ marginTop: 0 }}>
+      <h2 className="mt-0">
         DNS / Cloudflare{' '}
         <span className={`badge ${dns.active ? 'running' : 'stopped'}`} style={{ marginLeft: 6 }}>
           <span className="dot" />
@@ -228,10 +233,7 @@ export function DnsSettingsPanel() {
         database, not in env.
       </div>
 
-      <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '12px 0 4px' }}>
-        <input type="checkbox" style={{ width: 'auto' }} checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
-        <span style={{ color: 'var(--text)' }}>Manage DNS with Cloudflare</span>
-      </label>
+      <Checkbox className="mt-12" checked={enabled} onChange={setEnabled} label="Manage DNS with Cloudflare" />
       {!enabled && (
         <div className="small muted">
           DNS automation is off: no records are created, updated or refreshed, and players connect by IP:port. Your
@@ -243,10 +245,10 @@ export function DnsSettingsPanel() {
       <DnsStep n={1} title="Your domain">
         <label htmlFor="dns-domain">Server domain</label>
         <input id="dns-domain" className="mono" aria-label="Server domain" placeholder="mydomain.com" value={baseDomain} onChange={(e) => setBaseDomain(e.target.value)} />
-        <div className="small muted" style={{ marginTop: 4 }}>
+        <div className="small muted mt-4">
           The domain in Cloudflare, or a namespace beneath it, such as games.mydomain.com.
         </div>
-        <div className="small" style={{ marginTop: 10 }}>
+        <div className="small mt-12">
           <span className="muted">Host record (SRV target + A record): </span>
           {baseDomain.trim() ? (
             <span className="mono" data-testid="dns-host-record">{derivedHostRecord(baseDomain)}</span>
@@ -271,7 +273,7 @@ export function DnsSettingsPanel() {
           }}
         />
         {zoneId.trim() && !ZONE_ID.test(zoneId.trim()) && (
-          <div className="small" style={{ color: 'var(--red)', marginTop: 4 }}>
+          <div className="small text-red mt-4">
             A Zone ID is 32 letters and numbers, from your domain&apos;s Overview page.
           </div>
         )}
@@ -296,7 +298,7 @@ export function DnsSettingsPanel() {
 
       <DnsStep n={3} waitingOn={waitingOn(3)} title="Cloudflare API token">
         <label htmlFor="dns-token">API token {dns.hasToken ? '(set — blank keeps it)' : '(not set)'}</label>
-        <div className="row" style={{ alignItems: 'center' }}>
+        <div className="row items-center">
           <input
             id="dns-token"
             className="grow"
@@ -308,17 +310,17 @@ export function DnsSettingsPanel() {
             onChange={(e) => setToken(e.target.value)}
           />
           {dns.hasToken && (
-            <button className="danger ghost" onClick={() => void clearToken()}>
+            <Button variant="danger-ghost" onClick={() => void clearToken()}>
               Clear token (disable)
-            </button>
+            </Button>
           )}
         </div>
-        <div className="row" style={{ marginTop: 8, alignItems: 'center' }}>
-          <a className="button-link" href={TOKEN_TEMPLATE_URL} target="_blank" rel="noreferrer">
+        <div className="row mt-8 items-center">
+          <ButtonLink href={TOKEN_TEMPLATE_URL} target="_blank" rel="noreferrer">
             Create a token in Cloudflare
-          </a>
+          </ButtonLink>
         </div>
-        <div className="small muted" style={{ marginTop: 6 }}>
+        <div className="small muted mt-8">
           Opens Cloudflare with the <span className="mono">DNS:Edit</span> permission and a name filled in. Under{' '}
           <strong>Zone Resources</strong>, choose <strong>Specific zone</strong> and the zone for{' '}
           <span className="mono">{zoneName || baseDomain.trim() || 'your domain'}</span>, so the token can only change
@@ -330,21 +332,27 @@ export function DnsSettingsPanel() {
         <div className="small muted">FSM checks your public IP and keeps the host record pointed at it.</div>
         <HelpLabel topic="Public-IP check URL" htmlFor="public-ip-url" />
         <input id="public-ip-url" className="mono" aria-label="Public-IP check URL" value={ipCheckUrl} onChange={(e) => setIpCheckUrl(e.target.value)} />
-        <HelpLabel topic="DDNS check interval (seconds)" htmlFor="ddns-interval" />
-        <input id="ddns-interval" type="number" aria-label="DDNS check interval" min={30} style={{ maxWidth: 160 }} value={interval} onChange={(e) => setIntervalSecs(Number(e.target.value))} />
+        <HelpLabel topic="DDNS check schedule" htmlFor="ddns-schedule" />
+        <ScheduleField
+          id="ddns-schedule"
+          label="DDNS check schedule"
+          value={schedule}
+          onChange={setSchedule}
+          presets={[{ label: 'Every minute', cron: '* * * * *' }, ...SCHEDULE_PRESETS]}
+        />
       </DnsStep>
 
       <DnsStep n={5} waitingOn={waitingOn(5)} title="Test and save">
         <div className="small muted">
           The test checks the zone and token with Cloudflare and finds your public IP. {enabled ? 'Saving turns DNS on once the current values have passed it.' : 'With DNS off, you can save without testing.'}
         </div>
-        <div className="row" style={{ marginTop: 10, alignItems: 'center' }}>
-          <button onClick={() => void test()} disabled={testing || !configurationComplete}>
+        <div className="row mt-12 items-center">
+          <Button onClick={() => void test()} disabled={testing || !configurationComplete}>
             {testing ? 'Testing…' : 'Test configuration'}
-          </button>
-          <button className="primary" disabled={busy || (enabled && !tested)} onClick={() => void save()}>
+          </Button>
+          <Button variant="primary" disabled={busy || (enabled && !tested)} onClick={() => void save()}>
             {busy ? 'Saving…' : enabled ? 'Save & enable DNS' : 'Save'}
-          </button>
+          </Button>
           {testResult && (
             <span className="small" style={{ color: testResult.startsWith('✓') ? 'var(--green)' : 'var(--red)' }}>
               {testResult}

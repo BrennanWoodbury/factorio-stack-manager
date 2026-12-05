@@ -1,4 +1,4 @@
-import { kvGet, kvSet, type DB } from '../db/index.js';
+import { kvGet, kvJson, kvSet, type DB } from '../db/index.js';
 import { ValidationError } from '../lib/errors.js';
 import type { ServerRow } from '../db/models.js';
 import { serverConfig } from './templateConfig.js';
@@ -10,13 +10,7 @@ const KV_ADVANCED = 'default_advanced_settings_json';
 /** Global advanced server-settings defaults = hard-coded defaults ⊕ admin overrides. */
 export function getGlobalAdvancedSettings(db: DB): Record<string, unknown> {
   const hardcoded = serverFiles.defaultAdvancedSettings();
-  const raw = kvGet(db, KV_ADVANCED);
-  if (!raw) return hardcoded;
-  try {
-    return deepMerge(hardcoded, JSON.parse(raw) as Record<string, unknown>);
-  } catch {
-    return hardcoded;
-  }
+  return deepMerge(hardcoded, kvJson<Record<string, unknown>>(db, KV_ADVANCED, {}));
 }
 
 /** Replace the admin's global advanced-settings overrides (managed keys stripped). */

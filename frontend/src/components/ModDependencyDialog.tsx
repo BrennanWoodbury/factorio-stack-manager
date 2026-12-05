@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import type { DependencyResolution, ResolvedDependency } from '../types';
+import { Modal } from './Modal';
+import { Button } from './Button';
 
 /**
  * Approve/cancel gate for adding a mod that pulls in other mods.
@@ -39,24 +41,21 @@ export function ModDependencyDialog({
   const conflicts = resolution.incompatible.filter((d) => d.installed);
 
   return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        background: 'rgba(0,0,0,0.55)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        zIndex: 20,
-      }}
-      onClick={onCancel}
+    <Modal
+      title={`Add ${resolution.title}`}
+      size="medium"
+      onClose={onCancel}
+      actions={
+        <>
+          <Button variant="ghost" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button variant="primary" onClick={() => onConfirm(names)} autoFocus>
+            Add {names.length} mod{names.length === 1 ? '' : 's'}
+          </Button>
+        </>
+      }
     >
-      <div
-        className="panel"
-        style={{ width: 560, maxWidth: '92vw', maxHeight: '86vh', overflowY: 'auto', margin: 16 }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <h3 style={{ marginTop: 0 }}>Add {resolution.title}</h3>
 
         {resolution.required.length > 0 && (
           <Section
@@ -103,7 +102,7 @@ export function ModDependencyDialog({
             installed, so name a few and count the rest rather than filling the
             dialog with mods the user has never heard of. */}
         {resolution.incompatible.length > conflicts.length && (
-          <div className="small muted" style={{ marginBottom: 12 }}>
+          <div className="small muted mb-12">
             Also incompatible with {summarise(resolution.incompatible.filter((d) => !d.installed))}.
           </div>
         )}
@@ -117,27 +116,17 @@ export function ModDependencyDialog({
         )}
 
         {resolution.truncated && (
-          <div className="small muted" style={{ marginBottom: 12 }}>
+          <div className="small muted mb-12">
             This mod has an unusually deep dependency tree; the list above may be incomplete.
           </div>
         )}
 
         {resolution.satisfied.length > 0 && (
-          <div className="small muted" style={{ marginBottom: 12 }}>
+          <div className="small muted mb-12">
             Already covered: {resolution.satisfied.join(', ')}.
           </div>
         )}
-
-        <div className="row" style={{ justifyContent: 'flex-end' }}>
-          <button className="ghost" onClick={onCancel}>
-            Cancel
-          </button>
-          <button className="primary" onClick={() => onConfirm(names)} autoFocus>
-            Add {names.length} mod{names.length === 1 ? '' : 's'}
-          </button>
-        </div>
-      </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -161,12 +150,12 @@ function Section({
   children: React.ReactNode;
 }) {
   return (
-    <div style={{ marginBottom: 16 }}>
+    <div className="mb-16">
       <div className="small" style={{ color: tone === 'danger' ? 'var(--red)' : undefined }}>
         <strong>{title}</strong>
       </div>
       {hint && (
-        <div className="small muted" style={{ marginBottom: 6 }}>
+        <div className="small muted mb-8">
           {hint}
         </div>
       )}

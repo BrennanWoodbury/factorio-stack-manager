@@ -3,6 +3,7 @@ import UpdateIcon from '@mui/icons-material/Update';
 import { api } from '../api';
 import { toastError } from '../ui';
 import { ConfirmDialog } from './ConfirmDialog';
+import { Button } from './Button';
 
 type Update = { name: string; from: string; to: string };
 
@@ -52,9 +53,9 @@ export function ModUpdates({ id, disabled, prompt, onPick, children }: {
   return (
     <>
       <div className="mod-header-buttons">
-        <button className="mod-update-check icon-text" disabled={busy || disabled} onClick={() => void check()}>
-          <UpdateIcon fontSize="inherit" /> {busy ? 'Checking…' : 'Check for mod updates'}
-        </button>
+        <Button className="mod-update-check" disabled={busy || disabled} onClick={() => void check()} icon={<UpdateIcon fontSize="inherit" />}>
+          {busy ? 'Checking…' : 'Check for mod updates'}
+        </Button>
         {children}
       </div>
       {disabled && <div className="small muted mod-update-note">Update the draft first.</div>}
@@ -90,13 +91,13 @@ export function ModUpdates({ id, disabled, prompt, onPick, children }: {
       {!prompt && found && found.updates.length > 0 && (
         <div className="mod-update-list">
           {list}
-          <button
-            className="primary"
+          <Button
+            variant="primary"
             disabled={picked.size === 0}
             onClick={pick}
           >
             Update {picked.size} mod{picked.size === 1 ? '' : 's'}
-          </button>
+          </Button>
         </div>
       )}
     </>

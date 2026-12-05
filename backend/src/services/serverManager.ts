@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { setImmediate } from 'node:timers/promises';
 import { createHash, randomUUID, randomBytes } from 'node:crypto';
 import type { AppConfig } from '../config.js';
-import { kvGet, kvSet, type DB } from '../db/index.js';
+import { kvGet, kvJson, kvSet, type DB } from '../db/index.js';
 import type { WorldWarning, ServerRow, DraftState } from '../db/models.js';
 import { ServersRepo } from '../db/serversRepo.js';
 import { PortAllocator } from './portAllocator.js';
@@ -12,7 +12,6 @@ import { DockerService, containerStatusLabel, conflictingHostPorts, type Contain
 import { DnsService } from './dnsService.js';
 import { hasSubdomain, noSubdomain, serverDnsEnabled } from './dnsSettings.js';
 import { RconService } from './rconService.js';
-import { parseFactorioTime } from '../jobs/playTime.js';
 import { deepMerge, DEFAULT_AUTOSAVE_SLOTS, serverFiles, sanitizeName, type ModEntry } from './serverFiles.js';
 import { SaveHistory } from './saveHistory.js';
 import { getFactorioAccount } from './factorioAccount.js';
@@ -44,7 +43,7 @@ import {
 } from './globalDefaults.js';
 import { AppError, DockerError, DuplicateSubdomainError, NotFoundError, ValidationError } from '../lib/errors.js';
 import { getLogger, logStage } from '../lib/logger.js';
-import { recordServerEvent, type ServerEventKind } from '../db/serverEvents.js';
+import { addRestartEvent, addServerHistory, type ServerEventKind } from '../db/history.js';
 import { serverConfig } from './templateConfig.js';
 
 type Inherited = ReturnType<typeof inheritedValue>;
@@ -1149,13 +1148,7 @@ export class ServerManager {
   }
 
   getGlobalWhitelist(): string[] {
-    const raw = kvGet(this.db, 'global_whitelist');
-    if (!raw) return [];
-    try {
-      return JSON.parse(raw) as string[];
-    } catch {
-      return [];
-    }
+    return kvJson<string[]>(this.db, 'global_whitelist', []);
   }
 
   async setGlobalWhitelist(names: string[]): Promise<string[]> {
@@ -1202,13 +1195,7 @@ export class ServerManager {
   }
 
   getGlobalAdminlist(): string[] {
-    const raw = kvGet(this.db, 'global_adminlist');
-    if (!raw) return [];
-    try {
-      return JSON.parse(raw) as string[];
-    } catch {
-      return [];
-    }
+    return kvJson<string[]>(this.db, 'global_adminlist', []);
   }
 
   async setGlobalAdminlist(names: string[]): Promise<string[]> {
@@ -1621,7 +1608,7 @@ export class ServerManager {
   /** Write down something that happened to this server, for its History. */
   event(id: string, kind: ServerEventKind, message: string): void {
     try {
-      recordServerEvent(this.db, id, kind, message);
+      addServerHistory(this.db, id, kind, message);
     } catch (err) {
       managerLog.warn(`could not record a history event for ${id}`, { error: err });
     }
@@ -1686,8 +1673,7 @@ export class ServerManager {
     await logStage(managerLog, row.id, 'server start', () => this.bootServer(row, restore, preRestoreSaveName));
     if (!warning) return;
     this.repo.update(id, { world_warning_json: JSON.stringify(warning) } as never);
-    this.db.prepare("INSERT INTO restart_events (server_id, at, kind, message) VALUES (?, ?, 'warning', ?)")
-      .run(id, warning.at, `Started without mods its world uses: ${warning.missing.join(', ')}.${warning.backup ? ` Backup: ${warning.backup}.` : ''}`);
+    addRestartEvent(this.db, id, 'warning', `Started without mods its world uses: ${warning.missing.join(', ')}.${warning.backup ? ` Backup: ${warning.backup}.` : ''}`, new Date(warning.at));
   }
 
   private async bootServer(row: ServerRow, restore?: RestoreTarget, preRestoreSaveName?: string): Promise<void> {

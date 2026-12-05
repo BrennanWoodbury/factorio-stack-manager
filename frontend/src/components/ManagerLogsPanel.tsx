@@ -2,11 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import type { DebugDurationUnit, ManagerDebugChange, ManagerLogRetention, ManagerLogStatus } from '../types';
 import { Collapsible } from './Collapsible';
-import { byteSize } from '../bytes';
+import { formatBytes, formatTime } from '../format';
+import { Button } from './Button';
 
 const base = '/api/system/manager-logs';
 
-const size = byteSize;
+const size = formatBytes;
 
 function whole(value: string, min: number) {
   return value !== '' && Number.isSafeInteger(Number(value)) && Number(value) >= min;
@@ -44,14 +45,14 @@ function DebugControl({ debug, busy, save }: {
               <option value="minutes">Minutes</option><option value="hours">Hours</option><option value="days">Days</option>
             </select>
           </label>
-          <button disabled={busy || !whole(duration, 1)} onClick={() => void apply({ mode: 'timed', duration: Number(duration), unit })}>
+          <Button disabled={busy || !whole(duration, 1)} onClick={() => void apply({ mode: 'timed', duration: Number(duration), unit })}>
             Apply timer
-          </button>
+          </Button>
         </>}
       </div>
       <p className="small muted" role="status">
         {debug.expiresAt !== null
-          ? <>Debug is on until <time dateTime={new Date(debug.expiresAt).toISOString()}>{new Date(debug.expiresAt).toLocaleString()}</time>.</>
+          ? <>Debug is on until <time dateTime={new Date(debug.expiresAt).toISOString()}>{formatTime(debug.expiresAt)}</time>.</>
           : debug.mode === 'on' ? 'Debug is on until you turn it off.' : 'Debug is off. Info, warning and error messages are recorded.'}
       </p>
     </>
@@ -93,7 +94,7 @@ function RetentionForm({ retention, archiveCount, busy, save }: {
       {whole(draft.archives, 0) && remove > 0 && (
         <p className="small log-warn">Saving will remove {remove} existing archive{remove === 1 ? '' : 's'}.</p>
       )}
-      <button className="primary" disabled={busy || !valid}>Save</button>
+      <Button variant="primary" disabled={busy || !valid}>Save</Button>
     </form>
   );
 }
@@ -150,7 +151,7 @@ function LogViewer({ refresh }: { refresh: () => void }) {
         </div>
         <div className="row manager-log-actions">
           <label><input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} /> Follow</label>
-          <button className="small ghost" onClick={() => setLines([])}>Clear</button>
+          <Button variant="ghost" size="small" onClick={() => setLines([])}>Clear</Button>
           <a href={base + '/active'} target="_blank" rel="noopener noreferrer">View full log</a>
           <a href={base + '/download/active'} download>Download active log</a>
         </div>
@@ -231,7 +232,7 @@ export function ManagerLogsPanel() {
     <>
       <section className="panel">
         <h2>Manager logs</h2>
-        {error && <p role="alert">{error} <button onClick={() => void refresh()}>Retry</button></p>}
+        {error && <p role="alert">{error} <Button onClick={() => void refresh()}>Retry</Button></p>}
         {!status && !error && <p>Loading…</p>}
         {status && <>
           {status.error && <p className="log-err" role="alert">{status.error}</p>}
@@ -249,7 +250,7 @@ export function ManagerLogsPanel() {
         {status.archives.length === 0 ? <p className="small muted">No saved archives.</p> : (
           <ul className="history-list">
             {status.archives.map((file) => {
-              const range = `${new Date(file.start).toLocaleString()} – ${new Date(file.end).toLocaleString()}`;
+              const range = `${formatTime(file.start)} – ${formatTime(file.end)}`;
               return (
                 <li key={file.name}>
                   <div>

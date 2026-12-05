@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Button } from './components/Button';
 
 export type NoticeKind = 'error' | 'success' | 'info';
 export interface Notice {
@@ -68,9 +69,9 @@ function ToastItem({ notice, onDismiss }: { notice: Notice; onDismiss: () => voi
       onMouseLeave={startTimer}
     >
       <span className="toast-msg">{notice.message}</span>
-      <button className="toast-close" onClick={onDismiss} title="Dismiss" aria-label="Dismiss">
+      <Button className="toast-close" onClick={onDismiss} title="Dismiss" aria-label="Dismiss">
         ×
-      </button>
+      </Button>
     </div>
   );
 }

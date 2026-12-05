@@ -28,8 +28,6 @@ Small jobs left for a later session.
 
 - Update the color scheme to be less monochrome. The dashboard and server
   controls have tinted buttons; the rest of the app still uses the flat ones.
-- Review for reusability: pop-ups, buttons, tabs, test servers and the like should
-  each be one reusable module, used everywhere they appear.
 
 ## Large projects
 

@@ -6,6 +6,7 @@ import type { ImageProfile } from '../services/imageProfile.js';
 import { describeProblems, validateModSet, type InstalledMod, type ModListEntry } from '../services/modCompat.js';
 import type { TemplateEvents } from '../db/templateEvents.js';
 import { advanced } from '../services/advancedSettings.js';
+import { Scheduled } from '../lib/schedule.js';
 
 const log = getLogger('template-updates');
 
@@ -44,7 +45,7 @@ interface Deps {
  * never moves; one that ignores mod updates is never flagged for them.
  */
 export class TemplateUpdateJob {
-  private timer?: NodeJS.Timeout;
+  private readonly every = new Scheduled('template update check', () => advanced().templateUpdateSchedule, () => this.run(), { fallback: '*/30 * * * *' });
   private running?: Promise<void>;
   /** Runs after each check, such as removing images nothing uses any more. */
   afterRun: () => Promise<unknown> = async () => {};
@@ -57,28 +58,16 @@ export class TemplateUpdateJob {
   ) {}
 
   start(): void {
-    if (this.timer) return;
-    this.schedule();
-    void this.run();
+    this.every.start();
   }
 
   /** Wait the current interval again, as after it changes. */
   reschedule(): void {
-    if (this.timer) this.schedule();
-  }
-
-  private schedule(): void {
-    clearTimeout(this.timer);
-    this.timer = setTimeout(() => {
-      void this.run();
-      this.schedule();
-    }, advanced().updateCheckMinutes * 60_000);
-    this.timer.unref();
+    this.every.reschedule();
   }
 
   stop(): void {
-    clearTimeout(this.timer);
-    this.timer = undefined;
+    this.every.stop();
   }
 
   run(): Promise<void> {

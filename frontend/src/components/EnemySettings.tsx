@@ -1,5 +1,6 @@
 import type { MapGenSettings } from '../types';
 import { getPath, setPath, Group, Slider } from './MapGenEditor';
+import { Checkbox } from './Checkbox';
 
 /** Shown as a multiple of the game's normal value. */
 const FIELDS: { title: string; items: { label: string; path: [string, string]; normal: number }[] }[] = [
@@ -56,10 +57,7 @@ export function EnemySettings({ value, onChange }: {
         <Group key={f.title} title={f.title}>{f.items.map(slider)}</Group>
       ))}
       <Group title="Enemy expansion">
-        <label className="mapgen-check">
-          <input type="checkbox" checked={expands} onChange={(e) => set(EXPANSION, e.target.checked, true)} />
-          Enemies build new bases
-        </label>
+        <Checkbox className="mapgen-check" checked={expands} onChange={(v) => set(EXPANSION, v, true)} label="Enemies build new bases" />
         {slider(COOLDOWN)}
       </Group>
     </>

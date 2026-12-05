@@ -10,11 +10,6 @@ export interface PickedMod {
   neededBy?: string;
 }
 
-export function fmtDownloads(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(0)}k`;
-  return String(n);
-}
 
 /**
  * Debounced mod portal search plus dependency-aware adding.

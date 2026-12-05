@@ -5,9 +5,11 @@ import ArrowForward from '@mui/icons-material/ArrowForward';
 import type { ModpackMod, PackDownloads, PackModStatus } from '../types';
 import { ModItem } from './ModItem';
 import { ModProgress } from './PackDownloads';
-import { fmtDownloads, useModSearch, type PickedMod } from '../useModSearch';
+import { useModSearch, type PickedMod } from '../useModSearch';
+import { formatCount } from '../format';
 import { ModDependencyDialog } from './ModDependencyDialog';
 import { TabBar, TabHead } from './PageHeader';
+import { Button } from './Button';
 
 const updates = (n: number) => (n > 0 ? ` (${n} update${n === 1 ? '' : 's'})` : '');
 
@@ -126,9 +128,9 @@ export function ModListBuilder({
           )}
           {downloads?.error && <span className="small mod-failed">{downloads.error}</span>}
           {downloads && (downloads.total > 0 || downloads.error) && !downloads.working && !downloads.ready && (
-            <button className="small" onClick={() => onDownload()}>
+            <Button size="small" onClick={() => onDownload()}>
               Retry downloads
-            </button>
+            </Button>
           )}
           <input
             aria-label="Filter mods in this template"
@@ -142,9 +144,9 @@ export function ModListBuilder({
                 <input type="checkbox" checked={allChecked} disabled={shown.length === 0} onChange={toggleAll} />
                 Select all
               </label>
-              <button className="danger" disabled={picked.length === 0} onClick={() => queueRemoval(picked)}>
+              <Button variant="danger" disabled={picked.length === 0} onClick={() => queueRemoval(picked)}>
                 Queue removal ({picked.length})
-              </button>
+              </Button>
             </>
           )}
         </div>
@@ -200,9 +202,8 @@ export function ModListBuilder({
                       Enabled
                     </label>
                     {!readOnly && (
-                      <button className="small" aria-label={`Queue removal of ${m.name}`} title="Queue removal" onClick={() => queueRemoval([m.name])}>
-                        <ArrowForward fontSize="inherit" />
-                      </button>
+                      <Button size="small" aria-label={`Queue removal of ${m.name}`} title="Queue removal" onClick={() => queueRemoval([m.name])} icon={<ArrowForward fontSize="inherit" />}>
+                                              </Button>
                     )}
                   </>
                 }
@@ -216,9 +217,9 @@ export function ModListBuilder({
         <section className="mod-pane" aria-label="Queued to remove">
           <div className="mod-pane-head spread">
             <strong>Queued to remove ({leaving.length})</strong>
-            <button className="ghost small" disabled={leaving.length === 0} onClick={() => onRemoved(new Set())}>
+            <Button variant="ghost" size="small" disabled={leaving.length === 0} onClick={() => onRemoved(new Set())}>
               Clear
-            </button>
+            </Button>
           </div>
           <div className="mod-pane-list">
             {leaving.length === 0 && <div className="small muted">Mods you take out appear here until you update the draft.</div>}
@@ -231,9 +232,8 @@ export function ModListBuilder({
                 size={states.get(m.name)?.size}
                 included={states.get(m.name)?.state === 'included' || m.uploaded}
                 before={
-                  <button aria-label={`Keep ${m.name}`} title="Keep" onClick={() => onRemoved(without(removed, [m.name]))}>
-                    <ArrowBack fontSize="inherit" />
-                  </button>
+                  <Button aria-label={`Keep ${m.name}`} title="Keep" onClick={() => onRemoved(without(removed, [m.name]))} icon={<ArrowBack fontSize="inherit" />}>
+                                      </Button>
                 }
               />
             ))}
@@ -270,9 +270,9 @@ export function ModListBuilder({
                 ) : search.all ? (
                   <>
                     <span>Showing all mods.</span>
-                    <button className="small" onClick={() => search.setAll(false)}>
+                    <Button size="small" onClick={() => search.setAll(false)}>
                       Only Factorio {search.match.series}
-                    </button>
+                    </Button>
                   </>
                 ) : (
                   search.match.hidden > 0 && (
@@ -280,9 +280,9 @@ export function ModListBuilder({
                       <span>
                         {search.match.hidden} that don&apos;t work with Factorio {search.match.series} hidden.
                       </span>
-                      <button className="small" onClick={() => search.setAll(true)}>
+                      <Button size="small" onClick={() => search.setAll(true)}>
                         Show all
-                      </button>
+                      </Button>
                     </>
                   )
                 )}
@@ -302,19 +302,19 @@ export function ModListBuilder({
                         ? <span className="small mod-failed">You uploaded a mod with this name. Remove it to use this one.</span>
                         : <span className="small muted">{status(r.name)}</span>
                     ) : (
-                      <button
-                        className="primary"
+                      <Button
+                        variant="primary"
                         aria-label={`Queue ${r.title}`}
                         disabled={search.resolving !== undefined}
                         onClick={() => void search.add(r.name)}
                       >
                         {search.resolving === r.name ? 'Checking…' : <ArrowForward fontSize="inherit" />}
-                      </button>
+                      </Button>
                     )
                   }
                 >
                   <div className="small muted">
-                    by {r.owner} · {fmtDownloads(r.downloadsCount)} downloads
+                    by {r.owner} · {formatCount(r.downloadsCount)} downloads
                     {r.latestVersion ? ` · v${r.latestVersion}` : ''}
                     {r.factorioVersion ? ` · Factorio ${r.factorioVersion}` : ''}
                   </div>
@@ -330,9 +330,9 @@ export function ModListBuilder({
         <section className="mod-pane" aria-label="Queued to add">
           <div className="mod-pane-head spread">
             <strong>Queued to add ({queued.length})</strong>
-            <button className="ghost small" disabled={queued.length === 0} onClick={() => onQueued([])}>
+            <Button variant="ghost" size="small" disabled={queued.length === 0} onClick={() => onQueued([])}>
               Clear
-            </button>
+            </Button>
           </div>
           <div className="mod-pane-list">
             {queued.length > 0 && <div className="small mod-waiting">Not downloaded yet. {isNew ? 'Create' : 'Update'} the draft to download {queued.length === 1 ? 'it' : 'them'}.</div>}
@@ -344,12 +344,10 @@ export function ModListBuilder({
                 title={m.title}
                 tag={factorioTag}
                 before={
-                  <button
+                  <Button
                     aria-label={`Take ${m.title} out of the queue`}
-                    onClick={() => onQueued(queued.filter((q) => q.name !== m.name))}
-                  >
-                    <ArrowBack fontSize="inherit" />
-                  </button>
+                    onClick={() => onQueued(queued.filter((q) => q.name !== m.name))} icon={<ArrowBack fontSize="inherit" />}>
+                                      </Button>
                 }
               >
                 {m.neededBy && <div className="small muted">needed by {m.neededBy}</div>}
@@ -425,9 +423,9 @@ export function ModState({ status, noRetry = false, onRetry, onCancel }: {
         {status.error ? `: ${status.error}` : ''}
       </span>
       {!noRetry && (status.state === 'failed' || status.state === 'canceled') && (
-        <button className="small" aria-label={`${status.state === 'failed' ? 'Retry' : 'Download'} ${status.name}`} onClick={onRetry}>
+        <Button size="small" aria-label={`${status.state === 'failed' ? 'Retry' : 'Download'} ${status.name}`} onClick={onRetry}>
           {status.state === 'failed' ? 'Retry' : 'Download'}
-        </button>
+        </Button>
       )}
     </>
   );

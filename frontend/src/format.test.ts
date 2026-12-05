@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { playTime, uptime } from './uptime';
+import { playTime, uptime } from './format';
 
 test('uptime reads as days and hours, hours and minutes, or minutes', () => {
   const now = Date.parse('2026-12-04T12:00:00Z');

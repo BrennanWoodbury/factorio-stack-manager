@@ -5,10 +5,8 @@ import {
   subscribeHistory,
   type Notice,
 } from '../ui';
-
-function fmtTime(t: number): string {
-  return new Date(t).toLocaleTimeString();
-}
+import { Button } from './Button';
+import { formatClock } from '../format';
 
 const kindIcon: Record<Notice['kind'], string> = { error: '⛔', success: '✅', info: 'ℹ️' };
 
@@ -33,10 +31,10 @@ export function NotificationsCenter() {
 
   return (
     <div style={{ position: 'relative' }}>
-      <button className="ghost" onClick={toggle} title="Notifications">
+      <Button variant="ghost" onClick={toggle} title="Notifications">
         🔔
         {unread > 0 && <span className="notif-badge">{unread > 99 ? '99+' : unread}</span>}
-      </button>
+      </Button>
 
       {open && (
         <>
@@ -45,12 +43,12 @@ export function NotificationsCenter() {
             <div className="spread" style={{ padding: '10px 12px', borderBottom: '1px solid var(--border)' }}>
               <strong>Notifications</strong>
               <div className="row">
-                <button className="ghost small" onClick={() => clearHistory()} disabled={items.length === 0}>
+                <Button variant="ghost" size="small" onClick={() => clearHistory()} disabled={items.length === 0}>
                   Clear
-                </button>
-                <button className="ghost small" onClick={() => setOpen(false)}>
+                </Button>
+                <Button variant="ghost" size="small" onClick={() => setOpen(false)}>
                   Close
-                </button>
+                </Button>
               </div>
             </div>
             <div className="notif-list">
@@ -64,7 +62,7 @@ export function NotificationsCenter() {
                   <span className="notif-icon">{kindIcon[n.kind]}</span>
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div className="notif-msg">{n.message}</div>
-                    <div className="small muted">{fmtTime(n.time)}</div>
+                    <div className="small muted">{formatClock(n.time)}</div>
                   </div>
                 </div>
               ))}

@@ -4,6 +4,7 @@ import type { DnsRecordRow, ServerRow } from '../db/models.js';
 import { CloudflareClient, type CloudflareRecord, type SrvData } from '../lib/cloudflare.js';
 import { CloudflareError, DnsSettingsConflictError } from '../lib/errors.js';
 import { getLogger } from '../lib/logger.js';
+import { scheduleFromSeconds } from '../lib/schedule.js';
 
 const log = getLogger('dns');
 import {
@@ -126,6 +127,7 @@ export class DnsService {
           ? current.cloudflareToken
           : candidate.cloudflareToken.trim(),
       ddnsIntervalSeconds: candidate.ddnsIntervalSeconds ?? current.ddnsIntervalSeconds,
+      ddnsSchedule: candidate.ddnsSchedule ?? (candidate.ddnsIntervalSeconds !== undefined ? scheduleFromSeconds(candidate.ddnsIntervalSeconds) : current.ddnsSchedule),
       ipCheckUrl:
         candidate.ipCheckUrl === undefined ? current.ipCheckUrl : candidate.ipCheckUrl.trim(),
     };

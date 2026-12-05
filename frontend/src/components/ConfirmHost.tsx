@@ -91,10 +91,10 @@ function TextDialog({ q, onDone }: { q: TextQuestion; onDone: (value: string | n
             submit();
           }}
         >
-          {q.body && <div style={{ marginBottom: 10 }}>{q.body}</div>}
+          {q.body && <div className="mb-12">{q.body}</div>}
           <label htmlFor="ask-text">{q.label}</label>
           <input id="ask-text" ref={input} value={value} onChange={(e) => setValue(e.target.value)} aria-invalid={!!problem} />
-          {problem && value && <div className="small mod-failed" role="alert" style={{ marginTop: 6 }}>{problem}</div>}
+          {problem && value && <div className="small mod-failed mt-8" role="alert">{problem}</div>}
         </form>
       }
       onCancel={() => onDone(null)}

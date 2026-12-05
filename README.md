@@ -184,7 +184,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
 | `RESUME_SERVERS_ON_STARTUP` |      | `true`                         | On startup, resume servers that were running |
 | `SKIP_DB_BACKUP`        |          | `false`                        | Migrate without snapshotting the DB first (makes the upgrade one-way) |
 | `APP_VERSION`           |          | `dev`                          | Version override for source runs. Docker images report their embedded build version. |
-| `UPDATE_CHECK_ENABLED`  |          | `true`                         | Check GitHub for a newer release on startup and on the update check interval (FSM Settings → Advanced); set `false` for an offline install |
+| `UPDATE_CHECK_ENABLED`  |          | `true`                         | Check GitHub for a newer release on startup and on its schedule (FSM Settings → Advanced → Schedules); set `false` for an offline install |
 | `UPDATE_CHECK_REPO`     |          | `BrennanWoodbury/factorio-stack-manager` | Repo the update check queries |
 | `TELEMETRY_ENABLED`     |          | `true`                         | Send an anonymous daily usage ping; set `false` to disable |
 | `APTABASE_HOST`         |          | —                               | Self-hosted [telemetry collector](https://github.com/BrennanWoodbury/telemetry-collector-aptabase) URL |
@@ -192,7 +192,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
 | `LOG_LEVEL`             |          | `info`                         | Winston level for manager console output (e.g. `error`, `warn`, `info`, `debug`). Settings control the retained manager log. |
 
 > **DNS / Cloudflare is not configured via env** — set the server domain, Zone ID, API token, DDNS
-> interval and IP-check URL in the dashboard (**DNS / Cloudflare settings**). The host record is
+> schedule and IP-check URL in the dashboard (**DNS / Cloudflare settings**). The host record is
 > derived automatically; settings are stored in the database.
 
 > **Anonymous usage statistics.** Once at startup and nightly, the manager sends one small ping to
@@ -275,8 +275,11 @@ It applies the `unraid` label automatically so reports remain searchable in this
   API keys, logs and advanced timings, each with a direct link:
   `/settings#settings/<defaults|account|dns|api-keys|logs|advanced>`.
 - **Advanced:** FSM Settings → Advanced holds FSM's timings and limits, each with what it does,
-  its limits and a reset to its default: how often FSM checks for updates and reads in-game
-  time, the restart countdown and how much **Delay restart** adds, how long a test server
+  its limits and a reset to its default. **Schedules** sets when the background jobs run, as cron
+  schedules in the server's time: checking templates for updates, checking for a new FSM
+  version, and reading in-game time. Pick a preset (every 5 minutes to every 6 hours), **Every
+  day at…** a time, or **Custom (cron)**; each shows when it runs next. Each job also runs once
+  when FSM starts. The rest: the restart countdown and how much **Delay restart** adds, how long a test server
   waits for **Looks good**, when an unused world preview closes and how many run at once, and
   how many mods download at once and how often a download is retried, and whether world
   previews refresh by themselves as settings change (turn it off on a low-resource host; a
@@ -388,7 +391,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
   **latest (experimental)**, or **custom** (any image tag, e.g. `2.0.55`) — overriding just the tag
   of the configured base repo (`FACTORIO_IMAGE`). The image is **pulled on every start/restart** to
   pick up updates to moving tags; if the registry is unreachable it falls back to the local copy.
-- **Updates:** on the update check interval (30 minutes by default) FSM checks each published Server Template, and GitHub for a new FSM release.
+- **Updates:** on their schedules (every 30 minutes by default; FSM Settings → Advanced → Schedules) FSM checks each published Server Template, and GitHub for a new FSM release.
   - **Factorio:** a template that follows **Stable** or **Experimental** moves to a new release once
     its mods load in it, and its servers restart according to their **Auto-restart for game
     updates** setting. A release its mods don't support is held, with the reason on the template.
@@ -516,8 +519,10 @@ component from its own module, as in the Settings field help:
 import InfoOutlined from '@mui/icons-material/InfoOutlined';
 ```
 
-For an icon-only button, give the button an accessible name that describes its
-action (for example, `aria-label="Help for autosave slots"`).
+Pass an icon to `Button` with `icon={<InfoOutlined fontSize="inherit" />}`. For an
+icon-only button, add `iconOnly` and give it an accessible name that describes its action
+(for example, `aria-label="Help for autosave slots"`). AGENTS.md lists the other shared
+building blocks.
 
 ### Releases
 

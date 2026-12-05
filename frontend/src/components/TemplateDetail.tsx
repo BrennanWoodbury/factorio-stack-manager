@@ -10,6 +10,9 @@ import { PackPreviews } from './PackPreviews';
 import { PreviewStarting } from './PreviewStarting';
 import { PreviewWarning } from './PackDownloads';
 import { usePackDownloads } from '../usePackDownloads';
+import { Button } from './Button';
+import { Loading } from './Loading';
+import { PanelHead } from './Panel';
 
 interface Form {
   name: string;
@@ -128,7 +131,7 @@ export function TemplateDetail({ packId: own = null, id, onBack, onOpenPreset, u
     };
   }, [packId]);
 
-  if (!form || !saved || (own && !pack)) return <div className="muted">Loading…</div>;
+  if (!form || !saved || (own && !pack)) return <Loading />;
 
   const set = (patch: Partial<Form>) => setForm((f) => f && { ...f, ...patch });
   const live = isLive(pack);
@@ -166,38 +169,36 @@ export function TemplateDetail({ packId: own = null, id, onBack, onOpenPreset, u
   return (
     <>
       <div className="save-bar">
-        <button className="ghost" onClick={() => (dirty ? setLeaving(true) : onBack())}>
+        <Button variant="ghost" onClick={() => (dirty ? setLeaving(true) : onBack())}>
           ← Back to {pack?.name ?? 'World Gen Presets'}
-        </button>
+        </Button>
         <TemplateState pack={pack} />
         <span className="grow" />
         {id && (
-          <button
+          <Button
             className={builtin ? 'primary' : undefined}
             disabled={dirty}
             title={dirty ? 'Save the World Gen Preset first' : undefined}
             onClick={() => setCloning(true)}
           >
             Clone
-          </button>
+          </Button>
         )}
         {builtin ? null : live && pack ? (
-          <button className="primary" onClick={() => void editInDraft()}>
+          <Button variant="primary" onClick={() => void editInDraft()}>
             {pack.draftId ? 'Edit in the draft' : 'Edit in a draft'}
-          </button>
+          </Button>
         ) : (
-          <button className="primary" disabled={saving || !form.name.trim() || !seedOk} onClick={() => void save()}>
+          <Button variant="primary" disabled={saving || !form.name.trim() || !seedOk} onClick={() => void save()}>
             {saving ? 'Saving…' : 'Save World Gen Preset'}
-          </button>
+          </Button>
         )}
       </div>
 
       {id && saved?.name && <h1 className="page-title">{saved.name}</h1>}
 
       <div className="panel">
-        <div className="spread">
-          <h2 style={{ margin: 0 }}>{id ? 'Details' : 'New World Gen Preset'}</h2>
-        </div>
+        <PanelHead title={id ? 'Details' : 'New World Gen Preset'} />
         {builtin && <div className="small muted info-note">Built-in World Gen Preset. To change it, clone it and edit the copy.</div>}
         {!own && !builtin && <div className="small muted info-note">A custom World Gen Preset. Every Server Template can use it, and changes are saved straight away, with no draft.</div>}
         <fieldset className="plain template-fields" disabled={locked}>
@@ -216,13 +217,13 @@ export function TemplateDetail({ packId: own = null, id, onBack, onOpenPreset, u
           </div>
         </fieldset>
         {form.seedLocked && changes.length > 0 && (
-          <div className="pack-warning" style={{ marginTop: 12 }}>
+          <div className="pack-warning mt-12">
             <div>
               Since this seed was set, these changed: {changes.join('; ')}. The same seed may make a different world now.
             </div>
-            {!locked && <button className="small" disabled={saving || !seedOk} onClick={() => void save(true)}>
+            {!locked && <Button size="small" disabled={saving || !seedOk} onClick={() => void save(true)}>
               Save and accept the new world
-            </button>}
+            </Button>}
           </div>
         )}
       </div>
@@ -230,23 +231,23 @@ export function TemplateDetail({ packId: own = null, id, onBack, onOpenPreset, u
       <PreviewWarning unsaved={unsavedPack} downloads={downloads} onRetry={() => void download()} />
 
       <div className="panel">
-        <div className="spread">
-          <h2>World settings</h2>
-          {!own && (
-            <span className="row small" style={{ alignItems: 'center', gap: 8 }}>
-              <label htmlFor="preview-with" style={{ margin: 0 }}>Preview with</label>
-              <select id="preview-with" value={packId} onChange={(e) => setPreviewWith(e.target.value)} style={{ width: 'auto' }}>
+        <PanelHead
+          title="World settings"
+          actions={!own && (
+            <span className="row small items-center gap-8">
+              <label className="m-0" htmlFor="preview-with">Preview with</label>
+              <select className="w-auto" id="preview-with" value={packId} onChange={(e) => setPreviewWith(e.target.value)}>
                 {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
               </select>
             </span>
           )}
-        </div>
+        />
         {worldError ? (
           <>
-            <div className="small" style={{ color: 'var(--red)', whiteSpace: 'pre-wrap', marginBottom: 10 }}>
+            <div className="small text-red pre-wrap mb-12">
               {worldError}
             </div>
-            <button onClick={() => void loadWorld()}>Try again</button>
+            <Button onClick={() => void loadWorld()}>Try again</Button>
           </>
         ) : !planets ? (
           <div className="muted">

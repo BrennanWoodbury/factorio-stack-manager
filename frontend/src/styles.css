@@ -79,11 +79,11 @@ button, .button-link {
   cursor: pointer;
   font-size: 13px;
 }
-.button-link { text-decoration: none; }
+.button-link { text-decoration: none; display: inline-block; }
 button:hover, .button-link:hover { border-color: var(--accent-2); }
 button:disabled { opacity: 0.5; cursor: not-allowed; }
-button.primary { background: var(--accent); color: #201400; border-color: var(--accent); font-weight: 600; }
-button.danger { border-color: var(--red); color: var(--red); }
+button.primary, .button-link.primary { background: var(--accent); color: #201400; border-color: var(--accent); font-weight: 600; }
+button.danger, .button-link.danger { border-color: var(--red); color: var(--red); }
 button.ghost, .button-link.ghost { background: transparent; }
 button.small, .button-link.small { padding: 4px 10px; font-size: 12px; }
 
@@ -96,6 +96,10 @@ input, textarea, select {
   font-size: 13px;
   width: 100%;
 }
+input[type="checkbox"], input[type="radio"] { width: auto; }
+/* Checkbox (components/Checkbox.tsx). */
+.checkbox { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text); }
+.checkbox.small { font-size: 12px; }
 input[type="number"] { appearance: textfield; }
 input[type="number"]::-webkit-inner-spin-button,
 input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
@@ -351,12 +355,6 @@ html:has(.server-tabs) { scrollbar-gutter: stable; }
   .checkpoint-actions a { display: inline-flex; align-items: center; }
 }
 .history-actions { justify-content: flex-end; margin-top: 18px; }
-.checkpoint-dialog {
-  background: var(--panel); color: var(--text); border: 1px solid var(--border);
-  border-radius: var(--radius); padding: 18px; width: min(460px, 92vw); max-height: 86vh; overflow: auto;
-}
-.checkpoint-dialog::backdrop { background: rgba(0, 0, 0, .6); }
-.checkpoint-dialog h2 { margin: 0; font-size: 16px; }
 .checkpoint-dialog fieldset { border: 1px solid var(--border); border-radius: 6px; margin: 12px 0; min-width: 0; }
 .checkpoint-dialog label { display: flex; align-items: baseline; gap: 8px; color: var(--text); font-size: 13px; }
 .checkpoint-dialog input { width: auto; }
@@ -445,7 +443,6 @@ button.field-help-trigger:hover, button.field-help-trigger:focus-visible { color
 .mod-pack-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
 .mod-pack-tools > input { flex: 1; min-width: 140px; width: auto; }
 .mod-check { display: flex; align-items: center; gap: 8px; margin: 0; }
-.mod-check input { width: auto; }
 .mod-name { flex: 1; min-width: 0; flex-wrap: wrap; }
 .mod-gone .mono { text-decoration: line-through; opacity: .6; }
 .wide .mapgen-layout { grid-template-columns: minmax(260px, 40%) minmax(0, 1fr); }
@@ -485,19 +482,10 @@ button.field-help-trigger:hover, button.field-help-trigger:focus-visible { color
 .preview-picture:disabled { opacity: 1; cursor: default; }
 .preview-picture img { width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; }
 .preview-old { opacity: .55; }
-.preview-full {
-  position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center;
-  padding: 24px; background: rgba(0,0,0,.85); cursor: zoom-out;
-}
 .preview-full img { width: min(95vw, 95vh); image-rendering: pixelated; border-radius: 8px; }
 .wide .template-layout { grid-template-columns: minmax(0, 3fr) minmax(340px, 2fr); }
 .template-layout .mapgen-preview { max-height: calc(100vh - 24px); overflow-y: auto; }
 .temp-flag { color: var(--accent); }
-.temp-backdrop {
-  position: fixed; inset: 0; z-index: 15; display: flex; align-items: center; justify-content: center;
-  background: rgba(0,0,0,.55);
-}
-.temp-panel { width: 620px; max-height: 80vh; margin: 16px; overflow-y: auto; }
 @media (max-width: 1100px) {
   .wide .template-layout, .template-fields { grid-template-columns: 1fr; }
   .template-layout .mapgen-preview { max-height: none; }
@@ -505,9 +493,6 @@ button.field-help-trigger:hover, button.field-help-trigger:focus-visible { color
 
 .mod-progress { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .mod-progress progress { width: 140px; accent-color: var(--accent); }
-.history-backdrop { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.55); }
-.history-dialog { display: flex; flex-direction: column; width: min(900px, calc(100vw - 32px)); max-height: 80vh; margin: 16px; }
-.history-dialog .mod-pane-list { padding: 12px 0 0; }
 
 fieldset.plain { border: 0; margin: 0; padding: 0; min-width: 0; }
 .draft-bar { display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; border-color: var(--accent); }
@@ -605,12 +590,13 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-a
 .restart-reason { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: pre-line; overflow-wrap: anywhere; color: var(--muted); margin-top: 2px; }
 .server-card > :last-child, .spread > .lifecycle { flex: none; }
 .restart-event { padding: 8px 0; border-top: 1px solid var(--border); white-space: pre-line; }
-.server-events td { vertical-align: top; }
-.server-events .nowrap { white-space: nowrap; }
+.history-table { width: 100%; }
+.history-table td { vertical-align: top; }
+.history-table .nowrap { white-space: nowrap; }
 .event-kind { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--panel-2, rgba(255,255,255,.06)); color: var(--muted); }
-.event-start, .event-created { background: rgba(70,194,106,.15); color: var(--green); }
-.event-stop, .event-failed { background: rgba(229,83,60,.15); color: var(--red); }
-.event-restart, .event-update, .event-restore { background: rgba(244,163,56,.15); color: var(--accent); }
+.event-kind.tone-good { background: rgba(70,194,106,.15); color: var(--green); }
+.event-kind.tone-bad { background: rgba(229,83,60,.15); color: var(--red); }
+.event-kind.tone-change { background: rgba(244,163,56,.15); color: var(--accent); }
 
 /* A template, with its draft beside it. */
 .template-group { display: flex; align-items: stretch; gap: 10px; margin-bottom: 10px; }
@@ -669,10 +655,8 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-a
 .new-server-review dt { color: var(--muted); font-size: 13px; }
 .new-server-review dd { margin: 0; overflow-wrap: anywhere; }
 .new-server-nav { margin: 4px 0 16px; }
-.new-server-mods { list-style: none; margin: 0; padding: 0; }
 .new-server-template-mods, .new-server-from-save { margin-top: 18px; }
 .new-server-template-mods h3, .new-server-from-save h3 { margin: 0 0 8px; font-size: 14px; }
-.new-server-mods li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--border); }
 .template-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
 .template-option { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; padding: 12px 14px; height: auto; white-space: normal; background: var(--panel-2); }
 .template-option.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
@@ -735,3 +719,33 @@ button.icon-button { padding: 2px 5px; line-height: 0; }
 
 /* A top bar button with only an icon, such as FSM Settings. */
 button.icon-only { display: inline-flex; align-items: center; justify-content: center; padding: 6px 10px; }
+
+/* Modal: every popup (components/Modal.tsx). */
+.modal-backdrop {
+  position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center;
+  background: rgba(0,0,0,.55);
+}
+.modal-backdrop.modal-bare { z-index: 50; padding: 24px; background: rgba(0,0,0,.85); cursor: zoom-out; }
+.modal { display: flex; flex-direction: column; max-width: calc(100vw - 32px); max-height: 86vh; margin: 16px; }
+.modal-small { width: 400px; }
+.modal-medium { width: 560px; }
+.modal-large { width: 900px; }
+.modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.modal-head h3 { margin: 0; }
+.modal-body { overflow-y: auto; min-height: 0; }
+.modal-actions { justify-content: flex-end; flex-wrap: wrap; margin-top: 16px; }
+
+/* Utilities: use these instead of style={{ ... }} for spacing, alignment and color. */
+.m-0 { margin: 0; }
+.mt-0 { margin-top: 0; } .mt-4 { margin-top: 4px; } .mt-8 { margin-top: 8px; } .mt-12 { margin-top: 12px; } .mt-16 { margin-top: 16px; }
+.mb-0 { margin-bottom: 0; } .mb-4 { margin-bottom: 4px; } .mb-8 { margin-bottom: 8px; } .mb-12 { margin-bottom: 12px; } .mb-16 { margin-bottom: 16px; }
+.gap-8 { gap: 8px; } .gap-12 { gap: 12px; }
+.items-center { align-items: center; }
+.wrap { flex-wrap: wrap; }
+.pre-wrap { white-space: pre-wrap; }
+.text-red { color: var(--red); }
+.text-green { color: var(--green); }
+.w-auto { width: auto; }
+
+/* ScheduleField */
+.schedule-cron { width: 16ch; }

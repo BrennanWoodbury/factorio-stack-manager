@@ -4,8 +4,9 @@ import type { AppContext } from '../context.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
 import { ValidationError } from '../lib/errors.js';
 import { dnsSettingsDto, getDnsSettings } from '../services/dnsSettings.js';
-import { ADVANCED, advanced, setAdvanced } from '../services/advancedSettings.js';
+import { ADVANCED, advanced, SCHEDULE_DEFAULTS, setAdvanced } from '../services/advancedSettings.js';
 import { factorioAccountDto, getFactorioAccount, setFactorioAccount, testFactorioAccount } from '../services/factorioAccount.js';
+import { playerNameSchema } from '../lib/schemas.js';
 import {
   getGlobalDefaults,
   globalDefaultsDto,
@@ -49,6 +50,7 @@ export function globalRouter(ctx: AppContext): Router {
           // Only sent when the admin (re)enters it. '' explicitly clears it.
           cloudflareToken: z.string().max(200).optional(),
           ddnsIntervalSeconds: z.number().int().min(30).max(86400).optional(),
+          ddnsSchedule: z.string().max(100).optional(),
           ipCheckUrl: z.string().url().max(300).optional(),
           expectedRevision: z.number().int().nonnegative().optional(),
         }),
@@ -116,7 +118,7 @@ export function globalRouter(ctx: AppContext): Router {
     }),
   );
 
-  r.get('/advanced', (_req, res) => void res.json({ settings: advanced(ctx.db), limits: ADVANCED }));
+  r.get('/advanced', (_req, res) => void res.json({ settings: advanced(ctx.db), limits: ADVANCED, scheduleDefaults: SCHEDULE_DEFAULTS }));
 
   r.put('/advanced', (req, res) => {
     const patch = parse(z.record(z.string(), z.unknown()), req.body);
@@ -125,7 +127,7 @@ export function globalRouter(ctx: AppContext): Router {
     ctx.templateUpdates.reschedule();
     ctx.updateCheck.reschedule();
     ctx.playTime.reschedule();
-    res.json({ settings, limits: ADVANCED });
+    res.json({ settings, limits: ADVANCED, scheduleDefaults: SCHEDULE_DEFAULTS });
   });
 
   r.get('/defaults', asyncHandler(async (_req, res) => res.json({ defaults: defaultsDto() })));
@@ -209,7 +211,7 @@ export function globalRouter(ctx: AppContext): Router {
   r.put(
     '/whitelist',
     asyncHandler(async (req, res) => {
-      const parsed = z.object({ whitelist: z.array(z.string().max(100)) }).safeParse(req.body);
+      const parsed = z.object({ whitelist: z.array(playerNameSchema) }).safeParse(req.body);
       if (!parsed.success) throw new ValidationError('whitelist must be an array of names');
       res.json({ whitelist: await ctx.manager.setGlobalWhitelist(parsed.data.whitelist) });
     }),
@@ -225,7 +227,7 @@ export function globalRouter(ctx: AppContext): Router {
   r.put(
     '/adminlist',
     asyncHandler(async (req, res) => {
-      const parsed = z.object({ adminlist: z.array(z.string().max(100)) }).safeParse(req.body);
+      const parsed = z.object({ adminlist: z.array(playerNameSchema) }).safeParse(req.body);
       if (!parsed.success) throw new ValidationError('adminlist must be an array of names');
       res.json({ adminlist: await ctx.manager.setGlobalAdminlist(parsed.data.adminlist) });
     }),

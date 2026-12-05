@@ -1,17 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { api } from '../api';
+import { useLoad } from '../useLoad';
 
 /** A template's Factorio version: one that follows releases, or one that stays. */
 export function TemplateVersion({ value, onChange }: { value: string; onChange: (tag: string) => void }) {
-  const [versions, setVersions] = useState<string[]>([]);
+  const versions = useLoad(() => api.factorioVersions(), [], { onError: 'silent' }).data?.versions ?? [];
   const [custom, setCustom] = useState(false);
-  useEffect(() => {
-    let stopped = false;
-    api.factorioVersions().then((r) => !stopped && setVersions(r.versions)).catch(() => {});
-    return () => {
-      stopped = true;
-    };
-  }, []);
   const listed = value === 'stable' || value === 'latest' || versions.includes(value);
   return (
     <>
@@ -33,7 +27,7 @@ export function TemplateVersion({ value, onChange }: { value: string; onChange: 
         <option value="custom">Custom…</option>
       </select>
       {custom && (
-        <input aria-label="Custom Factorio version" className="mono" placeholder="for example 2.0.55" style={{ marginTop: 6 }}
+        <input aria-label="Custom Factorio version" className="mono mt-8" placeholder="for example 2.0.55"
           defaultValue={value === 'stable' || value === 'latest' ? '' : value}
           onBlur={(e) => e.target.value.trim() && onChange(e.target.value.trim())} />
       )}

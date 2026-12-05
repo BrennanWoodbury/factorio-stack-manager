@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { api } from '../api';
 import type { Modpack } from '../types';
 import { run } from '../ui';
 import { ConfirmDialog } from './ConfirmDialog';
+import { useLoad } from '../useLoad';
 
 /** A built-in template differs from how it came: it has presets, config or a draft. */
 export const isCustomized = (t: Modpack): boolean => t.templateCount > 0 || !!t.draftId || !!t.hasConfig;
@@ -14,17 +15,8 @@ export function ResetTemplateDialog({ template, onCancel, onReset }: {
   onReset: () => void;
 }) {
   const [busy, setBusy] = useState(false);
-  const [servers, setServers] = useState<string[] | null>(null);
-  useEffect(() => {
-    let stopped = false;
-    api.getModpack(template.id).then(
-      (d) => !stopped && setServers(d.usedBy.filter((s) => s.mounted).map((s) => s.name)),
-      () => !stopped && setServers([]),
-    );
-    return () => {
-      stopped = true;
-    };
-  }, [template.id]);
+  const { data: detail, error } = useLoad(() => api.getModpack(template.id), [template.id], { onError: 'keep' });
+  const servers: string[] | null = detail ? detail.usedBy.filter((s) => s.mounted).map((s) => s.name) : error ? [] : null;
 
   const n = template.templateCount;
   return (

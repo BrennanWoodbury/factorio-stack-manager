@@ -4,6 +4,7 @@ import type { Modpack, TemplateChange } from '../types';
 import { toastError, toastSuccess } from '../ui';
 import { ConfirmDialog } from './ConfirmDialog';
 import { TemplateOptions } from './TemplateOptions';
+import { Button, type ButtonVariant } from './Button';
 
 /** Look at what moving a server to a template changes, then do it. */
 function useTemplateMove(serverId: string, onApplied: () => void) {
@@ -51,19 +52,19 @@ function useTemplateMove(serverId: string, onApplied: () => void) {
  * A server that kept its own copy of its template's mods from an earlier version, and so
  * doesn't get the template's changes: link it back to the template's shared mods.
  */
-export function FollowTemplate({ serverId, templateId, templateName, onApplied, className = 'small' }: {
+export function FollowTemplate({ serverId, templateId, templateName, onApplied, variant = 'default' }: {
   serverId: string;
   templateId: string;
   templateName: string;
   onApplied: () => void;
-  className?: string;
+  variant?: ButtonVariant;
 }) {
   const { busy, change, look, dialog } = useTemplateMove(serverId, onApplied);
   return (
     <>
-      <button className={className} disabled={busy} onClick={() => void look(templateId)}>
+      <Button variant={variant} size="small" disabled={busy} onClick={() => void look(templateId)}>
         {busy ? 'Checking…' : 'Follow this template again'}
-      </button>
+      </Button>
       {dialog(
         `Follow ${change?.to ?? templateName} again?`,
         'Follow this template again',
@@ -104,14 +105,14 @@ export function ApplyModpack({ serverId, appliedModpackId, onApplied }: {
       <div className="small muted info-note">
         You see what changes first. Nothing changes until the next start, and a server can&apos;t go back to its own mods.
       </div>
-      <div className="row" style={{ marginTop: 10 }}>
+      <div className="row mt-12">
         <select className="grow" aria-label={title} value={selected} onChange={(e) => setSelected(e.target.value)}>
           <option value="">Choose a Server Template…</option>
           <TemplateOptions templates={others} label={(p) => `${p.name} (${p.modCount} mod${p.modCount === 1 ? '' : 's'})`} />
         </select>
-        <button className="primary" disabled={!selected || busy} onClick={() => void look(selected)}>
+        <Button variant="primary" disabled={!selected || busy} onClick={() => void look(selected)}>
           {busy ? 'Checking…' : `${title}…`}
-        </button>
+        </Button>
       </div>
       {dialog(`Use ${change?.to ?? ''}?`, title, 'Template changed. It is used from the next start.')}
     </div>

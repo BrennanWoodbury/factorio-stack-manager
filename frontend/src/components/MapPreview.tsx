@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { api } from '../api';
 import { copyText } from '../clipboard';
 import type { MapGenSettings } from '../types';
 import { toastError, toastSuccess } from '../ui';
 import { getPath, isModdedMode, previewPlanetsForMode, setPath } from './MapGenEditor';
 import { ExperimentalNote } from './ExperimentalNote';
+import { Modal } from './Modal';
+import { Button } from './Button';
 
 /**
  * A random map seed in Factorio's full uint32 range (0 … 2^32-1), excluding 0 and 1
@@ -96,9 +97,9 @@ export function MapPreview({
   const activeLabel = planets.find((p) => p.key === planet)?.label ?? 'Nauvis';
 
   return (
-    <div style={{ marginBottom: 12 }}>
+    <div className="mb-12">
       <label className="small">Map seed (blank = random)</label>
-      <div className="row" style={{ gap: 8, marginBottom: 10 }}>
+      <div className="row gap-8 mb-12">
         <input
           type="number"
           value={seed}
@@ -108,37 +109,37 @@ export function MapPreview({
             setSeed(val === '' ? null : Number(val));
           }}
         />
-        <button type="button" className="small" disabled={!seed} onClick={() => void copySeed()}>
+        <Button type="button" size="small" disabled={!seed} onClick={() => void copySeed()}>
           Copy seed
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
-          className="ghost small"
+          variant="ghost" size="small"
           disabled={busy}
           onClick={() => void generate(planet, { reroll: true })}
         >
           🎲 Reroll seed
-        </button>
+        </Button>
       </div>
 
       {planets.length > 1 && (
-        <div className="row" style={{ gap: 6, marginBottom: 8, flexWrap: 'wrap' }}>
+        <div className="row gap-8 mb-8 wrap">
           {planets.map((p) => (
-            <button
+            <Button
               key={p.key}
               className={p.key === planet ? 'primary small' : 'ghost small'}
               disabled={busy}
               onClick={() => void generate(p.key)}
             >
               {p.label}
-            </button>
+            </Button>
           ))}
         </div>
       )}
-      <div className="row" style={{ alignItems: 'center', gap: 10 }}>
-        <button disabled={busy} onClick={() => void generate(planet)}>
+      <div className="row items-center gap-12">
+        <Button disabled={busy} onClick={() => void generate(planet)}>
           {busy ? 'Rendering…' : url ? 'Refresh preview' : 'Preview map'}
-        </button>
+        </Button>
         <span className="small muted">{activeLabel} · renders your current (unsaved) settings</span>
       </div>
 
@@ -152,7 +153,7 @@ export function MapPreview({
       )}
 
       {url && (
-        <div style={{ marginTop: 10 }}>
+        <div className="mt-12">
           <img
             src={url}
             alt="Map preview"
@@ -172,28 +173,14 @@ export function MapPreview({
         </div>
       )}
 
-      {expanded && url && createPortal(
-        <div
-          onClick={() => setExpanded(false)}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(0,0,0,0.85)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 50,
-            cursor: 'zoom-out',
-            padding: 24,
-          }}
-        >
+      {expanded && url && (
+        <Modal bare label="Enlarged map preview" onClose={() => setExpanded(false)}>
           <img
             src={url}
             alt="Map preview (expanded)"
             style={{ maxWidth: '95vw', maxHeight: '95vh', imageRendering: 'pixelated', borderRadius: 8 }}
           />
-        </div>,
-        document.body,
+        </Modal>
       )}
     </div>
   );
