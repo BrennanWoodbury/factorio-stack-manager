@@ -35,12 +35,17 @@ export function ModsPanel({ server }: { server: Server; onChanged?: () => void }
     ]} />
     <div className="panel">
       <PanelHead
-        title="Mods"
-        note={server.modpackMounted && template
-          ? <>Set by <strong>{template.name}</strong>. Change them in the template; they load at this server&apos;s next start.</>
-          : template
-            ? <>This server has its own copy of the mods from an earlier version of <strong>{template.name}</strong>. Use <strong>Follow this template again</strong> on General to use the template&apos;s.</>
-            : <>This server has no Server Template. Choose one on General to set its mods.</>}
+        title={tab === 'builtin' ? 'Built-in mods' : 'Mods'}
+        note={<>
+          {tab === 'builtin'
+            ? 'The official mods that ship with Factorio, such as Space Age and Quality, on or off for this server. They are never downloaded.'
+            : 'Mods from the Factorio mod portal, or uploaded to the template, with the version this server loads.'}{' '}
+          {server.modpackMounted && template
+            ? <>Set by <strong>{template.name}</strong>: change them in the template, and they load at this server&apos;s next start.</>
+            : template
+              ? <>This server has its own copy from an earlier version of <strong>{template.name}</strong>. Use <strong>Follow this template again</strong> on General to use the template&apos;s.</>
+              : <>This server has no Server Template. Choose one on General to set its mods.</>}
+        </>}
         actions={template && <ButtonLink variant="primary" href={`/modpacks/${template.id}`}>Open template</ButtonLink>}
       />
       {problems.length > 0 && (

@@ -26,7 +26,9 @@ afterEach(() => {
 test('a server\'s mods are read only, in Built-in and Mods, set by its template', async () => {
   render(<ModsPanel server={server()} />);
   expect(await screen.findByText('Trains')).toBeTruthy();
-  expect(screen.getByText(/Change them in the template/)).toBeTruthy();
+  expect(screen.getByText(/change them in the template/)).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Mods' })).toBeTruthy();
+  expect(screen.getByText(/from the Factorio mod portal/)).toBeTruthy();
   expect((screen.getByRole('link', { name: 'Open template' }) as HTMLAnchorElement).getAttribute('href')).toBe('/modpacks/t1');
   const tabs = within(screen.getByRole('navigation', { name: 'Mod sections' }));
   expect(await tabs.findByRole('button', { name: 'Mods (2)', current: 'page' })).toBeTruthy();
@@ -35,13 +37,15 @@ test('a server\'s mods are read only, in Built-in and Mods, set by its template'
   expect(mods.queryByText('base')).toBeNull();
   fireEvent.click(tabs.getByRole('button', { name: 'Built-in (3)' }));
   expect(within(screen.getByRole('list', { name: 'Built-in mods' })).getByText('Space Age')).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Built-in mods' })).toBeTruthy();
+  expect(screen.getByText(/official mods that ship with Factorio/)).toBeTruthy();
   for (const role of ['checkbox', 'textbox'] as const) expect(screen.queryByRole(role)).toBeNull();
   expect(screen.queryByRole('button', { name: /Save|Upload|Delete all|Update all/ })).toBeNull();
 });
 
 test('a server on its own copy, or with no template, is pointed at General', async () => {
   render(<ModsPanel server={server({ modpackMounted: false })} />);
-  expect(await screen.findByText(/own copy of the mods from an earlier version/)).toBeTruthy();
+  expect(await screen.findByText(/own copy from an earlier version/)).toBeTruthy();
   expect(screen.getByText('Follow this template again')).toBeTruthy();
   cleanup();
   render(<ModsPanel server={server({ modpackMounted: false, appliedModpackId: null, templateName: null })} />);
