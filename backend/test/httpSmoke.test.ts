@@ -15,17 +15,12 @@ test('the API needs a login, and every list page answers on a fresh install', as
   assert.equal(unknown.body.error.code, 'NOT_FOUND');
 });
 
-test('wrong passwords are limited per address; the right one still works before the limit', async (t) => {
-  const { LOGIN_ATTEMPTS } = await import('../src/routes/auth.js');
+test('a wrong password is refused however often it is tried, and the right one works', async (t) => {
   const api = await startApi();
   t.after(() => api.close());
   const login = (password: string) => api.call('POST', '/auth/login', { password }, { auth: false });
-  assert.equal((await login('wrong')).status, 401);
-  assert.equal((await login('http-test')).status, 200, 'a success clears the count');
-  for (let i = 0; i < LOGIN_ATTEMPTS; i++) assert.equal((await login('wrong')).status, 401);
-  const blocked = await login('http-test');
-  assert.equal(blocked.status, 429);
-  assert.match(blocked.body.error.message, /Too many wrong passwords. Try again in 15 minutes/);
+  for (let i = 0; i < 15; i++) assert.equal((await login('wrong')).status, 401);
+  assert.equal((await login('http-test')).status, 200);
 });
 
 test('another site gets no permission to read the API with the session cookie', async (t) => {
