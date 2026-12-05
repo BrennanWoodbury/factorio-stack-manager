@@ -415,7 +415,7 @@ export function ModpackDetail({
           }}
         />
       )}
-      {id && bookmarks && <BookmarksPanel id={id} onDraft={() => void load()} />}
+      {id && bookmarks && <BookmarksPanel id={id} paused={live && !!detail?.pack.ignoreModUpdates} onDraft={() => void load()} />}
       {builtin && !bookmarks && (
         <div className="panel">
           <strong>Built-in template</strong>
@@ -478,7 +478,7 @@ export function ModpackDetail({
             {detail?.pack.runsVersion && <div className="small muted">Servers run {detail.pack.runsVersion}</div>}
           </fieldset>
         </div>
-        {!builtin && <IgnoreModUpdates ignore={ignoreModUpdates} onChange={setIgnoreModUpdates} />}
+        {(!builtin || bookmarks) && <IgnoreModUpdates ignore={ignoreModUpdates} bookmarks={bookmarks} onChange={setIgnoreModUpdates} />}
         </fieldset>
         {sharing.length > 0 && (
           <div className="small muted mt-16">
@@ -760,13 +760,14 @@ function ModUpdatesFlag({ updates, draftExists, onMake }: {
 }
 
 /** Whether the update job flags newer mod releases for this template. Part of the template, so it's changed in a draft. */
-function IgnoreModUpdates({ ignore, onChange }: { ignore: boolean; onChange: (ignore: boolean) => void }) {
+function IgnoreModUpdates({ ignore, bookmarks, onChange }: { ignore: boolean; bookmarks: boolean; onChange: (ignore: boolean) => void }) {
   return (
     <div className="mt-16">
       <Checkbox checked={ignore} onChange={onChange} label="Ignore mod updates" />
       <div className="small muted mt-4">
-        Stops newer mod releases from being flagged for this template. To also stop Factorio updates, pick an exact
-        version instead of Stable or Experimental.
+        {bookmarks
+          ? 'Stops newer mod releases from being flagged for this template, and stops your bookmarks being checked, so new ones aren\'t added.'
+          : 'Stops newer mod releases from being flagged for this template. To also stop Factorio updates, pick an exact version instead of Stable or Experimental.'}
       </div>
     </div>
   );

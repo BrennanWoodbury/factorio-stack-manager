@@ -10,8 +10,10 @@ import { Panel } from './Panel';
  * The Bookmarked Mods template: where its mods come from, how the last look at the
  * account's bookmarks went, and a button to look now.
  */
-export function BookmarksPanel({ id, onDraft }: {
+export function BookmarksPanel({ id, paused = false, onDraft }: {
   id: string;
+  /** The template ignores mod updates, which also stops the bookmarks check. */
+  paused?: boolean;
   /** A check made or changed the draft. */
   onDraft: () => void;
 }) {
@@ -24,7 +26,8 @@ export function BookmarksPanel({ id, onDraft }: {
     try {
       const { check: now } = await api.checkBookmarks(id);
       reload();
-      if (now?.error) toastError(now.error);
+      if (!now) toastError('Bookmarks aren\'t checked while the template ignores mod updates.');
+      else if (now.error) toastError(now.error);
       else if (now?.draft) {
         toastSuccess('Your bookmarks changed, so the draft has them now. Test it, then publish.');
         onDraft();
@@ -49,12 +52,13 @@ export function BookmarksPanel({ id, onDraft }: {
         </>
       }
       actions={
-        <Button size="small" disabled={checking} onClick={() => void checkNow()}>
+        <Button size="small" disabled={checking || paused} title={paused ? 'Ignore mod updates is on' : undefined} onClick={() => void checkNow()}>
           {checking ? 'Checking…' : 'Check bookmarks now'}
         </Button>
       }
     >
       <div className="small muted" role="status">
+        {paused && <div className="text-warn">Paused: Ignore mod updates is on, so your bookmarks aren&apos;t checked and new ones aren&apos;t added. Turn it off in a draft to resume.</div>}
         {!check
           ? 'Not checked yet.'
           : check.error

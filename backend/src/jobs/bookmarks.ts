@@ -106,7 +106,8 @@ export class BookmarksJob {
 
   private async check(): Promise<BookmarksCheck | null> {
     const live = this.packs.getBuiltin(BOOKMARKS);
-    if (!live) return null;
+    // Ignore mod updates also stops new bookmarks coming in; the last check stays as it was.
+    if (!live || live.ignore_mod_updates) return null;
     const checkedAt = new Date().toISOString();
     const failed = (error: string): BookmarksCheck => ({ checkedAt, bookmarks: null, skipped: [], unchecked: [], error, draft: null });
     const found = await this.deps.bookmarks();

@@ -854,6 +854,13 @@ test('the Bookmarked Mods template gets a draft with the bookmarks and what they
   assert.deepEqual(names(next.id), ['belts']);
   assert.equal(next.draft_note, 'Bookmarks changed: removed lib, rail');
 
+  // Ignoring mod updates also stops new bookmarks: nothing is read or changed.
+  h.packs.update(id, { ignore_mod_updates: 1 });
+  answer = { ok: true, bookmarks: ['brand-new'] };
+  assert.equal(await job.run(), null);
+  assert.ok(!names(h.packs.draftOf(id)!.id).includes('brand-new'));
+  h.packs.update(id, { ignore_mod_updates: 0 });
+
   // Something unexpected while making the draft is recorded, not thrown: callers don't wait on it.
   answer = { ok: true, bookmarks: ['belts', 'rail'] };
   const broken = new BookmarksJob(h.db, h.packs, {
