@@ -49,6 +49,14 @@ test('a new server goes from draft to server, with ports, its template and a His
   assert.equal(events[0].by, 'Admin');
 });
 
+test('a server still being set up can\'t be started', async (t) => {
+  const a = await api(t);
+  const id = (await a.call('POST', '/servers/draft', { source: 'generate', name: 'Not yet' })).body.draft.id;
+  const r = await a.call('POST', `/servers/${id}/start`);
+  assert.equal(r.status, 409, JSON.stringify(r.body));
+  assert.match(r.body.error.message, /still being set up/);
+});
+
 test('a discarded draft frees its ports and leaves nothing behind', async (t) => {
   const a = await api(t);
   const id = (await a.call('POST', '/servers/draft', { source: 'generate', name: 'Gone' })).body.draft.id;

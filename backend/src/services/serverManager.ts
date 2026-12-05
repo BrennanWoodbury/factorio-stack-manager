@@ -1590,6 +1590,8 @@ export class ServerManager {
   }
 
   async start(id: string): Promise<void> {
+    // A new server being set up has no ports yet; it starts once it's created.
+    if (this.get(id).lifecycle !== 'active') throw new ConflictError('This server is still being set up. Create it first.');
     return this.withLifecycle(id, async () => {
       const was = await this.docker.status(id).then((s) => s.running, () => false);
       let reasons: RestartReason[] = [];
