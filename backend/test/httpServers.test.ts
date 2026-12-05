@@ -165,3 +165,27 @@ test('a new server\'s save upload is checked the same way', async (t) => {
   assert.equal(ok.body.gameVersion, '2.0.77');
   assert.deepEqual(ok.body.mods.map((m: { name: string }) => m.name), ['base', 'rail']);
 });
+
+test('no template change moves a world to an older Factorio than it was saved in, one server or all', async (t) => {
+  const { saveZip } = await import('./saveFixture.js');
+  const { serverFiles } = await import('../src/services/serverFiles.js');
+  const a = await api(t);
+  const id = await newServer(a, 'Newer world');
+  // The world was last saved in 2.1.0; this template is pinned to 2.0.10.
+  const row = a.ctx.repo.getById(id)!;
+  serverFiles.writeSave(id, row.save_name, saveZip([{ name: 'base', version: '2.1.0' }], [2, 1, 0, 0]));
+  const old = (await a.call('POST', '/modpacks', { name: 'Old', factorioTag: '2.0.10' })).body.pack.id;
+  a.ctx.modpacksRepo.update(old, { published: 1 });
+  a.ctx.packMods.describe = () => ({ factorioVersion: '2.0.10' }) as never;
+
+  const one = await a.call('POST', `/modpacks/${old}/apply`, { serverId: id });
+  assert.equal(one.status, 409, JSON.stringify(one.body));
+  assert.match(one.body.error.message, /last used in Factorio 2.1.0/);
+
+  // It once ran this template and kept its own copy: following it again is refused the same way.
+  a.ctx.repo.setAppliedModpack(id, old);
+  const all = await a.call('POST', `/modpacks/${old}/apply-all`);
+  assert.equal(all.status, 200, JSON.stringify(all.body));
+  assert.deepEqual(all.body.results, []);
+  assert.deepEqual(all.body.skipped.map((s: { name: string }) => s.name), ['Newer world']);
+});

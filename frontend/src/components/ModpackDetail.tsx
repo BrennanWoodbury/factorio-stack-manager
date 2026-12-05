@@ -284,8 +284,9 @@ export function ModpackDetail({
     try {
       const r = await api.applyModpackToAll(id);
       const errs = r.results.flatMap((x) => x.errors);
+      for (const s of r.skipped ?? []) toastError(`${s.name} was left as it is. ${s.reason}`);
       if (errs.length) toastError(`Re-applied with some errors (${errs.length})`);
-      else toastSuccess(`${r.results.length} server(s) now share this template's mods`);
+      else if (r.results.length > 0) toastSuccess(`${r.results.length} server(s) now share this template's mods`);
       await load();
     } catch (err) {
       toastError((err as Error).message);
