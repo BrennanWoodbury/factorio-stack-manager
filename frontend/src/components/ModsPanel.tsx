@@ -28,6 +28,11 @@ export function ModsPanel({ server }: { server: Server; onChanged?: () => void }
   const tag = server.factorioTag || 'stable';
 
   return (
+    <>
+    <TabBar sub label="Mod sections" current={tab} onChange={setTab} tabs={[
+      ['builtin', `Built-in (${builtin.length})`],
+      ['mods', `Mods (${portal.length})`],
+    ]} />
     <div className="panel">
       <PanelHead
         title="Mods"
@@ -46,10 +51,6 @@ export function ModsPanel({ server }: { server: Server; onChanged?: () => void }
           </ul>
         </div>
       )}
-      <TabBar sub label="Mod sections" current={tab} onChange={setTab} tabs={[
-        ['builtin', `Built-in (${builtin.length})`],
-        ['mods', `Mods (${portal.length})`],
-      ]} />
       {mods.error ? <ErrorLine message={mods.error} /> : !list ? <Loading /> : tab === 'builtin' ? (
         <ModList label="Built-in mods" empty="Only the base game.">
           {builtin.map((m) => (
@@ -66,5 +67,6 @@ export function ModsPanel({ server }: { server: Server; onChanged?: () => void }
         </ModList>
       )}
     </div>
+    </>
   );
 }
