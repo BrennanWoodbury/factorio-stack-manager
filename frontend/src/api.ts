@@ -316,13 +316,6 @@ export const api = {
 
   // mods
   getMods: (id: string) => req<{ mods: ModEntry[] }>('GET', `/servers/${id}/mods`),
-  putMods: (id: string, mods: ModEntry[]) =>
-    req<{
-      mods: ModEntry[];
-      downloaded: { name: string; version: string }[];
-      errors: { name: string; error: string }[];
-      problems: ModProblem[];
-    }>('PUT', `/servers/${id}/mods`, { mods }),
 
   getModProblems: (id: string) =>
     req<{ problems: ModProblem[] }>('GET', `/servers/${id}/mods/problems`),
@@ -415,13 +408,6 @@ export const api = {
   stopIdleTempContainers: () => req<{ stopped: number }>('POST', '/system/temp-containers/stop-idle'),
   exportModpackUrl: (id: string) => `/api/modpacks/${id}/export`,
 
-  deleteAllMods: (id: string) => req<{ mods: ModEntry[] }>('POST', `/servers/${id}/mods/deleteAll`),
-  updateMods: (id: string) =>
-    req<{
-      mods: ModEntry[];
-      updated: { name: string; version: string }[];
-      errors: { name: string; error: string }[];
-    }>('POST', `/servers/${id}/mods/update`),
   dismissWorldWarning: (id: string) => req<void>('DELETE', `/servers/${id}/world-warning`),
   newServerTest: (id: string) => req<{ test: DraftTest | null }>('GET', `/servers/draft/${id}/test`),
   startNewServerTest: (id: string) => req<{ test: DraftTest }>('POST', `/servers/draft/${id}/test`),
@@ -447,22 +433,6 @@ export const api = {
     sendFile<{ name: string; version: string }>(`/modpacks/${id}/mods/upload${replace ? `?replace=${encodeURIComponent(replace)}` : ''}`, file),
   uploadedModUrl: (id: string, name: string) => `/api/modpacks/${id}/mods/${encodeURIComponent(name)}/file`,
   modsFromSave: (file: File, tag: string) => sendFile<SaveMods>(`/modpacks/save-mods?tag=${encodeURIComponent(tag)}`, file),
-  uploadMod: async (id: string, file: File) => {
-    const form = new FormData();
-    form.append('file', file);
-    const res = await fetch(`/api/servers/${id}/mods/upload`, {
-      method: 'POST',
-      credentials: 'include',
-      body: form,
-    });
-    const json = await res.json().catch(() => null);
-    if (!res.ok) {
-      const err = (json as { error?: { code: string; message: string } })?.error;
-      throw new ApiError(err?.message ?? `HTTP ${res.status}`, err?.code ?? 'ERROR', res.status);
-    }
-    return json as { name: string; version: string; mods: ModEntry[] };
-  },
-  exportModsUrl: (id: string) => `/api/servers/${id}/mods/export`,
 
   // whitelist
   getWhitelist: (id: string) =>

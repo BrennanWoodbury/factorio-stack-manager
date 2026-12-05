@@ -443,9 +443,10 @@ It applies the `unraid` label automatically so reports remain searchable in this
     template's draft with a note of what was added and removed. Test and publish the draft to use
     them. Mods the portal doesn't have are left out and listed; **Check bookmarks now** on the
     template runs it straight away.
-  - A server left with its own copy of an earlier version's mods says it isn't following its
-    template, and **Follow this template again** links it back. Such a server's Mods tab can
-    search, upload, enable, update and export its own mods.
+  - A server's **General** tab shows its template, its Factorio version and **Change template…**.
+    Its **Mods** tab lists its mods read-only, in **Built-in** and **Mods**, with **Open
+    template**. A server left with its own copy of an earlier version's mods (or none, from an
+    older FSM) says so, and **Follow this template again** on General links it back.
   - A template can't be deleted while a server runs on it.
 
 ### Mods: why the Mod Portal API (not `UPDATE_MODS_ON_START`)

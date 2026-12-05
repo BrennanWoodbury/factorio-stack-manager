@@ -17,7 +17,6 @@ import { getGlobalDefaults } from '../services/globalDefaults.js';
 import { getLogger } from '../lib/logger.js';
 import { serverEvents } from '../db/history.js';
 import { mountTestRoutes } from './testRoutes.js';
-import { hasSubdomain } from '../services/dnsSettings.js';
 import { importTemplateFromSave } from '../services/importFromSave.js';
 import { nameSchema, descriptionSchema, playerNameSchema, saveNameSchema } from '../lib/schemas.js';
 
@@ -808,32 +807,6 @@ export function serversRouter(ctx: AppContext): Router {
     }),
   );
 
-  /** A shared modpack folder is only changed on the modpack itself. */
-  /** The server whose own mods a request changes; refused for one that shares its template's. */
-  const ownModsServer = (id: string) => {
-    const row = manager.get(id);
-    if (row.modpack_mounted === 1) {
-      throw new ValidationError('This server uses a Server Template. Change its mods on the template’s page.');
-    }
-    return row;
-  };
-
-  r.put(
-    '/:id/mods',
-    asyncHandler(async (req, res) => {
-      const row = ownModsServer(req.params.id);
-      const body = parse(z.object({ mods: z.array(modEntrySchema) }), req.body);
-      const before = mods.getModList(row.id);
-      const result = await mods.applyModList(row, body.mods);
-      const change = modChange(before, mods.getModList(row.id));
-      if (change) manager.event(row.id, 'mods', change);
-      await manager.maybeAutoRestart(row.id, true);
-      // Reported here rather than only at start: this is where the user is standing
-      // when they create the problem, and start() refuses on the same list.
-      res.json({ mods: mods.getModList(row.id), ...result, problems: await modProblems(row.id) });
-    }),
-  );
-
   /**
    * Same check `start` enforces. Never fails the request — an image that isn't
    * pulled yet can't be inspected, and that is not a reason to break the mods UI.
@@ -854,53 +827,7 @@ export function serversRouter(ctx: AppContext): Router {
     }),
   );
 
-  r.post(
-    '/:id/mods/upload',
-    upload.single('file'),
-    asyncHandler(async (req, res) => {
-      const row = ownModsServer(req.params.id);
-      if (!req.file) throw new ValidationError('Expected a multipart file field named "file"');
-      const result = mods.uploadModZip(row.id, req.file.buffer);
-      manager.event(row.id, 'mods', `Uploaded mod ${req.file.originalname}.`);
-      await manager.maybeAutoRestart(row.id, true);
-      res.status(201).json({ ...result, mods: mods.getModList(row.id) });
-    }),
-  );
-
-  r.post(
-    '/:id/mods/deleteAll',
-    asyncHandler(async (req, res) => {
-      const row = ownModsServer(req.params.id);
-      mods.deleteAllMods(row.id);
-      manager.event(row.id, 'mods', 'Removed all mods.');
-      await manager.maybeAutoRestart(row.id, true);
-      res.json({ mods: mods.getModList(row.id) });
-    }),
-  );
-
-  r.post(
-    '/:id/mods/update',
-    asyncHandler(async (req, res) => {
-      const row = ownModsServer(req.params.id);
-      const result = await mods.updateAll(row);
-      if (result.updated.length > 0) {
-        manager.event(row.id, 'mods', `Updated mods: ${result.updated.map((u) => `${u.name} ${u.version}`).join(', ')}.`);
-      }
-      await manager.maybeAutoRestart(row.id, true);
-      res.json({ mods: mods.getModList(row.id), ...result });
-    }),
-  );
-
-  r.get(
-    '/:id/mods/export',
-    asyncHandler(async (req, res) => {
-      const row = manager.get(req.params.id);
-      const manifest = mods.exportManifest(row.id);
-      res.setHeader('Content-Type', 'application/json');
-      res.setHeader('Content-Disposition', `attachment; filename="${hasSubdomain(row.subdomain) ? row.subdomain : row.id}-mods.json"`);
-      res.send(JSON.stringify(manifest, null, 2));
-    }),
-  );
+  // A server's mods come from its Server Template, and are changed there.
 
   // ---- RCON ----
 
@@ -917,18 +844,3 @@ export function serversRouter(ctx: AppContext): Router {
   return r;
 }
 
-/** A History line for a server's own mod list changing, or null if nothing did. */
-function modChange(before: { name: string; enabled: boolean }[], after: { name: string; enabled: boolean }[]): string | null {
-  const was = new Map(before.map((m) => [m.name, m.enabled]));
-  const now = new Map(after.map((m) => [m.name, m.enabled]));
-  const parts: [string, string[]][] = [
-    ['Added', after.filter((m) => !was.has(m.name)).map((m) => m.name)],
-    ['removed', before.filter((m) => !now.has(m.name)).map((m) => m.name)],
-    ['turned on', after.filter((m) => was.get(m.name) === false && m.enabled).map((m) => m.name)],
-    ['turned off', after.filter((m) => was.get(m.name) === true && !m.enabled).map((m) => m.name)],
-  ];
-  const said = parts.filter(([, names]) => names.length > 0).map(([verb, names]) => `${verb} ${names.join(', ')}`);
-  if (said.length === 0) return null;
-  const text = said.join('; ');
-  return `Mods: ${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
-}
