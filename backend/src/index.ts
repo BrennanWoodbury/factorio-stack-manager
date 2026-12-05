@@ -46,6 +46,12 @@ async function fatal(err: unknown) {
   }
 }
 
+// A promise started without waiting for it (a job kicked off by a request) that fails is a bug
+// to log, not a reason to stop managing every server. Errors thrown outright still stop FSM.
+process.on('unhandledRejection', (reason) => {
+  serverLog.error('unhandled rejection', { error: reason });
+});
+
 async function main() {
   // Buffer the version marker and DB migration messages before SQLite can
   // supply the saved policy. The store opens files only after start().
