@@ -261,19 +261,25 @@ It applies the `unraid` label automatically so reports remain searchable in this
 - **Factorio.com account:** one global account (username + token), set under **FSM Settings**,
   used by **every** server for mod-portal downloads and the public server listing. There are no
   per-server credentials.
-- **Global Config and FSM Settings:** **Global Config** holds what every server starts from, in
-  the same Config editor that Server Templates and servers use (`/config`, or `/config#<group>`
-  such as `#whitelist`), in two tabs: Factorio settings (`#factorio`) and FSM settings (`#fsm`). **FSM Settings** holds the defaults for new servers (Server Template
-  and World Gen Preset), the Factorio.com account, DNS / Cloudflare, API keys and logs, each with
-  a direct link: `/settings#settings/<defaults|account|dns|api-keys|logs|advanced>`.
+- **Server Configuration and FSM Settings:** the top bar has **Servers**, **Server
+  Configuration** and **FSM Settings**. **Server Configuration** has three tabs: **Server
+  Templates** (`/modpacks`, with the built-in and custom templates and the **World Gen Presets**
+  every template can use, `/modpacks#presets`), **Global Config** (`/config`) and **Defaults**
+  (`/defaults`, the Server Template and World Gen Preset a new server starts with). A template's
+  page always has a **World Gen Presets** tab for its own, empty when it has none.
+  Global Config holds what every server starts from, in the same Config editor that Server
+  Templates and servers use (`/config#<group>`, such as `#whitelist`), in two tabs: Factorio
+  settings (`#factorio`) and FSM settings (`#fsm`). **FSM Settings** holds the Factorio.com
+  account, DNS / Cloudflare, API keys, logs and advanced timings, each with a direct link:
+  `/settings#settings/<account|dns|api-keys|logs|advanced>`.
 - **Advanced:** FSM Settings → Advanced holds FSM's timings and limits, each with what it does,
   its limits and a reset to its default: how often FSM checks for updates and reads in-game
   time, the restart countdown and how much **Delay restart** adds, how long a test server
   waits for **Looks good**, when an unused world preview closes and how many run at once, and
-  how many mods download at once and how often a download is retried. Changes apply without
-  restarting FSM.
+  how many mods download at once and how often a download is retried, and how long an unused
+  Factorio image is kept. Changes apply without restarting FSM.
 - **Config (cascade):** Global Config, a Server Template's **Config** tab and a server's
-  **Config** tab show the same editor, in two parts. **Factorio settings** go to the game:
+  **Config** tab show the same editor, in two parts (tabs on Global Config and a server's page). **Factorio settings** go to the game:
   players (including the game password), gameplay, autosaves, and the whitelist and admin lists.
   **FSM settings** are what FSM does around it: backups, and restarts (global and servers only). A server uses its own
   value, then its template's, then the global one. Grey rows are inherited, and a row you set has a
@@ -300,8 +306,11 @@ It applies the `unraid` label automatically so reports remain searchable in this
   each hold names the restore that created it. Releasing the last hold returns a checkpoint to
   normal retention. Expired checkpoints remain visible in their original runs.
 - **Scheduled backups:** configure the schedule and the number of scheduled copies to keep in
-  server Settings. These appear in the Save library alongside manual saves and uploads. Rotation
-  applies only to scheduled backups. Existing manual backup archives remain available.
+  the server's Config tab. These appear in the Save library alongside manual saves and uploads. Rotation
+  applies only to scheduled backups. Existing manual backup archives remain available. A
+  scheduled backup is skipped when the world hasn't changed since the last one (stopped with the
+  same save, or running with its in-game time standing still), so an idle server doesn't push
+  out the backups from real play.
 - **Map generation:** the in-game map-generation sliders — resource frequency/size/richness (iron,
   copper, coal, stone, uranium, oil), water, trees, enemy bases, cliffs, starting-area size,
   peaceful mode and map seed — available **in the create-server wizard** and on a per-server **Map
@@ -381,7 +390,15 @@ It applies the `unraid` label automatically so reports remain searchable in this
   - **Mods:** newer releases of a template's mods that fit its Factorio version are flagged on the
     template. **Make an update draft** opens a draft with them, its note filled in as "Updating
     mods", ready to test and publish. While the template already has a draft, the button is greyed
-    out. **Ignore mod updates** on the template stops the flag.
+    out. **Ignore mod updates**, next to the template's name and description, stops the flag. Like
+    the rest of the template, it's changed in a draft and takes effect when the draft is published.
+  - **Factorio images:** each version is a Docker image of about 400 MB, and each new Stable or
+    Experimental release leaves the old one behind (one that loses its last name shows as orphaned
+    on the host). An image is unused once no server, Server Template or draft names it and no
+    container runs from it. On the update check, FSM removes images that have been unused for 7
+    days (FSM Settings → Advanced → **Factorio images**), where **Clean up old images** removes
+    them all now and shows the space it frees. Before naming an image after an exact Factorio
+    version, FSM checks the version stored in it, so a pinned template never runs another one.
 - **Mods:** search the Factorio Mod Portal by keyword and add mods with one click; upload a mod
   `.zip` manually; enable/disable; update all to latest; delete all; export a shareable manifest.
   With the global Factorio.com account set, enabled mods are downloaded on save. Changes apply on
@@ -705,6 +722,8 @@ operations listed above.
 | GET/PUT | `/servers/:id/{whitelist,adminlist}` · `/global/{whitelist,adminlist}` | per-server / global whitelist + admin list |
 | GET/PUT | `/global/factorio` | the global Factorio.com account (mods + public listing) |
 | GET/PUT | `/global/defaults` · `/global/advanced-settings` | cascading server defaults / global server-settings defaults |
+| GET | `/global/images` | Factorio images nothing uses, and when each stopped being used |
+| POST | `/global/images/clean-up` | remove every unused Factorio image now; returns how many and the space freed |
 | GET/PUT | `/global/dns` · POST `/global/dns/test` | Cloudflare settings / test connection |
 | GET/POST/DELETE | `/servers/:id/saves[...]` | list / upload / create / select / restore / download / delete |
 | POST | `/servers/:id/saves/capture` | capture the current world as a named manual save |

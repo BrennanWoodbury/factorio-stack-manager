@@ -58,6 +58,15 @@ finishes it: that server is left as it was, kept stopped on the next start, and 
 warning. Check it runs the world you expect (a copy from before the update is in Saves),
 then start it.
 
+Server Templates and Global Config now share one **Server Configuration** button in the
+top bar, and the defaults for new servers moved there from FSM Settings to a **Defaults**
+tab. The Presets page is now the **World Gen Presets** tab under Server Templates. Old
+addresses still work: `/presets` opens that tab, and `/settings#settings/defaults` opens
+Defaults. After the upgrade, FSM starts
+removing Factorio images that have been unused for 7 days; change or check this under
+**FSM Settings → Advanced → Factorio images**. A template's **Ignore mod updates** keeps
+its value, and is now changed in a draft like the rest of the template.
+
 ## Rolling back
 
 If you roll back to a manager with per-server image updates and one is under way when

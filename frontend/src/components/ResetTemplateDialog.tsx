@@ -31,7 +31,7 @@ export function ResetTemplateDialog({ template, onCancel, onReset }: {
     <ConfirmDialog
       title={`Reset "${template.name}"?`}
       body={[
-        n > 0 && `Its ${n} preset${n === 1 ? ' is' : 's are'} deleted.`,
+        n > 0 && `Its ${n} World Gen Preset${n === 1 ? ' is' : 's are'} deleted.`,
         template.hasConfig && 'Its config goes back to the global defaults.',
         template.draftId && 'Its draft is discarded.',
         servers && servers.length > 0 && `${servers.join(', ')} get${servers.length === 1 ? 's' : ''} the change at the next start.`,

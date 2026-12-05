@@ -31,7 +31,7 @@ const TEMPLATE: TestSource = {
   notes: [
     'Starts a temporary server to find crashes and missing mods.',
     'Check the log for any other problems, then click Looks good.',
-    'Publishing needs a passed test when the mods, their settings or the Factorio version changed, and for a new template. Presets and config alone don\'t need one.',
+    'Publishing needs a passed test when the mods, their settings or the Factorio version changed, and for a new template. World Gen Presets and config alone don\'t need one.',
   ],
   changed: 'The draft changed after this test. Run it again.',
 };

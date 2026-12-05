@@ -429,7 +429,7 @@ export function CreateServerForm({
       }}
     />
   ) : (
-    <div className="small muted">{choosing ? 'Getting the template ready…' : 'Loading the default preset…'}</div>
+    <div className="small muted">{choosing ? 'Getting the template ready…' : 'Loading the default World Gen Preset…'}</div>
   );
 
   const saveUpload = (
@@ -621,7 +621,7 @@ export function CreateServerForm({
                 </div>
                 <div>
                   <label>World</label>
-                  <div className="small muted info-note">A new world with the default preset.</div>
+                  <div className="small muted info-note">A new world with the default World Gen Preset.</div>
                 </div>
               </div>
             )}
@@ -676,7 +676,7 @@ export function CreateServerForm({
 
   const summary: [string, string][] = [
     ['Template', flow === 'import' ? (templateOf(templateId)?.name ?? (templateName || '—')) : (templateOf(templateId)?.name ?? '—')],
-    ['World', source === 'save' ? (savedSaveName ?? 'A save, not uploaded yet') : source === 'import' ? (importDecoded ? 'From a map string' : 'Map string, not decoded yet') : mapGenEdited ? 'New world, your settings' : 'New world, default preset'],
+    ['World', source === 'save' ? (savedSaveName ?? 'A save, not uploaded yet') : source === 'import' ? (importDecoded ? 'From a map string' : 'Map string, not decoded yet') : mapGenEdited ? 'New world, your settings' : 'New world, default World Gen Preset'],
     ['Name', name.trim() || '—'],
     ...(dnsEnabled ? [['Subdomain', subdomain.trim() || 'none']] as [string, string][] : []),
   ];

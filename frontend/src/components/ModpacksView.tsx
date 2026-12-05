@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { PageHeader, TabBar } from './PageHeader';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { TabBar } from './PageHeader';
+import { TabHead } from './ServerConfiguration';
 import AddIcon from '@mui/icons-material/Add';
 import { api } from '../api';
 import type { Modpack } from '../types';
@@ -13,9 +14,16 @@ import { isCustomized, ResetTemplateDialog } from './ResetTemplateDialog';
 export function ModpacksView({
   onOpen,
   onNew,
+  presets,
+  presetsOpen = false,
+  onPresetsOpen,
 }: {
   onOpen: (id: string) => void;
   onNew: () => void;
+  /** The World Gen Presets every template can use, shown in a tab of their own. */
+  presets?: ReactNode;
+  presetsOpen?: boolean;
+  onPresetsOpen?: (open: boolean) => void;
 }) {
   const [packs, setPacks] = useState<Modpack[]>([]);
   const [cloning, setCloning] = useState<Modpack | null>(null);
@@ -53,9 +61,35 @@ export function ModpacksView({
   const lists = { custom: packs.filter((p) => !p.builtin), builtin: packs.filter((p) => p.builtin) };
   // Your own first, once there are any.
   const active = tab ?? (lists.custom.length > 0 ? 'custom' : 'builtin');
+  const tabs = (
+    <TabBar
+      sub
+      label="Server Template sections"
+      tabs={[
+        ['builtin', `Built-in (${lists.builtin.length})`],
+        ['custom', `Custom (${lists.custom.length})`],
+        ...(presets ? [['presets', 'World Gen Presets'] as const] : []),
+      ] as const}
+      current={presetsOpen && presets ? 'presets' : active}
+      onChange={(k) => {
+        if (k === 'presets') return onPresetsOpen?.(true);
+        setTab(k);
+        onPresetsOpen?.(false);
+      }}
+    />
+  );
+  if (presetsOpen && presets) {
+    return (
+      <>
+        {tabs}
+        {presets}
+      </>
+    );
+  }
 
   return (
     <>
+      {tabs}
       <input
         ref={fileRef}
         type="file"
@@ -67,8 +101,7 @@ export function ModpacksView({
           if (f) void importFile(f);
         }}
       />
-      <PageHeader
-        title="Server Templates"
+      <TabHead
         description="Each template holds mods, World Gen Presets and settings. Servers change only when you publish."
         actions={<>
           <button className="ghost" onClick={() => fileRef.current?.click()}>
@@ -78,12 +111,6 @@ export function ModpacksView({
             <AddIcon fontSize="inherit" /> New template
           </button>
         </>}
-      />
-      <TabBar
-        label="Template kinds"
-        tabs={[['builtin', `Built-in (${lists.builtin.length})`], ['custom', `Custom (${lists.custom.length})`]] as const}
-        current={active}
-        onChange={setTab}
       />
 
       {lists[active].length === 0 && (

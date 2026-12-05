@@ -90,7 +90,7 @@ export function DraftBar({ id, draftOf, builtin = false, unsaved, downloads, ser
           <div className="small muted info-note" style={{ marginBottom: 8 }}>
             {builtin
               ? "A built-in template's mods and Factorio version never change, so its drafts never need a test."
-              : 'Only presets or config differ from the live version, and they don\'t change what Factorio loads. Change a mod, its settings or the Factorio version and a test is needed again.'}
+              : 'Only World Gen Presets or config differ from the live version, and they don\'t change what Factorio loads. Change a mod, its settings or the Factorio version and a test is needed again.'}
           </div>
         </section>
       ) : <DraftTestPanel

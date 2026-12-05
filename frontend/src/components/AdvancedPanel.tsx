@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
-import type { AdvancedLimits, AdvancedSettings } from '../types';
+import type { AdvancedLimits, AdvancedSettings, UnusedImage } from '../types';
+import { byteSize } from '../bytes';
 import { toastError, toastSuccess } from '../ui';
 import { PanelHead, SaveButtons } from './ConfigEditor';
 import { advancedChanged } from '../useAdvanced';
@@ -87,7 +88,80 @@ const GROUPS: { title: string; note: string; rows: { key: Key; label: string; un
       },
     ],
   },
+  {
+    title: 'Factorio images',
+    note: 'Each Factorio version is a Docker image of about 400 MB. A new Stable or Experimental release leaves the old one behind.',
+    rows: [
+      {
+        key: 'unusedImageDays',
+        label: 'Remove an unused image after',
+        unit: 'days',
+        about: 'An image is unused when no server, Server Template or draft names it and no container runs from it. FSM removes it on the update check once it has been unused this long. It downloads again if something needs it later.',
+      },
+    ],
+  },
 ];
+
+const ago = (at: number) => {
+  const days = Math.floor((Date.now() - at) / 86_400_000);
+  return days < 1 ? 'today' : days === 1 ? '1 day ago' : `${days} days ago`;
+};
+
+/** The Factorio images nothing uses now, and a button to remove them all. */
+function UnusedImages() {
+  const [unused, setUnused] = useState<UnusedImage[] | null>(null);
+  const [cleaning, setCleaning] = useState(false);
+  const load = useCallback(async () => {
+    try {
+      setUnused((await api.getUnusedImages()).unused);
+    } catch (err) {
+      toastError((err as Error).message);
+    }
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const cleanUp = async () => {
+    setCleaning(true);
+    try {
+      const r = await api.cleanUpImages();
+      if (r.failed.length > 0) toastError(`Couldn't remove ${r.failed.map((f) => `${f.image} (${f.error})`).join(', ')}`);
+      if (r.removed > 0) toastSuccess(`Removed ${r.removed} image${r.removed === 1 ? '' : 's'}, freeing ${byteSize(r.freedBytes)}`);
+    } catch (err) {
+      toastError((err as Error).message);
+    } finally {
+      setCleaning(false);
+      void load();
+    }
+  };
+
+  if (!unused) return <div className="small muted">Looking for unused images…</div>;
+  const total = unused.reduce((sum, i) => sum + i.size, 0);
+  return (
+    <div className="advanced-images">
+      <div className="advanced-images-head">
+        <div>
+          <strong>Unused now</strong>
+          <div className="small muted">{unused.length === 0 ? 'Every Factorio image here is in use.' : `${unused.length} image${unused.length === 1 ? '' : 's'}, ${byteSize(total)} in all.`}</div>
+        </div>
+        <button disabled={unused.length === 0 || cleaning} onClick={() => void cleanUp()}>
+          {cleaning ? 'Cleaning up…' : unused.length === 0 ? 'Clean up old images' : `Clean up old images (frees ${byteSize(total)})`}
+        </button>
+      </div>
+      {unused.length > 0 && (
+        <ul className="advanced-images-list small">
+          {unused.map((i) => (
+            <li key={i.id}>
+              <span>{i.tags.length > 0 ? i.tags.join(', ') : `Factorio ${i.version ?? '?'}, no longer named`}</span>
+              <span className="muted">{byteSize(i.size)} · unused since {ago(i.unusedSince)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 /** FSM's timings and limits, each with what it does and its default. */
 export function AdvancedPanel() {
@@ -180,6 +254,7 @@ export function AdvancedPanel() {
               </div>
             );
           })}
+          {g.title === 'Factorio images' && <UnusedImages />}
         </div>
       ))}
     </>

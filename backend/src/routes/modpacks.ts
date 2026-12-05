@@ -109,13 +109,6 @@ export function modpacksRouter(ctx: AppContext): Router {
 
   r.get('/:id/mod-updates', asyncHandler(async (req, res) => res.json(await packMods.modUpdates(req.params.id))));
 
-  r.put('/:id/ignore-mod-updates', (req, res) => {
-    const { ignore } = parse(z.object({ ignore: z.boolean() }), req.body);
-    const pack = modpacks.setIgnoreModUpdates(req.params.id, ignore);
-    if (!ignore) void ctx.templateUpdates.run();
-    res.json({ pack });
-  });
-
   // A draft with the mod updates found for this template, ready to test and publish.
   r.post('/:id/mod-updates/draft', (req, res) => {
     const found = modpacks.get(req.params.id).pack.modUpdates;
@@ -163,6 +156,7 @@ export function modpacksRouter(ctx: AppContext): Router {
           name: z.string().min(1).max(100),
           description: z.string().max(1000).optional(),
           mods: z.array(modSchema).optional(),
+          ignoreModUpdates: z.boolean().optional(),
           ...baseFields,
         }),
         req.body,
@@ -305,6 +299,7 @@ export function modpacksRouter(ctx: AppContext): Router {
           name: z.string().min(1).max(100).optional(),
           description: z.string().max(1000).optional(),
           factorioVersion: z.string().max(20).optional(),
+          ignoreModUpdates: z.boolean().optional(),
           ...baseFields,
         }),
         req.body,
@@ -313,7 +308,9 @@ export function modpacksRouter(ctx: AppContext): Router {
       const before = modpacks.get(req.params.id).pack;
       const locked = (['name', 'baseGame', 'factorioTag'] as const).some((k) => body[k] !== undefined && body[k] !== before[k]);
       if (locked) ctx.drafts.requireUnlocked(req.params.id);
-      ctx.draftTests.clear(req.params.id);
+      // Whether its mod updates are flagged changes nothing a test checked.
+      const { ignoreModUpdates: _, ...tested } = body;
+      if (Object.keys(tested).length > 0) ctx.draftTests.clear(req.params.id);
       const pack = modpacks.update(req.params.id, body);
       if (pack.factorioTag !== before.factorioTag || pack.baseGame !== before.baseGame) download(pack.id);
       res.json({ pack });

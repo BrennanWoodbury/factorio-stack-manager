@@ -64,6 +64,7 @@ const GROUPS: { id: string; title: string; fields: Field[]; note?: string; fsm?:
     id: 'backups',
     title: 'Backups',
     fsm: true,
+    note: "A scheduled backup is skipped when the world hasn't changed since the last one: the server is stopped with the same save, or running with its in-game time standing still, as when it's paused with nobody on.",
     fields: [
       { key: 'autoBackup', label: 'Scheduled backups', kind: 'bool' },
       { key: 'backupIntervalMinutes', label: 'Backup every (minutes)', kind: 'number', min: 5 },
@@ -352,7 +353,7 @@ function RawSettings({ config, scope, onChange }: { config: ServerConfig; scope:
             {scope === 'server' ? "This server's own game settings. Anything left out is inherited." : 'The game settings every server starts from.'}{' '}
             Written to <span className="mono">server-settings.json</span>. The password isn&apos;t shown here.
           </div>
-          <textarea className="mono" rows={12} aria-label="Game settings JSON" value={text} onChange={(e) => setText(e.target.value)} />
+          <textarea className="mono json-editor" rows={Math.min(40, Math.max(20, text.split('\n').length + 2))} aria-label="Game settings JSON" value={text} onChange={(e) => setText(e.target.value)} />
           {error && <div className="small" style={{ color: 'var(--red)', marginTop: 4 }}>{error}</div>}
           <div className="row" style={{ marginTop: 8 }}>
             <button onClick={apply}>Apply to form</button>

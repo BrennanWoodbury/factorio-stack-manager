@@ -185,7 +185,7 @@ export class MapGenTemplateService {
 
   get(id: string): MapGenTemplateDetail {
     const row = this.repo.getById(id);
-    if (!row) throw new NotFoundError('Preset');
+    if (!row) throw new NotFoundError('World Gen Preset');
     return this.toDetail(row);
   }
 
@@ -271,8 +271,8 @@ export class MapGenTemplateService {
     },
   ): MapGenTemplateDetail {
     const row = this.repo.getById(id);
-    if (!row) throw new NotFoundError('Preset');
-    if (row.builtin) throw new ConflictError('Built-in presets can\'t be edited. Clone it and edit the copy.');
+    if (!row) throw new NotFoundError('World Gen Preset');
+    if (row.builtin) throw new ConflictError("Built-in World Gen Presets can't be edited. Clone it and edit the copy.");
     const patch: Partial<Pick<MapGenTemplateRow, 'name' | 'description' | 'settings_json' | 'seed_context' | 'map_settings_json'>> = {};
     if (fields.name !== undefined) {
       const name = fields.name.trim();
@@ -303,7 +303,7 @@ export class MapGenTemplateService {
   /** An editable copy of a preset, in the given template or (null) the global list. A locked seed comes along. */
   clone(id: string, name: string, packId: string | null): MapGenTemplateDetail {
     const from = this.repo.getById(id);
-    if (!from) throw new NotFoundError('Preset');
+    if (!from) throw new NotFoundError('World Gen Preset');
     const wanted = name.trim();
     if (!wanted) throw new ValidationError('Template name is required');
     if (this.repo.getByName(wanted, packId)) throw new DuplicateMapGenTemplateError(wanted);
@@ -317,8 +317,8 @@ export class MapGenTemplateService {
 
   delete(id: string): void {
     const row = this.repo.getById(id);
-    if (!row) throw new NotFoundError('Preset');
-    if (row.builtin) throw new ConflictError("Built-in presets can't be deleted.");
+    if (!row) throw new NotFoundError('World Gen Preset');
+    if (row.builtin) throw new ConflictError("Built-in World Gen Presets can't be deleted.");
     this.repo.delete(id);
   }
 
@@ -343,7 +343,7 @@ export class MapGenTemplateService {
   /** Create a template from an exported manifest (name auto-deduped on clash). */
   importManifest(manifest: MapGenTemplateManifest, modpackId?: string | null): MapGenTemplateDetail {
     if (!manifest?.name || !isPlainObject(manifest.settings)) {
-      throw new ValidationError('Not a valid preset file');
+      throw new ValidationError('Not a valid World Gen Preset file');
     }
     return this.create(
       {

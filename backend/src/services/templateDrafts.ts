@@ -115,7 +115,7 @@ export class TemplateDraftService {
         id, name: as.name, description: from.description, factorio_version: from.factorio_version,
         base_game: from.base_game, factorio_tag: from.factorio_tag, draft_of: as.draft_of, published: as.published,
       });
-      this.packs.update(id, { config_json: from.config_json ?? null });
+      this.packs.update(id, { config_json: from.config_json ?? null, ignore_mod_updates: from.ignore_mod_updates ?? 0 });
       this.packs.replaceMods(id, this.packs.listMods(from.id).map((m) => ({ ...m, enabled: m.enabled === 1 })));
       for (const p of this.presets.listByModpack(from.id)) {
         this.presets.insert({ ...presetFields(p), id: randomUUID().slice(0, 8), modpack_id: id, origin_id: as.draft_of ? p.id : null });
@@ -147,6 +147,8 @@ export class TemplateDraftService {
       diff('Description', live.description, draft.description);
       diff('Base game', live.base_game, draft.base_game);
       diff('Factorio version', live.factorio_tag, draft.factorio_tag);
+      const ignoring = (row: ModpackRow) => (row.ignore_mod_updates ? 'on' : 'off');
+      diff('Ignore mod updates', ignoring(live), ignoring(draft));
     }
     const config = (row: ModpackRow | null) => {
       const { settings, ...rest } = parseConfig(row?.config_json);
@@ -260,7 +262,7 @@ export class TemplateDraftService {
       }
       this.packs.update(liveId, {
         name: draft.name, description: draft.description, base_game: draft.base_game,
-        factorio_tag: draft.factorio_tag, folder: newFolder, published: 1, resolved_tag: resolved, config_json: draft.config_json ?? null, held_json: needsTest ? null : (live.held_json ?? null), test_json: null,
+        factorio_tag: draft.factorio_tag, ignore_mod_updates: draft.ignore_mod_updates ?? 0, folder: newFolder, published: 1, resolved_tag: resolved, config_json: draft.config_json ?? null, held_json: needsTest ? null : (live.held_json ?? null), test_json: null,
         // The update job looks at the published mods again straight after.
         mod_updates_json: null,
       });

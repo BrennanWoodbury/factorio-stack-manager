@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { GlobalConfigView, SettingsView } from './SettingsView';
+import { NewServersPanel } from './NewServersPanel';
 
 const apiMocks = vi.hoisted(() => ({
   getGlobalDefaults: vi.fn(),
@@ -83,13 +84,9 @@ describe('Global Config', () => {
 });
 
 describe('Defaults', () => {
-  test('saves the default template on the first FSM Settings tab', async () => {
+  test('saves the default template', async () => {
     apiMocks.listModpacks.mockResolvedValue({ modpacks: [{ id: 'sa', name: 'Space Age (Stable)', published: true }] });
-    render(
-      <MemoryRouter initialEntries={['/settings#settings/defaults']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-        <SettingsView />
-      </MemoryRouter>,
-    );
+    render(<NewServersPanel />);
     const template = (await screen.findByLabelText('Default Server Template')) as HTMLSelectElement;
     fireEvent.change(template, { target: { value: 'sa' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
@@ -137,11 +134,13 @@ describe('Advanced', () => {
     const settings = {
       updateCheckMinutes: 30, playTimeMinutes: 10, restartCountdownMinutes: 5, restartDelayMinutes: 15,
       testRunMinutes: 10, previewIdleMinutes: 10, previewsAtOnce: 3, modDownloadsAtOnce: 3, modDownloadAttempts: 3,
+      unusedImageDays: 7,
     };
     const limits = Object.fromEntries(Object.entries(settings).map(([k, v]) => [k, { default: v, min: 1, max: 60 }]));
     Object.assign(apiMocks, {
       getAdvanced: vi.fn().mockResolvedValue({ settings, limits }),
       setAdvanced: vi.fn().mockResolvedValue({ settings: { ...settings, restartCountdownMinutes: 2 }, limits }),
+      getUnusedImages: vi.fn().mockResolvedValue({ unused: [], removeAfterDays: 7 }),
     });
     render(
       <MemoryRouter initialEntries={['/settings#settings/advanced']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>

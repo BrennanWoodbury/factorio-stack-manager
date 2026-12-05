@@ -68,6 +68,7 @@ export interface ModpackManifest {
   factorioVersion?: string;
   baseGame?: BaseGame;
   factorioTag?: string;
+  ignoreModUpdates?: boolean;
   mods: ModpackModDto[];
 }
 
@@ -77,6 +78,8 @@ export interface ModpackInput {
   factorioVersion?: string;
   baseGame?: BaseGame;
   factorioTag?: string;
+  /** Don't flag newer mod releases for it. */
+  ignoreModUpdates?: boolean;
 }
 
 /** Apply/download result for one server. */
@@ -178,6 +181,7 @@ export class ModpackService {
       factorio_tag: input.factorioTag ?? 'stable',
       published: published ? 1 : 0,
     });
+    if (input.ignoreModUpdates) this.repo.update(id, { ignore_mod_updates: 1 });
     return this.repo.getById(id)!;
   }
 
@@ -195,6 +199,7 @@ export class ModpackService {
     if (fields.factorioVersion !== undefined) patch.factorio_version = fields.factorioVersion;
     if (fields.baseGame !== undefined) patch.base_game = fields.baseGame;
     if (fields.factorioTag !== undefined) patch.factorio_tag = fields.factorioTag;
+    if (fields.ignoreModUpdates !== undefined) patch.ignore_mod_updates = fields.ignoreModUpdates ? 1 : 0;
     this.repo.update(id, patch);
     return this.toDto(this.repo.getById(id)!);
   }
@@ -222,16 +227,6 @@ export class ModpackService {
     this.repo.delete(id);
     this.packMods?.forget(id);
     if (row.folder) serverFiles.removePackFolder(row.folder);
-  }
-
-  /** Whether the update job looks for newer releases of a live template's mods. */
-  setIgnoreModUpdates(id: string, ignore: boolean): ModpackDto {
-    const row = this.repo.getById(id);
-    if (!row) throw new NotFoundError('Server Template');
-    if (row.draft_of || !row.published) throw new ValidationError('Set this on the published template.');
-    this.repo.update(id, { ignore_mod_updates: ignore ? 1 : 0 });
-    if (ignore) this.repo.setModUpdates(id, null);
-    return this.toDto(this.repo.getById(id)!);
   }
 
   setMods(id: string, mods: ModpackModDto[]): ModpackModDto[] {
@@ -384,6 +379,7 @@ export class ModpackService {
       factorioVersion: row.factorio_version,
       baseGame: row.base_game,
       factorioTag: row.factorio_tag,
+      ...(row.ignore_mod_updates ? { ignoreModUpdates: true } : {}),
       mods: this.modsDto(id),
       config: shareable(parseConfig(row.config_json)),
     };
@@ -412,6 +408,7 @@ export class ModpackService {
         factorioVersion: manifest.factorioVersion,
         baseGame: manifest.baseGame,
         factorioTag: manifest.factorioTag,
+        ignoreModUpdates: manifest.ignoreModUpdates === true,
       },
       true,
       false,

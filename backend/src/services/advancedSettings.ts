@@ -14,6 +14,7 @@ export const ADVANCED = {
   previewsAtOnce: { default: 3, min: 1, max: 10 },
   modDownloadsAtOnce: { default: 3, min: 1, max: 10 },
   modDownloadAttempts: { default: 3, min: 1, max: 10 },
+  unusedImageDays: { default: 7, min: 1, max: 365 },
 } as const;
 
 export type AdvancedKey = keyof typeof ADVANCED;

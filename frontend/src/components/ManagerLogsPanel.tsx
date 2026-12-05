@@ -2,18 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import type { DebugDurationUnit, ManagerDebugChange, ManagerLogRetention, ManagerLogStatus } from '../types';
 import { Collapsible } from './Collapsible';
+import { byteSize } from '../bytes';
 
 const base = '/api/system/manager-logs';
 
-function size(bytes: number) {
-  const units = ['B', 'kB', 'MB', 'GB', 'TB', 'PB', 'EB'];
-  let index = 0;
-  while (bytes >= 1000 && index < units.length - 1) {
-    bytes /= 1000;
-    index++;
-  }
-  return `${bytes.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${units[index]}`;
-}
+const size = byteSize;
 
 function whole(value: string, min: number) {
   return value !== '' && Number.isSafeInteger(Number(value)) && Number(value) >= min;

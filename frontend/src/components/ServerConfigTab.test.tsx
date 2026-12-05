@@ -79,3 +79,15 @@ test('a new server saves as you go, without a save bar', async () => {
   expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
   await waitFor(() => expect(apiMocks.updateSettings).toHaveBeenCalledWith('s1', { autosave_interval: 5, non_blocking_saving: true }));
 });
+
+test('on the server page it has Factorio and FSM tabs, and a link to a group opens its tab', async () => {
+  const { unmount } = render(<ServerConfigTab tabs server={server} onChanged={vi.fn()} />);
+  await screen.findByText('Game password');
+  expect(screen.queryByText('Scheduled backups')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'FSM settings' }));
+  expect(await screen.findByText('Scheduled backups')).toBeTruthy();
+  expect(screen.queryByText('Game password')).toBeNull();
+  unmount();
+  render(<ServerConfigTab tabs focus="backups" server={server} onChanged={vi.fn()} />);
+  expect((await screen.findByRole('button', { name: 'FSM settings', current: 'page' }))).toBeTruthy();
+});

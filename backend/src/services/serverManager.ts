@@ -12,6 +12,7 @@ import { DockerService, containerStatusLabel, conflictingHostPorts, type Contain
 import { DnsService } from './dnsService.js';
 import { hasSubdomain, noSubdomain, serverDnsEnabled } from './dnsSettings.js';
 import { RconService } from './rconService.js';
+import { parseFactorioTime } from '../jobs/playTime.js';
 import { deepMerge, DEFAULT_AUTOSAVE_SLOTS, serverFiles, sanitizeName, type ModEntry } from './serverFiles.js';
 import { SaveHistory } from './saveHistory.js';
 import { getFactorioAccount } from './factorioAccount.js';
@@ -2238,7 +2239,29 @@ export class ServerManager {
     });
   }
 
-  /** Run scheduled backups for any auto-backup server whose interval has elapsed. */
+  /**
+   * What the world is now, to tell whether it changed since the last scheduled backup:
+   * while running, its save and in-game time (which stands still while the game is
+   * paused with nobody on); while stopped, the file it would start from. Null when
+   * that can't be told, so the backup is taken.
+   */
+  private async worldMark(id: string): Promise<string | null> {
+    try {
+      const row = this.get(id);
+      if ((await this.docker.status(id)).running) {
+        const seconds = parseFactorioTime(await this.rcon.send(row, '/time'));
+        return seconds === null ? null : `running ${this.activeSaveName(row) ?? ''} ${seconds}`;
+      }
+      return await this.withCurrentWorld(id, (file) => {
+        const stat = fs.statSync(file);
+        return `stopped ${file} ${stat.size} ${Math.floor(stat.mtimeMs)}`;
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  /** Run scheduled backups for any auto-backup server whose interval has elapsed and whose world changed. */
   async runDueBackups(): Promise<void> {
     const now = Date.now();
     for (const row of this.repo.list()) {
@@ -2246,7 +2269,14 @@ export class ServerManager {
       const last = Number(kvGet(this.db, `backup_last_${row.id}`) ?? 0);
       if (now - last < row.backup_interval_minutes * 60_000) continue;
       try {
+        const mark = await this.worldMark(row.id);
+        if (mark !== null && mark === kvGet(this.db, `backup_mark_${row.id}`)) {
+          kvSet(this.db, `backup_last_${row.id}`, String(now));
+          backupLog.debug(`skipped the scheduled backup of ${row.id}: the world hasn't changed since the last one`);
+          continue;
+        }
         const { name } = await this.backupNow(row.id, undefined, 'auto');
+        if (mark !== null) kvSet(this.db, `backup_mark_${row.id}`, mark);
         backupLog.info(`auto-backed up ${row.name} (${row.id}): ${name}`);
       } catch (err) {
         backupLog.warn(`auto-backup of ${row.id} failed`, { error: err });

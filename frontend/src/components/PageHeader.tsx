@@ -18,15 +18,17 @@ export function PageHeader({ title, description, actions }: {
 }
 
 /** The tabs under a page's title. */
-export function TabBar<K extends string>({ label, tabs, current, onChange }: {
+export function TabBar<K extends string>({ label, tabs, current, sub = false, onChange }: {
   /** Names the tabs for screen readers, such as "Global Config sections". */
   label: string;
+  /** Tabs inside another tab, drawn smaller. */
+  sub?: boolean;
   tabs: readonly (readonly [K, ReactNode])[];
   current: K;
   onChange: (key: K) => void;
 }) {
   return (
-    <nav className="tabs server-tabs" aria-label={label}>
+    <nav className={`tabs server-tabs${sub ? ' sub-tabs' : ''}`} aria-label={label}>
       {tabs.map(([key, text]) => (
         <button
           key={key}

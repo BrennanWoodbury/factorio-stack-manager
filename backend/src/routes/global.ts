@@ -103,6 +103,22 @@ export function globalRouter(ctx: AppContext): Router {
 
   // ---- Advanced: FSM's timings and limits ----
 
+  // ---- Factorio images ----
+
+  r.get(
+    '/images',
+    asyncHandler(async (_req, res) => {
+      res.json({ unused: await ctx.images.unused(), removeAfterDays: advanced(ctx.db).unusedImageDays });
+    }),
+  );
+
+  r.post(
+    '/images/clean-up',
+    asyncHandler(async (_req, res) => {
+      res.json(await ctx.images.cleanUp());
+    }),
+  );
+
   r.get('/advanced', (_req, res) => void res.json({ settings: advanced(ctx.db), limits: ADVANCED }));
 
   r.put('/advanced', (req, res) => {

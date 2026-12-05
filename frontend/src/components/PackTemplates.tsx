@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { PageHeader, TabBar } from './PageHeader';
+import { TabHead } from './ServerConfiguration';
 import AddIcon from '@mui/icons-material/Add';
 import { api } from '../api';
 import type { MapGenTemplate } from '../types';
@@ -16,7 +16,7 @@ export function PackTemplates({
   onOpenPreset,
   onChanged,
 }: {
-  /** null: the global list on the Presets page. */
+  /** null: the list every template can use, under Server Templates → World Gen Presets. */
   packId?: string | null;
   readOnly?: boolean;
   templates: MapGenTemplate[];
@@ -27,11 +27,7 @@ export function PackTemplates({
 }) {
   const global = packId === null;
   const own = templates.filter((t) => t.modpackId === packId);
-  const [picked, setTab] = useState<'builtin' | 'global' | null>(null);
   const lists = { builtin: templates.filter((t) => t.builtin), global: templates.filter((t) => !t.builtin) };
-  // Opens on your own presets when there are any, like Server Templates.
-  const tab = picked ?? (lists.global.length > 0 ? 'global' : 'builtin');
-  const shown = global ? lists[tab] : own;
   const [cloning, setCloning] = useState<MapGenTemplate | null>(null);
   const [removing, setRemoving] = useState<MapGenTemplate | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -39,12 +35,11 @@ export function PackTemplates({
   const importFile = async (file: File) => {
     try {
       const manifest = JSON.parse(await file.text());
-      if (await run(() => api.importMapGenTemplate(manifest, packId ?? undefined), 'Preset imported')) {
-        setTab('global');
+      if (await run(() => api.importMapGenTemplate(manifest, packId ?? undefined), 'World Gen Preset imported')) {
         onChanged();
       }
     } catch {
-      toastError('Not a valid preset file');
+      toastError('Not a valid World Gen Preset file');
     }
   };
 
@@ -66,27 +61,18 @@ export function PackTemplates({
       {!readOnly && <button className="ghost" onClick={() => fileRef.current?.click()}>
         Import
       </button>}
-      {!readOnly && <button className="primary" onClick={() => {
-        setTab('global');
-        onOpen('new');
-      }}>
-        <AddIcon fontSize="inherit" /> New preset
+      {!readOnly && <button className="primary" onClick={() => onOpen('new')}>
+        <AddIcon fontSize="inherit" /> New World Gen Preset
       </button>}
     </>
   );
   const description = global
     ? 'World settings every Server Template can use. Templates also have their own, with settings for their mods.'
-    : "This template's own world settings, with its mods' planets and settings. Built-in and custom presets are on the Presets page.";
+    : "This template's own world settings, with its mods' planets and settings. Built-in and custom World Gen Presets are under Server Templates → World Gen Presets.";
 
-  const body = (
+  const rows = (shown: MapGenTemplate[], empty: string) => (
     <>
-      {shown.length === 0 && (
-        <div className="small muted">
-          {!global
-            ? 'No presets of its own yet. Make one, or clone a built-in or custom preset into it from the Presets page.'
-            : tab === 'global' ? 'No custom presets yet. Make one, or clone a built-in one.' : 'No built-in presets.'}
-        </div>
-      )}
+      {shown.length === 0 && <div className="small muted">{empty}</div>}
       {shown.map((t) => (
         <div key={t.id} className="spread" style={{ padding: '8px 0', borderTop: '1px solid var(--border)' }}>
           <div>
@@ -113,7 +99,11 @@ export function PackTemplates({
           </div>
         </div>
       ))}
+    </>
+  );
 
+  const dialogs = (
+    <>
       {cloning && (
         <ClonePresetDialog
           id={cloning.id}
@@ -121,7 +111,6 @@ export function PackTemplates({
           from={cloning.modpackId}
           onCancel={() => setCloning(null)}
           onCloned={(pack, preset) => {
-            if (pack === null) setTab('global');
             onChanged();
             onOpenPreset(pack, preset);
           }}
@@ -130,13 +119,13 @@ export function PackTemplates({
       {removing && (
         <ConfirmDialog
           title={`Delete "${removing.name}"?`}
-          body="Servers already created from this preset keep their settings."
-          confirmLabel="Delete preset"
+          body="Servers already created from this World Gen Preset keep their settings."
+          confirmLabel="Delete World Gen Preset"
           onCancel={() => setRemoving(null)}
           onConfirm={() => {
             const { id } = removing;
             setRemoving(null);
-            void run(() => api.deleteMapGenTemplate(id), 'Preset deleted').then(onChanged);
+            void run(() => api.deleteMapGenTemplate(id), 'World Gen Preset deleted').then(onChanged);
           }}
         />
       )}
@@ -147,14 +136,16 @@ export function PackTemplates({
     return (
       <>
         {fileInput}
-        <PageHeader title="Presets" description={description} actions={actions} />
-        <TabBar
-          label="Preset sections"
-          tabs={[['builtin', `Built-in (${lists.builtin.length})`], ['global', `Custom (${lists.global.length})`]] as const}
-          current={tab}
-          onChange={setTab}
-        />
-        <div className="panel">{body}</div>
+        <TabHead description={description} actions={actions} />
+        <section className="panel" aria-label="Custom World Gen Presets">
+          <h3 className="preset-list-title">Custom ({lists.global.length})</h3>
+          {rows(lists.global, 'No custom World Gen Presets yet. Make one, or clone a built-in one.')}
+        </section>
+        <section className="panel" aria-label="Built-in World Gen Presets">
+          <h3 className="preset-list-title">Built-in ({lists.builtin.length})</h3>
+          {rows(lists.builtin, 'No built-in World Gen Presets.')}
+        </section>
+        {dialogs}
       </>
     );
   }
@@ -170,7 +161,8 @@ export function PackTemplates({
           {actions}
         </div>
       </div>
-      {body}
+      {rows(own, 'No World Gen Presets of its own yet. Make one, or clone a built-in or custom one into it from Server Templates → World Gen Presets.')}
+      {dialogs}
     </div>
   );
 }

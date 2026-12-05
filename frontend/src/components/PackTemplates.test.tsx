@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { PackTemplates } from './PackTemplates';
 import { PresetOptions } from './PresetOptions';
 
@@ -14,21 +14,19 @@ test("a template's tab lists only its own presets, without sub-tabs", () => {
   expect(screen.getByText('Mine')).toBeTruthy();
   expect(screen.queryByText('Other')).toBeNull();
   expect(screen.queryByRole('navigation', { name: 'Preset sections' })).toBeNull();
-  expect(screen.getByText(/Built-in and custom presets are on the Presets page/)).toBeTruthy();
+  expect(screen.getByText(/Built-in and custom World Gen Presets are under Server Templates → World Gen Presets/)).toBeTruthy();
 });
 
-test('the Presets page has Built-in then Custom tabs, opens on Custom when there are some, and only custom ones can be deleted', () => {
+test('the list every template can use shows Custom, then Built-in, and only custom ones can be deleted', () => {
   render(<PackTemplates packId={null} templates={[preset('Default', null, true), preset('Mine', null)]} onOpen={() => {}} onOpenPreset={() => {}} onChanged={() => {}} />);
-  const tabs = screen.getAllByRole('button', { name: /^(Built-in|Custom) \(/ }).map((b) => b.textContent);
-  expect(tabs).toEqual(['Built-in (1)', 'Custom (1)']);
-  expect(screen.getByText('Mine')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Delete' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Built-in (1)' }));
-  expect(screen.getByText('Default')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+  expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual(['Custom (1)', 'Built-in (1)']);
+  expect(within(screen.getByRole('region', { name: 'Custom World Gen Presets' })).getByRole('button', { name: 'Delete' })).toBeTruthy();
+  const builtin = within(screen.getByRole('region', { name: 'Built-in World Gen Presets' }));
+  expect(builtin.getByText('Default')).toBeTruthy();
+  expect(builtin.queryByRole('button', { name: 'Delete' })).toBeNull();
   cleanup();
   render(<PackTemplates packId={null} templates={[preset('Default', null, true)]} onOpen={() => {}} onOpenPreset={() => {}} onChanged={() => {}} />);
-  expect(screen.getByText('Default')).toBeTruthy();
+  expect(screen.getByText(/No custom World Gen Presets yet/)).toBeTruthy();
 });
 
 test('presets are offered as Built-in, Custom, then the template\'s own under its name', () => {

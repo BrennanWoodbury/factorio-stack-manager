@@ -1,7 +1,7 @@
 import InfoOutlined from '@mui/icons-material/InfoOutlined';
 import { minutes, useAdvanced } from '../useAdvanced';
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import type { DraftDto, Modpack, PortCapacity, Server, ServerStatus, SystemStatus } from '../types';
 import { run, toastError, toastSuccess } from '../ui';
@@ -210,7 +210,7 @@ function TemplateGroup({ group, order, statuses, host, onOpen, onNew, onOpenTemp
       <div className="server-group-head">
         <div>
           <h3>
-            {template ? <Link to={`/modpacks/${template.id}`}>{template.name}</Link> : 'No template'}
+            {template?.name ?? 'No template'}
           </h3>
           <div className="small muted">
             {template ? [template.builtin ? 'Built-in' : 'Custom', template.runsVersion && `Factorio ${template.runsVersion}`].filter(Boolean).join(' · ') : 'Servers that don\'t use a Server Template'}

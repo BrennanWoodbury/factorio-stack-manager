@@ -270,6 +270,24 @@ test('a draft needs a test only when what Factorio loads changed', async () => {
   await assert.rejects(() => h.drafts.publish(next.id, 'x'), /Test the mods first/);
 });
 
+test('Ignore mod updates is changed in a draft and published like the rest, without a test', async () => {
+  const h = harness();
+  await h.packMods.sync(PACK);
+  h.packs.update(PACK, { published: 1 });
+  await assert.rejects(async () => h.drafts.requireEditable(PACK), /Make the change in its draft/);
+  const draft = h.drafts.open(PACK);
+  await h.packMods.sync(draft.id);
+  h.modpacks.update(draft.id, { ignoreModUpdates: true });
+  assert.equal(h.modpacks.get(PACK).pack.ignoreModUpdates, false, 'live is unchanged until it is published');
+  assert.deepEqual(h.drafts.changes(draft.id).find((c) => c.what === 'Ignore mod updates'), { what: 'Ignore mod updates', from: 'off', to: 'on' });
+  assert.equal(h.drafts.needsTest(draft.id), false);
+  await h.drafts.publish(draft.id, 'quiet');
+  assert.equal(h.modpacks.get(PACK).pack.ignoreModUpdates, true);
+  // The next draft starts from it.
+  assert.equal(h.modpacks.get(h.drafts.open(PACK).id).pack.ignoreModUpdates, true);
+  assert.equal(h.modpacks.exportManifest(PACK).ignoreModUpdates, true);
+});
+
 test('publishing needs a note and a passed test of the draft as it is now', async () => {
   const h = harness();
   await h.packMods.sync(PACK);
@@ -421,7 +439,7 @@ test('the update job flags newer mod releases, skips templates that ignore them,
   assert.equal(h.modpacks.get(PACK).pack.modUpdates, null);
 
   found = { updates: [{ name: 'foo', from: '1.0.0', to: '1.1.0' }], unchecked: [] };
-  h.modpacks.setIgnoreModUpdates(PACK, true);
+  h.packs.update(PACK, { ignore_mod_updates: 1 });
   await job.run();
   assert.equal(h.packs.getById(PACK)!.mod_updates_json ?? null, null);
   assert.equal(h.modpacks.get(PACK).pack.ignoreModUpdates, true);

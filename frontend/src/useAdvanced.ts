@@ -13,6 +13,7 @@ const DEFAULTS: AdvancedSettings = {
   previewsAtOnce: 3,
   modDownloadsAtOnce: 3,
   modDownloadAttempts: 3,
+  unusedImageDays: 7,
 };
 
 let cached: Promise<AdvancedSettings> | null = null;

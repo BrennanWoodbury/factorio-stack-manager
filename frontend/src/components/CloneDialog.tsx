@@ -25,7 +25,7 @@ export function ClonePresetDialog({ id, name, from, onCancel, onCloned }: {
         <>
           <label htmlFor="clone-to">Put the copy in</label>
           <select id="clone-to" value={target} onChange={(e) => setTarget(e.target.value)}>
-            <option value="">Custom presets (every template)</option>
+            <option value="">Custom World Gen Presets (every template)</option>
             {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
           </select>
         </>
@@ -40,7 +40,7 @@ export function ClonePresetDialog({ id, name, from, onCancel, onCloned }: {
       onCancel={onCancel}
       onClone={async (wanted) => {
         const made = await api.cloneMapGenTemplate(id, wanted, target || null);
-        toastSuccess('Preset cloned');
+        toastSuccess('World Gen Preset cloned');
         onCancel();
         onCloned(made.modpackId, made.id);
       }}
@@ -57,7 +57,7 @@ export function CloneDialog({ id, name, onCancel, onCloned }: {
   return (
     <Dialog
       name={name}
-      note="Copies the mods and presets. No server uses the copy until you publish it."
+      note="Copies the mods and World Gen Presets. No server uses the copy until you publish it."
       onCancel={onCancel}
       onClone={async (wanted) => {
         const made = await api.cloneTemplate(id, wanted);

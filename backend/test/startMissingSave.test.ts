@@ -1110,3 +1110,32 @@ test('changing templates says what is lost, and refuses an older Factorio', asyn
   serverFiles.deleteSave(id, 'my-world');
   assert.equal((await to('2.0.60')).blocked, null, 'no world, nothing to open');
 });
+
+test('a scheduled backup is skipped while the world has not changed since the last one', async () => {
+  const { db, repo, manager } = harness();
+  const id = await activeServer(repo, manager);
+  repo.update(id, { auto_backup: 1, backup_interval_minutes: 5 } as never);
+  const due = async () => {
+    db.prepare("UPDATE kv SET value='0' WHERE key=?").run(`backup_last_${id}`);
+    await manager.runDueBackups();
+    return manager.listBackups(id).length;
+  };
+  assert.equal(await due(), 1);
+  // Stopped, with the same save file: nothing new to keep.
+  assert.equal(await due(), 1);
+  serverFiles.writeSave(id, 'my-world', Buffer.from('played some more'));
+  assert.equal(await due(), 2);
+  db.close();
+});
+
+test('a running server whose in-game time has not moved is not backed up again', async () => {
+  let sent = 0;
+  const { db, repo, manager } = harness(undefined, true, {}, { send: async () => { sent += 1; return '2 hours, 5 minutes and 7 seconds'; } });
+  const id = await activeServer(repo, manager);
+  repo.update(id, { auto_backup: 1 } as never);
+  db.prepare('INSERT OR REPLACE INTO kv (key, value) VALUES (?, ?)').run(`backup_mark_${id}`, 'running my-world 7507');
+  await manager.runDueBackups();
+  assert.equal(sent, 1);
+  assert.equal(manager.listBackups(id).length, 0);
+  db.close();
+});

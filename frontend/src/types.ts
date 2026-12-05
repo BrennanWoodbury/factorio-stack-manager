@@ -131,6 +131,7 @@ export interface AdvancedSettings {
   previewsAtOnce: number;
   modDownloadsAtOnce: number;
   modDownloadAttempts: number;
+  unusedImageDays: number;
 }
 export type AdvancedLimits = Record<keyof AdvancedSettings, { default: number; min: number; max: number }>;
 
@@ -656,4 +657,13 @@ export interface ManagerLogStatus {
   retention: ManagerLogRetention;
   archives: { name: string; start: number; end: number; bytes: number }[];
   error: string | null;
+}
+
+/** A Factorio image nothing uses, from FSM Settings → Advanced. */
+export interface UnusedImage {
+  id: string;
+  tags: string[];
+  size: number;
+  version?: string;
+  unusedSince: number;
 }
