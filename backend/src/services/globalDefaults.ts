@@ -78,8 +78,15 @@ export function getGlobalDefaults(db: DB): GlobalDefaults {
     autoRestartTemplates: val('autoRestartTemplates') === 1,
     autoRestartUpdates: val('autoRestartUpdates') === 1,
     backupKeepManual: val('backupKeepManual'),
-    modpackId: kvGet(db, KV_MODPACK) || null,
+    modpackId: liveTemplate(db, kvGet(db, KV_MODPACK)),
   };
+}
+
+/** The default template, while it's still a published template; one deleted since isn't. */
+function liveTemplate(db: DB, id: string | undefined): string | null {
+  if (!id) return null;
+  const row = db.prepare<{ id: string }>('SELECT id FROM modpacks WHERE id = ? AND published = 1 AND draft_of IS NULL').get(id);
+  return row?.id ?? null;
 }
 
 /**

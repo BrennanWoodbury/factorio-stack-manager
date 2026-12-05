@@ -172,6 +172,7 @@ export function globalRouter(ctx: AppContext): Router {
         }),
         req.body,
       );
+      if (body.modpackId) ctx.modpacks.requirePublished(body.modpackId);
       setGlobalDefaults(ctx.db, body);
       res.json({ defaults: defaultsDto() });
     }),
