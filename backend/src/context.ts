@@ -162,7 +162,12 @@ export function buildContext(config: AppConfig): AppContext {
       if (!factorioAccountConfigured(account)) return { ok: false, error: 'Add your Factorio.com account in FSM Settings to read your bookmarks.' };
       return fetchBookmarks(account);
     },
-    needs: async (name, have) => (await mods.resolveDependencies(name, have)).required.map((d) => d.name),
+    needs: async (name, have, tag) => {
+      // A mod with no release for the template's Factorio can't go in it.
+      const series = await packMods.seriesOf(tag);
+      if (series) await mods.latestRelease(name, series);
+      return (await mods.resolveDependencies(name, have)).required.map((d) => d.name);
+    },
     openDraft: (id) => drafts.open(id),
     modsChanged: (id) => {
       draftTests.clear(id);

@@ -61,7 +61,10 @@ export function BookmarksPanel({ id, onDraft }: {
             ? <span className="text-red">Last check {formatTime(check.checkedAt)}: {check.error}</span>
             : `Last checked ${formatTime(check.checkedAt)}: ${check.bookmarks} bookmarked ${check.bookmarks === 1 ? 'mod' : 'mods'}.`}
         {check && check.skipped.length > 0 && (
-          <div>Not on the mod portal, so left out: {check.skipped.join(', ')}</div>
+          <div>Left out: {check.skipped.map((s) => `${s.name} (${s.reason})`).join(', ')}</div>
+        )}
+        {check && check.unchecked.length > 0 && (
+          <div>The mod portal didn&apos;t answer for {check.unchecked.join(', ')}, so nothing was removed. The next check tries again.</div>
         )}
       </div>
     </Panel>

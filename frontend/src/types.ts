@@ -680,8 +680,10 @@ export interface UnusedImage {
 export interface BookmarksCheck {
   checkedAt: string;
   bookmarks: number | null;
-  /** Bookmarked mods the mod portal doesn't have, left out. */
-  skipped: string[];
+  /** Bookmarked mods left out, and why. */
+  skipped: { name: string; reason: string }[];
+  /** Bookmarked mods the mod portal didn't answer for; nothing was removed because of them. */
+  unchecked: string[];
   error: string | null;
   /** The note of the draft it made or updated. */
   draft: string | null;
