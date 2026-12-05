@@ -177,3 +177,28 @@ test('the bookmarks check answers only on the Bookmarked Mods template, and says
   assert.match(offline.body.check.error, /Couldn’t reach the Factorio mod portal/);
   assert.equal((await call('GET', `/modpacks/${bookmarks.id}`)).body.pack.draftId, null, 'a failed check makes no draft');
 });
+
+test('an uploaded mod must be a real mod zip; a good one joins the draft', async (t) => {
+  const { call, upload, ctx } = await api(t);
+  const AdmZip = (await import('adm-zip')).default;
+  const id = (await call('POST', '/modpacks', { name: 'Uploads' })).body.pack.id;
+  const junk = await upload(`/modpacks/${id}/mods/upload`, Buffer.from('nope'), 'thing.zip');
+  assert.equal(junk.status, 400, JSON.stringify(junk.body));
+  const noInfo = new AdmZip();
+  noInfo.addFile('mymod_1.0.0/readme.txt', Buffer.from('hi'));
+  assert.equal((await upload(`/modpacks/${id}/mods/upload`, noInfo.toBuffer(), 'mymod_1.0.0.zip')).status, 400);
+  const badInfo = new AdmZip();
+  badInfo.addFile('mymod_1.0.0/info.json', Buffer.from('{ not json'));
+  assert.equal((await upload(`/modpacks/${id}/mods/upload`, badInfo.toBuffer(), 'mymod_1.0.0.zip')).status, 400);
+
+  const good = new AdmZip();
+  good.addFile('mymod_1.0.0/info.json', Buffer.from(JSON.stringify({ name: 'mymod', version: '1.0.0', factorio_version: '2.0', title: 'Mine' })));
+  const ok = await upload(`/modpacks/${id}/mods/upload`, good.toBuffer(), 'mymod_1.0.0.zip');
+  assert.equal(ok.status, 201, JSON.stringify(ok.body));
+  assert.deepEqual(ok.body, { name: 'mymod', version: '1.0.0' });
+  const mods = (await call('GET', `/modpacks/${id}`)).body.mods;
+  assert.deepEqual(mods.map((m: { name: string; uploaded?: boolean }) => [m.name, !!m.uploaded]), [['mymod', true]]);
+  // A live template takes uploads only in its draft.
+  ctx.modpacksRepo.update(id, { published: 1 });
+  assert.equal((await upload(`/modpacks/${id}/mods/upload`, good.toBuffer(), 'mymod_1.0.0.zip')).status, 409);
+});
