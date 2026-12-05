@@ -1,32 +1,19 @@
 import express from 'express';
-import cookieParser from 'cookie-parser';
-import cors from 'cors';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { config, getHostServersDir, setHostModpacksDir, setHostServersDir } from './config.js';
 import { buildContext } from './context.js';
+import { createApiApp } from './app.js';
 import { SchemaTooNewError } from './db/migrations.js';
 import { writeStartupFailure } from './services/managerLogStartupFailure.js';
 import { kvGet, kvSet } from './db/index.js';
 import { getFactorioAccount, setFactorioAccount } from './services/factorioAccount.js';
-import { authRouter } from './routes/auth.js';
-import { ApiKeys } from './services/apiKeys.js';
-import { apiKeysRouter } from './routes/apiKeys.js';
-import { serversRouter } from './routes/servers.js';
-import { modsRouter } from './routes/mods.js';
-import { modpacksRouter } from './routes/modpacks.js';
 import { ensureBuiltins } from './services/builtinTemplates.js';
-import { mapGenTemplatesRouter } from './routes/mapGenTemplates.js';
-import { globalRouter } from './routes/global.js';
-import { managerLogsRouter } from './routes/managerLogs.js';
 import { defaultManagerLogRetention, ManagerLogSettings } from './services/managerLogSettings.js';
 import { ManagerLogStore } from './services/managerLogStore.js';
-import { systemRouter } from './routes/system.js';
-import { requireAuth } from './middleware/auth.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { attachManagerLog, describeError, getLogger, setManagerDebug } from './lib/logger.js';
-import { restartsRouter } from './routes/restarts.js';
 
 const startupLog = getLogger('startup');
 const serverLog = getLogger('server');
@@ -190,24 +177,7 @@ async function main() {
   ctx.updateCheck.start();
   ctx.telemetry.start();
 
-  const app = express();
-  app.use(cors({ origin: true, credentials: true }));
-  app.use(express.json({ limit: '2mb' }));
-  app.use(cookieParser());
-
-  // Unauthenticated auth endpoints.
-  app.use('/api/auth', authRouter(ctx));
-  const apiKeys = new ApiKeys(ctx.db);
-  app.use('/api', requireAuth(config, apiKeys));
-  app.use('/api/system/api-keys', apiKeysRouter(apiKeys));
-  app.use('/api/servers', serversRouter(ctx));
-  app.use('/api/restarts', restartsRouter(ctx));
-  app.use('/api/mods', modsRouter(ctx));
-  app.use('/api/modpacks', modpacksRouter(ctx));
-  app.use('/api/mapgen-templates', mapGenTemplatesRouter(ctx));
-  app.use('/api/global', globalRouter(ctx));
-  app.use('/api/system/manager-logs', managerLogsRouter(settings, store));
-  app.use('/api/system', systemRouter(ctx));
+  const app = createApiApp(ctx, { settings, store });
 
   // Serve the built SPA if present (single-container deployment).
   const here = path.dirname(fileURLToPath(import.meta.url));

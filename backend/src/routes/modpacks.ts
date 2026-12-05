@@ -11,7 +11,7 @@ import { MAX_NOTE } from '../services/templateDrafts.js';
 import type { AppContext } from '../context.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
 import { mountTestRoutes } from './testRoutes.js';
-import { ConflictError, ValidationError } from '../lib/errors.js';
+import { ConflictError, NotFoundError, ValidationError } from '../lib/errors.js';
 import { nameSchema, descriptionSchema } from '../lib/schemas.js';
 
 const modSchema = z.object({
@@ -117,8 +117,17 @@ export function modpacksRouter(ctx: AppContext): Router {
   });
 
   // The Bookmarked Mods template: how its last look at the bookmarks went, and a look now.
-  r.get('/:id/bookmarks', (_req, res) => void res.json({ check: lastBookmarksCheck(ctx.db) }));
-  r.post('/:id/bookmarks/check', asyncHandler(async (_req, res) => res.json({ check: await ctx.bookmarks.run() })));
+  const followsBookmarks = (id: string) => {
+    if (!modpacks.get(id).pack.followsBookmarks) throw new NotFoundError('Bookmarked Mods template');
+  };
+  r.get('/:id/bookmarks', (req, res) => {
+    followsBookmarks(req.params.id);
+    res.json({ check: lastBookmarksCheck(ctx.db) });
+  });
+  r.post('/:id/bookmarks/check', asyncHandler(async (req, res) => {
+    followsBookmarks(req.params.id);
+    res.json({ check: await ctx.bookmarks.run() });
+  }));
 
   r.delete('/:id/draft', (req, res) => {
     ctx.drafts.discard(req.params.id);
