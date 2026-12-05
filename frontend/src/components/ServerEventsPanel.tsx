@@ -3,7 +3,7 @@ import { api } from '../api';
 import type { ServerEvent } from '../types';
 import { useRestarts } from '../useRestarts';
 import { HistoryList, type HistoryEntry } from './HistoryList';
-import { TabHead } from './PageHeader';
+import { Panel } from './Panel';
 import { useLoad } from '../useLoad';
 
 type Group = 'all' | 'lifecycle' | 'changes' | 'saves' | 'restarts';
@@ -55,24 +55,23 @@ export function ServerEventsPanel({ id, refresh }: {
     .map((e) => ({ ...e, label: LABELS[e.kind] ?? e.kind, tone: TONES[e.kind], failed: e.kind === 'failed' }));
 
   return (
-    <>
-      <TabHead
-        description="What happened to this server, newest first: starts, stops, restarts, updates, changes to its settings, mods and template, saves, backups and restores, and who did each."
-        actions={
-          <select className="w-auto" aria-label="Show" value={group} onChange={(e) => setGroup(e.target.value as Group)}>
-            <option value="all">Everything</option>
-            {Object.entries(GROUPS).map(([key, g]) => <option key={key} value={key}>{g.label}</option>)}
-          </select>
-        }
+    <Panel
+      title="History"
+      titleId="server-history-title"
+      note="What happened to this server, newest first: starts, stops, restarts, updates, changes to its settings, mods and template, saves and restores, and who did each."
+      actions={
+        <select className="w-auto" aria-label="Show" value={group} onChange={(e) => setGroup(e.target.value as Group)}>
+          <option value="all">Everything</option>
+          {Object.entries(GROUPS).map(([key, g]) => <option key={key} value={key}>{g.label}</option>)}
+        </select>
+      }
+    >
+      <HistoryList
+        error={error}
+        entries={shown}
+        label="Server history entries"
+        empty={events?.length === 0 ? 'Nothing has happened to this server yet.' : 'Nothing of this kind yet.'}
       />
-      <section className="panel" aria-label="Server history">
-        <HistoryList
-          error={error}
-          entries={shown}
-          label="Server history entries"
-          empty={events?.length === 0 ? 'Nothing has happened to this server yet.' : 'Nothing of this kind yet.'}
-        />
-      </section>
-    </>
+    </Panel>
   );
 }

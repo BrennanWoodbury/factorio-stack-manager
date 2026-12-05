@@ -801,16 +801,20 @@ test('a template config from before scheduled backups were removed keeps everyth
 
 test('the Bookmarked Mods template gets a draft with the bookmarks and what they need, when they change', async () => {
   const { BookmarksJob, lastBookmarksCheck } = await import('../src/jobs/bookmarks.js');
+  const { AppError, ValidationError } = await import('../src/lib/errors.js');
+  let portalDown = new Set<string>();
   const h = harness();
   ensureBuiltins(h.packs, new MapGenTemplateService(h.presets, h.servers, h.packs), h.drafts);
   const id = h.packs.getBuiltin('bookmarks')!.id;
   assert.equal(h.modpacks.get(id).pack.followsBookmarks, true);
-  let answer: { ok: true; bookmarks: string[] } | { ok: false; error: string } = { ok: true, bookmarks: ['rail', 'belts', 'gone', 'space-age'] };
+  let answer: { ok: true; bookmarks: string[] } | { ok: false; error: string } = { ok: true, bookmarks: ['rail', 'belts', 'gone', 'old', 'space-age'] };
   const changed: string[] = [];
   const job = new BookmarksJob(h.db, h.packs, {
     bookmarks: async () => answer,
     needs: async (name, have) => {
-      if (name === 'gone') throw new Error('not on the portal');
+      if (name === 'gone') throw new ValidationError('Mod "gone" not found on the mod portal');
+      if (name === 'old') throw new ValidationError('Mod "old" has no release for Factorio 2.0 (newest is 1.2.0 for 1.1).');
+      if (portalDown.has(name)) throw new AppError('Mod portal unreachable: timeout', 502, 'MOD_PORTAL');
       return name === 'rail' ? ['lib', 'belts'].filter((n) => !have.includes(n)) : [];
     },
     openDraft: (t) => h.drafts.open(t),
@@ -823,12 +827,23 @@ test('the Bookmarked Mods template gets a draft with the bookmarks and what they
   assert.deepEqual(names(draft.id), ['belts', 'lib', 'rail']);
   assert.deepEqual(names(id), [], 'the live version waits for a publish');
   assert.equal(draft.draft_note, 'Bookmarks changed: added belts, lib, rail');
-  assert.deepEqual(first, { ...first, bookmarks: 3, skipped: ['gone'], error: null });
+  assert.deepEqual(first, {
+    ...first, bookmarks: 4, error: null, unchecked: [],
+    skipped: [{ name: 'gone', reason: 'not on the mod portal' }, { name: 'old', reason: 'no release for Factorio 2.0' }],
+  });
   assert.deepEqual(changed, [draft.id]);
 
   // Nothing new: the draft is left as it is.
   await job.run();
   assert.equal(changed.length, 1);
+
+  // The portal doesn't answer for rail this time: nothing is taken out because of it.
+  portalDown = new Set(['rail']);
+  answer = { ok: true, bookmarks: ['rail', 'belts'] };
+  const hiccup = await job.run();
+  assert.deepEqual(hiccup!.unchecked, ['rail']);
+  assert.deepEqual(names(draft.id), ['belts', 'lib', 'rail'], 'rail and what it needs stay');
+  portalDown = new Set();
 
   // Published, then one bookmark goes.
   h.packs.replaceMods(id, h.packs.listMods(draft.id).map((m) => ({ ...m, enabled: true })));
@@ -838,6 +853,22 @@ test('the Bookmarked Mods template gets a draft with the bookmarks and what they
   const next = h.packs.draftOf(id)!;
   assert.deepEqual(names(next.id), ['belts']);
   assert.equal(next.draft_note, 'Bookmarks changed: removed lib, rail');
+
+  // Ignoring mod updates also stops new bookmarks: nothing is read or changed.
+  h.packs.update(id, { ignore_mod_updates: 1 });
+  answer = { ok: true, bookmarks: ['brand-new'] };
+  assert.equal(await job.run(), null);
+  assert.ok(!names(h.packs.draftOf(id)!.id).includes('brand-new'));
+  h.packs.update(id, { ignore_mod_updates: 0 });
+
+  // Something unexpected while making the draft is recorded, not thrown: callers don't wait on it.
+  answer = { ok: true, bookmarks: ['belts', 'rail'] };
+  const broken = new BookmarksJob(h.db, h.packs, {
+    bookmarks: async () => answer, needs: async () => [],
+    openDraft: () => { throw new Error('disk full'); }, modsChanged: () => {},
+  });
+  const recorded = await broken.run();
+  assert.equal(recorded!.error, 'The check failed: disk full');
 
   answer = { ok: false, error: 'Factorio.com rejected the username or token.' };
   await job.run();

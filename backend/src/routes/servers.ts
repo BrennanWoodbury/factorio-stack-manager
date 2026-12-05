@@ -1,3 +1,4 @@
+import { settingsProblem } from '../services/templateConfig.js';
 import path from 'node:path';
 import { getHostServersDir } from '../config.js';
 import { getPlayTime, playTimeFits } from '../jobs/playTime.js';
@@ -16,7 +17,6 @@ import { getGlobalDefaults } from '../services/globalDefaults.js';
 import { getLogger } from '../lib/logger.js';
 import { serverEvents } from '../db/history.js';
 import { mountTestRoutes } from './testRoutes.js';
-import { hasSubdomain } from '../services/dnsSettings.js';
 import { importTemplateFromSave } from '../services/importFromSave.js';
 import { nameSchema, descriptionSchema, playerNameSchema, saveNameSchema } from '../lib/schemas.js';
 
@@ -158,6 +158,8 @@ export function serversRouter(ctx: AppContext): Router {
       templateName: row.applied_modpack_id ? (ctx.modpacksRepo.getById(row.applied_modpack_id)?.name ?? null) : null,
       folder: path.join(getHostServersDir(), row.id),
       playTime: currentPlayTime(row.id),
+      forks: manager.forkSummary(row.id),
+      diskBytes: serverFiles.diskUsage(row.id),
     });
 
   // ---- CRUD ----
@@ -477,6 +479,8 @@ export function serversRouter(ctx: AppContext): Router {
     '/:id/settings',
     asyncHandler(async (req, res) => {
       const body = parse(z.object({ settings: z.record(z.string(), z.unknown()) }), req.body);
+      const problem = settingsProblem(body.settings);
+      if (problem) throw new ValidationError(problem);
       res.json(await manager.updateSettings(req.params.id, body.settings));
     }),
   );
@@ -487,6 +491,8 @@ export function serversRouter(ctx: AppContext): Router {
         settings: z.record(z.string(), z.unknown()),
         fields: z.array(z.string()),
       }), req.body);
+      const problem = settingsProblem(body.settings, body.fields);
+      if (problem) throw new ValidationError(problem);
       res.json(await manager.updateSettings(req.params.id, body.settings, body.fields));
     }),
   );
@@ -603,7 +609,8 @@ export function serversRouter(ctx: AppContext): Router {
     }),
   );
 
-  const restoreOptions = z.object({ preRestoreSaveName: z.string().optional() });
+  // keepFork: keep the autosaves this restore leaves until they're released (the default).
+  const restoreOptions = z.object({ preRestoreSaveName: z.string().optional(), keepFork: z.boolean().optional() });
   const historyId = z.number().int().positive().safe();
   const historyRouteId = (value: string) => parse(historyId, Number(value));
 
@@ -648,6 +655,19 @@ export function serversRouter(ctx: AppContext): Router {
     }),
   );
 
+  // A whole fork: every autosave one restore keeps.
+  r.delete(
+    '/:id/history/runs/:runId/holds',
+    asyncHandler(async (req, res) => {
+      const review = parse(z.object({
+        expectedHolds: z.array(historyId),
+        expectedLatest: historyId.nullable(),
+        expectedKeep: z.number().int().nonnegative().safe(),
+      }), req.body);
+      res.json(manager.releaseFork(req.params.id, historyRouteId(req.params.runId), review));
+    }),
+  );
+
   // ---- Saves ----
 
   r.get(
@@ -678,6 +698,16 @@ export function serversRouter(ctx: AppContext): Router {
     }),
   );
 
+  // A fresh world from the server's map settings and seed; `start` starts the server on it.
+  r.post(
+    '/:id/saves/new-world',
+    asyncHandler(async (req, res) => {
+      const body = parse(z.object({ name: nameSchema, start: z.boolean().optional(), keepFork: z.boolean().optional() }), req.body);
+      const result = await manager.newWorld(req.params.id, body.name, { start: body.start ?? false, keepFork: body.keepFork ?? true });
+      res.status(201).json({ ...result, ...manager.listSaves(req.params.id) });
+    }),
+  );
+
   r.post(
     '/:id/saves/capture',
     asyncHandler(async (req, res) => {
@@ -704,7 +734,7 @@ export function serversRouter(ctx: AppContext): Router {
     asyncHandler(async (req, res) => {
       const name = sanitizeName(req.params.name);
       const body = parse(restoreOptions, req.body ?? {});
-      const row = await manager.restoreFromSave(req.params.id, name, body.preRestoreSaveName);
+      const row = await manager.restoreFromSave(req.params.id, name, body.preRestoreSaveName, body.keepFork ?? true);
       res.json({ server: dtoOf(row) });
     }),
   );
@@ -755,7 +785,7 @@ export function serversRouter(ctx: AppContext): Router {
       const body = parse(restoreOptions.extend({
         startNow: z.literal(true, { errorMap: () => ({ message: 'Backup restores start the server immediately.' }) }).optional(),
       }), req.body ?? {});
-      const source = await manager.restoreBackup(req.params.id, sanitizeName(req.params.name), body.preRestoreSaveName);
+      const source = await manager.restoreBackup(req.params.id, sanitizeName(req.params.name), body.preRestoreSaveName, body.keepFork ?? true);
       res.json({ restoredTo: source });
     }),
   );
@@ -775,32 +805,6 @@ export function serversRouter(ctx: AppContext): Router {
     asyncHandler(async (req, res) => {
       const row = manager.get(req.params.id);
       res.json({ mods: mods.getModList(row.id) });
-    }),
-  );
-
-  /** A shared modpack folder is only changed on the modpack itself. */
-  /** The server whose own mods a request changes; refused for one that shares its template's. */
-  const ownModsServer = (id: string) => {
-    const row = manager.get(id);
-    if (row.modpack_mounted === 1) {
-      throw new ValidationError('This server uses a Server Template. Change its mods on the template’s page.');
-    }
-    return row;
-  };
-
-  r.put(
-    '/:id/mods',
-    asyncHandler(async (req, res) => {
-      const row = ownModsServer(req.params.id);
-      const body = parse(z.object({ mods: z.array(modEntrySchema) }), req.body);
-      const before = mods.getModList(row.id);
-      const result = await mods.applyModList(row, body.mods);
-      const change = modChange(before, mods.getModList(row.id));
-      if (change) manager.event(row.id, 'mods', change);
-      await manager.maybeAutoRestart(row.id, true);
-      // Reported here rather than only at start: this is where the user is standing
-      // when they create the problem, and start() refuses on the same list.
-      res.json({ mods: mods.getModList(row.id), ...result, problems: await modProblems(row.id) });
     }),
   );
 
@@ -824,53 +828,7 @@ export function serversRouter(ctx: AppContext): Router {
     }),
   );
 
-  r.post(
-    '/:id/mods/upload',
-    upload.single('file'),
-    asyncHandler(async (req, res) => {
-      const row = ownModsServer(req.params.id);
-      if (!req.file) throw new ValidationError('Expected a multipart file field named "file"');
-      const result = mods.uploadModZip(row.id, req.file.buffer);
-      manager.event(row.id, 'mods', `Uploaded mod ${req.file.originalname}.`);
-      await manager.maybeAutoRestart(row.id, true);
-      res.status(201).json({ ...result, mods: mods.getModList(row.id) });
-    }),
-  );
-
-  r.post(
-    '/:id/mods/deleteAll',
-    asyncHandler(async (req, res) => {
-      const row = ownModsServer(req.params.id);
-      mods.deleteAllMods(row.id);
-      manager.event(row.id, 'mods', 'Removed all mods.');
-      await manager.maybeAutoRestart(row.id, true);
-      res.json({ mods: mods.getModList(row.id) });
-    }),
-  );
-
-  r.post(
-    '/:id/mods/update',
-    asyncHandler(async (req, res) => {
-      const row = ownModsServer(req.params.id);
-      const result = await mods.updateAll(row);
-      if (result.updated.length > 0) {
-        manager.event(row.id, 'mods', `Updated mods: ${result.updated.map((u) => `${u.name} ${u.version}`).join(', ')}.`);
-      }
-      await manager.maybeAutoRestart(row.id, true);
-      res.json({ mods: mods.getModList(row.id), ...result });
-    }),
-  );
-
-  r.get(
-    '/:id/mods/export',
-    asyncHandler(async (req, res) => {
-      const row = manager.get(req.params.id);
-      const manifest = mods.exportManifest(row.id);
-      res.setHeader('Content-Type', 'application/json');
-      res.setHeader('Content-Disposition', `attachment; filename="${hasSubdomain(row.subdomain) ? row.subdomain : row.id}-mods.json"`);
-      res.send(JSON.stringify(manifest, null, 2));
-    }),
-  );
+  // A server's mods come from its Server Template, and are changed there.
 
   // ---- RCON ----
 
@@ -887,18 +845,3 @@ export function serversRouter(ctx: AppContext): Router {
   return r;
 }
 
-/** A History line for a server's own mod list changing, or null if nothing did. */
-function modChange(before: { name: string; enabled: boolean }[], after: { name: string; enabled: boolean }[]): string | null {
-  const was = new Map(before.map((m) => [m.name, m.enabled]));
-  const now = new Map(after.map((m) => [m.name, m.enabled]));
-  const parts: [string, string[]][] = [
-    ['Added', after.filter((m) => !was.has(m.name)).map((m) => m.name)],
-    ['removed', before.filter((m) => !now.has(m.name)).map((m) => m.name)],
-    ['turned on', after.filter((m) => was.get(m.name) === false && m.enabled).map((m) => m.name)],
-    ['turned off', after.filter((m) => was.get(m.name) === true && !m.enabled).map((m) => m.name)],
-  ];
-  const said = parts.filter(([, names]) => names.length > 0).map(([verb, names]) => `${verb} ${names.join(', ')}`);
-  if (said.length === 0) return null;
-  const text = said.join('; ');
-  return `Mods: ${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
-}

@@ -36,8 +36,18 @@ export interface Server {
   autoRestartUpdates: boolean;
   /** Its world is made, so map generation settings no longer do anything. */
   hasWorld?: boolean;
-  /** Its last start left out mods its world uses. */
-  worldWarning?: { at: string; missing: string[]; backup: string | null } | null;
+  /** Restores whose left-behind autosaves are still kept (forks), and the space they take. */
+  forks?: { count: number; bytes: number };
+  /** Bytes its own files take on disk: saves, autosaves and backups (not its template's mods). */
+  diskBytes?: number;
+  /** Its last start left out mods its world uses, or started from an older save. */
+  worldWarning?: {
+    at: string;
+    missing: string[];
+    backup: string | null;
+    /** Its world was saved in a newer Factorio than it runs, so it started from an older save. */
+    olderWorld?: { saved: string; runs: string; started: string; kept: string };
+  } | null;
   /** Whether this server gets Cloudflare DNS records at all. */
   dnsEnabled: boolean;
   backupKeepManual: number;
@@ -680,8 +690,10 @@ export interface UnusedImage {
 export interface BookmarksCheck {
   checkedAt: string;
   bookmarks: number | null;
-  /** Bookmarked mods the mod portal doesn't have, left out. */
-  skipped: string[];
+  /** Bookmarked mods left out, and why. */
+  skipped: { name: string; reason: string }[];
+  /** Bookmarked mods the mod portal didn't answer for; nothing was removed because of them. */
+  unchecked: string[];
   error: string | null;
   /** The note of the draft it made or updated. */
   draft: string | null;

@@ -74,6 +74,8 @@ export interface WorldWarning {
   at: string;
   missing: string[];
   backup: string | null;
+  /** The world was saved in a newer Factorio than the server runs, so it started from an older save. */
+  olderWorld?: { saved: string; runs: string; started: string; kept: string };
 }
 
 /**
@@ -175,6 +177,10 @@ export interface ServerDto {
   folder?: string;
   /** In-game time as last read with `/time`, and when; null until it has run. */
   playTime?: { seconds: number; at: string } | null;
+  /** Restores whose left-behind autosaves are still kept (forks), and how much space they take. */
+  forks?: { count: number; bytes: number };
+  /** Bytes its own files take on disk: saves, autosaves and backups (not its template's mods). */
+  diskBytes?: number;
   /** The server runs on the pack's shared folder rather than its own copy. */
   modpackMounted: boolean;
   /** Per-server image tag ('' = global default). */
@@ -206,7 +212,7 @@ export function toDto(
   row: ServerRow,
   connectHost?: string,
   factorioImage?: string,
-  opts?: { hasFactorioCredentials?: boolean; hasWorld?: boolean; templateName?: string | null; folder?: string; playTime?: { seconds: number; at: string } | null },
+  opts?: { hasFactorioCredentials?: boolean; hasWorld?: boolean; templateName?: string | null; folder?: string; playTime?: { seconds: number; at: string } | null; forks?: { count: number; bytes: number }; diskBytes?: number },
 ): ServerDto {
   return {
     id: row.id,
@@ -228,6 +234,8 @@ export function toDto(
     templateName: opts?.templateName,
     folder: opts?.folder,
     playTime: opts?.playTime,
+    forks: opts?.forks,
+    diskBytes: opts?.diskBytes,
     modpackMounted: row.modpack_mounted === 1,
     factorioTag: row.factorio_tag ?? '',
     autoRestart: row.auto_restart === 1,

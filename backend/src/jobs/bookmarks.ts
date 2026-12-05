@@ -6,6 +6,7 @@ import { Scheduled } from '../lib/schedule.js';
 import { advanced } from '../services/advancedSettings.js';
 import { BOOKMARKS } from '../services/builtinTemplates.js';
 import { KNOWN_BUNDLED_MODS } from '../services/imageProfile.js';
+import { NotFoundError, ValidationError } from '../lib/errors.js';
 
 const log = getLogger('bookmarks');
 
@@ -16,8 +17,10 @@ export interface BookmarksCheck {
   checkedAt: string;
   /** Bookmarked mods found; null when the check failed. */
   bookmarks: number | null;
-  /** Bookmarked mods the mod portal doesn't have, left out. */
-  skipped: string[];
+  /** Bookmarked mods left out, and why: not on the mod portal, or no release for the template's Factorio. */
+  skipped: { name: string; reason: string }[];
+  /** Bookmarked mods the mod portal didn't answer for this time; nothing was removed because of them. */
+  unchecked: string[];
   /** Why the check didn't finish. */
   error: string | null;
   /** The note of the draft it made or updated, if it did. */
@@ -25,14 +28,31 @@ export interface BookmarksCheck {
 }
 
 export function lastBookmarksCheck(db: DB): BookmarksCheck | null {
-  return kvJson<BookmarksCheck | null>(db, KV, null);
+  const check = kvJson<BookmarksCheck | null>(db, KV, null);
+  // Saved before reasons were kept: just names.
+  if (check) {
+    check.skipped = (check.skipped ?? []).map((s) => (typeof s === 'string' ? { name: s, reason: 'not on the mod portal' } : s));
+    check.unchecked ??= [];
+  }
+  return check;
+}
+
+/** Why a bookmarked mod can't be used, in a few words. */
+function reasonOf(err: Error): string {
+  const release = /no release for Factorio ([\d.]+)/.exec(err.message);
+  if (release) return `no release for Factorio ${release[1]}`;
+  return 'not on the mod portal';
 }
 
 interface Deps {
   /** The account's bookmarks, or why they couldn't be read. */
   bookmarks(): Promise<{ ok: true; bookmarks: string[] } | { ok: false; error: string }>;
-  /** Mods a mod can't run without, not counting `have`. Throws when the portal doesn't have it. */
-  needs(name: string, have: string[]): Promise<string[]>;
+  /**
+   * Mods a mod can't run without, not counting `have`. Throws a ValidationError or
+   * NotFoundError when it can't be used (not on the portal, no release for the template's
+   * Factorio); anything else is the portal not answering.
+   */
+  needs(name: string, have: string[], factorioTag: string): Promise<string[]>;
   /** The template's draft, made from its live version when there is none. */
   openDraft(id: string): { id: string };
   /** The draft's mods changed: its test no longer counts, and its files are fetched. */
@@ -69,9 +89,13 @@ export class BookmarksJob {
     this.every.stop();
   }
 
-  /** Check now. A check already under way is waited for instead. */
+  /** Check now. A check already under way is waited for instead. Never rejects: a failure is recorded. */
   run(): Promise<BookmarksCheck | null> {
     this.running ??= this.check()
+      .catch((err: Error): BookmarksCheck => {
+        log.warn('bookmarks check failed', { error: err });
+        return { checkedAt: new Date().toISOString(), bookmarks: null, skipped: [], unchecked: [], error: `The check failed: ${err.message}`, draft: null };
+      })
       .then((result) => {
         if (result) setKvJson(this.db, KV, result);
         return result;
@@ -82,36 +106,42 @@ export class BookmarksJob {
 
   private async check(): Promise<BookmarksCheck | null> {
     const live = this.packs.getBuiltin(BOOKMARKS);
-    if (!live) return null;
+    // Ignore mod updates also stops new bookmarks coming in; the last check stays as it was.
+    if (!live || live.ignore_mod_updates) return null;
     const checkedAt = new Date().toISOString();
-    const failed = (error: string): BookmarksCheck => ({ checkedAt, bookmarks: null, skipped: [], error, draft: null });
+    const failed = (error: string): BookmarksCheck => ({ checkedAt, bookmarks: null, skipped: [], unchecked: [], error, draft: null });
     const found = await this.deps.bookmarks();
     if (!found.ok) return failed(found.error);
     const bookmarked = [...new Set(found.bookmarks)].filter((n) => !KNOWN_BUNDLED_MODS.has(n)).sort();
 
     // Every bookmark, and what each needs.
     const wanted = new Set<string>();
-    const skipped: string[] = [];
+    const skipped: BookmarksCheck['skipped'] = [];
+    const unchecked: string[] = [];
     for (const name of bookmarked) {
       try {
-        const needs = await this.deps.needs(name, bookmarked);
+        const needs = await this.deps.needs(name, bookmarked, live.factorio_tag);
         wanted.add(name);
         for (const n of needs) if (!KNOWN_BUNDLED_MODS.has(n)) wanted.add(n);
       } catch (err) {
         log.warn(`bookmarked mod ${name}: ${(err as Error).message}`);
-        skipped.push(name);
+        if (err instanceof ValidationError || err instanceof NotFoundError) skipped.push({ name, reason: reasonOf(err) });
+        else unchecked.push(name);
       }
     }
     // The portal didn't answer for any of them: keep the template as it is.
-    if (bookmarked.length > 0 && skipped.length === bookmarked.length) {
-      return { ...failed('The mod portal didn’t answer for any bookmarked mod. Try again later.'), skipped };
+    if (bookmarked.length > 0 && unchecked.length === bookmarked.length) {
+      return { ...failed('The mod portal didn’t answer for any bookmarked mod. Try again later.'), unchecked };
     }
 
-    const result: BookmarksCheck = { checkedAt, bookmarks: bookmarked.length, skipped, error: null, draft: null };
+    const result: BookmarksCheck = { checkedAt, bookmarks: bookmarked.length, skipped, unchecked, error: null, draft: null };
     // Compared with the draft when there is one, so an unchanged draft is left alone.
     const current = this.packs.draftOf(live.id) ?? live;
     const theirs = (id: string) => this.packs.listMods(id).filter((m) => !KNOWN_BUNDLED_MODS.has(m.name));
     const have = new Set(theirs(current.id).map((m) => m.name));
+    // A mod the portal didn't answer for may still be wanted, with what it needs: this run
+    // only adds, and the next one removes what has really gone.
+    if (unchecked.length > 0) for (const n of have) wanted.add(n);
     if (have.size === wanted.size && [...wanted].every((n) => have.has(n))) return result;
 
     const draft = this.deps.openDraft(live.id);

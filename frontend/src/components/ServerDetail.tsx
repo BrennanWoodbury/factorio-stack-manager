@@ -20,10 +20,11 @@ import { useRestarts } from '../useRestarts';
 import { toastError } from '../ui';
 import { useDnsActive } from '../useDnsActive';
 import { ServerFolder } from './ServerFolder';
+import { Panel } from './Panel';
 import { BackButton } from './Button';
 import { TabBar } from './PageHeader';
 import { Loading } from './Loading';
-import { formatTime } from '../format';
+import { formatBytes, formatTime } from '../format';
 import Group from '@mui/icons-material/Group';
 
 type Tab = 'overview' | 'general' | 'config' | 'mods' | 'mapgen' | 'saves' | 'console' | 'history';
@@ -166,9 +167,10 @@ function Overview({ server, status }: { server: Server; status: ServerStatus | n
     ['Container state', status?.status ?? server.status],
     ['Started at', status?.startedAt ? formatTime(status.startedAt) : '—'],
     ['Created', formatTime(server.createdAt)],
+    ...(server.diskBytes != null ? [['Disk use (saves, autosaves, backups)', formatBytes(server.diskBytes)]] as [string, string][] : []),
   ];
   return (
-    <div className="panel">
+    <Panel title="Overview" titleId="server-overview-title" note={server.description || undefined}>
       <table>
         <tbody>
           {rows.map(([k, v]) => (
@@ -179,7 +181,6 @@ function Overview({ server, status }: { server: Server; status: ServerStatus | n
           ))}
         </tbody>
       </table>
-      {server.description && <p className="muted mt-16">{server.description}</p>}
-    </div>
+    </Panel>
   );
 }

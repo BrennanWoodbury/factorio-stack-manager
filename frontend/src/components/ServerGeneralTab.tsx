@@ -5,9 +5,10 @@ import { run } from '../ui';
 import { DnsNamePreview } from './DnsNamePreview';
 import { askConfirm } from './ConfirmHost';
 import { SaveButtons } from './ConfigEditor';
-import { PanelHead } from './Panel';
+import { Panel, PanelHead } from './Panel';
+import { ApplyModpack, FollowTemplate } from './ApplyModpack';
 import { useDnsActive } from '../useDnsActive';
-import { Button } from './Button';
+import { Button, ButtonLink } from './Button';
 import { Checkbox } from './Checkbox';
 
 /** A server's name, address and deleting it. Its game settings are on Config. */
@@ -84,14 +85,32 @@ export function ServerGeneralTab({ server, onChanged, onDeleted }: {
           </>
         )}
 
-        <label>Factorio version</label>
-        <div className="mono">{server.factorioTag || 'stable'}</div>
+      </div>
+
+      <Panel
+        title="Server Template"
+        titleId="server-template-title"
+        note="The template decides this server's mods, Factorio version and settings it inherits."
+      >
+        <div className="row items-center gap-12 wrap">
+          {server.appliedModpackId && server.templateName
+            ? <ButtonLink variant="ghost" href={`/modpacks/${server.appliedModpackId}`}>{server.templateName}</ButtonLink>
+            : <span className="muted">None</span>}
+          {server.appliedModpackId && server.templateName && !server.modpackMounted && (
+            <FollowTemplate serverId={server.id} templateId={server.appliedModpackId} templateName={server.templateName} onApplied={onChanged} />
+          )}
+        </div>
         <div className="small muted info-note">
           {server.modpackMounted
-            ? 'Set by its Server Template.'
-            : 'This server has no Server Template. To change the version, apply one on the Mods tab.'}
+            ? 'It follows this template: published changes reach it at its next start.'
+            : server.appliedModpackId
+              ? 'It has its own copy of the mods from an earlier version, so the template\'s changes don\'t reach it. Follow this template again to use the template\'s.'
+              : 'It has no Server Template. Choose one below.'}
         </div>
-      </div>
+        <label>Factorio version</label>
+        <div className="mono">{server.factorioTag || 'stable'}</div>
+        <ApplyModpack serverId={server.id} appliedModpackId={server.appliedModpackId} onApplied={onChanged} />
+      </Panel>
 
       <div className="panel" style={{ borderColor: 'var(--red)' }}>
         <h2 className="text-red">Danger zone</h2>

@@ -20,6 +20,27 @@ const gameSettings = z
   .partial()
   .strict();
 
+/**
+ * Global and per-server game settings: the fields FSM knows are checked as they are for a
+ * template (a wrong type stops Factorio reading the file), and any other server-settings.json
+ * field passes through, for the JSON editor. Visibility may set just one of its two switches.
+ */
+export const serverSettingsSchema = gameSettings
+  .extend({
+    visibility: z.object({ public: z.boolean(), lan: z.boolean() }).partial().strict(),
+    // Older versions allowed 0 here; a saved 0 still saves.
+    autosave_interval: z.number().int().min(0).max(10080),
+  })
+  .partial()
+  .passthrough();
+
+/** Why the settings can't be saved, as one line. */
+export function settingsProblem(settings: Record<string, unknown>, fields?: string[]): string | null {
+  const checked = fields ? Object.fromEntries(Object.entries(settings).filter(([k]) => fields.includes(k))) : settings;
+  const r = serverSettingsSchema.safeParse(checked);
+  return r.success ? null : r.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ');
+}
+
 /** What a template sets. Anything left out comes from the global defaults. */
 export const templateConfigSchema = z
   .object({

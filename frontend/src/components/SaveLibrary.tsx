@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { api } from '../api';
-import type { BackupInfo, SaveList, Server } from '../types';
+import type { BackupInfo, SaveList, Server, ServerHistory } from '../types';
 import { manualSaveNameError, manualSaveNames, normalizeSaveName, saveTimestamp } from '../manualSaveName';
-import { SaveRestoreDialog } from './CheckpointDialog';
+import { ForkChoice, forkSince, SaveRestoreDialog } from './CheckpointDialog';
 import { run, toastSuccess } from '../ui';
 import { askConfirm, askText } from './ConfirmHost';
 import { Button, ButtonLink } from './Button';
 import { formatBytes, formatTime } from '../format';
 import { PanelHead } from './Panel';
+import { NewWorldDialog } from './NewWorldDialog';
 
 interface LibraryEntry {
   archive: boolean;
@@ -43,8 +44,9 @@ function entriesFor(server: Server, catalog: SaveList, backups: BackupInfo[], sh
   return entries.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
 }
 
-export function SaveLibrary({ server, catalog, backups, stopped, running, onChanged, showRawSlots, focusSaveName }: {
-  focusSaveName?: string;
+export function SaveLibrary({ server, catalog, backups, history, stopped, running, onChanged, showRawSlots }: {
+  /** For how many autosaves a restore would leave behind. */
+  history: ServerHistory | null;
   server: Server;
   catalog: SaveList;
   backups: BackupInfo[];
@@ -58,10 +60,6 @@ export function SaveLibrary({ server, catalog, backups, stopped, running, onChan
   const [choice, setChoice] = useState<LibraryEntry | null>(null);
   const saveNames = manualSaveNames(catalog, server.saveName);
   const fileRef = useRef<HTMLInputElement>(null);
-  const linkedRow = useRef<HTMLTableRowElement>(null);
-  useEffect(() => {
-    if (focusSaveName) linkedRow.current?.focus();
-  }, [focusSaveName]);
   const entries = entriesFor(server, catalog, backups, showRawSlots);
 
   const upload = async (file: File) => {
@@ -124,11 +122,13 @@ export function SaveLibrary({ server, catalog, backups, stopped, running, onChan
     }
   };
 
+  const [keepFork, setKeepFork] = useState(true);
+  const [newWorld, setNewWorld] = useState(false);
   const restore = async (entry: LibraryEntry, preRestoreSaveName?: string) => {
     setBusy(true);
     try {
-      if (entry.archive) await api.restoreBackup(server.id, entry.name, preRestoreSaveName);
-      else await api.restoreSave(server.id, entry.name, preRestoreSaveName);
+      if (entry.archive) await api.restoreBackup(server.id, entry.name, preRestoreSaveName, keepFork);
+      else await api.restoreSave(server.id, entry.name, preRestoreSaveName, keepFork);
       toastSuccess(`Restored “${entry.label}”.`);
       setChoice(null);
     } finally {
@@ -150,9 +150,9 @@ export function SaveLibrary({ server, catalog, backups, stopped, running, onChan
   return (
     <section className="panel save-library" aria-labelledby="save-library-title">
       <PanelHead
-        title="Save library"
+        title="Manual saves"
         titleId="save-library-title"
-        note="Copies of the world you can download, restore or delete. They stay until you delete them. For older points in time, restore an autosave from History."
+        note="Worlds kept on purpose: Save now, uploads, new worlds, and the copies FSM makes before a Factorio version change. Download, restore or delete them; they stay until you delete them. To go back to a recent point in play, use Autosaves; to return to a branch you left by restoring, use Forks."
         actions={
           <>
             <Button variant="primary" disabled={busy} onClick={() => void capture()}>Save now</Button>
@@ -163,6 +163,7 @@ export function SaveLibrary({ server, catalog, backups, stopped, running, onChan
                 event.target.value = '';
               }} />
             <Button disabled={busy} onClick={() => fileRef.current?.click()}>Upload .zip</Button>
+            <Button disabled={busy} onClick={() => setNewWorld(true)}>New world…</Button>
           </>
         }
       />
@@ -176,8 +177,7 @@ export function SaveLibrary({ server, catalog, backups, stopped, running, onChan
             <tbody>
               {entries.map(entry => (
                 <tr key={`${entry.archive ? 'backup' : 'save'}:${entry.name}`}
-                  ref={!entry.archive && entry.name === focusSaveName ? linkedRow : undefined}
-                  tabIndex={!entry.archive && entry.name === focusSaveName ? -1 : undefined}>
+>
                   <td><strong>{entry.label}</strong></td>
                   <td>{entry.type}</td>
                   <td className="small muted"><time dateTime={entry.date} title={formatTime(entry.date)}>{new Date(entry.date).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</time></td>
@@ -187,7 +187,7 @@ export function SaveLibrary({ server, catalog, backups, stopped, running, onChan
                       <ButtonLink size="small" href={entry.archive
                         ? api.downloadBackupUrl(server.id, entry.name)
                         : api.downloadSaveUrl(server.id, entry.name)}>Download</ButtonLink>
-                      <Button size="small" disabled={busy} onClick={() => setChoice(entry)}>Restore</Button>
+                      <Button size="small" disabled={busy} onClick={() => { setKeepFork(true); setChoice(entry); }}>Restore</Button>
                       <Button variant="danger" size="small" disabled={busy} onClick={() => void remove(entry)}>Delete</Button>
                     </div>
                   </td>
@@ -200,7 +200,11 @@ export function SaveLibrary({ server, catalog, backups, stopped, running, onChan
       {choice && <SaveRestoreDialog title={`Restore ${choice.type.toLowerCase()} “${choice.label}”?`} confirm="Restore"
         description={<p>{`Saved ${formatTime(choice.date)}. `}{stopped ? 'This starts the server with that world.'
           : 'This restarts the server with that world.'}</p>}
-        {...{ busy, running, saveNames }} onCancel={() => setChoice(null)} onConfirm={name => restore(choice, name)} />}
+        {...{ busy, running, saveNames }} onCancel={() => setChoice(null)} onConfirm={name => restore(choice, name)}>
+        <ForkChoice count={history ? forkSince(history, Date.parse(choice.date)).length : 0} keep={keepFork} busy={busy} onChange={setKeepFork} />
+      </SaveRestoreDialog>}
+      {newWorld && <NewWorldDialog server={server} history={history} saveNames={saveNames} running={running}
+        onClose={() => setNewWorld(false)} onDone={() => { setNewWorld(false); onChanged(); }} />}
     </section>
   );
 }

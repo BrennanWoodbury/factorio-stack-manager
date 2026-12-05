@@ -85,7 +85,7 @@ describe('Dashboard', () => {
 
   test('shows players online on the right of a running server\'s card', async () => {
     apiMocks.status.mockResolvedValue({ id: 'server-1', status: 'running', running: true, factorioVersion: '2.0.99', players: { count: 3, names: [] }, startedAt: new Date(Date.now() - 125 * 60_000).toISOString() });
-    apiMocks.listServers.mockResolvedValue({ servers: [{ ...server, maxPlayers: 8, folder: '/mnt/user/appdata/fsm/servers/server-1', playTime: { seconds: 9000, at: '2026-12-04T12:00:00Z' } }] });
+    apiMocks.listServers.mockResolvedValue({ servers: [{ ...server, maxPlayers: 8, folder: '/mnt/user/appdata/fsm/servers/server-1', playTime: { seconds: 9000, at: '2026-12-04T12:00:00Z' }, diskBytes: 1_500_000_000 }] });
     render(<Dashboard onOpen={vi.fn()} />);
     const players = await screen.findByTitle('Players online');
     expect(screen.getByTitle('/mnt/user/appdata/fsm/servers/server-1').textContent).toMatch(/Folder: servers\/server-1/);
@@ -93,9 +93,21 @@ describe('Dashboard', () => {
     expect(players.querySelector('svg')).toBeTruthy();
     expect(screen.getByTitle('Time since it started').textContent).toBe('Up 2h 5m');
     expect(screen.getByText('Played 2h 30m')).toBeTruthy();
+    expect(screen.getByText('Disk 1.5 GB')).toBeTruthy();
     expect(screen.getByText('Port:').textContent).toBe('Port: 34197');
     expect(screen.queryByRole('button', { name: 'Copy address' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Copy subdomain' })).toBeNull();
+  });
+
+  test('a server keeping forks shows how many, linking to them, with their size on hover', async () => {
+    apiMocks.listServers.mockResolvedValue({ servers: [{ ...server, forks: { count: 2, bytes: 3_000_000 } }] });
+    const open = vi.fn();
+    render(<Dashboard onOpen={open} />);
+    const chip = await screen.findByRole('button', { name: '2 forks' });
+    expect(chip.getAttribute('title')).toMatch(/^3(\.0)? MB of autosaves kept by forks/);
+    fireEvent.click(chip);
+    expect(open).not.toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledWith('/servers/server-1?tab=saves&section=forks');
   });
 
   test('with DNS on, the subdomain shows with a copy button, and the port below it', async () => {

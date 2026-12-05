@@ -33,9 +33,15 @@ export function NotificationsCenter() {
 
   const unread = items.filter((n) => n.time > lastSeen).length;
 
+  // Whatever was on screen while the panel was open has been seen.
+  const close = () => {
+    setLastSeen(Date.now());
+    setOpen(false);
+  };
   const toggle = () => {
-    if (!open) setLastSeen(Date.now());
-    setOpen((o) => !o);
+    if (open) return close();
+    setLastSeen(Date.now());
+    setOpen(true);
   };
 
   return (
@@ -46,7 +52,7 @@ export function NotificationsCenter() {
 
       {open && (
         <>
-          <div className="notif-backdrop" onClick={() => setOpen(false)} />
+          <div className="notif-backdrop" onClick={close} />
           <div className="notif-panel">
             <div className="spread" style={{ padding: '10px 12px', borderBottom: '1px solid var(--border)' }}>
               <strong>Notifications</strong>
@@ -54,7 +60,7 @@ export function NotificationsCenter() {
                 <Button variant="ghost" size="small" onClick={() => clearHistory()} disabled={items.length === 0}>
                   Clear
                 </Button>
-                <Button variant="ghost" size="small" onClick={() => setOpen(false)}>
+                <Button variant="ghost" size="small" onClick={close}>
                   Close
                 </Button>
               </div>

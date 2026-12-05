@@ -70,7 +70,8 @@ function ServerDetailRoute() {
   const { id } = useParams();
   const navigate = useNavigate();
   if (!id) return <Navigate to="/servers" replace />;
-  return <ServerDetail id={id} onBack={() => navigate('/servers')} />;
+  // Another server is another page: nothing from the last one stays, or arrives late.
+  return <ServerDetail key={id} id={id} onBack={() => navigate('/servers')} />;
 }
 
 function NewServerRoute() {

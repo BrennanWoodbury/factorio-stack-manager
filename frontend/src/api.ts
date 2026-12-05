@@ -196,9 +196,6 @@ export const api = {
     req<{ settings: Record<string, unknown> }>('GET', '/global/advanced-settings'),
   setGlobalAdvancedSettings: (settings: Record<string, unknown>, fields?: string[]) =>
     req<{ settings: Record<string, unknown> }>(fields ? 'PATCH' : 'PUT', '/global/advanced-settings', { settings, fields }),
-  getRunningCount: () => req<{ count: number }>('GET', '/global/running-count'),
-  restartRunning: () =>
-    req<{ restarted: string[]; failed: { id: string; error: string }[] }>('POST', '/global/restart-running'),
 
   start: (id: string) => req<{ ok: boolean }>('POST', `/servers/${id}/start`),
   stop: (id: string) => req<{ ok: boolean }>('POST', `/servers/${id}/stop`),
@@ -210,6 +207,9 @@ export const api = {
   downloadCheckpointUrl: (id: string, serial: number) => `/api/servers/${id}/history/${serial}/download`,
   restoreCheckpoint: (id: string, serial: number, selection: CheckpointRestore) =>
     req<ServerHistory>('POST', `/servers/${id}/history/${serial}/restore`, selection),
+  /** Release a whole fork: every autosave the restore `runId` keeps. */
+  releaseFork: (id: string, runId: number, reviewed: { expectedHolds: number[]; expectedLatest: number | null; expectedKeep: number }) =>
+    req<ServerHistory>('DELETE', `/servers/${id}/history/runs/${runId}/holds`, reviewed),
   releaseHold: (id: string, serial: number, runId: number, reviewed: {
     expectedHolds: number[]; expectedLatest: number | null; expectedKeep: number;
   }) => req<ServerHistory>('DELETE', `/servers/${id}/history/${serial}/holds/${runId}`, reviewed),
@@ -217,11 +217,14 @@ export const api = {
   // saves
   listSaves: (id: string) =>
     req<SaveList>('GET', `/servers/${id}/saves`),
+  /** A fresh world from the server's map settings and seed; `start` starts the server on it. */
+  newWorld: (id: string, name: string, start: boolean, keepFork: boolean) =>
+    req<{ name: string }>('POST', `/servers/${id}/saves/new-world`, { name, start, keepFork }),
   captureSave: (id: string, name: string) =>
     req<{ name: string }>('POST', `/servers/${id}/saves/capture`, { name }),
-  restoreSave: (id: string, name: string, preRestoreSaveName?: string) =>
-    req<{ server: Server }>('POST', `/servers/${id}/saves/${encodeURIComponent(name)}/restore`,
-      preRestoreSaveName === undefined ? undefined : { preRestoreSaveName }),
+  /** `keepFork`: keep the autosaves this restore leaves until they're released (the default). */
+  restoreSave: (id: string, name: string, preRestoreSaveName?: string, keepFork = true) =>
+    req<{ server: Server }>('POST', `/servers/${id}/saves/${encodeURIComponent(name)}/restore`, { preRestoreSaveName, keepFork }),
   deleteSave: (id: string, name: string) =>
     req<void>('DELETE', `/servers/${id}/saves/${encodeURIComponent(name)}`),
   uploadSave: async (id: string, file: File, name?: string) => {
@@ -304,9 +307,8 @@ export const api = {
 
   // backups
   listBackups: (id: string) => req<{ backups: BackupInfo[] }>('GET', `/servers/${id}/backups`),
-  restoreBackup: (id: string, name: string, preRestoreSaveName?: string) =>
-    req<{ restoredTo: string }>('POST', `/servers/${id}/backups/${encodeURIComponent(name)}/restore`,
-      preRestoreSaveName === undefined ? undefined : { preRestoreSaveName }),
+  restoreBackup: (id: string, name: string, preRestoreSaveName?: string, keepFork = true) =>
+    req<{ restoredTo: string }>('POST', `/servers/${id}/backups/${encodeURIComponent(name)}/restore`, { preRestoreSaveName, keepFork }),
   deleteBackup: (id: string, name: string) =>
     req<void>('DELETE', `/servers/${id}/backups/${encodeURIComponent(name)}`),
   downloadBackupUrl: (id: string, name: string) =>
@@ -314,13 +316,6 @@ export const api = {
 
   // mods
   getMods: (id: string) => req<{ mods: ModEntry[] }>('GET', `/servers/${id}/mods`),
-  putMods: (id: string, mods: ModEntry[]) =>
-    req<{
-      mods: ModEntry[];
-      downloaded: { name: string; version: string }[];
-      errors: { name: string; error: string }[];
-      problems: ModProblem[];
-    }>('PUT', `/servers/${id}/mods`, { mods }),
 
   getModProblems: (id: string) =>
     req<{ problems: ModProblem[] }>('GET', `/servers/${id}/mods/problems`),
@@ -413,13 +408,6 @@ export const api = {
   stopIdleTempContainers: () => req<{ stopped: number }>('POST', '/system/temp-containers/stop-idle'),
   exportModpackUrl: (id: string) => `/api/modpacks/${id}/export`,
 
-  deleteAllMods: (id: string) => req<{ mods: ModEntry[] }>('POST', `/servers/${id}/mods/deleteAll`),
-  updateMods: (id: string) =>
-    req<{
-      mods: ModEntry[];
-      updated: { name: string; version: string }[];
-      errors: { name: string; error: string }[];
-    }>('POST', `/servers/${id}/mods/update`),
   dismissWorldWarning: (id: string) => req<void>('DELETE', `/servers/${id}/world-warning`),
   newServerTest: (id: string) => req<{ test: DraftTest | null }>('GET', `/servers/draft/${id}/test`),
   startNewServerTest: (id: string) => req<{ test: DraftTest }>('POST', `/servers/draft/${id}/test`),
@@ -445,22 +433,6 @@ export const api = {
     sendFile<{ name: string; version: string }>(`/modpacks/${id}/mods/upload${replace ? `?replace=${encodeURIComponent(replace)}` : ''}`, file),
   uploadedModUrl: (id: string, name: string) => `/api/modpacks/${id}/mods/${encodeURIComponent(name)}/file`,
   modsFromSave: (file: File, tag: string) => sendFile<SaveMods>(`/modpacks/save-mods?tag=${encodeURIComponent(tag)}`, file),
-  uploadMod: async (id: string, file: File) => {
-    const form = new FormData();
-    form.append('file', file);
-    const res = await fetch(`/api/servers/${id}/mods/upload`, {
-      method: 'POST',
-      credentials: 'include',
-      body: form,
-    });
-    const json = await res.json().catch(() => null);
-    if (!res.ok) {
-      const err = (json as { error?: { code: string; message: string } })?.error;
-      throw new ApiError(err?.message ?? `HTTP ${res.status}`, err?.code ?? 'ERROR', res.status);
-    }
-    return json as { name: string; version: string; mods: ModEntry[] };
-  },
-  exportModsUrl: (id: string) => `/api/servers/${id}/mods/export`,
 
   // whitelist
   getWhitelist: (id: string) =>

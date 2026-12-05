@@ -172,6 +172,7 @@ export function DraftTestPanel({ id, source = TEMPLATE_TEST, blocked, revision, 
             {passed ? <ReplayIcon fontSize="inherit" /> : <ScienceOutlined fontSize="inherit" />} {passed ? 'Test again' : source.button}
           </Button>
         )}
+        {!running && blocked && <span className="small muted">{blocked}</span>}
         {test && (
           <span className={tone} role="status">
             <strong>{RESULT[test.state]}</strong>

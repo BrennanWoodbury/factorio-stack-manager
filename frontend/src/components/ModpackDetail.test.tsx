@@ -838,16 +838,29 @@ test('the Bookmarked Mods template lists its mods, says where they come from, an
   const bookmarksPack = { ...pack, published: true, builtin: true, followsBookmarks: true, templateCount: 0, draftId: null };
   api.getModpack.mockResolvedValue({ pack: bookmarksPack, mods: [{ name: 'rail', enabled: true, version: '1.0.0' }], usedBy: [], templates: [] });
   api.packDownloads.mockResolvedValue(ready);
-  api.bookmarksCheck.mockResolvedValue({ check: { checkedAt: '2026-12-05T07:00:00Z', bookmarks: 1, skipped: ['gone'], error: null, draft: null } });
-  api.checkBookmarks.mockResolvedValue({ check: { checkedAt: '2026-12-05T08:00:00Z', bookmarks: 2, skipped: [], error: null, draft: 'Bookmarks changed: added belts' } });
+  api.bookmarksCheck.mockResolvedValue({ check: { checkedAt: '2026-12-05T07:00:00Z', bookmarks: 1, skipped: [{ name: 'gone', reason: 'not on the mod portal' }], unchecked: ['slow'], error: null, draft: null } });
+  api.checkBookmarks.mockResolvedValue({ check: { checkedAt: '2026-12-05T08:00:00Z', bookmarks: 2, skipped: [], unchecked: [], error: null, draft: 'Bookmarks changed: added belts' } });
   render(<ModpackDetail id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
   const panel = within(await screen.findByRole('region', { name: 'Bookmarked mods' }));
   expect(await panel.findByText(/1 bookmarked mod\./)).toBeTruthy();
-  expect(panel.getByText('Not on the mod portal, so left out: gone')).toBeTruthy();
+  expect(panel.getByText('Left out: gone (not on the mod portal)')).toBeTruthy();
+  expect(panel.getByText(/didn.t answer for slow, so nothing was removed/)).toBeTruthy();
   expect(screen.queryByText('Built-in template')).toBeNull();
   expect(screen.getAllByText('rail').length).toBeGreaterThan(0);
   api.getModpack.mockClear();
   fireEvent.click(panel.getByRole('button', { name: 'Check bookmarks now' }));
   await waitFor(() => expect(api.checkBookmarks).toHaveBeenCalledWith('p'));
   await waitFor(() => expect(api.getModpack).toHaveBeenCalled());
+});
+
+test('with Ignore mod updates on, the Bookmarked Mods template says its check is paused', async () => {
+  const bookmarksPack = { ...pack, published: true, builtin: true, followsBookmarks: true, ignoreModUpdates: true, templateCount: 0, draftId: null };
+  api.getModpack.mockResolvedValue({ pack: bookmarksPack, mods: [], usedBy: [], templates: [] });
+  api.packDownloads.mockResolvedValue(ready);
+  api.bookmarksCheck.mockResolvedValue({ check: null });
+  render(<ModpackDetail id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
+  const panel = within(await screen.findByRole('region', { name: 'Bookmarked mods' }));
+  expect(panel.getByText(/Paused: Ignore mod updates is on/)).toBeTruthy();
+  expect((panel.getByRole('button', { name: 'Check bookmarks now' }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByText(/stops your bookmarks being checked/)).toBeTruthy();
 });

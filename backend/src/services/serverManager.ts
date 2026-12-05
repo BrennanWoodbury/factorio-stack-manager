@@ -15,8 +15,10 @@ import { RconService } from './rconService.js';
 import { deepMerge, DEFAULT_AUTOSAVE_SLOTS, serverFiles, sanitizeName, replaceSettingFields, type ModEntry } from './serverFiles.js';
 import { SaveHistory } from './saveHistory.js';
 import { getFactorioAccount } from './factorioAccount.js';
+import { newestFitting, savedIn, tooNew, type SaveOption } from './worldVersion.js';
 import {
   readSaveHeader,
+  requireFactorioSave,
   readSaveHeaderFromZip,
   portalModsFor,
   bundledModsFor,
@@ -41,7 +43,7 @@ import {
   resetServerSetting,
   type CascadeDef,
 } from './globalDefaults.js';
-import { AppError, DockerError, DuplicateSubdomainError, NotFoundError, ValidationError } from '../lib/errors.js';
+import { AppError, ConflictError, DockerError, DuplicateSubdomainError, NotFoundError, ValidationError } from '../lib/errors.js';
 import { getLogger, logStage } from '../lib/logger.js';
 import { addRestartEvent, addServerHistory, type ServerEventKind } from '../db/history.js';
 import { serverConfig } from './templateConfig.js';
@@ -190,7 +192,28 @@ interface RestoreTarget {
   selection?: RestoreSelection;
   preRestoreSave?: SaveReference;
   continueRun?: boolean;
+  /**
+   * Keep the autosaves this restore leaves as a fork: those of the current run newer than
+   * `after` (ms), or all of it when null. Worked out once the old server has stopped, so its
+   * last autosaves count. An autosave restore lists its own in `selection` instead.
+   */
+  keepFork?: { after: number | null };
 }
+
+/** A tag that names one exact Factorio version, such as 2.0.76, or null for stable and latest. */
+/** When a save file was last written, in ms; null when it can't be read, which keeps the whole run. */
+const savedAt = (file: string): number | null => {
+  try {
+    return fs.statSync(file).mtimeMs;
+  } catch {
+    return null;
+  }
+};
+
+/** kv key prefix: a new server whose unplayed world hasn't been copied to Manual saves yet. */
+const STARTING_WORLD = 'starting-world:';
+
+const exactVersion = (tag: string | null | undefined): string | null => (tag && /^\d+\.\d+\.\d+$/.test(tag) ? tag : null);
 
 const SUBDOMAIN_RE = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 const GAME_MODES = [
@@ -425,6 +448,7 @@ export class ServerManager {
     }
 
     this.event(id, 'created', 'Server created.');
+    if (row.generate_new_save) this.markStartingWorld(id);
     return row;
   }
 
@@ -744,6 +768,7 @@ export class ServerManager {
     gameMode?: string;
   }> {
     this.getDraft(id);
+    requireFactorioSave(buffer);
     const name = sanitizeName(filename.replace(/\.zip$/i, '')) || 'save';
     serverFiles.ensureDirs(id);
     serverFiles.writeSave(id, name, buffer);
@@ -822,6 +847,8 @@ export class ServerManager {
       throw err;
     }
     this.event(id, 'created', 'Server created.');
+    // A server brought from an upload keeps that upload; a new world gets an unplayed copy.
+    if (state.source !== 'save') this.markStartingWorld(id);
     return row;
   }
 
@@ -1257,6 +1284,7 @@ export class ServerManager {
 
   async scanHistory({ captureAutosaves = true } = {}): Promise<void> {
     if (this.historyStopping) return;
+    for (const s of this.repo.list()) this.keepStartingWorld(s.id);
     for (const id of this.interruptedServers()) {
       if (!this.lifecycleBusy.has(id)) this.pendingHistoryRecoveries.add(id);
     }
@@ -1272,6 +1300,34 @@ export class ServerManager {
       workers.push(this.backgroundHistoryCapture);
     }
     await Promise.all(workers);
+  }
+
+  /** A new server's world, once it exists, is kept unplayed in Manual saves. */
+  private markStartingWorld(id: string): void {
+    kvSet(this.db, STARTING_WORLD + id, 'pending');
+    this.keepStartingWorld(id);
+  }
+
+  /**
+   * Keep an unplayed copy of a new server's world in Manual saves, the first time it exists:
+   * straight away for a tested world, at the first check after the first start for one Factorio
+   * makes, before anyone has had time to play.
+   */
+  private keepStartingWorld(id: string): void {
+    if (kvGet(this.db, STARTING_WORLD + id) !== 'pending') return;
+    try {
+      const world = this.worldFile(this.get(id));
+      // Not made yet, or still being written.
+      if (!world || !savedIn(world.file)) return;
+      let name = 'starting-world';
+      for (let n = 2; serverFiles.saveExists(id, name); n++) name = `starting-world-${n}`;
+      fs.copyFileSync(world.file, serverFiles.savePath(id, name));
+      recordSaveOrigin(this.db, id, name, 'manual');
+      this.db.prepare('DELETE FROM kv WHERE key = ?').run(STARTING_WORLD + id);
+      this.event(id, 'save', `Kept the world as it was made, before anyone played, as ${name}.`);
+    } catch (err) {
+      managerLog.warn(`could not keep the starting world of ${id}`, { error: err });
+    }
   }
 
   stopHistoryScans(): void {
@@ -1436,6 +1492,23 @@ export class ServerManager {
     return this.history(id);
   }
 
+  /** How many forks a server keeps, and their size. */
+  forkSummary(id: string): { count: number; bytes: number } {
+    return this.saveHistory.forkSummary(id);
+  }
+
+  /** Release a whole fork: every autosave the restore `runId` keeps, as they were reviewed. */
+  releaseFork(id: string, runId: number, review: { expectedHolds: number[]; expectedLatest: number | null; expectedKeep: number }) {
+    const view = this.history(id);
+    const held = view.checkpoints.filter((c) => c.holds.includes(runId)).map((c) => c.serial);
+    if (view.keep !== review.expectedKeep || (view.checkpoints[0]?.serial ?? null) !== review.expectedLatest ||
+        !sameHolds(held, review.expectedHolds)) {
+      throw new AppError('Save history changed. Review the fork again before releasing it.', 409, 'HISTORY_CHANGED');
+    }
+    this.saveHistory.releaseRun(id, runId, view.keep);
+    return this.history(id);
+  }
+
   private validateRestore(
     id: string, serial: number, selection: RestoreSelection, phase: 'review' | 'after-stop' | 'retry' = 'review',
   ): number | null {
@@ -1533,6 +1606,7 @@ export class ServerManager {
 
   uploadSave(id: string, requested: string, bytes: Buffer): void {
     this.requireIdle(id);
+    requireFactorioSave(bytes);
     const name = persistentSaveName(requested);
     const row = this.get(id);
     const replacesActive = name === this.activeSaveName(row) && (serverFiles.saveExists(id, name) || !!row.container_id);
@@ -1587,6 +1661,8 @@ export class ServerManager {
   }
 
   async start(id: string): Promise<void> {
+    // A new server being set up has no ports yet; it starts once it's created.
+    if (this.get(id).lifecycle !== 'active') throw new ConflictError('This server is still being set up. Create it first.');
     return this.withLifecycle(id, async () => {
       const was = await this.docker.status(id).then((s) => s.running, () => false);
       let reasons: RestartReason[] = [];
@@ -1644,13 +1720,15 @@ export class ServerManager {
   }
 
   /** Keep a copy of the world before a template moves this server to another Factorio version. */
-  private async backupBeforeGameUpdate(id: string): Promise<void> {
+  /** Keep the world before a running server moves to another Factorio. Gives the copy's name. */
+  private async backupBeforeGameUpdate(id: string): Promise<string | null> {
     const next = this.templates?.nextVersion(id);
-    if (!next) return;
+    if (!next) return null;
     const ran = (await this.docker.status(id)).factorioVersion;
-    if (!ran || ran === next || !serverFiles.latestSaveName(id)) return;
+    if (!ran || ran === next || !serverFiles.latestSaveName(id)) return null;
     try {
-      await this.withCurrentWorld(id, (file, source) => ({ name: serverFiles.backupSave(id, source, 'manual', file), source }));
+      const kept = await this.withCurrentWorld(id, (file, source) => ({ name: serverFiles.backupSave(id, source, 'manual', file), source }));
+      return kept.name;
     } catch (err) {
       throw new AppError(
         `The world couldn't be backed up before moving from Factorio ${ran} to ${next}, so the server wasn't started: ${(err as Error).message}`,
@@ -1663,10 +1741,20 @@ export class ServerManager {
     // An image update or restore keeps the version the server already runs.
     let warning: WorldWarning | null = null;
     if (!restore) {
-      await this.backupBeforeGameUpdate(id);
+      const kept = await this.backupBeforeGameUpdate(id);
+      if (await this.startFromOlderWorld(id, kept)) return;
       warning = await this.backupBeforeMissingMods(id);
       this.templates?.useNewest(id);
-    } else if (this.get(id).modpack_mounted === 1) {
+    } else {
+      // Factorio can't open a save from a newer version than the one the server runs. A restore
+      // keeps the version it runs now.
+      const runs = exactVersion(this.get(id).factorio_tag) ?? this.templates?.nextVersion(id) ?? null;
+      const saved = savedIn(serverFiles.savePath(id, restore.saveName));
+      if (tooNew(saved, runs)) {
+        throw new ConflictError(`Factorio ${runs} can't open this save: it was saved in Factorio ${saved}. Pick a save from Factorio ${runs} or older.`);
+      }
+    }
+    if (restore && this.get(id).modpack_mounted === 1) {
       // The save being restored is kept as it is, so there is nothing to copy.
       const missing = this.missingMods(serverFiles.savePath(id, restore.saveName), this.get(id).applied_modpack_id!);
       if (missing.length > 0) warning = { at: new Date().toISOString(), missing, backup: null };
@@ -1676,6 +1764,56 @@ export class ServerManager {
     if (!warning) return;
     this.repo.update(id, { world_warning_json: JSON.stringify(warning) } as never);
     addRestartEvent(this.db, id, 'warning', `Started without mods its world uses: ${warning.missing.join(', ')}.${warning.backup ? ` Backup: ${warning.backup}.` : ''}`, new Date(warning.at));
+  }
+
+  /**
+   * The world was saved in a newer Factorio than the server is about to run (its template went
+   * back a version), so Factorio couldn't open it. Keep it, and start from the newest of the
+   * server's own saves that can be opened. Without one, the server isn't started. Gives
+   * whether it started the server.
+   */
+  private async startFromOlderWorld(id: string, kept: string | null): Promise<boolean> {
+    const runs = this.templates?.nextVersion(id) ?? null;
+    const world = this.worldFile(this.get(id));
+    const saved = world && savedIn(world.file);
+    if (!world || !tooNew(saved, runs)) return false;
+    const options: SaveOption[] = [
+      ...serverFiles.listSaves(id).filter((s) => s.name !== world.name).map((s) => ({
+        file: serverFiles.savePath(id, s.name), label: `save "${s.name}"`, at: Date.parse(s.modifiedAt), serial: null,
+      })),
+      ...serverFiles.listBackups(id).map((b) => ({
+        file: serverFiles.backupPath(id, b.name), label: `backup "${b.name}"`, at: Date.parse(b.createdAt), serial: null,
+      })),
+      ...this.saveHistory.view(id, this.historyKeep(id)).checkpoints.filter((c) => c.available).map((c) => ({
+        file: this.saveHistory.pathFor(id, c.serial), label: `autosave #${c.serial}`, at: Date.parse(c.createdAt), serial: c.serial,
+      })),
+    ];
+    const pick = newestFitting(options, runs!);
+    if (!pick) {
+      throw new ConflictError(
+        `Factorio ${runs} can't open this server's world, which was saved in Factorio ${saved}, and the server has no save from ${runs} or older. ` +
+          `Upload or restore one, make a new world on the Saves tab, or move its Server Template back to Factorio ${saved}.`,
+      );
+    }
+    const copy = kept ?? serverFiles.backupSave(id, world.name, 'manual', world.file);
+    this.templates?.useNewest(id);
+    const startedAt = Date.now();
+    // Nothing can ask here, so the newer world's autosaves are always kept as a fork.
+    await this.startArchivedWorld(id, pick.file, 'older-world', {
+      source: `${pick.label[0].toUpperCase()}${pick.label.slice(1)}`, sourceSerial: pick.serial, keepFork: { after: null },
+    });
+    // A missing-mods warning from this same start stays alongside.
+    const before = this.get(id).world_warning_json ? (JSON.parse(this.get(id).world_warning_json!) as WorldWarning) : null;
+    const same = before && Date.parse(before.at) >= startedAt ? before : null;
+    const warning: WorldWarning = {
+      at: new Date().toISOString(), missing: same?.missing ?? [], backup: same?.backup ?? null,
+      olderWorld: { saved: saved!, runs: runs!, started: pick.label, kept: copy },
+    };
+    this.repo.update(id, { world_warning_json: JSON.stringify(warning) } as never);
+    const text = `Factorio ${runs} can't open the world saved in Factorio ${saved}, so the server started from ${pick.label}, saved in Factorio ${pick.version}. The newer world is kept as backup "${copy}".`;
+    this.event(id, 'restore', text);
+    addRestartEvent(this.db, id, 'warning', text);
+    return true;
   }
 
   private async bootServer(row: ServerRow, restore?: RestoreTarget, preRestoreSaveName?: string): Promise<void> {
@@ -1801,7 +1939,9 @@ export class ServerManager {
         this.repo.update(id, { save_name: restore.saveName, generate_new_save: 0 });
         if (!restore.continueRun) {
           this.saveHistory.recordRestore(
-            id, restore.source, restore.sourceSerial, restore.selection?.retain ?? [], this.historyKeep(id), restore.preRestoreSave,
+            id, restore.source, restore.sourceSerial,
+            restore.selection?.retain ?? (restore.keepFork ? this.saveHistory.forkOf(id, restore.keepFork.after) : []),
+            this.historyKeep(id), restore.preRestoreSave,
           );
         }
         this.clearBootIntent(id);
@@ -1930,6 +2070,24 @@ export class ServerManager {
     });
   }
 
+  /**
+   * A fresh world from the server's map settings and seed, as if never played. With `start`,
+   * the server starts on it like a restore, keeping the run it leaves as a fork if `keepFork`.
+   */
+  async newWorld(id: string, saveName: string, opts: { start: boolean; keepFork: boolean }): Promise<{ name: string }> {
+    return this.withLifecycle(id, async () => {
+      const out = await this.generateSave(id, persistentSaveName(saveName));
+      this.event(id, 'save', `Made a new world, ${out.name}.`);
+      if (opts.start) {
+        // The new world shares no history with the old one, so the whole run is what's left.
+        await this.restoring(id, `new world ${out.name}`, () => this.startServer(id, {
+          saveName: out.name, source: `New world ${out.name}`, sourceSerial: null, keepFork: opts.keepFork ? { after: null } : undefined,
+        }));
+      }
+      return out;
+    });
+  }
+
   private async generateSave(id: string, name: string): Promise<{ name: string }> {
     const row = this.get(id);
     const cs = await this.docker.status(id);
@@ -1969,11 +2127,13 @@ export class ServerManager {
    * (re)start so it loads immediately. Starts the server if it was stopped, restarts
    * it if running. Optionally capture live progress before replacing the game.
    */
-  async restoreFromSave(id: string, saveName: string, preRestoreSaveName?: string): Promise<ServerRow> {
+  async restoreFromSave(id: string, saveName: string, preRestoreSaveName?: string, keepFork = true): Promise<ServerRow> {
     return this.withLifecycle(id, async () => {
       this.get(id);
       const name = sanitizeName(saveName);
-      await this.restoring(id, `save ${name}`, () => this.startServer(id, { saveName: name, source: `Save ${name}`, sourceSerial: null }, preRestoreSaveName));
+      // The autosaves made since this save are the branch being left.
+      const after = keepFork ? { after: savedAt(serverFiles.savePath(id, name)) } : undefined;
+      await this.restoring(id, `save ${name}`, () => this.startServer(id, { saveName: name, source: `Save ${name}`, sourceSerial: null, keepFork: after }, preRestoreSaveName));
       return this.get(id);
     });
   }
@@ -2253,13 +2413,14 @@ export class ServerManager {
     this.event(id, 'backup', `Deleted backup ${name}.`);
   }
 
-  async restoreBackup(id: string, name: string, preRestoreSaveName?: string): Promise<string> {
+  async restoreBackup(id: string, name: string, preRestoreSaveName?: string, keepFork = true): Promise<string> {
     return this.withLifecycle(id, async () => {
       this.get(id);
       this.saveHistory.sync(id, this.historyKeep(id));
       const backup = serverFiles.backupPath(id, name);
       if (!fs.existsSync(backup)) throw new NotFoundError(`Backup "${name}"`);
-      return this.restoring(id, `backup ${name}`, () => this.startArchivedWorld(id, backup, 'backup-restore', { source: `Backup ${name}`, sourceSerial: null }, preRestoreSaveName));
+      const after = keepFork ? { after: savedAt(backup) } : undefined;
+      return this.restoring(id, `backup ${name}`, () => this.startArchivedWorld(id, backup, 'backup-restore', { source: `Backup ${name}`, sourceSerial: null, keepFork: after }, preRestoreSaveName));
     });
   }
 
@@ -2327,11 +2488,12 @@ export class ServerManager {
   private async deleteServer(id: string): Promise<void> {
     const row = this.get(id);
     await this.rcon.disconnect(id);
-    // Remove the container (best-effort; ignore if already gone).
+    // A container that's already gone is fine. One Docker couldn't remove may still be running
+    // on the server's ports, so the server stays until it can be.
     try {
       await this.docker.remove(id);
     } catch (err) {
-      managerLog.warn('container remove during delete failed', { error: err });
+      throw new ConflictError(`Couldn't remove the server's container, so nothing was deleted. Try again once Docker answers. (${(err as Error).message})`);
     }
     // Remove DNS records (best-effort).
     try {

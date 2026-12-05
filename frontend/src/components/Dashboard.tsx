@@ -12,7 +12,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { refreshRestarts } from '../useRestarts';
 import { ServerFolder } from './ServerFolder';
 import { CopyValue } from './CopyValue';
-import { playTime, uptime, formatTime } from '../format';
+import { formatBytes, playTime, uptime, formatTime } from '../format';
 import { startNewServer } from './NewServerStart';
 import { Button } from './Button';
 import AddIcon from '@mui/icons-material/Add';
@@ -244,6 +244,27 @@ function TemplateGroup({ group, order, statuses, host, onOpen, onNew, onOpenTemp
   );
 }
 
+/** Kept forks, so they aren't forgotten: opens the server's Forks tab. */
+function ForkChip({ server }: { server: Server }) {
+  const navigate = useNavigate();
+  const forks = server.forks;
+  if (!forks || forks.count === 0) return null;
+  return (
+    <Button
+      size="small"
+      variant="ghost"
+      className="badge fork-chip"
+      title={`${formatBytes(forks.bytes)} of autosaves kept by forks. Open them to release what you don't need.`}
+      onClick={(e) => {
+        e.stopPropagation();
+        navigate(`/servers/${server.id}?tab=saves&section=forks`);
+      }}
+    >
+      {forks.count === 1 ? '1 fork' : `${forks.count} forks`}
+    </Button>
+  );
+}
+
 function ServerCard({ server: s, status: st, inTemplate, host, onOpen, onChanged }: {
   server: Server;
   /** DNS's host record, without a port. Without DNS, only the port shows. */
@@ -261,6 +282,7 @@ function ServerCard({ server: s, status: st, inTemplate, host, onOpen, onChanged
       <div className="server-card server-row server-collapsed" onClick={() => onOpen(s.id)}>
         <strong>{s.name}</strong>
         <span className="row items-center gap-12">
+          <ForkChip server={s} />
           <StatusBadge status={status} />
           <LifecycleControls id={s.id} running={false} onChanged={onChanged} small />
         </span>
@@ -278,6 +300,7 @@ function ServerCard({ server: s, status: st, inTemplate, host, onOpen, onChanged
               {s.maxPlayers > 0 ? ` / ${s.maxPlayers}` : ''}
             </span>
           )}
+          <ForkChip server={s} />
           <StatusBadge status={status} />
         </span>
       </div>
@@ -292,6 +315,11 @@ function ServerCard({ server: s, status: st, inTemplate, host, onOpen, onChanged
           {s.playTime && (
             <span title={`In-game time, read every 10 minutes while it runs. Last read ${formatTime(s.playTime.at)}.`}>
               Played {playTime(s.playTime.seconds)}
+            </span>
+          )}
+          {s.diskBytes != null && (
+            <span title="Space this server's own files take: its saves, autosaves and backups. Its template's mods aren't counted.">
+              Disk {formatBytes(s.diskBytes)}
             </span>
           )}
         </div>

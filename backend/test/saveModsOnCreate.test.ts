@@ -107,7 +107,11 @@ test('choosing another template drops a tested world, but never an uploaded one'
 test('an unreadable save lists nothing as missing', async () => {
   const { repo, manager } = harness();
   const draft = await manager.createDraft({ source: 'save' });
-  await manager.stageDraftSave(draft.id, Buffer.from('junk'), 'junk.zip');
+  await assert.rejects(manager.stageDraftSave(draft.id, Buffer.from('junk'), 'junk.zip'), /isn’t a Factorio save/);
+  // A world whose header this can't read is still taken.
+  const zip = new (await import('adm-zip')).default();
+  zip.addFile('world/level-init.dat', Buffer.from('junk'));
+  await manager.stageDraftSave(draft.id, zip.toBuffer(), 'junk.zip');
   repo.setAppliedModpack(draft.id, 't1');
   assert.deepEqual(manager.draftMissingMods(draft.id), []);
 });

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { act, cleanup, fireEvent, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { DraftTestPanel } from './DraftTestPanel';
 
 const api = vi.hoisted(() => ({ draftTest: vi.fn() }));
@@ -104,4 +104,12 @@ test('Looks good counts down, so it is clear why it is locked', async () => {
   await tick(1010);
   expect(button().textContent).toBe('Looks good');
   expect(button().disabled).toBe(false);
+});
+
+test('a locked test button says why next to it, not only on hover', async () => {
+  api.draftTest.mockResolvedValue({ test: null });
+  render(<DraftTestPanel id="d" blocked="Waiting for mods to download: 3 of 14 ready." onTest={() => {}} hasMod={() => false} onAddMod={async () => {}} />);
+  await act(async () => {});
+  expect(screen.getByText('Waiting for mods to download: 3 of 14 ready.')).toBeTruthy();
+  expect((screen.getByRole('button', { name: /Test mods/ }) as HTMLButtonElement).disabled).toBe(true);
 });
