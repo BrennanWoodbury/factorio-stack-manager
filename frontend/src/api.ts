@@ -40,6 +40,7 @@ import type {
   DraftSummary,
   TemplateEvent,
   ModDetails,
+  BookmarksCheck,
   BuiltinMod,
   DraftTest,
   PackDownloads,
@@ -355,6 +356,9 @@ export const api = {
   openDraft: (id: string) => req<ModpackDetail>('POST', `/modpacks/${id}/draft`),
   /** A new draft with the mod updates found for a live template, its note filled in. */
   openModUpdateDraft: (id: string) => req<ModpackDetail>('POST', `/modpacks/${id}/mod-updates/draft`),
+  /** The Bookmarked Mods template: its last look at the account's bookmarks, and a look now. */
+  bookmarksCheck: (id: string) => req<{ check: BookmarksCheck | null }>('GET', `/modpacks/${id}/bookmarks`),
+  checkBookmarks: (id: string) => req<{ check: BookmarksCheck | null }>('POST', `/modpacks/${id}/bookmarks/check`),
   draftChanges: (id: string) => req<DraftSummary>('GET', `/modpacks/${id}/draft/changes`),
   discardTemplateDraft: (id: string) => req<void>('DELETE', `/modpacks/${id}/draft`),
   /** Put a built-in template back as it came. */

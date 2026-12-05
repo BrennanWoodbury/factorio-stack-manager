@@ -1,3 +1,4 @@
+import { BOOKMARKS } from './builtinTemplates.js';
 import { randomUUID } from 'node:crypto';
 import type { ModUpdatesFound } from '../jobs/templateUpdates.js';
 import { ModpacksRepo, type BaseGame, type ModpackRow } from '../db/modpacksRepo.js';
@@ -35,6 +36,8 @@ export const SPACE_AGE_PACK = {
 export interface ModpackDto {
   id: string;
   builtin: boolean;
+  /** Its mods are the Factorio.com account's bookmarks. */
+  followsBookmarks: boolean;
   /** The exact Factorio version its servers run, when known. */
   runsVersion: string | null;
   /** A Factorio update its mods don't support. */
@@ -113,6 +116,7 @@ export class ModpackService {
     return {
       id: row.id,
       builtin: !!(row.draft_of ? this.repo.getById(row.draft_of) : row)?.builtin,
+      followsBookmarks: (row.draft_of ? this.repo.getById(row.draft_of) : row)?.builtin === BOOKMARKS,
       runsVersion: row.resolved_tag ?? null,
       held: row.held_json ? (JSON.parse(row.held_json) as { version: string; reason: string }) : null,
       ignoreModUpdates: !!row.ignore_mod_updates,

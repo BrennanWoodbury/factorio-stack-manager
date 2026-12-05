@@ -29,6 +29,8 @@ import { UpdateCheckJob } from './jobs/updateCheck.js';
 import { TelemetryJob } from './jobs/telemetry.js';
 import { refreshInherited } from './services/globalDefaults.js';
 import { RestartJob } from './jobs/restarts.js';
+import { BookmarksJob } from './jobs/bookmarks.js';
+import { fetchBookmarks, getFactorioAccount, factorioAccountConfigured } from './services/factorioAccount.js';
 import type { TemplateChange } from './services/serverManager.js';
 import { runTag } from './services/factorioVersions.js';
 
@@ -60,6 +62,7 @@ export interface AppContext {
   templateChange: (serverId: string, templateId: string) => Promise<TemplateChange>;
   updateCheck: UpdateCheckJob;
   telemetry: TelemetryJob;
+  bookmarks: BookmarksJob;
 }
 
 export function buildContext(config: AppConfig): AppContext {
@@ -153,7 +156,20 @@ export function buildContext(config: AppConfig): AppContext {
     const now = server.modpack_mounted === 1 && server.applied_modpack_id ? modpacksRepo.getById(server.applied_modpack_id) : undefined;
     return manager.templateChange(serverId, { id: to.id, name: to.name, config_json: to.config_json, version }, now?.name ?? null);
   };
+  const bookmarks = new BookmarksJob(db, modpacksRepo, {
+    bookmarks: async () => {
+      const account = getFactorioAccount(db);
+      if (!factorioAccountConfigured(account)) return { ok: false, error: 'Add your Factorio.com account in FSM Settings to read your bookmarks.' };
+      return fetchBookmarks(account);
+    },
+    needs: async (name, have) => (await mods.resolveDependencies(name, have)).required.map((d) => d.name),
+    openDraft: (id) => drafts.open(id),
+    modsChanged: (id) => {
+      draftTests.clear(id);
+      void packMods.sync(id).catch(() => {});
+    },
+  });
   const updateCheck = new UpdateCheckJob(config);
   const telemetry = new TelemetryJob(config, db, repo);
-  return { config, db, repo, allocator, docker, dns, rcon, mods, modpacks, modpacksRepo, templateUpdates, images, draftTests, newServerTests, drafts, mapGenTemplates, packMods, previews, packWorldGen, manager, ddns, playTime, restarts, templateChange, updateCheck, telemetry };
+  return { config, db, repo, allocator, docker, dns, rcon, mods, modpacks, modpacksRepo, templateUpdates, images, draftTests, newServerTests, drafts, mapGenTemplates, packMods, previews, packWorldGen, manager, ddns, playTime, restarts, templateChange, updateCheck, telemetry, bookmarks };
 }

@@ -120,6 +120,7 @@ export interface AdvancedSettings {
   updateCheckSchedule: string;
   templateUpdateSchedule: string;
   playTimeSchedule: string;
+  bookmarksSchedule: string;
   restartCountdownMinutes: number;
   restartDelayMinutes: number;
   testRunMinutes: number;
@@ -130,7 +131,7 @@ export interface AdvancedSettings {
   modDownloadsAtOnce: number;
   modDownloadAttempts: number;
 }
-export type ScheduleKey = 'updateCheckSchedule' | 'templateUpdateSchedule' | 'playTimeSchedule';
+export type ScheduleKey = 'updateCheckSchedule' | 'templateUpdateSchedule' | 'playTimeSchedule' | 'bookmarksSchedule';
 export type AdvancedLimits = Record<Exclude<keyof AdvancedSettings, ScheduleKey>, { default: number; min: number; max: number }>;
 
 export interface GlobalDefaults {
@@ -333,6 +334,8 @@ export interface Modpack {
   factorioTag: string;
   published?: boolean;
   builtin?: boolean;
+  /** Its mods are the Factorio.com account's mod portal bookmarks. */
+  followsBookmarks?: boolean;
   /** Exact Factorio version its servers run. */
   runsVersion?: string | null;
   held?: { version: string; reason: string } | null;
@@ -671,4 +674,15 @@ export interface UnusedImage {
   tags: string[];
   size: number;
   version?: string;
+}
+
+/** How the last look at the Factorio.com account's bookmarks went. */
+export interface BookmarksCheck {
+  checkedAt: string;
+  bookmarks: number | null;
+  /** Bookmarked mods the mod portal doesn't have, left out. */
+  skipped: string[];
+  error: string | null;
+  /** The note of the draft it made or updated. */
+  draft: string | null;
 }

@@ -186,6 +186,7 @@ async function main() {
   }, 10_000);
   ctx.playTime.start();
   ctx.templateUpdates.start();
+  ctx.bookmarks.start();
   ctx.updateCheck.start();
   ctx.telemetry.start();
 
@@ -246,6 +247,7 @@ async function main() {
     ctx.ddns.stop();
     ctx.playTime.stop();
     ctx.templateUpdates.stop();
+    ctx.bookmarks.stop();
     ctx.restarts.stop();
     ctx.updateCheck.stop();
     ctx.telemetry.stop();

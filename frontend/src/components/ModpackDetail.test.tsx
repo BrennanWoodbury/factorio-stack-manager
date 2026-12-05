@@ -40,6 +40,8 @@ const api = vi.hoisted(() => ({
   uploadedModUrl: () => '/file',
   exportModpackUrl: () => '/export',
   exportMapGenTemplateUrl: () => '/export',
+  bookmarksCheck: vi.fn(),
+  checkBookmarks: vi.fn(),
 }));
 vi.mock('../api', () => ({ api }));
 
@@ -830,4 +832,22 @@ test('Ignore mod updates is part of the template: locked while live, saved with 
   fireEvent.click(box);
   save();
   await waitFor(() => expect(api.updateModpack).toHaveBeenCalledWith('p', { ignoreModUpdates: true }));
+});
+
+test('the Bookmarked Mods template lists its mods, says where they come from, and checks the bookmarks on request', async () => {
+  const bookmarksPack = { ...pack, published: true, builtin: true, followsBookmarks: true, templateCount: 0, draftId: null };
+  api.getModpack.mockResolvedValue({ pack: bookmarksPack, mods: [{ name: 'rail', enabled: true, version: '1.0.0' }], usedBy: [], templates: [] });
+  api.packDownloads.mockResolvedValue(ready);
+  api.bookmarksCheck.mockResolvedValue({ check: { checkedAt: '2026-12-05T07:00:00Z', bookmarks: 1, skipped: ['gone'], error: null, draft: null } });
+  api.checkBookmarks.mockResolvedValue({ check: { checkedAt: '2026-12-05T08:00:00Z', bookmarks: 2, skipped: [], error: null, draft: 'Bookmarks changed: added belts' } });
+  render(<ModpackDetail id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
+  const panel = within(await screen.findByRole('region', { name: 'Bookmarked mods' }));
+  expect(await panel.findByText(/1 bookmarked mod\./)).toBeTruthy();
+  expect(panel.getByText('Not on the mod portal, so left out: gone')).toBeTruthy();
+  expect(screen.queryByText('Built-in template')).toBeNull();
+  expect(screen.getAllByText('rail').length).toBeGreaterThan(0);
+  api.getModpack.mockClear();
+  fireEvent.click(panel.getByRole('button', { name: 'Check bookmarks now' }));
+  await waitFor(() => expect(api.checkBookmarks).toHaveBeenCalledWith('p'));
+  await waitFor(() => expect(api.getModpack).toHaveBeenCalled());
 });
