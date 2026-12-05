@@ -202,3 +202,23 @@ test('an uploaded mod must be a real mod zip; a good one joins the draft', async
   ctx.modpacksRepo.update(id, { published: 1 });
   assert.equal((await upload(`/modpacks/${id}/mods/upload`, good.toBuffer(), 'mymod_1.0.0.zip')).status, 409);
 });
+
+test('a draft whose mods changed needs a passed test and every mod downloaded before it publishes', async (t) => {
+  const { call, ctx } = await api(t);
+  const id = (await call('POST', '/modpacks', { name: 'Needs a test' })).body.pack.id;
+  ctx.modpacksRepo.update(id, { published: 1 });
+  const draftId = (await call('POST', `/modpacks/${id}/draft`)).body.pack.id;
+  await call('PUT', `/modpacks/${draftId}/mods`, { mods: [{ name: 'rail', enabled: true }] });
+  // Its mod isn't downloaded (downloads are off here).
+  const notReady = await call('POST', `/modpacks/${draftId}/publish`, { note: 'Rails' });
+  assert.equal(notReady.status, 409, JSON.stringify(notReady.body));
+  assert.match(notReady.body.error.message, /downloaded/);
+  // Downloaded but untested.
+  ctx.packMods.status = async () => ({ ready: true, working: false, done: 1, total: 1, error: null, mods: [], revision: 'r' }) as never;
+  ctx.packMods.learnVersion = async () => {};
+  assert.equal((await call('GET', `/modpacks/${draftId}/draft/changes`)).body.needsTest, true);
+  const untested = await call('POST', `/modpacks/${draftId}/publish`, { note: 'Rails' });
+  assert.equal(untested.status, 409, JSON.stringify(untested.body));
+  assert.match(untested.body.error.message, /Test the mods first/);
+  assert.equal((await call('GET', `/modpacks/${id}`)).body.pack.draftId, draftId, 'the draft is still there');
+});
