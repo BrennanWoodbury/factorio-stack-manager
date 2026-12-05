@@ -110,3 +110,50 @@ test('a server whose container Docker can\'t remove is not deleted', async (t) =
   assert.equal((await a.call('DELETE', `/servers/${id}`)).status, 204);
   assert.equal((await a.call('GET', `/servers/${id}`)).status, 404);
 });
+
+test('saves are uploaded, listed, downloaded and deleted; other files and odd names are refused', async (t) => {
+  const { saveZip } = await import('./saveFixture.js');
+  const a = await api(t);
+  const id = await newServer(a, 'Saves');
+  const world = saveZip([{ name: 'base', version: '2.0.77' }]);
+
+  const up = await a.upload(`/servers/${id}/saves`, world, 'my world.zip');
+  assert.equal(up.status, 201, JSON.stringify(up.body));
+  const names = (await a.call('GET', `/servers/${id}/saves`)).body.saves.map((s: { name: string }) => s.name);
+  assert.ok(names.length === 1, JSON.stringify(names));
+  const name = names[0];
+  const down = await a.download(`/servers/${id}/saves/${encodeURIComponent(name)}/download`);
+  assert.equal(down.status, 200);
+  assert.ok(down.bytes.equals(world), 'the same bytes come back');
+
+  const text = await a.upload(`/servers/${id}/saves`, Buffer.from('not a save'), 'notes.zip');
+  assert.equal(text.status, 400, JSON.stringify(text.body));
+  assert.match(text.body.error.message, /isn’t a Factorio save/);
+  const emptyZip = (await import('adm-zip')).default;
+  const zip = new emptyZip();
+  zip.addFile('readme.txt', Buffer.from('hi'));
+  assert.equal((await a.upload(`/servers/${id}/saves`, zip.toBuffer(), 'other.zip')).status, 400);
+
+  // A name can't climb out of the server's folder.
+  const sneaky = await a.upload(`/servers/${id}/saves`, world, '../../escape.zip');
+  assert.equal(sneaky.status, 201);
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  assert.ok(!fs.existsSync(path.join(process.env.DATA_DIR!, 'escape.zip')));
+  assert.notEqual((await a.download(`/servers/${id}/saves/..%2F..%2Fmanager.db/download`)).status, 200);
+
+  assert.equal((await a.call('DELETE', `/servers/${id}/saves/${encodeURIComponent(name)}`)).status, 204);
+  const after = (await a.call('GET', `/servers/${id}/saves`)).body.saves.map((s: { name: string }) => s.name);
+  assert.ok(!after.includes(name), JSON.stringify(after));
+});
+
+test('a new server\'s save upload is checked the same way', async (t) => {
+  const { saveZip } = await import('./saveFixture.js');
+  const a = await api(t);
+  const id = (await a.call('POST', '/servers/draft', { source: 'save', name: 'From a save' })).body.draft.id;
+  assert.equal((await a.upload(`/servers/draft/${id}/save`, Buffer.from('nope'), 'x.zip')).status, 400);
+  const ok = await a.upload(`/servers/draft/${id}/save`, saveZip([{ name: 'base', version: '2.0.77' }, { name: 'rail', version: '1.0.0' }]), 'world.zip');
+  assert.equal(ok.status, 201, JSON.stringify(ok.body));
+  assert.equal(ok.body.gameVersion, '2.0.77');
+  assert.deepEqual(ok.body.mods.map((m: { name: string }) => m.name), ['base', 'rail']);
+});

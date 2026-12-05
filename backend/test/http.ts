@@ -31,6 +31,10 @@ export interface Api {
   ctx: Ctx;
   /** JSON in, the status and the parsed body out. */
   call<T = any>(method: string, url: string, body?: unknown, opts?: { auth?: boolean }): Promise<{ status: number; body: T }>;
+  /** A multipart upload, as the browser sends a file. */
+  upload<T = any>(url: string, file: Buffer, filename: string, fields?: Record<string, string>): Promise<{ status: number; body: T }>;
+  /** The raw bytes of a download. */
+  download(url: string): Promise<{ status: number; bytes: Buffer; headers: Headers }>;
   close(): Promise<void>;
 }
 
@@ -90,6 +94,24 @@ export async function startApi(setup?: (ctx: Ctx) => void): Promise<Api> {
         // not JSON
       }
       return { status: res.status, body: parsed as never };
+    },
+    async upload(url, file, filename, fields = {}) {
+      const form = new FormData();
+      for (const [k, v] of Object.entries(fields)) form.append(k, v);
+      form.append('file', new Blob([new Uint8Array(file)]), filename);
+      const res = await fetch(base + url, { method: 'POST', headers: { cookie }, body: form });
+      const text = await res.text();
+      let parsed: unknown = text;
+      try {
+        parsed = text ? JSON.parse(text) : null;
+      } catch {
+        // not JSON
+      }
+      return { status: res.status, body: parsed as never };
+    },
+    async download(url) {
+      const res = await fetch(base + url, { headers: { cookie } });
+      return { status: res.status, bytes: Buffer.from(await res.arrayBuffer()), headers: res.headers };
     },
     async close() {
       server.closeAllConnections();

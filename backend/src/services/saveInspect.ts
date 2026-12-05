@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { KNOWN_BUNDLED_MODS } from './imageProfile.js';
+import { ValidationError } from '../lib/errors.js';
 
 /**
  * Reads what a Factorio save needs — game version, scenario and full mod list —
@@ -185,6 +186,22 @@ export function parseSaveHeader(dat: Buffer): SaveHeader {
  */
 export function readSaveHeader(savePath: string): SaveHeader {
   return readSaveHeaderFromZip(fs.readFileSync(savePath));
+}
+
+/**
+ * Throw unless the file is a zip with a Factorio world in it, so an upload of something else
+ * is refused straight away rather than failing when a server tries to load it. Only checks
+ * the world is there; reading its header can fail on a release this doesn't know yet.
+ */
+export function requireFactorioSave(zip: Buffer): void {
+  const world = (n: string) => /(^|\/)level(\.dat0|-init\.dat)$/.test(n);
+  let found: Buffer | null;
+  try {
+    found = readZipEntry(zip, world);
+  } catch {
+    throw new ValidationError('That file isn’t a Factorio save: it isn’t a zip archive.');
+  }
+  if (!found) throw new ValidationError('That file isn’t a Factorio save: the zip has no world in it.');
 }
 
 /** readSaveHeader for a save already in memory, such as an upload. */

@@ -17,6 +17,7 @@ import { SaveHistory } from './saveHistory.js';
 import { getFactorioAccount } from './factorioAccount.js';
 import {
   readSaveHeader,
+  requireFactorioSave,
   readSaveHeaderFromZip,
   portalModsFor,
   bundledModsFor,
@@ -744,6 +745,7 @@ export class ServerManager {
     gameMode?: string;
   }> {
     this.getDraft(id);
+    requireFactorioSave(buffer);
     const name = sanitizeName(filename.replace(/\.zip$/i, '')) || 'save';
     serverFiles.ensureDirs(id);
     serverFiles.writeSave(id, name, buffer);
@@ -1533,6 +1535,7 @@ export class ServerManager {
 
   uploadSave(id: string, requested: string, bytes: Buffer): void {
     this.requireIdle(id);
+    requireFactorioSave(bytes);
     const name = persistentSaveName(requested);
     const row = this.get(id);
     const replacesActive = name === this.activeSaveName(row) && (serverFiles.saveExists(id, name) || !!row.container_id);
