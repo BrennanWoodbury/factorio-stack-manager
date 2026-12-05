@@ -290,8 +290,9 @@ It applies the `unraid` label automatically so reports remain searchable in this
 - **Config (cascade):** Global Config, a Server Template's **Config** tab and a server's
   **Config** tab show the same editor. **Factorio settings** go to the game:
   players (including the game password), gameplay, autosaves, and the whitelist and admin lists.
-  **FSM settings** are what FSM does around it, its restarts; they're on Global Config and each
-  server, in a tab next to Factorio settings, and a template has none. A server uses its own
+  **FSM settings** are what FSM does around it: when servers restart by themselves. Both are tabs
+  on Global Config, each Server Template and each server. A template's restart switches reach
+  its servers as soon as it's published; its Factorio settings at their next start. A server uses its own
   value, then its template's, then the global one. Grey rows are inherited, and a row you set has a
   **Revert** button. Saving Global Config pushes each value to every server that hasn't set
   its own. Exported templates leave out the player lists and the game password. New servers start

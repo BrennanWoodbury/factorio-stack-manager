@@ -1,7 +1,7 @@
 import { kvGet, kvJson, kvSet, type DB } from '../db/index.js';
 import { ValidationError } from '../lib/errors.js';
 import type { ServerRow } from '../db/models.js';
-import { serverConfig } from './templateConfig.js';
+import { parseConfig, serverConfig } from './templateConfig.js';
 import { serverFiles, deepMerge, replaceSettingFields } from './serverFiles.js';
 
 const MANAGED_KEYS = ['name', 'description', 'max_players'];
@@ -108,11 +108,22 @@ export function seedCascadeColumns(db: DB): Record<string, number> {
   return out;
 }
 
+/**
+ * FSM's own settings, as opposed to the game's. A server takes its template's game settings
+ * when it starts, but these follow the template as soon as it's published.
+ */
+const LIVE_FROM_TEMPLATE = new Set<CascadeDef['key']>(['autoRestart', 'autoRestartTemplates', 'autoRestartUpdates']);
+
 /** What a server gets for a setting it doesn't set itself: its template's value, or the global one. */
 export function inheritedValue(
-  db: DB, def: CascadeDef, server: { template_config_json?: string | null },
+  db: DB, def: CascadeDef,
+  server: { template_config_json?: string | null; applied_modpack_id?: string | null; modpack_mounted?: number },
 ): { value: number; from: 'template' | 'global' } {
-  const own = (serverConfig(server) as Partial<Record<CascadeDef['key'], number | boolean>>)[def.key];
+  const live = LIVE_FROM_TEMPLATE.has(def.key) && server.modpack_mounted === 1 && server.applied_modpack_id
+    ? db.prepare<{ config_json: string | null }>('SELECT config_json FROM modpacks WHERE id = ?').get(server.applied_modpack_id)
+    : undefined;
+  const config = live ? parseConfig(live.config_json) : serverConfig(server);
+  const own = (config as Partial<Record<CascadeDef['key'], number | boolean>>)[def.key];
   return own === undefined ? { value: globalColumnValue(db, def), from: 'global' } : { value: Number(own), from: 'template' };
 }
 

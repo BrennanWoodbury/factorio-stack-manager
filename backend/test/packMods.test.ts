@@ -669,6 +669,26 @@ test('published settings reach a server at its next start', async () => {
   assert.equal(h.servers.getById('srv')!.max_players, 3);
 });
 
+test('restart switches follow a published template right away, under what the server sets itself', async () => {
+  const h = configHarness();
+  globals.setGlobalDefaults(h.db, { autoRestartTemplates: false, autoRestartUpdates: true });
+  await h.modpacks.apply(PACK, 'srv');
+  const draft = h.drafts.open(PACK);
+  h.drafts.setConfig(draft.id, { autoRestartTemplates: true, autoRestartUpdates: false });
+  await h.packMods.sync(draft.id);
+  await h.drafts.publish(draft.id, 'restart on new versions');
+  globals.refreshInherited(h.db); // what publishing does (context.ts)
+  let srv = h.servers.getById('srv')!;
+  assert.deepEqual([srv.auto_restart_templates, srv.auto_restart_updates], [1, 0], 'no restart needed to take effect');
+  assert.equal(globals.inheritedValue(h.db, globals.CASCADE.find((d) => d.key === 'autoRestartTemplates')!, srv).from, 'template');
+  // The server's own choice still wins.
+  h.servers.update('srv', { auto_restart_updates: 1, auto_restart_updates_overridden: 1 } as never);
+  globals.refreshInherited(h.db);
+  srv = h.servers.getById('srv')!;
+  assert.equal(srv.auto_restart_updates, 1);
+  assert.equal(templateConfigSchema.safeParse({ autoRestart: 'yes' }).success, false);
+});
+
 test('clones keep settings; exported files leave out player names and the password', () => {
   const h = configHarness();
   h.packs.update(PACK, { config_json: storeConfig({ maxPlayers: 3, whitelist: ['ann'], adminlist: ['bob'], settings: { game_password: 'pw', auto_pause: false } }) });
