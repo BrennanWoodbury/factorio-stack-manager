@@ -39,13 +39,6 @@ async function openNewestFork() {
   return forks;
 }
 
-/** Open the run timeline at the bottom of the Forks tab. */
-async function openTimeline() {
-  const summary = await screen.findByText('Timeline', { selector: '.drawer-title' });
-  fireEvent.click(summary.closest('summary')!);
-  return summary.closest('details')!;
-}
-
 function openTab(tab: string) {
   return render(<MemoryRouter initialEntries={[`/servers/nauvis?tab=${tab}`]}
     future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
@@ -128,44 +121,6 @@ describe('server history', () => {
     await screen.findByRole('region', { name: 'Current world' });
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(writes).toEqual([]);
-  });
-
-  test('follows a restore event to its manual save in the library', async () => {
-    const name = 'before-rail-rebuild';
-    Object.assign(history.runs[0], { preRestoreSave: { name, available: true } });
-    origins[name] = 'manual';
-    saveNames.push(name);
-    openTab('saves&section=history');
-    await openTimeline();
-    fireEvent.click(await screen.findByRole('link', { name }));
-    const library = within(await screen.findByRole('region', { name: 'Manual saves' }));
-    const row = (await library.findByText(name)).closest('tr');
-    await waitFor(() => expect(document.activeElement).toBe(row));
-  });
-
-  test('a deleted capture stays in History without linking to a reused name', async () => {
-    const name = 'before-rail-rebuild';
-    Object.assign(history.runs[0], { preRestoreSave: { name, available: false } });
-    saveNames.push(name);
-    openTab('saves&section=history');
-    await openTimeline();
-    expect(await screen.findByText(/before-rail-rebuild.*deleted/i)).toBeTruthy();
-    expect(screen.queryByRole('link', { name })).toBeNull();
-  });
-
-  test('opens the current run, lists older runs and keeps expired checkpoints in the timeline', async () => {
-    openTab('saves&section=history');
-    const timeline = await openTimeline();
-    const current = (await within(timeline).findByText(/current run/i)).closest('details')!;
-    expect(current.open).toBe(true);
-    expect(current.textContent).toMatch(/left behind #4/i);
-    expect(current.textContent).toMatch(/autosaves #5–#6/i);
-    expect(current.textContent).toMatch(/kept by this restore.*#3, #2/i);
-    const original = within(timeline).getByText(/original world/i, { selector: '.drawer-title' }).closest('details')!;
-    expect(original.open).toBe(false);
-    fireEvent.click(original.querySelector('summary')!);
-    expect(await within(original).findByText(/zip expired/i)).toBeTruthy();
-    expect(within(original).queryByRole('button', { name: 'Restore #1' })).toBeNull();
   });
 
   test.each([
@@ -469,8 +424,7 @@ describe('server history', () => {
     expect(dialog.getByRole('radio', { name: /Keep them as a fork/ })).toBeTruthy();
     fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
     fireEvent.click(historyLink);
-    const timeline = await openTimeline();
-    expect(await within(timeline).findByText(/no autosaves yet/i)).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Forks (2)', current: 'page' })).toBeTruthy();
   });
 });
 

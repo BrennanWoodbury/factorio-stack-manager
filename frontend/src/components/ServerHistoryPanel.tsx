@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
-import type { BackupInfo, Checkpoint, HistoryRun, SaveList, Server, ServerHistory } from '../types';
+import type { BackupInfo, Checkpoint, SaveList, Server, ServerHistory } from '../types';
 import { manualSaveNames } from '../manualSaveName';
 import { toastError, toastSuccess } from '../ui';
 import { CurrentWorld } from './CurrentWorld';
 import { SaveLibrary } from './SaveLibrary';
-import { Collapsible } from './Collapsible';
 import { localDate, ReleaseDialog, ReleaseForkDialog, RestoreDialog } from './CheckpointDialog';
 import { Button, ButtonLink } from './Button';
 import { PanelHead } from './Panel';
@@ -50,36 +49,6 @@ function CheckpointList({ serverId, checkpoints, onRestore }: {
   </>;
 }
 
-function RunDetails({ serverId, run, current, checkpoints, retained, onRestore }: {
-  serverId: string;
-  retained: Checkpoint[];
-  run: HistoryRun;
-  current: boolean;
-  checkpoints: Checkpoint[];
-  onRestore: (checkpoint: Checkpoint) => void;
-}) {
-  const newest = checkpoints[0]?.serial;
-  const oldest = checkpoints[checkpoints.length - 1]?.serial;
-  const produced = newest === oldest ? `#${newest}` : `#${oldest}–#${newest}`;
-  const source = run.sourceSerial == null ? (run.source === 'Original run' ? 'Original world' : run.source) : `Restored autosave #${run.sourceSerial}`;
-  const [expanded, setExpanded] = useState(current);
-  return (
-    <Collapsible defaultOpen={current} onOpenChange={setExpanded}
-      title={<>{source} {current && <span className="badge current-run">Current run</span>}</>}
-      hint={<>Started {localDate(run.startedAt)}{run.previousSerial == null ? '' : ` · left behind #${run.previousSerial}`} · {newest == null ? 'no autosaves yet' : `autosaves ${produced}`}</>}>
-      {expanded && <>
-        {run.source !== 'Original run' && <p className="small">
-          Kept by this restore: {retained.length ? retained.map(c => '#' + c.serial).join(', ') : 'none'}
-        </p>}
-        {run.preRestoreSave && <p className="small">Saved before the restore: {run.preRestoreSave.available
-          ? <Link to={`?tab=saves&restoreRun=${run.id}`}>{run.preRestoreSave.name}</Link>
-          : <span className="muted">{run.preRestoreSave.name} (deleted)</span>}</p>}
-        {checkpoints.length > 0 && <CheckpointList serverId={serverId} checkpoints={checkpoints} onRestore={onRestore} />}
-      </>}
-    </Collapsible>
-  );
-}
-
 type Choice = { review: ServerHistory; checkpoint: Checkpoint; releaseRunId?: number } | { review: ServerHistory; forkRunId: number };
 
 export function ServerHistoryPanel({ server, stopped, running, onChanged }: {
@@ -102,17 +71,14 @@ export function ServerHistoryPanel({ server, stopped, running, onChanged }: {
   const [searchParams, setSearchParams] = useSearchParams();
   // `section` picks the sub-tab: autosaves, manual (saves) or forks.
   const section = searchParams.get('section');
-  const tab: SavesTab = (section && SECTION_TAB[section]) || (searchParams.get('restoreRun') ? 'manual' : 'autosaves');
+  const tab: SavesTab = (section && SECTION_TAB[section]) || 'autosaves';
   const setTab = (next: SavesTab) => {
     const params = new URLSearchParams(searchParams);
     params.set('section', next);
-    params.delete('restoreRun');
     setSearchParams(params);
   };
   // Following a link, or going back, leaves a restore that wasn't confirmed.
   useEffect(() => () => setChoice(null), [section]);
-  const linkedRun = searchParams.get('restoreRun');
-  const linkedSave = linkedRun && history?.runs.find(run => String(run.id) === linkedRun)?.preRestoreSave;
   const load = useCallback(async () => {
     const request = ++version.current;
     setLoading(true);
@@ -220,9 +186,7 @@ export function ServerHistoryPanel({ server, stopped, running, onChanged }: {
     </section>}
     {tab === 'manual' && <>
     {backupError && <p role="alert">Could not load backups. {backupError}</p>}
-    {linkedSave && !loading && !linkedSave.available && <p role="status">The pre-restore save “{linkedSave.name}” has been deleted.</p>}
     {catalog && <SaveLibrary server={server} catalog={catalog} backups={backups} history={history} stopped={stopped} running={running}
-      focusSaveName={linkedSave && !loading && linkedSave.available ? linkedSave.name : undefined}
       showRawSlots={!!history && !error && history.checkpoints.length === 0}
       onChanged={() => { onChanged(); void load(); }} />}
     </>}
@@ -269,14 +233,6 @@ export function ServerHistoryPanel({ server, stopped, running, onChanged }: {
             );
           })}
         </ul>)}
-      {history && <Collapsible title="Timeline" hint={`${history.runs.length} run${history.runs.length === 1 ? '' : 's'}`}>
-        <p className="small muted">Each run is the world played from one starting point: the original world, a restore or a loaded save. Newest first.</p>
-        <div className="history-runs">
-          {history.runs.map((run, index) => <RunDetails key={run.id} serverId={server.id} run={run} current={index === 0}
-            retained={held.filter(c => c.holds.includes(run.id))}
-            checkpoints={byRun.get(run.id) ?? []} onRestore={restore} />)}
-        </div>
-      </Collapsible>}
     </section>}
     {choice && 'forkRunId' in choice && <ReleaseForkDialog history={choice.review} runId={choice.forkRunId} busy={busy} onCancel={cancel}
       onConfirm={() => void apply(() => {

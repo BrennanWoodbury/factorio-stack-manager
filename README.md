@@ -318,7 +318,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
     whether to keep the autosaves it leaves behind (those newer than the point restored) as a
     fork until you release it, which is the default. Each fork names the restore that made it;
     open it to restore or release single autosaves, or **Release fork** to release them all.
-    Releasing deletes the autosaves nothing else keeps. The run **Timeline** is at the bottom.
+    Releasing deletes the autosaves nothing else keeps.
     A server keeping forks shows a chip on its dashboard card.
 
   **Restore** on any of them starts a stopped server with that world, or restarts a running one.

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { api } from '../api';
 import type { BackupInfo, SaveList, Server, ServerHistory } from '../types';
 import { manualSaveNameError, manualSaveNames, normalizeSaveName, saveTimestamp } from '../manualSaveName';
@@ -44,10 +44,9 @@ function entriesFor(server: Server, catalog: SaveList, backups: BackupInfo[], sh
   return entries.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
 }
 
-export function SaveLibrary({ server, catalog, backups, history, stopped, running, onChanged, showRawSlots, focusSaveName }: {
+export function SaveLibrary({ server, catalog, backups, history, stopped, running, onChanged, showRawSlots }: {
   /** For how many autosaves a restore would leave behind. */
   history: ServerHistory | null;
-  focusSaveName?: string;
   server: Server;
   catalog: SaveList;
   backups: BackupInfo[];
@@ -61,10 +60,6 @@ export function SaveLibrary({ server, catalog, backups, history, stopped, runnin
   const [choice, setChoice] = useState<LibraryEntry | null>(null);
   const saveNames = manualSaveNames(catalog, server.saveName);
   const fileRef = useRef<HTMLInputElement>(null);
-  const linkedRow = useRef<HTMLTableRowElement>(null);
-  useEffect(() => {
-    if (focusSaveName) linkedRow.current?.focus();
-  }, [focusSaveName]);
   const entries = entriesFor(server, catalog, backups, showRawSlots);
 
   const upload = async (file: File) => {
@@ -182,8 +177,7 @@ export function SaveLibrary({ server, catalog, backups, history, stopped, runnin
             <tbody>
               {entries.map(entry => (
                 <tr key={`${entry.archive ? 'backup' : 'save'}:${entry.name}`}
-                  ref={!entry.archive && entry.name === focusSaveName ? linkedRow : undefined}
-                  tabIndex={!entry.archive && entry.name === focusSaveName ? -1 : undefined}>
+>
                   <td><strong>{entry.label}</strong></td>
                   <td>{entry.type}</td>
                   <td className="small muted"><time dateTime={entry.date} title={formatTime(entry.date)}>{new Date(entry.date).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</time></td>
