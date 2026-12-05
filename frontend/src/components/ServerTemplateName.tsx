@@ -4,7 +4,7 @@ import type { Server } from '../types';
 /** The Server Template a server is tied to, for its card and page. */
 export function serverTemplateText(server: Server): string {
   if (!server.appliedModpackId || !server.templateName) return 'None';
-  return server.modpackMounted ? server.templateName : `${server.templateName} (own copy of an earlier version)`;
+  return server.modpackMounted ? server.templateName : `${server.templateName} (not following it: its own mods from an earlier version)`;
 }
 
 export function ServerTemplateName({ server, link = false }: { server: Server; link?: boolean }) {

@@ -9,7 +9,7 @@ import { CustomMods } from './CustomMods';
 import { SaveModsButton } from './SaveModsButton';
 import { DownloadsPanel } from './DownloadsPanel';
 import { ModListBuilder, type ModTab } from './ModListBuilder';
-import { toastError, toastSuccess } from '../ui';
+import { run, toastError, toastSuccess } from '../ui';
 import { ModUpdates } from './ModUpdates';
 import { isLive, TemplateState } from './TemplateState';
 import { TemplateVersion } from './TemplateVersion';
@@ -64,6 +64,7 @@ export function ModpackDetail({
   const [baseGame, setBaseGame] = useState<Modpack['baseGame']>('space_age');
   const [factorioTag, setFactorioTag] = useState('stable');
   const [ignoreModUpdates, setIgnoreModUpdates] = useState(false);
+  // The Config tab's part, as on Global Config and a server's page.
   const [mods, setMods] = useState<ModpackMod[]>([]);
   const [queued, setQueued] = useState<PickedMod[]>([]);
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
@@ -485,10 +486,10 @@ export function ModpackDetail({
         )}
         {copies.length > 0 && (
           <div className="small muted" style={{ marginTop: 14 }}>
-            {copies.map((s) => s.name).join(', ')} {copies.length === 1 ? 'has its' : 'have their'} own copy of an earlier
-            version.{' '}
+            {copies.map((s) => s.name).join(', ')} {copies.length === 1 ? "isn't" : "aren't"} following it: {copies.length === 1 ? 'it has its' : 'they have their'} own
+            copy of the mods from an earlier version.{' '}
             <button className="ghost small" disabled={dirty} onClick={() => void reapplyAll()}>
-              Use this template&apos;s mods
+              {copies.length === 1 ? 'Make it follow this template again' : 'Make them follow this template again'}
             </button>
           </div>
         )}
@@ -597,20 +598,14 @@ export function ModpackDetail({
         />
       </div>
 
-      {live && (shownTab === 'config' || shownTab === 'templates') && id && (
-        <div className="panel spread" style={{ alignItems: 'center' }}>
-          <div className="small muted">This is the live version. To change these, edit the template in a draft.</div>
-          <button className="primary" onClick={() => void openDraft()}>
-            {detail?.pack.draftId ? 'Resume draft' : 'Edit in a draft'}
-          </button>
-        </div>
-      )}
       {shownTab === 'config' && id && (
+        // A template only sets Factorio's settings; FSM's are global and per server.
         <ConfigEditor
           scope="template"
           config={config}
           base={savedConfig && { config: savedConfig.globals, from: () => 'global', names: savedConfig.globals }}
           readOnly={live}
+          only="factorio"
           onChange={setConfig}
         />
       )}
@@ -636,6 +631,8 @@ export function ModpackDetail({
             packId={id}
             readOnly={live}
             templates={detail.templates}
+            defaultPresetId={detail.pack.defaultPresetId ?? null}
+            onDefault={(presetId) => void run(() => api.updateModpack(id, { defaultPresetId: presetId }), 'Default World Gen Preset set').then(() => load())}
             onOpen={onOpenTemplate}
             onOpenPreset={(pack, preset) => (pack === id ? onOpenTemplate(preset) : onOpenPreset?.(pack, preset))}
             onChanged={() => void reloadTemplates()}

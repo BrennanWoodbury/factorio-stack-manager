@@ -36,10 +36,6 @@ export interface ServerRow {
   adminlist_json: string | null;
   /** User's intended run state: 'running' | 'stopped'. Migration v8. */
   desired_state: string;
-  /** Scheduled backups. Migration v9. `backup_keep` = auto-backup retention. */
-  auto_backup: number;
-  backup_interval_minutes: number;
-  backup_keep: number;
   /** Manual-backup retention (separate from auto). Migration v11. */
   backup_keep_manual: number;
   /** Per-setting override flags (0 = inherits global default). Migration v12. */
@@ -55,9 +51,6 @@ export interface ServerRow {
   /** Its template's settings as of its last start (TemplateConfig). */
   template_config_json?: string | null;
   auto_restart_overridden: number;
-  auto_backup_overridden: number;
-  backup_interval_minutes_overridden: number;
-  backup_keep_overridden: number;
   backup_keep_manual_overridden: number;
   /** New-map generation settings (map-gen-settings.json). Nullable => image
    *  defaults. Applied when a new save is generated. Migration v10. */
@@ -194,9 +187,6 @@ export interface ServerDto {
   hasWorld?: boolean;
   /** Whether this server gets Cloudflare records at all. */
   dnsEnabled: boolean;
-  autoBackup: boolean;
-  backupIntervalMinutes: number;
-  backupKeep: number;
   backupKeepManual: number;
   /** Which cascading settings are overridden on this server (vs inheriting global). */
   overrides: {
@@ -204,9 +194,6 @@ export interface ServerDto {
     autoRestart: boolean;
     autoRestartTemplates: boolean;
     autoRestartUpdates: boolean;
-    autoBackup: boolean;
-    backupIntervalMinutes: boolean;
-    backupKeep: boolean;
     backupKeepManual: boolean;
   };
   /** Resolved Docker image the server will run (repo:tag). */
@@ -249,18 +236,12 @@ export function toDto(
     hasWorld: opts?.hasWorld,
     worldWarning: row.world_warning_json ? (JSON.parse(row.world_warning_json) as WorldWarning) : null,
     dnsEnabled: row.dns_enabled !== 0,
-    autoBackup: row.auto_backup === 1,
-    backupIntervalMinutes: row.backup_interval_minutes,
-    backupKeep: row.backup_keep,
     backupKeepManual: row.backup_keep_manual,
     overrides: {
       maxPlayers: row.max_players_overridden === 1,
       autoRestart: row.auto_restart_overridden === 1,
       autoRestartTemplates: row.auto_restart_templates_overridden === 1,
       autoRestartUpdates: row.auto_restart_updates_overridden === 1,
-      autoBackup: row.auto_backup_overridden === 1,
-      backupIntervalMinutes: row.backup_interval_minutes_overridden === 1,
-      backupKeep: row.backup_keep_overridden === 1,
       backupKeepManual: row.backup_keep_manual_overridden === 1,
     },
     factorioImage,

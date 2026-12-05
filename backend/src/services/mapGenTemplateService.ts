@@ -108,6 +108,8 @@ function stable(v: unknown): string {
  * afterwards does NOT retroactively change servers created from it. Templates are
  * exportable/importable as JSON manifests for sharing.
  */
+const OWN_TEMPLATE = 'A World Gen Preset belongs to a Server Template. Make it on the template, in its draft.';
+
 export class MapGenTemplateService {
   constructor(
     private readonly repo: MapGenTemplatesRepo,
@@ -197,7 +199,7 @@ export class MapGenTemplateService {
 
   /** Create a template. `dedupe` auto-suffixes the name so imports never clash. */
   create(
-    /** No `modpackId`: the global list every template can use. */
+    /** No `modpackId` only for the built-in presets every template can use. */
     input: { name: string; description?: string; settings: Settings; mapSettings?: Settings | null; modpackId?: string | null; lockSeed?: boolean; builtin?: boolean },
     dedupe = false,
   ): MapGenTemplateDetail {
@@ -206,6 +208,7 @@ export class MapGenTemplateService {
     if (!isPlainObject(input.settings)) throw new ValidationError('Template settings must be an object');
     if (input.modpackId && !this.packs.getById(input.modpackId)) throw new NotFoundError('Server Template');
     const packId = input.modpackId ?? null;
+    if (packId === null && !input.builtin) throw new ValidationError(OWN_TEMPLATE);
     let finalName = name;
     if (this.repo.getByName(finalName, packId)) {
       if (!dedupe) throw new DuplicateMapGenTemplateError(finalName);
@@ -300,10 +303,12 @@ export class MapGenTemplateService {
     return this.get(id);
   }
 
-  /** An editable copy of a preset, in the given template or (null) the global list. A locked seed comes along. */
+  /** An editable copy of a preset, in the given template. A locked seed comes along. */
   clone(id: string, name: string, packId: string | null): MapGenTemplateDetail {
     const from = this.repo.getById(id);
     if (!from) throw new NotFoundError('World Gen Preset');
+    if (packId === null) throw new ValidationError(OWN_TEMPLATE);
+    if (!this.packs.getById(packId)) throw new NotFoundError('Server Template');
     const wanted = name.trim();
     if (!wanted) throw new ValidationError('Template name is required');
     if (this.repo.getByName(wanted, packId)) throw new DuplicateMapGenTemplateError(wanted);
@@ -320,6 +325,8 @@ export class MapGenTemplateService {
     if (!row) throw new NotFoundError('World Gen Preset');
     if (row.builtin) throw new ConflictError("Built-in World Gen Presets can't be deleted.");
     this.repo.delete(id);
+    // A template whose default it was goes back to the built-in Default.
+    this.packs.clearDefaultPreset(id);
   }
 
   /** Snapshot a server's current (effective) map-gen settings into a new template. */

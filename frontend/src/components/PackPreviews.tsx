@@ -11,6 +11,7 @@ import { toastError, toastSuccess } from '../ui';
 import { FieldHelp } from './FieldHelp';
 import { PreviewStarting } from './PreviewStarting';
 import { randomSeed } from './MapPreview';
+import { useAdvanced } from '../useAdvanced';
 
 const AUTO_KEY = 'fsm.autoPreview';
 const WAIT_MS = 1000;
@@ -64,7 +65,10 @@ export function PackPreviews({
 }) {
   const wide = useWide();
   const [current, setCurrent] = useState(planets[0]?.key ?? 'nauvis');
-  const [auto, setAuto] = useState(() => window.localStorage?.getItem(AUTO_KEY) !== 'off');
+  const [autoHere, setAuto] = useState(() => window.localStorage?.getItem(AUTO_KEY) !== 'off');
+  // FSM Settings → Advanced can turn automatic previews off for the whole host.
+  const autoAllowed = useAdvanced().autoPreviews !== 0;
+  const auto = autoAllowed && autoHere;
   const [size, setSize] = useState(savedSize);
   const [shots, setShots] = useState<Record<string, Shot>>({});
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -172,9 +176,10 @@ export function PackPreviews({
           <ContentCopy fontSize="inherit" />
         </button>
         <span className="grow" />
-        <label className="mod-check">
+        <label className="mod-check" title={autoAllowed ? undefined : 'Turned off in FSM Settings → Advanced'}>
           <input
             type="checkbox"
+            disabled={!autoAllowed}
             checked={auto}
             onChange={(e) => {
               setAuto(e.target.checked);

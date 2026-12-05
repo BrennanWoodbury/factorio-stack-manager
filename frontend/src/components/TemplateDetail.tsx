@@ -136,7 +136,7 @@ export function TemplateDetail({ packId: own = null, id, onBack, onOpenPreset, u
   const editInDraft = async () => {
     try {
       const draft = await api.openDraft(packId);
-      const same = draft.templates.find((t) => t.name === saved.name);
+      const same = draft.templates.find((t) => !t.builtin && t.name === saved.name);
       if (same) onOpenPreset?.(draft.pack.id, same.id);
       else toastError('This World Gen Preset was renamed or removed in the draft. Open the draft to find it.');
     } catch (err) {
@@ -287,7 +287,7 @@ export function TemplateDetail({ packId: own = null, id, onBack, onOpenPreset, u
         <ClonePresetDialog
           id={id}
           name={saved.name}
-          from={own}
+          into={own ?? (previewWith || null)}
           onCancel={() => setCloning(false)}
           onCloned={(p, preset) => onOpenPreset?.(p, preset)}
         />

@@ -17,6 +17,16 @@ export function PageHeader({ title, description, actions }: {
   );
 }
 
+/** A tab's line about itself and its buttons, under the page's tabs. */
+export function TabHead({ description, actions }: { description?: ReactNode; actions?: ReactNode }) {
+  return (
+    <div className="page-head tab-head">
+      <div className="page-head-title">{description && <div className="small muted page-head-description">{description}</div>}</div>
+      {actions && <div className="row page-head-actions">{actions}</div>}
+    </div>
+  );
+}
+
 /** The tabs under a page's title. */
 export function TabBar<K extends string>({ label, tabs, current, sub = false, onChange }: {
   /** Names the tabs for screen readers, such as "Global Config sections". */

@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import type { AppConfig } from '../config.js';
+import { actAs } from '../lib/actor.js';
 import { getLogger } from '../lib/logger.js';
 import type { ApiKeyAccess, ApiKeys } from '../services/apiKeys.js';
 
@@ -80,7 +81,7 @@ export function requireAuth(config: AppConfig, keys?: Pick<ApiKeys, 'authenticat
         // A disconnected client can still trigger a change. Record admission before dispatch.
         audit.info(`Key ${JSON.stringify(key.name)} (${key.id}) requested ${req.method} ${path}`);
       }
-      next();
+      actAs(`API key "${key.name}"`, next);
       return;
     }
     const token = req.cookies?.[COOKIE_NAME];
@@ -90,9 +91,10 @@ export function requireAuth(config: AppConfig, keys?: Pick<ApiKeys, 'authenticat
     }
     try {
       jwt.verify(token, config.jwtSecret);
-      next();
     } catch {
       res.status(401).json({ error: { code: 'UNAUTHENTICATED', message: 'Invalid session' } });
+      return;
     }
+    actAs('Admin', next);
   };
 }

@@ -21,7 +21,7 @@ vi.mock('../api', () => ({ api: apiMocks }));
 
 const defaults = {
   maxPlayers: 0, autoRestart: true, autoRestartTemplates: true, autoRestartUpdates: false,
-  autoBackup: true, backupIntervalMinutes: 60, backupKeep: 10, backupKeepManual: 20, modpackId: null, mapTemplateId: null,
+  backupKeepManual: 20, modpackId: null, mapTemplateId: null,
 };
 
 beforeEach(() => {
@@ -90,7 +90,7 @@ describe('Defaults', () => {
     const template = (await screen.findByLabelText('Default Server Template')) as HTMLSelectElement;
     fireEvent.change(template, { target: { value: 'sa' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
-    await waitFor(() => expect(apiMocks.setGlobalDefaults).toHaveBeenCalledWith({ modpackId: 'sa', mapTemplateId: null }));
+    await waitFor(() => expect(apiMocks.setGlobalDefaults).toHaveBeenCalledWith({ modpackId: 'sa' }));
   });
 
   test('is not on Global Config', async () => {
@@ -110,18 +110,18 @@ describe('Global Config tabs', () => {
     const tabs = within(screen.getByRole('navigation', { name: 'Global Config sections' }));
     expect(tabs.getByRole('button', { name: 'Factorio settings', current: 'page' })).toBeTruthy();
     expect(await screen.findByRole('region', { name: 'Players' })).toBeTruthy();
-    expect(screen.queryByRole('region', { name: 'Backups' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Restarts' })).toBeNull();
     fireEvent.change(screen.getByLabelText('Autosave slots'), { target: { value: '30' } });
 
     fireEvent.click(tabs.getByRole('button', { name: 'FSM settings' }));
-    expect(await screen.findByRole('region', { name: 'Backups' })).toBeTruthy();
+    expect(await screen.findByRole('region', { name: 'Restarts' })).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Players' })).toBeNull();
     expect(screen.getByRole('status').textContent).toBe('Unsaved changes');
   });
 
   test('a link to a group opens its tab', async () => {
     render(
-      <MemoryRouter initialEntries={['/config#backups']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <MemoryRouter initialEntries={['/config#restarts']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <GlobalConfigView />
       </MemoryRouter>,
     );
@@ -133,14 +133,13 @@ describe('Advanced', () => {
   test('shows each setting with what it does, saves only changes, and resets to the default', async () => {
     const settings = {
       updateCheckMinutes: 30, playTimeMinutes: 10, restartCountdownMinutes: 5, restartDelayMinutes: 15,
-      testRunMinutes: 10, previewIdleMinutes: 10, previewsAtOnce: 3, modDownloadsAtOnce: 3, modDownloadAttempts: 3,
-      unusedImageDays: 7,
+      testRunMinutes: 10, previewIdleMinutes: 10, previewsAtOnce: 3, autoPreviews: 1, modDownloadsAtOnce: 3, modDownloadAttempts: 3,
     };
     const limits = Object.fromEntries(Object.entries(settings).map(([k, v]) => [k, { default: v, min: 1, max: 60 }]));
     Object.assign(apiMocks, {
       getAdvanced: vi.fn().mockResolvedValue({ settings, limits }),
       setAdvanced: vi.fn().mockResolvedValue({ settings: { ...settings, restartCountdownMinutes: 2 }, limits }),
-      getUnusedImages: vi.fn().mockResolvedValue({ unused: [], removeAfterDays: 7 }),
+      getUnusedImages: vi.fn().mockResolvedValue({ unused: [] }),
     });
     render(
       <MemoryRouter initialEntries={['/settings#settings/advanced']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
@@ -156,5 +155,31 @@ describe('Advanced', () => {
     expect(screen.getByRole('button', { name: 'Reset Countdown before a restart to 5' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect((apiMocks as unknown as { setAdvanced: ReturnType<typeof vi.fn> }).setAdvanced).toHaveBeenCalledWith({ restartCountdownMinutes: 2 }));
+  });
+
+  test('automatic world previews are a checkbox, saved as 0 when turned off', async () => {
+    const settings = {
+      updateCheckMinutes: 30, playTimeMinutes: 10, restartCountdownMinutes: 5, restartDelayMinutes: 15,
+      testRunMinutes: 10, previewIdleMinutes: 10, previewsAtOnce: 3, autoPreviews: 1, modDownloadsAtOnce: 3, modDownloadAttempts: 3,
+    };
+    const limits = Object.fromEntries(Object.entries(settings).map(([k, v]) => [k, { default: v, min: k === 'autoPreviews' ? 0 : 1, max: 60 }]));
+    const setAdvanced = vi.fn().mockResolvedValue({ settings: { ...settings, autoPreviews: 0 }, limits });
+    Object.assign(apiMocks, {
+      getAdvanced: vi.fn().mockResolvedValue({ settings, limits }),
+      setAdvanced,
+      getUnusedImages: vi.fn().mockResolvedValue({ unused: [] }),
+    });
+    render(
+      <MemoryRouter initialEntries={['/settings#settings/advanced']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <SettingsView />
+      </MemoryRouter>,
+    );
+    const box = (await screen.findByLabelText('Refresh world previews automatically')) as HTMLInputElement;
+    expect(box.type).toBe('checkbox');
+    expect(box.checked).toBe(true);
+    fireEvent.click(box);
+    expect(screen.getByRole('button', { name: 'Reset Refresh world previews automatically to on' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(setAdvanced).toHaveBeenCalledWith({ autoPreviews: 0 }));
   });
 });

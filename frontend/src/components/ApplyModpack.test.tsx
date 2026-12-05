@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { ApplyModpack } from './ApplyModpack';
+import { ApplyModpack, FollowTemplate } from './ApplyModpack';
 
 const api = vi.hoisted(() => ({ listModpacks: vi.fn(), templateChange: vi.fn(), applyModpack: vi.fn() }));
 vi.mock('../api', () => ({ api }));
@@ -51,4 +51,17 @@ test('a template that cannot be used only says why', async () => {
   expect(await screen.findByText(/last used in Factorio 2.1.30/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'OK' }));
   expect(api.applyModpack).not.toHaveBeenCalled();
+});
+
+test('a server with its own copy can follow its template again, after seeing what changes', async () => {
+  api.templateChange.mockResolvedValue({ ...same, from: null, to: 'Old', missing: ['extra'] });
+  render(<FollowTemplate serverId="s" templateId="a" templateName="Old" onApplied={onApplied} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Follow this template again' }));
+  expect(await screen.findByText('Follow Old again?')).toBeTruthy();
+  expect(screen.getByText(/these mods added: extra/)).toBeTruthy();
+  expect(api.templateChange).toHaveBeenCalledWith('s', 'a');
+  const buttons = screen.getAllByRole('button', { name: 'Follow this template again' });
+  fireEvent.click(buttons[buttons.length - 1]);
+  await waitFor(() => expect(api.applyModpack).toHaveBeenCalledWith('a', 's'));
+  await waitFor(() => expect(onApplied).toHaveBeenCalled());
 });

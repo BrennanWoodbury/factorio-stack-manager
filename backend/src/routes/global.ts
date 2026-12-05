@@ -95,10 +95,7 @@ export function globalRouter(ctx: AppContext): Router {
     const modpackName = g.modpackId
       ? (ctx.modpacks.list().find((m) => m.id === g.modpackId)?.name ?? null)
       : null;
-    const mapTemplateName = g.mapTemplateId
-      ? (ctx.mapGenTemplates.list().find((t) => t.id === g.mapTemplateId)?.name ?? null)
-      : null;
-    return globalDefaultsDto(ctx.db, { modpackName, mapTemplateName });
+    return globalDefaultsDto(ctx.db, { modpackName });
   };
 
   // ---- Advanced: FSM's timings and limits ----
@@ -108,7 +105,7 @@ export function globalRouter(ctx: AppContext): Router {
   r.get(
     '/images',
     asyncHandler(async (_req, res) => {
-      res.json({ unused: await ctx.images.unused(), removeAfterDays: advanced(ctx.db).unusedImageDays });
+      res.json({ unused: await ctx.images.unused() });
     }),
   );
 
@@ -156,12 +153,8 @@ export function globalRouter(ctx: AppContext): Router {
           autoRestart: z.boolean().optional(),
           autoRestartTemplates: z.boolean().optional(),
           autoRestartUpdates: z.boolean().optional(),
-          autoBackup: z.boolean().optional(),
-          backupIntervalMinutes: z.number().int().min(5).max(10080).optional(),
-          backupKeep: z.number().int().min(1).max(1000).optional(),
           backupKeepManual: z.number().int().min(1).max(1000).optional(),
           modpackId: z.string().nullable().optional(),
-          mapTemplateId: z.string().nullable().optional(),
         }),
         req.body,
       );

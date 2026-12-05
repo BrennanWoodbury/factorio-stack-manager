@@ -48,7 +48,7 @@ const dep = (name: string, via: string) => ({ name, title: name, summary: '', do
 
 const globals = {
   settings: { autosave_interval: 10, auto_pause: true, visibility: { public: false, lan: true } },
-  maxPlayers: 0, autoBackup: false, backupIntervalMinutes: 15, backupKeep: 10, whitelist: ['gus'], adminlist: [],
+  maxPlayers: 0, whitelist: ['gus'], adminlist: [],
 };
 
 beforeEach(() => {
@@ -214,7 +214,7 @@ test('save and continue saves first, then opens templates', async () => {
   await queue().findByText('Rail Tools');
   fireEvent.click(screen.getByRole('button', { name: 'World Gen Presets' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Update draft and continue' }));
-  await screen.findByRole('heading', { name: 'World Gen Presets' });
+  await screen.findByRole('navigation', { name: 'World Gen Preset sections' });
   expect(api.setModpackMods).toHaveBeenCalledOnce();
 });
 
@@ -256,7 +256,7 @@ test('World Gen Presets always shows, empty when a live template has none of its
     render(<ModpackDetail id="p" startOnTemplates onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
     await screen.findByText(draftOf ? 'Draft: editing' : 'Live: view only');
     const shown = !!screen.queryByRole('button', { name: 'World Gen Presets' });
-    const empty = !!screen.queryByText(/No World Gen Presets of its own yet/);
+    const empty = !!screen.queryByRole('button', { name: 'Custom (0)' });
     cleanup();
     return [shown, empty];
   };
@@ -405,7 +405,7 @@ test('a built-in template has Reset instead of Delete, only once it has changes'
   await waitFor(() => expect(api.resetTemplate).toHaveBeenCalledWith('p'));
 });
 
-test('a live template says how to change its config', async () => {
+test('a live template says once, at the top, how to change it; its tabs don\'t repeat it', async () => {
   api.getModpack.mockResolvedValue({ pack: { ...pack, published: true }, mods: [], usedBy: [], templates: [] });
   api.packDownloads.mockResolvedValue(ready);
   api.openDraft.mockResolvedValue({ pack: { id: 'd' } });
@@ -413,8 +413,14 @@ test('a live template says how to change its config', async () => {
   render(<ModpackDetail id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} onOpenTemplatePage={go} />);
   await screen.findByText('Live version');
   fireEvent.click(screen.getByRole('button', { name: 'Config' }));
-  expect(await screen.findByText(/To change these, edit the template in a draft/)).toBeTruthy();
-  fireEvent.click(screen.getAllByRole('button', { name: 'Edit in a draft' }).pop()!);
+  await screen.findByRole('button', { name: 'Config', current: 'page' });
+  expect(screen.queryByText(/To change these, edit the template in a draft/)).toBeNull();
+  expect(screen.getAllByRole('button', { name: 'Edit in a draft' })).toHaveLength(1);
+  // Only Factorio's settings: FSM's are global and per server.
+  expect(await screen.findByRole('region', { name: 'Players' })).toBeTruthy();
+  expect(screen.queryByRole('navigation', { name: 'Config sections' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Restarts' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Edit in a draft' }));
   await waitFor(() => expect(go).toHaveBeenCalledWith('d'));
 });
 

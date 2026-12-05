@@ -23,14 +23,12 @@ import { ModpackDetail } from './components/ModpackDetail';
 import { GlobalConfigView, SettingsView } from './components/SettingsView';
 import { TempContainersFlag } from './components/TempContainersFlag';
 import { NotificationsCenter } from './components/NotificationsCenter';
+import SettingsIcon from '@mui/icons-material/Settings';
 import { BrandMark } from './components/BrandMark';
 import { Footer } from './components/Footer';
 import { Toaster } from './ui';
 import { ConfirmHost } from './components/ConfirmHost';
 import { RestartWatcher } from './useRestarts';
-import { PresetsView } from './components/PresetsView';
-import { ServerConfiguration, SERVER_CONFIGURATION_TABS } from './components/ServerConfiguration';
-import { NewServersPanel } from './components/NewServersPanel';
 
 export function App() {
   const [session, setSession] = useState<{ authenticated: boolean; version?: string } | null>(null);
@@ -105,6 +103,7 @@ function CreateServerRoute() {
       baseDomain={system?.dns.baseDomain ?? null}
       onOpenTemplate={(id) => navigate(`/modpacks/${id}`)}
       onOpenDraft={(id) => navigate(`/servers/new/${id}`)}
+      onBack={() => navigate('/servers/new')}
       onClose={() => navigate('/servers')}
       onCreated={(id) => navigate(`/servers/${id}`)}
     />
@@ -114,32 +113,22 @@ function CreateServerRoute() {
 const openPreset = (navigate: ReturnType<typeof useNavigate>) => (pack: string | null, preset: string) =>
   navigate(pack ? `/modpacks/${pack}/templates/${preset}` : `/presets/${preset}`);
 
-/** Server Templates, with the World Gen Presets every template can use in a tab of their own (`#presets`). */
 function ModpacksRoute() {
   const navigate = useNavigate();
-  const { hash } = useLocation();
-  return (
-    <ModpacksView
-      onOpen={(id) => navigate(`/modpacks/${id}`)}
-      onNew={() => navigate('/modpacks/new')}
-      presets={<PresetsView onOpen={(id) => navigate(`/presets/${id}`)} onOpenPreset={openPreset(navigate)} />}
-      presetsOpen={hash === '#presets'}
-      onPresetsOpen={(open) => navigate(open ? '/modpacks#presets' : '/modpacks', { replace: true })}
-    />
-  );
+  return <ModpacksView onOpen={(id) => navigate(`/modpacks/${id}`)} onNew={() => navigate('/modpacks/new')} />;
 }
 
-/** One World Gen Preset that every template can use. The list is under Server Templates. */
+/** A built-in World Gen Preset, opened from a template's World Gen Presets tab. Back returns there. */
 function PresetRoute() {
   const { presetId } = useParams();
   const navigate = useNavigate();
-  if (!presetId) return <Navigate to="/modpacks#presets" replace />;
+  if (!presetId || presetId === 'new') return <Navigate to="/modpacks" replace />;
   return (
     <TemplateDetail
       key={presetId}
-      id={presetId === 'new' ? undefined : presetId}
+      id={presetId}
       onOpenPreset={openPreset(navigate)}
-      onBack={() => navigate('/modpacks#presets')}
+      onBack={() => (window.history.length > 1 ? navigate(-1) : navigate('/modpacks'))}
     />
   );
 }
@@ -183,8 +172,8 @@ function ModpackRoute() {
 
 const TABS = [
   { path: '/servers', label: 'Servers', within: ['/servers'] },
-  { path: '/modpacks', label: 'Server Configuration', within: [...SERVER_CONFIGURATION_TABS.map(([path]) => path), '/presets'] },
-  { path: '/settings', label: 'FSM Settings', within: ['/settings'] },
+  { path: '/modpacks', label: 'Server Templates', within: ['/modpacks', '/presets'] },
+  { path: '/config', label: 'Global Config', within: ['/config'] },
 ];
 
 function Shell({ version, onLoggedOut }: { version?: string; onLoggedOut: () => void }) {
@@ -215,6 +204,14 @@ function Shell({ version, onLoggedOut }: { version?: string; onLoggedOut: () => 
             <TempContainersFlag />
             <NotificationsCenter />
             <button
+              className={`icon-only ${location.pathname.startsWith('/settings') ? 'primary' : 'ghost'}`}
+              aria-label="FSM Settings"
+              title="FSM Settings"
+              onClick={() => navigate('/settings')}
+            >
+              <SettingsIcon fontSize="small" />
+            </button>
+            <button
               className="ghost"
               onClick={async () => {
                 await api.logout();
@@ -225,22 +222,22 @@ function Shell({ version, onLoggedOut }: { version?: string; onLoggedOut: () => 
             </button>
           </div>
         </header>
-        <div className={location.pathname.startsWith('/modpacks') || location.pathname.startsWith('/presets') || location.pathname.startsWith('/servers') || location.pathname.startsWith('/settings') || location.pathname.startsWith('/config') || location.pathname.startsWith('/defaults') ? 'container wide' : 'container'}>
+        <div className={location.pathname.startsWith('/modpacks') || location.pathname.startsWith('/presets') || location.pathname.startsWith('/servers') || location.pathname.startsWith('/settings') || location.pathname.startsWith('/config') ? 'container wide' : 'container'}>
           <Routes>
             <Route path="/" element={<Navigate to="/servers" replace />} />
             <Route path="/servers" element={<Dashboard onOpen={(id) => navigate(`/servers/${id}`)} />} />
             <Route path="/servers/new" element={<NewServerRoute />} />
             <Route path="/servers/new/:draftId" element={<CreateServerRoute />} />
             <Route path="/servers/:id" element={<ServerDetailRoute />} />
-            <Route path="/modpacks" element={<ServerConfiguration current="/modpacks"><ModpacksRoute /></ServerConfiguration>} />
+            <Route path="/modpacks" element={<ModpacksRoute />} />
             <Route path="/modpacks/:id" element={<ModpackRoute />}>
               <Route path="templates/:templateId" />
             </Route>
             <Route path="/templates" element={<Navigate to="/modpacks" replace />} />
-            <Route path="/presets" element={<Navigate to="/modpacks#presets" replace />} />
+            <Route path="/presets" element={<Navigate to="/modpacks" replace />} />
             <Route path="/presets/:presetId" element={<PresetRoute />} />
-            <Route path="/config" element={<ServerConfiguration current="/config"><GlobalConfigView /></ServerConfiguration>} />
-            <Route path="/defaults" element={<ServerConfiguration current="/defaults"><NewServersPanel /></ServerConfiguration>} />
+            <Route path="/config" element={<GlobalConfigView />} />
+            <Route path="/defaults" element={<Navigate to="/settings#settings/defaults" replace />} />
             <Route path="/settings" element={<SettingsView />} />
             <Route path="*" element={<Navigate to="/servers" replace />} />
           </Routes>

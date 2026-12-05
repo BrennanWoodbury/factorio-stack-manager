@@ -36,6 +36,7 @@ export function Console({ id, running }: { id: string; running: boolean }) {
 
   return (
     <div className="panel">
+      <h2>Console</h2>
       {!running && (
         <div className="small muted" style={{ marginBottom: 10 }}>
           Server is stopped — start it to use the console.

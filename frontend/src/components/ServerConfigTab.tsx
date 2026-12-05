@@ -6,9 +6,9 @@ import { ConfigEditor, configKey, configPart, configProblem, SaveButtons, tidyCo
 import { TabBar } from './PageHeader';
 
 /** The server's own settings that are columns of its own, not game settings. */
-const SCALARS = ['maxPlayers', 'autoBackup', 'backupIntervalMinutes', 'backupKeep', 'autoRestart', 'autoRestartTemplates', 'autoRestartUpdates'] as const;
+const SCALARS = ['maxPlayers', 'autoRestart', 'autoRestartTemplates', 'autoRestartUpdates'] as const;
 type Scalar = (typeof SCALARS)[number];
-const BOOLS: Scalar[] = ['autoBackup', 'autoRestart', 'autoRestartTemplates', 'autoRestartUpdates'];
+const BOOLS: Scalar[] = ['autoRestart', 'autoRestartTemplates', 'autoRestartUpdates'];
 
 interface Loaded {
   own: ServerConfig;

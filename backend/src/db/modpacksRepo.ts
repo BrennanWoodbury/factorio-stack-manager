@@ -33,6 +33,8 @@ export interface ModpackRow {
   mod_updates_json?: string | null;
   /** A draft's publish note, filled in when it was made for it. */
   draft_note?: string | null;
+  /** The World Gen Preset its new servers start with: one of its own or a built-in. Null: the built-in Default. */
+  default_preset_id?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -71,6 +73,11 @@ export class ModpacksRepo {
 
   getByName(name: string): ModpackRow | undefined {
     return this.db.prepare<ModpackRow>('SELECT * FROM modpacks WHERE name = ? AND draft_of IS NULL').get(name);
+  }
+
+  /** Templates whose default World Gen Preset was this one go back to the built-in Default. */
+  clearDefaultPreset(presetId: string): void {
+    this.db.prepare('UPDATE modpacks SET default_preset_id = NULL WHERE default_preset_id = ?').run(presetId);
   }
 
   list(): ModpackRow[] {

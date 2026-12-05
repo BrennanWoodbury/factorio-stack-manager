@@ -8,9 +8,11 @@ import { ManagerLogsPanel } from './ManagerLogsPanel';
 import { FactorioAccountPanel } from './FactorioAccountPanel';
 import { DnsSettingsPanel } from './DnsSettingsPanel';
 import { AdvancedPanel } from './AdvancedPanel';
+import { NewServersPanel } from './NewServersPanel';
 
 /** FSM's own settings, one tab each. */
 const TABS: { key: string; label: string; render: () => ReactNode }[] = [
+  { key: 'defaults', label: 'Defaults', render: () => <NewServersPanel /> },
   { key: 'account', label: 'Factorio.com account', render: () => <FactorioAccountPanel /> },
   { key: 'dns', label: 'DNS / Cloudflare', render: () => <DnsSettingsPanel /> },
   { key: 'api-keys', label: 'API keys', render: () => <ApiKeysPanel /> },
@@ -24,10 +26,9 @@ const MOVED: Record<string, string> = {
   whitelist: '/config#whitelist',
   admins: '/config#adminlist',
   'manager-logs': '/settings#settings/logs',
-  defaults: '/defaults',
 };
 
-/** FSM's own settings: the Factorio.com account, DNS, API keys, logs and advanced timings. Addresses are `#settings/<tab>`. */
+/** FSM's own settings: defaults for new servers, the Factorio.com account, DNS, API keys, logs and advanced timings. Addresses are `#settings/<tab>`. */
 export function SettingsView() {
   const { hash } = useLocation();
   const navigate = useNavigate();
@@ -64,8 +65,8 @@ export function GlobalConfigView() {
   const focus = key === 'fsm' || key === 'factorio' ? null : key || null;
   return (
     <>
+      <PageHeader title="Global Config" />
       <TabBar
-        sub
         label="Global Config sections"
         tabs={[['factorio', 'Factorio settings'], ['fsm', 'FSM settings']] as const}
         current={part}

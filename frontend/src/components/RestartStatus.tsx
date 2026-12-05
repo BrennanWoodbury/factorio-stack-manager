@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { minutes, useAdvanced } from '../useAdvanced';
 import { api } from '../api';
-import type { PendingRestart, RestartEvent } from '../types';
-import { run, toastError } from '../ui';
+import type { PendingRestart } from '../types';
+import { run } from '../ui';
 import { refreshRestarts, useRestarts } from '../useRestarts';
 import { ConfirmDialog } from './ConfirmDialog';
 
@@ -86,30 +86,5 @@ export function RestartAllButton() {
         />
       )}
     </>
-  );
-}
-
-/** What was restarted and why, newest first. */
-export function RestartHistory({ id }: { id: string }) {
-  const [events, setEvents] = useState<RestartEvent[]>([]);
-  const state = useRestarts()[id]?.state;
-  useEffect(() => {
-    let stopped = false;
-    api.restarts({ server: id }).then((r) => !stopped && setEvents(r.events), (err: Error) => !stopped && toastError(err.message));
-    return () => {
-      stopped = true;
-    };
-  }, [id, state]);
-  if (events.length === 0) return null;
-  return (
-    <div className="panel">
-      <h2>Restarts</h2>
-      {events.map((e) => (
-        <div key={e.id} className="restart-event">
-          <div className="small muted">{new Date(e.at).toLocaleString()}</div>
-          <div className={e.kind === 'failed' ? 'mod-failed' : undefined}>{e.message}</div>
-        </div>
-      ))}
-    </div>
   );
 }

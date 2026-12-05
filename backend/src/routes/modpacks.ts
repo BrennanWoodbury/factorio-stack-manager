@@ -5,7 +5,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
 import { getGlobalAdvancedSettings, getGlobalDefaults } from '../services/globalDefaults.js';
-import { templateConfigSchema } from '../services/templateConfig.js';
+import { templateConfigSchema, withoutRemoved } from '../services/templateConfig.js';
 import { MAX_NOTE } from '../services/templateDrafts.js';
 import type { AppContext } from '../context.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
@@ -30,6 +30,11 @@ function parse<T>(schema: z.ZodType<T>, body: unknown): T {
 }
 
 export function modpacksRouter(ctx: AppContext): Router {
+  /** A template with its World Gen Presets: its own, then the built-in ones every template has. */
+  const withPresets = (id: string) => ({
+    ...modpacks.get(id),
+    templates: [...ctx.mapGenTemplates.listFor(id), ...ctx.mapGenTemplates.list().filter((t) => t.builtin)],
+  });
   const r = Router();
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 1024 * 1024 * 1024 } });
   const { modpacks, packMods } = ctx;
@@ -50,7 +55,7 @@ export function modpacksRouter(ctx: AppContext): Router {
     });
   });
   r.put('/:id/config', (req, res) => {
-    const { config } = parse(z.object({ config: templateConfigSchema }), req.body);
+    const config = parse(templateConfigSchema, withoutRemoved(parse(z.object({ config: z.unknown() }), req.body).config));
     res.json({ config: ctx.drafts.setConfig(req.params.id, config) });
   });
 
@@ -88,7 +93,7 @@ export function modpacksRouter(ctx: AppContext): Router {
 
   r.post('/:id/draft', (req, res) => {
     const draft = ctx.drafts.open(req.params.id);
-    res.status(201).json(modpacks.get(draft.id));
+    res.status(201).json(withPresets(draft.id));
   });
 
   r.get('/:id/draft/changes', (req, res) => void res.json(ctx.drafts.summary(req.params.id)));
@@ -117,7 +122,7 @@ export function modpacksRouter(ctx: AppContext): Router {
     const to = new Map(found.updates.map((u) => [u.name, u.to]));
     modpacks.setMods(draft.id, modpacks.get(draft.id).mods.map((m) => ({ ...m, version: to.get(m.name) ?? m.version ?? null })));
     download(draft.id);
-    res.status(201).json(modpacks.get(draft.id));
+    res.status(201).json(withPresets(draft.id));
   });
 
   r.delete('/:id/draft', (req, res) => {
@@ -211,7 +216,7 @@ export function modpacksRouter(ctx: AppContext): Router {
   r.get(
     '/:id',
     asyncHandler(async (req, res) =>
-      res.json({ ...modpacks.get(req.params.id), templates: ctx.mapGenTemplates.listFor(req.params.id) }),
+      res.json(withPresets(req.params.id)),
     ),
   );
 
@@ -300,6 +305,7 @@ export function modpacksRouter(ctx: AppContext): Router {
           description: z.string().max(1000).optional(),
           factorioVersion: z.string().max(20).optional(),
           ignoreModUpdates: z.boolean().optional(),
+          defaultPresetId: z.string().nullable().optional(),
           ...baseFields,
         }),
         req.body,
@@ -308,8 +314,8 @@ export function modpacksRouter(ctx: AppContext): Router {
       const before = modpacks.get(req.params.id).pack;
       const locked = (['name', 'baseGame', 'factorioTag'] as const).some((k) => body[k] !== undefined && body[k] !== before[k]);
       if (locked) ctx.drafts.requireUnlocked(req.params.id);
-      // Whether its mod updates are flagged changes nothing a test checked.
-      const { ignoreModUpdates: _, ...tested } = body;
+      // Whether its mod updates are flagged, or which preset is its default, changes nothing a test checked.
+      const { ignoreModUpdates: _, defaultPresetId: __, ...tested } = body;
       if (Object.keys(tested).length > 0) ctx.draftTests.clear(req.params.id);
       const pack = modpacks.update(req.params.id, body);
       if (pack.factorioTag !== before.factorioTag || pack.baseGame !== before.baseGame) download(pack.id);
@@ -353,7 +359,14 @@ export function modpacksRouter(ctx: AppContext): Router {
         const { blocked } = await ctx.templateChange(body.serverId, req.params.id);
         if (blocked) throw new ConflictError(blocked);
       }
+      const was = ctx.manager.get(body.serverId);
       const result = await modpacks.apply(req.params.id, body.serverId);
+      const name = ctx.modpacksRepo.getById(req.params.id)?.name ?? 'a Server Template';
+      ctx.manager.event(
+        body.serverId,
+        'template',
+        was.applied_modpack_id === req.params.id ? `Follows ${name} again.` : `Server Template changed to ${name}.`,
+      );
       await ctx.manager.maybeAutoRestart(body.serverId, true);
       res.json(result);
     }),
@@ -362,8 +375,13 @@ export function modpacksRouter(ctx: AppContext): Router {
   r.post(
     '/:id/apply-all',
     asyncHandler(async (req, res) => {
+      const ownCopy = new Set(ctx.repo.listByModpack(req.params.id).filter((x) => x.modpack_mounted !== 1).map((x) => x.id));
       const results = await modpacks.applyToAllUsing(req.params.id);
-      for (const rslt of results) await ctx.manager.maybeAutoRestart(rslt.serverId, true);
+      const name = ctx.modpacksRepo.getById(req.params.id)?.name ?? 'its Server Template';
+      for (const rslt of results) {
+        if (ownCopy.has(rslt.serverId)) ctx.manager.event(rslt.serverId, 'template', `Follows ${name} again.`);
+        await ctx.manager.maybeAutoRestart(rslt.serverId, true);
+      }
       res.json({ results });
     }),
   );

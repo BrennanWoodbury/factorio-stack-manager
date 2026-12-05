@@ -2,17 +2,15 @@ import { api } from './api';
 import type { MapGenSettings } from './types';
 
 /**
- * The world a new server on a template starts with: the default preset when it is global or
- * the template's own, else the template's one of the same name, else the global "Default".
+ * The world a new server on a template starts with: the template's default World Gen Preset,
+ * else the built-in "Default", else the game's defaults.
  */
 export async function defaultWorld(templateId: string): Promise<{ settings: MapGenSettings; mapSettings: MapGenSettings | null }> {
-  const [{ templates }, defaults] = await Promise.all([api.listMapGenTemplates(), api.getGlobalDefaults().catch(() => null)]);
-  const usable = templates.filter((t) => t.modpackId === null || t.modpackId === templateId);
-  const wanted = templates.find((t) => t.id === defaults?.defaults.mapTemplateId);
+  const [{ templates }, detail] = await Promise.all([api.listMapGenTemplates(), api.getModpack(templateId).catch(() => null)]);
+  const wanted = detail?.pack?.defaultPresetId;
   const preset =
-    usable.find((t) => t.id === wanted?.id) ??
-    usable.find((t) => t.modpackId === templateId && t.name === wanted?.name) ??
-    usable.find((t) => t.modpackId === null && t.name === 'Default');
+    templates.find((t) => t.id === wanted && (t.builtin || t.modpackId === templateId)) ??
+    templates.find((t) => t.builtin && t.name === 'Default');
   if (!preset) return { settings: (await api.mapGenDefaults()).settings, mapSettings: null };
   const full = await api.getMapGenTemplate(preset.id);
   return { settings: full.settings, mapSettings: full.mapSettings ?? null };

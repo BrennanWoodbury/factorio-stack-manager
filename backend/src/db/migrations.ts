@@ -596,6 +596,67 @@ const MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    version: 34,
+    backwardCompatible: true,
+    // World Gen Presets belong to a Server Template now, and each template has its own default.
+    // Custom presets shared by every template are removed; built-in ones stay. A template
+    // starts with the old global default when it can still use it.
+    up: (db) => {
+      const have = db.prepare<{ name: string }>('PRAGMA table_info(modpacks)').all().map((c) => c.name);
+      if (have.length === 0) return;
+      if (!have.includes('default_preset_id')) db.exec('ALTER TABLE modpacks ADD COLUMN default_preset_id TEXT');
+      const presets = db.prepare<{ name: string }>("SELECT name FROM sqlite_master WHERE type='table' AND name='map_gen_templates'").get();
+      if (!presets) return;
+      db.exec('DELETE FROM map_gen_templates WHERE modpack_id IS NULL AND builtin = 0');
+      const kv = db.prepare<{ name: string }>("SELECT name FROM sqlite_master WHERE type='table' AND name='kv'").get();
+      const old = kv ? db.prepare<{ value: string }>("SELECT value FROM kv WHERE key = 'default_map_template_id'").get()?.value : undefined;
+      const preset = old ? db.prepare<{ modpack_id: string | null }>('SELECT modpack_id FROM map_gen_templates WHERE id = ?').get(old) : undefined;
+      if (old && preset) {
+        if (preset.modpack_id === null) db.prepare('UPDATE modpacks SET default_preset_id = ?').run(old);
+        else db.prepare('UPDATE modpacks SET default_preset_id = ? WHERE id = ?').run(old, preset.modpack_id);
+      }
+      if (kv) db.exec("DELETE FROM kv WHERE key = 'default_map_template_id'");
+    },
+  },
+  {
+    version: 35,
+    backwardCompatible: true,
+    // Each server's History: starts, stops, updates, changes and restores, and who did them.
+    // Restart countdowns say who delayed or canceled them too.
+    up: (db) => {
+      const servers = db.prepare<{ name: string }>("SELECT name FROM sqlite_master WHERE type='table' AND name='servers'").get();
+      if (!servers) return;
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS server_events (
+          id         INTEGER PRIMARY KEY AUTOINCREMENT,
+          server_id  TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+          at         TEXT NOT NULL,
+          kind       TEXT NOT NULL,
+          message    TEXT NOT NULL,
+          actor      TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS server_events_server ON server_events(server_id, id);
+      `);
+      const restarts = db.prepare<{ name: string }>('PRAGMA table_info(restart_events)').all();
+      if (restarts.length > 0 && !restarts.some((c) => c.name === 'actor')) {
+        db.exec("ALTER TABLE restart_events ADD COLUMN actor TEXT NOT NULL DEFAULT 'FSM'");
+      }
+    },
+  },
+  {
+    version: 36,
+    backwardCompatible: true,
+    // Scheduled backups were removed: autosaves and their history cover them. Their global
+    // defaults and timers go; the server columns stay unused so an older build still runs,
+    // and backup files already made stay where they are.
+    up: (db) => {
+      const kv = db.prepare<{ name: string }>("SELECT name FROM sqlite_master WHERE type='table' AND name='kv'").get();
+      if (!kv) return;
+      db.exec(`DELETE FROM kv WHERE key IN ('default_auto_backup', 'default_backup_interval_minutes', 'default_backup_keep')
+        OR key LIKE 'backup\\_last\\_%' ESCAPE '\\' OR key LIKE 'backup\\_mark\\_%' ESCAPE '\\'`);
+    },
+  },
 ];
 
 /** Highest migration this build knows how to apply. */

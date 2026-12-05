@@ -23,6 +23,15 @@ test('advanced settings start at their defaults and keep only valid values', () 
   db.close();
 });
 
+test('automatic world previews are a switch: on by default, 0 or 1 only', () => {
+  const db = openDb(':memory:');
+  assert.equal(advanced(db).autoPreviews, 1);
+  setAdvanced(db, { autoPreviews: 0 });
+  assert.equal(advanced(db).autoPreviews, 0);
+  assert.throws(() => setAdvanced(db, { autoPreviews: 2 }), /from 0 to 1/);
+  db.close();
+});
+
 test('countdown times read naturally', () => {
   assert.equal(inWords(300), '5 minutes');
   assert.equal(inWords(60), '1 minute');

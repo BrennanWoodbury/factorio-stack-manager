@@ -33,7 +33,7 @@ export function setGlobalAdvancedSettings(db: DB, settings: Record<string, unkno
  * the global pushes the new value into its row; a server whose flag is 1 is frozen
  * until reset. New servers are seeded from the global with the flag 0 (inheriting).
  *
- * modpackId / mapTemplateId are *creation* defaults (snapshot-at-create), not
+ * modpackId is a *creation* default (snapshot-at-create), not
  * cascading — they pre-fill a new server and are then owned by it.
  */
 export interface GlobalDefaults {
@@ -41,17 +41,13 @@ export interface GlobalDefaults {
   autoRestart: boolean;
   autoRestartTemplates: boolean;
   autoRestartUpdates: boolean;
-  autoBackup: boolean;
-  backupIntervalMinutes: number;
-  backupKeep: number;
   backupKeepManual: number;
   modpackId: string | null;
-  mapTemplateId: string | null;
 }
 
 /** One cascading scalar setting: how it maps between API, kv and server columns. */
 export interface CascadeDef {
-  key: 'maxPlayers' | 'autoRestart' | 'autoRestartTemplates' | 'autoRestartUpdates' | 'autoBackup' | 'backupIntervalMinutes' | 'backupKeep' | 'backupKeepManual';
+  key: 'maxPlayers' | 'autoRestart' | 'autoRestartTemplates' | 'autoRestartUpdates' | 'backupKeepManual';
   kv: string;
   col: string; // server value column
   ovr: string; // server "<col>_overridden" flag column
@@ -65,14 +61,10 @@ export const CASCADE: CascadeDef[] = [
   { key: 'autoRestart', kv: 'default_auto_restart', col: 'auto_restart', ovr: 'auto_restart_overridden', type: 'bool', fallback: 0 },
   { key: 'autoRestartTemplates', kv: 'default_auto_restart_templates', col: 'auto_restart_templates', ovr: 'auto_restart_templates_overridden', type: 'bool', fallback: 0 },
   { key: 'autoRestartUpdates', kv: 'default_auto_restart_updates', col: 'auto_restart_updates', ovr: 'auto_restart_updates_overridden', type: 'bool', fallback: 0 },
-  { key: 'autoBackup', kv: 'default_auto_backup', col: 'auto_backup', ovr: 'auto_backup_overridden', type: 'bool', fallback: 0 },
-  { key: 'backupIntervalMinutes', kv: 'default_backup_interval_minutes', col: 'backup_interval_minutes', ovr: 'backup_interval_minutes_overridden', type: 'int', fallback: 15, min: 5 },
-  { key: 'backupKeep', kv: 'default_backup_keep', col: 'backup_keep', ovr: 'backup_keep_overridden', type: 'int', fallback: 10, min: 1 },
   { key: 'backupKeepManual', kv: 'default_backup_keep_manual', col: 'backup_keep_manual', ovr: 'backup_keep_manual_overridden', type: 'int', fallback: 10, min: 1 },
 ];
 
 const KV_MODPACK = 'default_modpack_id';
-const KV_MAP_TEMPLATE = 'default_map_template_id';
 
 /** The stored numeric column value a cascading global resolves to (clamped/normalised). */
 export function globalColumnValue(db: DB, def: CascadeDef): number {
@@ -88,12 +80,8 @@ export function getGlobalDefaults(db: DB): GlobalDefaults {
     autoRestart: val('autoRestart') === 1,
     autoRestartTemplates: val('autoRestartTemplates') === 1,
     autoRestartUpdates: val('autoRestartUpdates') === 1,
-    autoBackup: val('autoBackup') === 1,
-    backupIntervalMinutes: val('backupIntervalMinutes'),
-    backupKeep: val('backupKeep'),
     backupKeepManual: val('backupKeepManual'),
     modpackId: kvGet(db, KV_MODPACK) || null,
-    mapTemplateId: kvGet(db, KV_MAP_TEMPLATE) || null,
   };
 }
 
@@ -111,7 +99,6 @@ export function setGlobalDefaults(db: DB, patch: Partial<GlobalDefaults>): void 
   }
   refreshInherited(db);
   if (patch.modpackId !== undefined) kvSet(db, KV_MODPACK, patch.modpackId ?? '');
-  if (patch.mapTemplateId !== undefined) kvSet(db, KV_MAP_TEMPLATE, patch.mapTemplateId ?? '');
 }
 
 /** Column values (+ overridden flags = 0) to seed a new server from the current globals. */
@@ -164,12 +151,11 @@ export function resetServerSetting(db: DB, serverId: string, key: string): void 
 /** UI-facing view (adds resolved modpack/template names when provided). */
 export function globalDefaultsDto(
   db: DB,
-  names?: { modpackName?: string | null; mapTemplateName?: string | null },
+  names?: { modpackName?: string | null },
 ) {
   const g = getGlobalDefaults(db);
   return {
     ...g,
     modpackName: names?.modpackName ?? null,
-    mapTemplateName: names?.mapTemplateName ?? null,
   };
 }

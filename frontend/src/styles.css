@@ -605,6 +605,12 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-a
 .restart-reason { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: pre-line; overflow-wrap: anywhere; color: var(--muted); margin-top: 2px; }
 .server-card > :last-child, .spread > .lifecycle { flex: none; }
 .restart-event { padding: 8px 0; border-top: 1px solid var(--border); white-space: pre-line; }
+.server-events td { vertical-align: top; }
+.server-events .nowrap { white-space: nowrap; }
+.event-kind { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--panel-2, rgba(255,255,255,.06)); color: var(--muted); }
+.event-start, .event-created { background: rgba(70,194,106,.15); color: var(--green); }
+.event-stop, .event-failed { background: rgba(229,83,60,.15); color: var(--red); }
+.event-restart, .event-update, .event-restore { background: rgba(244,163,56,.15); color: var(--accent); }
 
 /* A template, with its draft beside it. */
 .template-group { display: flex; align-items: stretch; gap: 10px; margin-bottom: 10px; }
@@ -664,6 +670,8 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-a
 .new-server-review dd { margin: 0; overflow-wrap: anywhere; }
 .new-server-nav { margin: 4px 0 16px; }
 .new-server-mods { list-style: none; margin: 0; padding: 0; }
+.new-server-template-mods, .new-server-from-save { margin-top: 18px; }
+.new-server-template-mods h3, .new-server-from-save h3 { margin: 0 0 8px; font-size: 14px; }
 .new-server-mods li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--border); }
 .template-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
 .template-option { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; padding: 12px 14px; height: auto; white-space: normal; background: var(--panel-2); }
@@ -724,3 +732,6 @@ button.icon-button { padding: 2px 5px; line-height: 0; }
 .json-editor { width: 100%; min-height: 420px; resize: vertical; font-size: 13px; line-height: 1.45; }
 
 .preset-list-title { margin: 0 0 8px; font-size: 15px; }
+
+/* A top bar button with only an icon, such as FSM Settings. */
+button.icon-only { display: inline-flex; align-items: center; justify-content: center; padding: 6px 10px; }

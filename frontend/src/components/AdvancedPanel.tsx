@@ -8,7 +8,8 @@ import { advancedChanged } from '../useAdvanced';
 
 type Key = keyof AdvancedSettings;
 
-const GROUPS: { title: string; note: string; rows: { key: Key; label: string; unit: string; about: string }[] }[] = [
+/** A row is a number box, or a checkbox when `toggle` is set (saved as 1 for on, 0 for off). */
+const GROUPS: { title: string; note: string; rows: { key: Key; label: string; unit: string; about: string; toggle?: boolean }[] }[] = [
   {
     title: 'Checks',
     note: 'How often FSM looks for things that change on their own.',
@@ -68,6 +69,13 @@ const GROUPS: { title: string; note: string; rows: { key: Key; label: string; un
         unit: '',
         about: 'How many world previews can be made at the same time. More is faster when several are open, but each takes a CPU core and memory.',
       },
+      {
+        key: 'autoPreviews',
+        label: 'Refresh world previews automatically',
+        unit: '',
+        toggle: true,
+        about: 'World previews redraw by themselves about a second after a setting changes. Turn this off on a low-resource host: a preview is then only made when you click Refresh.',
+      },
     ],
   },
   {
@@ -90,22 +98,10 @@ const GROUPS: { title: string; note: string; rows: { key: Key; label: string; un
   },
   {
     title: 'Factorio images',
-    note: 'Each Factorio version is a Docker image of about 400 MB. A new Stable or Experimental release leaves the old one behind.',
-    rows: [
-      {
-        key: 'unusedImageDays',
-        label: 'Remove an unused image after',
-        unit: 'days',
-        about: 'An image is unused when no server, Server Template or draft names it and no container runs from it. FSM removes it on the update check once it has been unused this long. It downloads again if something needs it later.',
-      },
-    ],
+    note: 'Each Factorio version is a Docker image of about 400 MB. FSM removes an image on each update check once no server, Server Template or draft names it and no container runs from it. It downloads again if something needs it later.',
+    rows: [],
   },
 ];
-
-const ago = (at: number) => {
-  const days = Math.floor((Date.now() - at) / 86_400_000);
-  return days < 1 ? 'today' : days === 1 ? '1 day ago' : `${days} days ago`;
-};
 
 /** The Factorio images nothing uses now, and a button to remove them all. */
 function UnusedImages() {
@@ -154,7 +150,7 @@ function UnusedImages() {
           {unused.map((i) => (
             <li key={i.id}>
               <span>{i.tags.length > 0 ? i.tags.join(', ') : `Factorio ${i.version ?? '?'}, no longer named`}</span>
-              <span className="muted">{byteSize(i.size)} · unused since {ago(i.unusedSince)}</span>
+              <span className="muted">{byteSize(i.size)}</span>
             </li>
           ))}
         </ul>
@@ -233,6 +229,15 @@ export function AdvancedPanel() {
                   <div className="small muted">{row.about}</div>
                 </div>
                 <div className="advanced-row-control">
+                  {row.toggle ? (
+                    <input
+                      id={id}
+                      type="checkbox"
+                      style={{ width: 'auto' }}
+                      checked={form[row.key] === '1'}
+                      onChange={(e) => setForm({ ...form, [row.key]: e.target.checked ? '1' : '0' })}
+                    />
+                  ) : (
                   <input
                     id={id}
                     type="number"
@@ -242,12 +247,13 @@ export function AdvancedPanel() {
                     value={form[row.key]}
                     onChange={(e) => setForm({ ...form, [row.key]: e.target.value })}
                   />
+                  )}
                   {row.unit && <span className="small muted">{row.unit}</span>}
                 </div>
                 <div className="small muted advanced-row-default">
                   {bad ? <span style={{ color: 'var(--red)' }}>{bad}</span> : form[row.key] === String(def) ? 'Default' : (
-                    <button className="ghost small" aria-label={`Reset ${row.label} to ${def}`} onClick={() => setForm({ ...form, [row.key]: String(def) })}>
-                      Reset to {def}
+                    <button className="ghost small" aria-label={`Reset ${row.label} to ${row.toggle ? (def ? 'on' : 'off') : def}`} onClick={() => setForm({ ...form, [row.key]: String(def) })}>
+                      Reset to {row.toggle ? (def ? 'on' : 'off') : def}
                     </button>
                   )}
                 </div>

@@ -75,10 +75,8 @@ function RunDetails({ serverId, run, current, checkpoints, retained, onRestore }
 
 type Choice = { review: ServerHistory; checkpoint: Checkpoint; releaseRunId?: number };
 
-export function ServerHistoryPanel({ server, openHistory = false, stopped, running, onChanged }: {
+export function ServerHistoryPanel({ server, stopped, running, onChanged }: {
   server: Server;
-  /** Open the restore history, as an old History tab link does. */
-  openHistory?: boolean;
   stopped: boolean;
   running: boolean;
   onChanged: () => void;
@@ -97,7 +95,7 @@ export function ServerHistoryPanel({ server, openHistory = false, stopped, runni
   const [searchParams] = useSearchParams();
   // `section` opens the restore history at its runs or its kept autosaves.
   const section = searchParams.get('section');
-  const linkedHistory = openHistory || section === 'history' || section === 'runs' || section === 'retained';
+  const linkedHistory = section === 'history' || section === 'runs' || section === 'retained';
   const [historyOpen, setHistoryOpen] = useState(linkedHistory);
   useEffect(() => {
     if (linkedHistory) setHistoryOpen(true);

@@ -61,17 +61,6 @@ const GROUPS: { id: string; title: string; fields: Field[]; note?: string; fsm?:
     ],
   },
   {
-    id: 'backups',
-    title: 'Backups',
-    fsm: true,
-    note: "A scheduled backup is skipped when the world hasn't changed since the last one: the server is stopped with the same save, or running with its in-game time standing still, as when it's paused with nobody on.",
-    fields: [
-      { key: 'autoBackup', label: 'Scheduled backups', kind: 'bool' },
-      { key: 'backupIntervalMinutes', label: 'Backup every (minutes)', kind: 'number', min: 5 },
-      { key: 'backupKeep', label: 'Scheduled backups to keep', kind: 'number', min: 1 },
-    ],
-  },
-  {
     id: 'restarts',
     title: 'Restarts',
     fsm: true,

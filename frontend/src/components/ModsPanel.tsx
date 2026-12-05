@@ -3,7 +3,7 @@ import { api } from '../api';
 import type { ModEntry, ModProblem, Server } from '../types';
 import { run, toastError, toastSuccess } from '../ui';
 import { ModSearchBox } from './ModSearchBox';
-import { ApplyModpack } from './ApplyModpack';
+import { ApplyModpack, FollowTemplate } from './ApplyModpack';
 import { askConfirm } from './ConfirmHost';
 
 export function ModsPanel({ server, onChanged }: { server: Server; onChanged: () => void }) {
@@ -29,7 +29,7 @@ function SharedMods({ server, onChanged }: { server: Server; onChanged: () => vo
       <div className="spread" style={{ marginBottom: 12 }}>
         <h2 style={{ margin: 0 }}>Mods</h2>
         <div className="row">
-          <a href={`/modpacks/${packId}`}><button className="primary">Open {packName}</button></a>
+          <a href={`/modpacks/${packId}`}><button className="primary">Open template</button></a>
         </div>
       </div>
       <div className="small muted" style={{ marginBottom: 10 }}>
@@ -165,6 +165,25 @@ function OwnMods({ server, onChanged }: { server: Server; onChanged: () => void 
           </button>
         </div>
       </div>
+
+      {server.appliedModpackId && server.templateName && (
+        <div className="pack-warning" style={{ marginBottom: 12 }}>
+          <div className="small" style={{ flex: '1 1 320px' }}>
+            This server isn&apos;t following <strong>{server.templateName}</strong>. It has its own copy of the mods
+            from an earlier version, so the template&apos;s changes don&apos;t reach it. Following it again swaps
+            these mods for the template&apos;s from the next start.
+          </div>
+          <FollowTemplate
+            serverId={server.id}
+            templateId={server.appliedModpackId}
+            templateName={server.templateName}
+            onApplied={() => {
+              void load();
+              onChanged();
+            }}
+          />
+        </div>
+      )}
 
       {problems.length > 0 && (
         <div

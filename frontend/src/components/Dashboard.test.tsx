@@ -32,8 +32,8 @@ const server: Server = {
   containerId: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
   status: 'running', createdAt: '', updatedAt: '', appliedModpackId: null, factorioTag: 'stable',
   factorioImage: 'factoriotools/factorio:stable', autoRestartTemplates: false, autoRestartUpdates: false, autoRestart: false, dnsEnabled: false,
-  autoBackup: false, backupIntervalMinutes: 60, backupKeep: 7, backupKeepManual: 7,
-  overrides: { maxPlayers: false, autoRestartTemplates: false, autoRestartUpdates: false, autoRestart: false, autoBackup: false, backupIntervalMinutes: false, backupKeep: false, backupKeepManual: false },
+  backupKeepManual: 7,
+  overrides: { maxPlayers: false, autoRestartTemplates: false, autoRestartUpdates: false, autoRestart: false, backupKeepManual: false },
 };
 
 beforeEach(() => {

@@ -7,6 +7,7 @@ import { ModItem } from './ModItem';
 import { ModProgress } from './PackDownloads';
 import { fmtDownloads, useModSearch, type PickedMod } from '../useModSearch';
 import { ModDependencyDialog } from './ModDependencyDialog';
+import { TabBar, TabHead } from './PageHeader';
 
 const updates = (n: number) => (n > 0 ? ` (${n} update${n === 1 ? '' : 's'})` : '');
 
@@ -359,39 +360,32 @@ export function ModListBuilder({
       </div>
   );
 
+  const description = onlyBuiltin
+    ? "The official mods this built-in template uses. They can't change; clone it to add or change mods."
+    : 'Mods for this template. Servers that use it get these mods.';
   return (
-    <div className="panel">
-      <div className="mod-header">
-        <div className="mod-header-title">
-          <h2>Mods</h2>
-          <div className="small muted info-note">
-            {onlyBuiltin
-              ? "The official mods this built-in template uses. They can't change; clone it to add or change mods."
-              : 'Mods for this template. Servers that use it get these mods.'}
-          </div>
-        </div>
-        {actions && <div className="mod-header-actions">{actions}</div>}
+    <div className="mod-list-builder">
+      {!onlyBuiltin && (
+        <TabBar
+          sub
+          label="Mod sections"
+          tabs={[
+            ['pack', <>Current Mods{updates(leaving.length + changed)}</>],
+            ...(!readOnly ? [['add', <>Add Mods{updates(queued.length)}</>] as const] : []),
+            ['builtin', <>Built-in Mods{updates(builtinChanged)}</>],
+            ['custom', 'Custom Mods'],
+          ] as const}
+          current={active}
+          onChange={onTab}
+        />
+      )}
+      <TabHead description={description} actions={actions} />
+      <div className="panel">
+        <div hidden={active !== 'builtin'}>{builtin}</div>
+        <div hidden={active !== 'custom'}>{custom}</div>
+        <div hidden={active !== 'pack'}>{packSection}</div>
+        {!readOnly && <div hidden={active !== 'add'}>{addSection}</div>}
       </div>
-      {!onlyBuiltin && <nav className="tabs server-tabs" aria-label="Mod sections">
-        <button className={`tab ${active === 'pack' ? 'active' : ''}`} aria-current={active === 'pack' ? 'page' : undefined} onClick={() => onTab('pack')}>
-          Current Mods{updates(leaving.length + changed)}
-        </button>
-        {!readOnly && (
-          <button className={`tab ${active === 'add' ? 'active' : ''}`} aria-current={active === 'add' ? 'page' : undefined} onClick={() => onTab('add')}>
-            Add Mods{updates(queued.length)}
-          </button>
-        )}
-        <button className={`tab ${active === 'builtin' ? 'active' : ''}`} aria-current={active === 'builtin' ? 'page' : undefined} onClick={() => onTab('builtin')}>
-          Built-in Mods{updates(builtinChanged)}
-        </button>
-        <button className={`tab ${active === 'custom' ? 'active' : ''}`} aria-current={active === 'custom' ? 'page' : undefined} onClick={() => onTab('custom')}>
-          Custom Mods
-        </button>
-      </nav>}
-      <div hidden={active !== 'builtin'}>{builtin}</div>
-      <div hidden={active !== 'custom'}>{custom}</div>
-      <div hidden={active !== 'pack'}>{packSection}</div>
-      {!readOnly && <div hidden={active !== 'add'}>{addSection}</div>}
 
       {search.pending && (
         <ModDependencyDialog resolution={search.pending} onCancel={search.cancel} onConfirm={search.confirm} />

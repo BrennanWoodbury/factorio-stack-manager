@@ -5,24 +5,10 @@ import { toastError, toastSuccess } from '../ui';
 import { ConfirmDialog } from './ConfirmDialog';
 import { TemplateOptions } from './TemplateOptions';
 
-/** Give a server a Server Template, or another one, after showing what that changes. */
-export function ApplyModpack({ serverId, appliedModpackId, onApplied }: {
-  serverId: string;
-  /** The template it uses now, if any. */
-  appliedModpackId?: string | null;
-  onApplied: () => void;
-}) {
-  const [packs, setPacks] = useState<Modpack[]>([]);
-  const [selected, setSelected] = useState('');
+/** Look at what moving a server to a template changes, then do it. */
+function useTemplateMove(serverId: string, onApplied: () => void) {
   const [busy, setBusy] = useState(false);
-  const [change, setChange] = useState<TemplateChange | null>(null);
-
-  useEffect(() => {
-    void api
-      .listModpacks()
-      .then((r) => setPacks(r.modpacks.filter((p) => p.published !== false)))
-      .catch(() => {});
-  }, []);
+  const [change, setChange] = useState<(TemplateChange & { templateId: string }) | null>(null);
 
   const work = async (fn: () => Promise<void>) => {
     setBusy(true);
@@ -34,17 +20,79 @@ export function ApplyModpack({ serverId, appliedModpackId, onApplied }: {
       setBusy(false);
     }
   };
-  const look = () => work(async () => setChange(await api.templateChange(serverId, selected)));
-  const apply = () =>
+  const look = (templateId: string) =>
+    work(async () => setChange({ ...(await api.templateChange(serverId, templateId)), templateId }));
+  const apply = (done: string) =>
     work(async () => {
+      if (!change) return;
+      const { templateId } = change;
       setChange(null);
-      const r = await api.applyModpack(selected, serverId);
+      const r = await api.applyModpack(templateId, serverId);
       if (r.errors.length > 0) {
         toastError(`Changed, but ${r.errors.length} mod(s) failed to download: ${r.errors.map((e) => `${e.name}: ${e.error}`).join('; ')}`);
-      } else toastSuccess('Template changed. It is used from the next start.');
-      setSelected('');
+      } else toastSuccess(done);
       onApplied();
     });
+  const dialog = (title: string, confirmLabel: string, done: string) =>
+    change && (
+      <ConfirmDialog
+        title={change.blocked ? "This template can't be used" : title}
+        danger={change.opens || change.missing.length > 0}
+        confirmLabel={change.blocked ? 'OK' : confirmLabel}
+        body={<Changes change={change} />}
+        onCancel={() => setChange(null)}
+        onConfirm={() => (change.blocked ? setChange(null) : void apply(done))}
+      />
+    );
+  return { busy, change, look, dialog };
+}
+
+/**
+ * A server that kept its own copy of its template's mods from an earlier version, and so
+ * doesn't get the template's changes: link it back to the template's shared mods.
+ */
+export function FollowTemplate({ serverId, templateId, templateName, onApplied, className = 'small' }: {
+  serverId: string;
+  templateId: string;
+  templateName: string;
+  onApplied: () => void;
+  className?: string;
+}) {
+  const { busy, change, look, dialog } = useTemplateMove(serverId, onApplied);
+  return (
+    <>
+      <button className={className} disabled={busy} onClick={() => void look(templateId)}>
+        {busy ? 'Checking…' : 'Follow this template again'}
+      </button>
+      {dialog(
+        `Follow ${change?.to ?? templateName} again?`,
+        'Follow this template again',
+        'This server follows its template again from the next start.',
+      )}
+    </>
+  );
+}
+
+/** Give a server a Server Template, or another one, after showing what that changes. */
+export function ApplyModpack({ serverId, appliedModpackId, onApplied }: {
+  serverId: string;
+  /** The template it uses now, if any. */
+  appliedModpackId?: string | null;
+  onApplied: () => void;
+}) {
+  const [packs, setPacks] = useState<Modpack[]>([]);
+  const [selected, setSelected] = useState('');
+  const { busy, change, look, dialog } = useTemplateMove(serverId, () => {
+    setSelected('');
+    onApplied();
+  });
+
+  useEffect(() => {
+    void api
+      .listModpacks()
+      .then((r) => setPacks(r.modpacks.filter((p) => p.published !== false)))
+      .catch(() => {});
+  }, []);
 
   const others = packs.filter((p) => p.id !== appliedModpackId);
   if (others.length === 0) return null;
@@ -61,20 +109,11 @@ export function ApplyModpack({ serverId, appliedModpackId, onApplied }: {
           <option value="">Choose a Server Template…</option>
           <TemplateOptions templates={others} label={(p) => `${p.name} (${p.modCount} mod${p.modCount === 1 ? '' : 's'})`} />
         </select>
-        <button className="primary" disabled={!selected || busy} onClick={() => void look()}>
+        <button className="primary" disabled={!selected || busy} onClick={() => void look(selected)}>
           {busy ? 'Checking…' : `${title}…`}
         </button>
       </div>
-      {change && (
-        <ConfirmDialog
-          title={change.blocked ? "This template can't be used" : `Use ${change.to}?`}
-          danger={change.opens || change.missing.length > 0}
-          confirmLabel={change.blocked ? 'OK' : title}
-          body={<Changes change={change} />}
-          onCancel={() => setChange(null)}
-          onConfirm={() => (change.blocked ? setChange(null) : void apply())}
-        />
-      )}
+      {dialog(`Use ${change?.to ?? ''}?`, title, 'Template changed. It is used from the next start.')}
     </div>
   );
 }
@@ -94,7 +133,7 @@ function Changes({ change: c }: { change: TemplateChange }) {
       {c.whitelistLost.length > 0 && <div>Off the whitelist: {c.whitelistLost.join(', ')}</div>}
       {c.adminsLost.length > 0 && <div>No longer admins: {c.adminsLost.join(', ')}</div>}
       {c.settings.map((s) => <div key={s.what}>{s.what}: {s.from} → {s.to}</div>)}
-      {nothing && <div>The mods come from the new template. Nothing else changes.</div>}
+      {nothing && <div>The mods come from the template. Nothing else changes.</div>}
       <div className="muted">Nothing changes until the next start.</div>
     </div>
   );

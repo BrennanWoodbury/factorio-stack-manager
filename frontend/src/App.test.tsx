@@ -108,45 +108,55 @@ describe('App navigation', () => {
   test('each tab switch is a real history entry, so Back steps through in-app pages', async () => {
     render(<App />);
 
-    await screen.findByRole('button', { name: 'FSM Settings' });
+    const settings = await screen.findByRole('button', { name: 'FSM Settings' });
+    // A gear, with no text of its own.
+    expect(settings.textContent).toBe('');
     expect(window.location.pathname).toBe('/servers');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Server Configuration' }));
-    await screen.findByRole('heading', { name: 'Server Configuration' });
+    fireEvent.click(screen.getByRole('button', { name: 'Global Config' }));
+    await screen.findByRole('heading', { name: 'Global Config' });
 
     act(() => window.history.back());
     await waitFor(() => expect(window.location.pathname).toBe('/servers'));
   });
 
-  test('Server Configuration holds templates (with World Gen Presets), Global Config and Defaults; FSM Settings holds the rest', async () => {
+  test('Server Templates and Global Config are pages of their own; FSM Settings starts with Defaults', async () => {
     window.history.replaceState(null, '', '/servers');
     render(<App />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Server Configuration' }));
-    await screen.findByRole('heading', { name: 'Server Configuration' });
+    expect(await screen.findByRole('button', { name: 'Servers' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Server Configuration' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Server Templates' }));
+    await screen.findByRole('heading', { name: 'Server Templates' });
     expect(window.location.pathname).toBe('/modpacks');
-    const sections = within(screen.getByRole('navigation', { name: 'Server Configuration sections' }));
-    expect(sections.getByRole('button', { name: 'Server Templates', current: 'page' })).toBeTruthy();
-    expect(sections.queryByRole('button', { name: 'World Gen Presets' })).toBeNull();
-    fireEvent.click(within(screen.getByRole('navigation', { name: 'Server Template sections' })).getByRole('button', { name: 'World Gen Presets' }));
-    await screen.findByRole('region', { name: 'Custom World Gen Presets' });
-    expect(window.location.pathname + window.location.hash).toBe('/modpacks#presets');
-    fireEvent.click(within(screen.getByRole('navigation', { name: 'Server Configuration sections' })).getByRole('button', { name: 'Global Config' }));
-    await screen.findByRole('navigation', { name: 'Global Config sections' });
+    const sections = screen.getByRole('navigation', { name: 'Server Template sections' });
+    expect(sections.classList.contains('sub-tabs')).toBe(false);
+    // World Gen Presets are on each template, not a list of their own.
+    expect(within(sections).queryByRole('button', { name: 'World Gen Presets' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Server Templates' }).classList.contains('primary')).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Global Config' }));
+    await screen.findByRole('heading', { name: 'Global Config' });
     expect(window.location.pathname).toBe('/config');
-    fireEvent.click(within(screen.getByRole('navigation', { name: 'Server Configuration sections' })).getByRole('button', { name: 'Defaults' }));
-    await screen.findByLabelText('Default Server Template');
-    expect(window.location.pathname).toBe('/defaults');
-    expect(screen.getByRole('button', { name: 'Server Configuration' }).classList.contains('primary')).toBe(true);
+    expect(screen.getByRole('navigation', { name: 'Global Config sections' }).classList.contains('sub-tabs')).toBe(false);
+    expect(screen.getByRole('button', { name: 'Global Config' }).classList.contains('primary')).toBe(true);
 
     fireEvent.click(screen.getByRole('button', { name: 'FSM Settings' }));
     const tabs = within(await screen.findByRole('navigation', { name: 'FSM Settings sections' }));
     expect(window.location.pathname).toBe('/settings');
-    expect(tabs.queryByRole('button', { name: 'Defaults' })).toBeNull();
-    expect(tabs.getByRole('button', { name: 'Factorio.com account', current: 'page' })).toBeTruthy();
+    expect(tabs.getByRole('button', { name: 'Defaults', current: 'page' })).toBeTruthy();
+    await screen.findByLabelText('Default Server Template');
+    fireEvent.click(tabs.getByRole('button', { name: 'Factorio.com account' }));
     await screen.findByRole('heading', { name: 'Factorio.com account Not set' });
     fireEvent.click(tabs.getByRole('button', { name: 'DNS / Cloudflare' }));
     await screen.findByRole('heading', { name: 'DNS / Cloudflare Off' });
     expect(tabs.getByRole('button', { name: 'DNS / Cloudflare', current: 'page' })).toBeTruthy();
+  });
+
+  test('the /defaults address opens Defaults in FSM Settings', async () => {
+    window.history.replaceState(null, '', '/defaults');
+    render(<App />);
+    await screen.findByLabelText('Default Server Template');
+    expect(window.location.pathname + window.location.hash).toBe('/settings#settings/defaults');
   });
 
   test("a pack's template shows the planets and sliders its mods define, and saves", async () => {
@@ -189,9 +199,9 @@ describe('App navigation', () => {
   });
 
   test.each([
-    ['#settings/defaults', '/defaults', 'Server Configuration'],
+    ['#settings/defaults', '/settings', 'FSM Settings'],
     ['#settings/advanced', '/settings', 'FSM Settings'],
-    ['#settings/whitelist', '/config', 'Server Configuration'],
+    ['#settings/whitelist', '/config', 'Global Config'],
     ['#settings/dns', '/settings', 'FSM Settings'],
     ['#settings/account', '/settings', 'FSM Settings'],
   ])('the old Settings bookmark %s opens %s', async (hash, path, heading) => {
@@ -208,17 +218,17 @@ describe('App navigation', () => {
     fireEvent.click(await screen.findByText('Base pack'));
     await screen.findByRole('heading', { level: 1, name: 'Base pack' });
     expect(window.location.pathname).toBe('/modpacks/base');
-    expect(screen.getByRole('button', { name: 'Server Configuration' }).classList.contains('primary')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Server Templates' }).classList.contains('primary')).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: /Back to Server Templates/ }));
-    await screen.findByRole('heading', { name: 'Server Configuration' });
+    await screen.findByRole('heading', { name: 'Server Templates' });
     expect(window.location.pathname).toBe('/modpacks');
   });
 
-  test('the old /presets address opens World Gen Presets under Server Templates', async () => {
+  test('the old /presets address opens Server Templates', async () => {
     window.history.replaceState(null, '', '/presets');
     render(<App />);
-    await screen.findByRole('region', { name: 'Custom World Gen Presets' });
-    expect(window.location.pathname + window.location.hash).toBe('/modpacks#presets');
+    await screen.findByRole('heading', { name: 'Server Templates' });
+    expect(window.location.pathname).toBe('/modpacks');
   });
 
   test.each(['/settings#settings/world-generation-templates', '/templates'])(
@@ -226,7 +236,7 @@ describe('App navigation', () => {
     async (url) => {
       window.history.replaceState(null, '', url);
       render(<App />);
-      await screen.findByRole('heading', { name: 'Server Configuration' });
+      await screen.findByRole('heading', { name: 'Server Templates' });
       expect(window.location.pathname).toBe('/modpacks');
     },
   );

@@ -1,5 +1,6 @@
 import type { DB } from '../db/index.js';
 import { AppError, ConflictError } from '../lib/errors.js';
+import { currentActor } from '../lib/actor.js';
 import { getLogger } from '../lib/logger.js';
 import type { ServerRow } from '../db/models.js';
 import type { RestartReason } from '../services/serverManager.js';
@@ -122,8 +123,8 @@ export class RestartJob {
   }
 
   private event(id: string, kind: RestartEvent['kind'], message: string): void {
-    this.db.prepare('INSERT INTO restart_events (server_id, at, kind, message) VALUES (?, ?, ?, ?)')
-      .run(id, new Date(this.now()).toISOString(), kind, message);
+    this.db.prepare('INSERT INTO restart_events (server_id, at, kind, message, actor) VALUES (?, ?, ?, ?, ?)')
+      .run(id, new Date(this.now()).toISOString(), kind, message, currentActor());
     this.db.prepare('DELETE FROM restart_events WHERE id <= (SELECT MAX(id) FROM restart_events) - ?').run(KEEP_EVENTS);
   }
 

@@ -40,18 +40,12 @@ export interface Server {
   worldWarning?: { at: string; missing: string[]; backup: string | null } | null;
   /** Whether this server gets Cloudflare DNS records at all. */
   dnsEnabled: boolean;
-  autoBackup: boolean;
-  backupIntervalMinutes: number;
-  backupKeep: number;
   backupKeepManual: number;
   overrides: {
     maxPlayers: boolean;
     autoRestart: boolean;
     autoRestartTemplates: boolean;
     autoRestartUpdates: boolean;
-    autoBackup: boolean;
-    backupIntervalMinutes: boolean;
-    backupKeep: boolean;
     backupKeepManual: boolean;
   };
   factorioImage?: string;
@@ -129,9 +123,10 @@ export interface AdvancedSettings {
   testRunMinutes: number;
   previewIdleMinutes: number;
   previewsAtOnce: number;
+  /** 1: world previews redraw by themselves as settings change; 0: only on Refresh. */
+  autoPreviews: number;
   modDownloadsAtOnce: number;
   modDownloadAttempts: number;
-  unusedImageDays: number;
 }
 export type AdvancedLimits = Record<keyof AdvancedSettings, { default: number; min: number; max: number }>;
 
@@ -140,14 +135,9 @@ export interface GlobalDefaults {
   autoRestart: boolean;
   autoRestartTemplates: boolean;
   autoRestartUpdates: boolean;
-  autoBackup: boolean;
-  backupIntervalMinutes: number;
-  backupKeep: number;
   backupKeepManual: number;
   modpackId: string | null;
-  mapTemplateId: string | null;
   modpackName: string | null;
-  mapTemplateName: string | null;
 }
 
 /** Keys of the cascading scalar settings (match the backend). */
@@ -156,9 +146,6 @@ export type CascadeKey =
   | 'autoRestartTemplates'
   | 'autoRestartUpdates'
   | 'autoRestart'
-  | 'autoBackup'
-  | 'backupIntervalMinutes'
-  | 'backupKeep'
   | 'backupKeepManual';
 
 /** The single global Factorio.com account (token never returned). */
@@ -348,6 +335,8 @@ export interface Modpack {
   held?: { version: string; reason: string } | null;
   /** Don't look for newer releases of its mods. */
   ignoreModUpdates?: boolean;
+  /** The World Gen Preset its new servers start with; null for the built-in Default. */
+  defaultPresetId?: string | null;
   /** Newer releases of its mods the update job found; only on a live template. */
   modUpdates?: { checkedAt: string; updates: { name: string; from: string; to: string }[] } | null;
   /** Set on a draft: the live template it belongs to. */
@@ -469,6 +458,19 @@ export interface RestartEvent {
   message: string;
 }
 
+/** Something that happened to a server, for its History tab. */
+export interface ServerEvent {
+  id: string;
+  at: string;
+  kind:
+    | 'created' | 'start' | 'stop' | 'restart' | 'update' | 'failed'
+    | 'settings' | 'mods' | 'template' | 'restore' | 'save' | 'backup'
+    | 'countdown' | 'delayed' | 'canceled' | 'warning';
+  message: string;
+  /** Admin, an API key, or FSM. */
+  by: string;
+}
+
 export interface Restarts {
   pending: Record<string, PendingRestart>;
   events: RestartEvent[];
@@ -478,9 +480,6 @@ export interface Restarts {
 export interface TemplateConfig {
   settings?: Record<string, unknown>;
   maxPlayers?: number;
-  autoBackup?: boolean;
-  backupIntervalMinutes?: number;
-  backupKeep?: number;
   whitelist?: string[];
   adminlist?: string[];
 }
@@ -665,5 +664,4 @@ export interface UnusedImage {
   tags: string[];
   size: number;
   version?: string;
-  unusedSince: number;
 }
