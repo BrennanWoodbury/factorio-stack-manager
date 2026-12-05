@@ -190,7 +190,7 @@ function OwnMods({ server, onChanged }: { server: Server; onChanged: () => void 
             padding: '10px 12px',
             borderRadius: 6,
             border: '1px solid var(--red)',
-            background: 'rgba(229,83,60,0.10)',
+            background: 'color-mix(in srgb, var(--red) 10%, transparent)',
           }}
         >
           <strong className="text-red">

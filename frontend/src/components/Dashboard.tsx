@@ -409,7 +409,7 @@ function SystemPanel({ system, counts }: { system: SystemStatus | null; counts: 
   return (
     <div className="panel system-bar">
       <div className="row gap-12">
-        {counts.drafts > 0 && <CountStat n={counts.drafts} label="Not created yet" color="var(--accent)" />}
+        {counts.drafts > 0 && <CountStat n={counts.drafts} label="Not created yet" color="var(--warn)" />}
         {system && <>
         <div className="stat">
           <div className="n" style={{ color: system.docker.ok ? 'var(--green)' : 'var(--red)' }}>
