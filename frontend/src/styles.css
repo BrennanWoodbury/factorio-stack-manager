@@ -21,6 +21,10 @@
   /* Brass: warnings and drafts, so they don't look like actions. */
   --warn: #e8b93f;
   --radius: 8px;
+  /* Depth and dimming behind popups: black at a strength, not a hue. */
+  --shadow: rgba(0, 0, 0, 0.45);
+  --backdrop: rgba(0, 0, 0, 0.55);
+  --backdrop-strong: rgba(0, 0, 0, 0.85);
 }
 
 * { box-sizing: border-box; }
@@ -224,7 +228,7 @@ th { color: var(--muted); font-weight: 500; font-size: 12px; }
 .toast {
   display: flex; align-items: flex-start; gap: 10px;
   padding: 12px 14px; border-radius: 8px; border: 1px solid var(--border);
-  background: var(--panel-2); box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+  background: var(--panel-2); box-shadow: 0 8px 24px var(--shadow);
 }
 .toast.error { border-color: var(--red); }
 .toast.success { border-color: var(--green); }
@@ -238,7 +242,7 @@ th { color: var(--muted); font-weight: 500; font-size: 12px; }
 /* Notifications center */
 .notif-badge {
   position: absolute; top: -4px; right: -4px; min-width: 16px; height: 16px;
-  padding: 0 4px; border-radius: 999px; background: var(--red); color: #fff;
+  padding: 0 4px; border-radius: 999px; background: var(--red); color: var(--accent-text);
   font-size: 10px; font-weight: 700; line-height: 16px; text-align: center;
 }
 .notif-backdrop { position: fixed; inset: 0; z-index: 40; }
@@ -246,7 +250,7 @@ th { color: var(--muted); font-weight: 500; font-size: 12px; }
   position: absolute; top: 40px; right: 0; z-index: 41; width: 360px;
   max-height: 70vh; display: flex; flex-direction: column;
   background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
-  box-shadow: 0 12px 32px rgba(0,0,0,0.5); overflow: hidden;
+  box-shadow: 0 12px 32px var(--shadow); overflow: hidden;
 }
 .notif-list { overflow-y: auto; }
 .notif-item {
@@ -593,7 +597,7 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-a
 .history-table { width: 100%; }
 .history-table td { vertical-align: top; }
 .history-table .nowrap { white-space: nowrap; }
-.event-kind { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--panel-2, rgba(255,255,255,.06)); color: var(--muted); }
+.event-kind { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--panel-2); color: var(--muted); }
 .event-kind.tone-good { background: color-mix(in srgb, var(--green) 15%, transparent); color: var(--green); }
 .event-kind.tone-bad { background: color-mix(in srgb, var(--red) 15%, transparent); color: var(--red); }
 .event-kind.tone-change { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }
@@ -720,9 +724,9 @@ button.icon-only { display: inline-flex; align-items: center; justify-content: c
 /* Modal: every popup (components/Modal.tsx). */
 .modal-backdrop {
   position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center;
-  background: rgba(0,0,0,.55);
+  background: var(--backdrop);
 }
-.modal-backdrop.modal-bare { z-index: 50; padding: 24px; background: rgba(0,0,0,.85); cursor: zoom-out; }
+.modal-backdrop.modal-bare { z-index: 50; padding: 24px; background: var(--backdrop-strong); cursor: zoom-out; }
 .modal { display: flex; flex-direction: column; max-width: calc(100vw - 32px); max-height: 86vh; margin: 16px; }
 .modal-small { width: 400px; }
 .modal-medium { width: 560px; }
