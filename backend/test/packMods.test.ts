@@ -854,6 +854,15 @@ test('the Bookmarked Mods template gets a draft with the bookmarks and what they
   assert.deepEqual(names(next.id), ['belts']);
   assert.equal(next.draft_note, 'Bookmarks changed: removed lib, rail');
 
+  // Something unexpected while making the draft is recorded, not thrown: callers don't wait on it.
+  answer = { ok: true, bookmarks: ['belts', 'rail'] };
+  const broken = new BookmarksJob(h.db, h.packs, {
+    bookmarks: async () => answer, needs: async () => [],
+    openDraft: () => { throw new Error('disk full'); }, modsChanged: () => {},
+  });
+  const recorded = await broken.run();
+  assert.equal(recorded!.error, 'The check failed: disk full');
+
   answer = { ok: false, error: 'Factorio.com rejected the username or token.' };
   await job.run();
   assert.equal(lastBookmarksCheck(h.db)!.error, 'Factorio.com rejected the username or token.');

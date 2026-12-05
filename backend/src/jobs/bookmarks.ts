@@ -89,9 +89,13 @@ export class BookmarksJob {
     this.every.stop();
   }
 
-  /** Check now. A check already under way is waited for instead. */
+  /** Check now. A check already under way is waited for instead. Never rejects: a failure is recorded. */
   run(): Promise<BookmarksCheck | null> {
     this.running ??= this.check()
+      .catch((err: Error): BookmarksCheck => {
+        log.warn('bookmarks check failed', { error: err });
+        return { checkedAt: new Date().toISOString(), bookmarks: null, skipped: [], unchecked: [], error: `The check failed: ${err.message}`, draft: null };
+      })
       .then((result) => {
         if (result) setKvJson(this.db, KV, result);
         return result;
