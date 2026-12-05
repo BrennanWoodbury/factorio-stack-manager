@@ -19,7 +19,8 @@ const events = [
 test('lists what happened, newest first, with who did it, and can show one kind', async () => {
   api.serverEvents.mockResolvedValue({ events });
   render(<ServerEventsPanel id="s" />);
-  const list = within(await screen.findByRole('region', { name: 'Server history' }));
+  const list = within(await screen.findByRole('region', { name: 'History' }));
+  expect(screen.getByRole('heading', { name: 'History' })).toBeTruthy();
   expect(await list.findByText('Restored backup b1.')).toBeTruthy();
   expect(list.getAllByRole('row').map((r) => r.textContent)).toEqual([
     expect.stringMatching(/Restore.*Restored backup b1\..*Admin/),
