@@ -637,6 +637,7 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-a
 .server-row .restart-status { margin: 6px 0 0; flex: none; }
 .server-row-actions { margin-top: 8px; justify-content: flex-end; }
 .server-card.server-draft { border-style: dashed; background: transparent; }
+.badge.fork-chip { background: color-mix(in srgb, var(--accent-2) 15%, transparent); color: var(--accent-2); border: 0; padding: 2px 8px; min-height: 0; }
 .badge.draft { background: color-mix(in srgb, var(--warn) 15%, transparent); color: var(--warn); }
 
 /* Making a new server. */

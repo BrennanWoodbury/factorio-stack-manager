@@ -304,37 +304,30 @@ It applies the `unraid` label automatically so reports remain searchable in this
   (Admin, an API key by name, or FSM itself): starts, stops, restarts, updates, failed starts,
   changes to its settings, whitelist, admins, mods and Server Template, new saves, manual backups,
   restores and restart countdowns. It keeps the last 500 entries per server, and a filter shows one kind.
-- **Saves:** the **Current Save** card shows the current save and, when the server is stopped,
-  what it will load next. Browse numbered autosaves and manage copies in the **Save library**.
-  **Save now** captures the current world under a name
-  you choose. **Upload .zip** adds an existing world. Both stay in the library until you delete
-  them. Choose **Restore** to load a library entry immediately. A stopped server starts with that
-  world, and a running server restarts with it. To keep the running world first, check
-  **Save before restore** and accept or edit the suggested name. The server verifies the
-  manual save before it restarts. Each copy stays in the Save library until you delete it,
-  and the restore event in History links back to it.
-- **Restore history:** at the bottom of the Saves tab, each server has a timeline of runs. The
-  manager archives the numbered Factorio autosave slots it observes and assigns each checkpoint a
-  new serial. Restoring an older checkpoint starts a run at that point. The next autosave continues
-  the server-wide sequence. The newest checkpoints stay available according to **Autosave slots**.
-  During a restore you can also retain specific checkpoints beyond that window. Under **Retained
-  saves**, each hold names the restore that created it. Releasing the last hold returns a checkpoint
-  to normal retention. Expired checkpoints remain visible in their original runs.
+- **Saves:** the **Current world** card shows what the server is playing or will load next.
+  Below it are three tabs (`?tab=saves&section=autosaves|manual|forks`):
+  - **Autosaves:** FSM archives each numbered Factorio autosave it sees and gives it a
+    server-wide number. The newest **Autosave slots** worth stay available to restore or
+    download.
+  - **Manual saves:** worlds kept on purpose: **Save now**, **Upload .zip**, **New world…**, and
+    the copies FSM makes before a Factorio version change or before starting without mods the
+    world uses. Old scheduled backups from earlier versions are listed here too. They stay until
+    you delete them. **New world…** makes a fresh world from the server's map settings and seed,
+    as if never played, and can start the server on it.
+  - **Forks (n):** restoring starts the world again from an earlier point. Every restore asks
+    whether to keep the autosaves it leaves behind (those newer than the point restored) as a
+    fork until you release it, which is the default. Each fork names the restore that made it;
+    open it to restore or release single autosaves, or **Release fork** to release them all.
+    Releasing deletes the autosaves nothing else keeps. The run **Timeline** is at the bottom.
+    A server keeping forks shows a chip on its dashboard card.
+
+  **Restore** on any of them starts a stopped server with that world, or restarts a running one.
+  To keep the running world first, check **Save before restore**; that copy goes to Manual saves.
 - **Older Factorio:** Factorio can't open a world saved in a newer version, not even a newer
   patch release. If a server's world was saved in a newer Factorio than it's about to run (its
   template went back a version), FSM keeps that world as a backup and starts from the newest of
   the server's own saves, backups and archived autosaves that can be opened, and says so on the
   server. Without one, the server isn't started. Restoring a save that's too new is refused.
-- **New world:** **New world…** in the Save library makes a fresh world from the server's map
-  settings and seed, as if never played, and can start the server on it. The current world stays
-  in the library.
-- **Forks:** every restore asks whether to keep the autosaves it leaves behind (those newer than
-  the point restored) as a fork until you release them, which is the default. Releasing a fork
-  deletes the autosaves nothing else keeps.
-- **Save library:** **Save now** keeps a copy of the world as it is, and FSM keeps one before
-  a Factorio version change or before starting without mods the world uses. Copies stay until you
-  delete them. There are no scheduled backups: autosaves and their History are the restore points
-  over time. Scheduled backups made by older versions stay listed as **Old scheduled backup**.
 - **Map generation:** the in-game map-generation sliders — resource frequency/size/richness (iron,
   copper, coal, stone, uranium, oil), water, trees, enemy bases, cliffs, starting-area size,
   peaceful mode and map seed — available when creating a server and on a server's **Map gen**

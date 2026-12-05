@@ -159,6 +159,7 @@ export function serversRouter(ctx: AppContext): Router {
       templateName: row.applied_modpack_id ? (ctx.modpacksRepo.getById(row.applied_modpack_id)?.name ?? null) : null,
       folder: path.join(getHostServersDir(), row.id),
       playTime: currentPlayTime(row.id),
+      forks: manager.forkSummary(row.id),
     });
 
   // ---- CRUD ----

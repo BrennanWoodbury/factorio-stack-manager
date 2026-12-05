@@ -1457,6 +1457,11 @@ export class ServerManager {
     return this.history(id);
   }
 
+  /** How many forks a server keeps, and their size. */
+  forkSummary(id: string): { count: number; bytes: number } {
+    return this.saveHistory.forkSummary(id);
+  }
+
   /** Release a whole fork: every autosave the restore `runId` keeps, as they were reviewed. */
   releaseFork(id: string, runId: number, review: { expectedHolds: number[]; expectedLatest: number | null; expectedKeep: number }) {
     const view = this.history(id);

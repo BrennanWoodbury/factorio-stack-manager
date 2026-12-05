@@ -155,9 +155,9 @@ export function SaveLibrary({ server, catalog, backups, history, stopped, runnin
   return (
     <section className="panel save-library" aria-labelledby="save-library-title">
       <PanelHead
-        title="Save library"
+        title="Manual saves"
         titleId="save-library-title"
-        note="Copies of the world you can download, restore or delete. They stay until you delete them. For older points in time, restore an autosave from History."
+        note="Worlds kept on purpose: Save now, uploads, new worlds, and the copies FSM makes before a Factorio version change. Download, restore or delete them; they stay until you delete them. To go back to a recent point in play, use Autosaves; to return to a branch you left by restoring, use Forks."
         actions={
           <>
             <Button variant="primary" disabled={busy} onClick={() => void capture()}>Save now</Button>

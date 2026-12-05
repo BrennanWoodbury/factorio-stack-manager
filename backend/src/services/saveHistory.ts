@@ -245,6 +245,22 @@ export class SaveHistory {
     this.prune(id, keep);
   }
 
+  /** How many restores still keep autosaves (forks), and the space their autosaves take. */
+  forkSummary(id: string): { count: number; bytes: number } {
+    const held = this.db.prepare<{ serial: number; runId: number }>(
+      'SELECT serial, run_id AS runId FROM save_holds WHERE server_id = ?',
+    ).all(id);
+    let bytes = 0;
+    for (const serial of new Set(held.map((h) => h.serial))) {
+      try {
+        bytes += fs.statSync(archivePath(id, serial)).size;
+      } catch {
+        // its ZIP is gone
+      }
+    }
+    return { count: new Set(held.map((h) => h.runId)).size, bytes };
+  }
+
   /** Release every autosave one restore keeps: the whole fork. What nothing else keeps is deleted. */
   releaseRun(id: string, runId: number, keep: number): void {
     checkKeep(keep);

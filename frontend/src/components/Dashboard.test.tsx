@@ -98,6 +98,17 @@ describe('Dashboard', () => {
     expect(screen.queryByRole('button', { name: 'Copy subdomain' })).toBeNull();
   });
 
+  test('a server keeping forks shows how many, linking to them, with their size on hover', async () => {
+    apiMocks.listServers.mockResolvedValue({ servers: [{ ...server, forks: { count: 2, bytes: 3_000_000 } }] });
+    const open = vi.fn();
+    render(<Dashboard onOpen={open} />);
+    const chip = await screen.findByRole('button', { name: '2 forks' });
+    expect(chip.getAttribute('title')).toMatch(/^3(\.0)? MB of autosaves kept by forks/);
+    fireEvent.click(chip);
+    expect(open).not.toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledWith('/servers/server-1?tab=saves&section=forks');
+  });
+
   test('with DNS on, the subdomain shows with a copy button, and the port below it', async () => {
     apiMocks.systemStatus.mockResolvedValue({
       version: 'dev', docker: { ok: true }, dns: { enabled: true, baseDomain: 'games.example.com', hostRecord: 'fsm.games.example.com' },

@@ -1124,10 +1124,13 @@ test('restoring a save keeps the autosaves made since it as a fork, unless told 
   // The autosave played since. (A running server's last autosave as it stops would join it.)
   assert.equal(kept.length, 1, JSON.stringify(after.checkpoints));
 
+  assert.equal(manager.forkSummary(id).count, 1, 'the card counts one fork');
+  assert.ok(manager.forkSummary(id).bytes > 0);
   const review = { expectedHolds: kept, expectedKeep: after.keep, expectedLatest: after.checkpoints[0]?.serial ?? null };
   assert.throws(() => manager.releaseFork(id, fork, { ...review, expectedHolds: [] }), /changed/i);
   manager.releaseFork(id, fork, review);
   assert.ok(manager.history(id).checkpoints.every((c) => c.holds.length === 0));
+  assert.deepEqual(manager.forkSummary(id), { count: 0, bytes: 0 });
 
   // Told not to keep them: nothing is held.
   serverFiles.writeSave(id, '_autosave1', world('more play'));

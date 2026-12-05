@@ -165,6 +165,31 @@ export function ReleaseDialog({ history, checkpoint, runId, busy, onCancel, onCo
   );
 }
 
+/** Release every autosave one restore keeps, saying what is deleted now and what stays. */
+export function ReleaseForkDialog({ history, runId, busy, onCancel, onConfirm }: {
+  history: ServerHistory;
+  runId: number;
+  busy: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const held = history.checkpoints.filter(c => c.holds.includes(runId));
+  const deleted = held.filter(c => expiry(history, c, runId).deletesZip);
+  const stay = held.length - deleted.length;
+  const many = (n: number) => `${n} autosave${n === 1 ? '' : 's'}`;
+  return (
+    <Dialog title={`Release this fork (${many(held.length)})?`} confirm={deleted.length ? `Release and delete ${many(deleted.length)}` : 'Release fork'}
+      {...{ busy, onCancel, onConfirm }}>
+      <p>{deleted.length > 0
+        ? `${many(deleted.length)} (${deleted.map(c => '#' + c.serial).join(', ')}) will be deleted now.`
+        : 'Nothing is deleted now.'}</p>
+      {stay > 0 && <p className="small muted">
+        {`${many(stay)} stay${stay === 1 ? 's' : ''}: still kept by another fork, or among the newest ${history.keep} autosaves, which age out as usual.`}
+      </p>}
+    </Dialog>
+  );
+}
+
 export function RestoreDialog({ history, checkpoint, busy, onCancel, onConfirm, running, saveNames }: DialogProps & SaveBeforeRestoreProps & {
   onConfirm: (selection: CheckpointRestore) => Promise<void>;
 }) {

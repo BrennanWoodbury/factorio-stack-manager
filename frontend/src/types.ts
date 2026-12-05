@@ -36,6 +36,8 @@ export interface Server {
   autoRestartUpdates: boolean;
   /** Its world is made, so map generation settings no longer do anything. */
   hasWorld?: boolean;
+  /** Restores whose left-behind autosaves are still kept (forks), and the space they take. */
+  forks?: { count: number; bytes: number };
   /** Its last start left out mods its world uses, or started from an older save. */
   worldWarning?: {
     at: string;
