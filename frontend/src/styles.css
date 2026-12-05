@@ -1,21 +1,25 @@
 :root {
-  /* Factory Floor: warm iron and copper. Every colour in the app comes from these. */
-  --bg: #1b1916;
-  --panel: #26231f;
-  --panel-2: #322e28;
-  --border: #4b443a;
-  --text: #f3e8d3;
-  --muted: #b9ab94;
-  /* Copper orange: actions, the main button, the active tab. */
-  --accent: #ee9a3a;
+  /* Native controls, scrollbars and pickers draw dark. */
+  color-scheme: dark;
+  /* Steel and copper: cool dark steel with clear steps between the ground, panels and
+     borders, crisp off-white text, and copper for actions. Every colour in the app comes
+     from these. */
+  --bg: #0c0e11;
+  --panel: #1f232a;
+  --panel-2: #2b3039;
+  --border: #47505c;
+  --text: #eef1f5;
+  --muted: #aab2be;
+  /* Copper: actions, the main button, the active tab. */
+  --accent: #f0a04a;
   /* Text on the accent. */
   --accent-text: #1f1406;
   /* Steel blue: information, hover borders. */
-  --accent-2: #7aa6cc;
-  --green: #79c25a;
-  --red: #ee7055;
+  --accent-2: #72aee0;
+  --green: #6fcb6e;
+  --red: #f2735d;
   /* Brass: warnings and drafts, so they don't look like actions. */
-  --warn: #e6b43c;
+  --warn: #e8b93f;
   --radius: 8px;
 }
 
@@ -104,6 +108,8 @@ input, textarea, select {
   width: 100%;
 }
 input[type="checkbox"], input[type="radio"] { width: auto; }
+/* Native controls (checkboxes, radios, range sliders, progress bars) use the palette, not the system accent. */
+input, progress { accent-color: var(--accent-2); }
 /* Checkbox (components/Checkbox.tsx). */
 .checkbox { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text); }
 .checkbox.small { font-size: 12px; }
@@ -498,7 +504,7 @@ button.field-help-trigger:hover, button.field-help-trigger:focus-visible { color
 }
 
 .mod-progress { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.mod-progress progress { width: 140px; accent-color: var(--accent); }
+.mod-progress progress { width: 140px; accent-color: var(--accent); } /* download progress stays copper: it is the action happening */
 
 fieldset.plain { border: 0; margin: 0; padding: 0; min-width: 0; }
 .draft-bar { display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; border-color: var(--warn); }
