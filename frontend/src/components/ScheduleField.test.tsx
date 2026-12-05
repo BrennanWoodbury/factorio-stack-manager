@@ -34,3 +34,30 @@ test('a schedule that matches nothing on the list opens as custom', () => {
   render(<Field initial="7 1 * * 0" onChange={() => {}} />);
   expect((screen.getByLabelText('Check') as HTMLSelectElement).value).toBe('custom');
 });
+
+test('a value set from outside, such as Reset, shows in the mode that fits it', () => {
+  const Outside = () => {
+    const [value, setValue] = useState('*/30 * * * *');
+    return (
+      <>
+        <ScheduleField id="s" label="Check" value={value} onChange={setValue} />
+        <button type="button" onClick={() => setValue('15 * * * *')}>Reset</button>
+      </>
+    );
+  };
+  render(<Outside />);
+  const select = screen.getByLabelText('Check') as HTMLSelectElement;
+  fireEvent.change(select, { target: { value: 'daily' } });
+  expect(screen.getByLabelText('Check: time of day')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+  expect(select.selectedOptions[0].textContent).toBe('Every hour, at quarter past');
+  expect(screen.queryByLabelText('Check: time of day')).toBeNull();
+  // Custom stays custom while you type, even through a value on the list.
+  fireEvent.change(select, { target: { value: 'custom' } });
+  fireEvent.change(screen.getByLabelText('Check: cron schedule'), { target: { value: '*/5 * * * *' } });
+  expect(select.value).toBe('custom');
+  // A broken one can still be reset.
+  fireEvent.change(screen.getByLabelText('Check: cron schedule'), { target: { value: 'nope' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+  expect(select.selectedOptions[0].textContent).toBe('Every hour, at quarter past');
+});
