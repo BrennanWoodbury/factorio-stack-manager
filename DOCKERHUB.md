@@ -6,12 +6,17 @@ can keep running while the manager is restarted or upgraded.
 
 The manager includes:
 
-- A create-server wizard for new maps, map exchange strings, and existing saves
+- Server Templates: mods, Factorio version, World Gen Presets and settings shared by a group of
+  servers, changed in a draft, tested on a temporary server, then published
+- Built-in templates for the base game and Space Age, and one that follows your mod portal bookmarks
+- New servers by quick start, from a save brought from elsewhere, or step by step
 - Start, stop, restart, delete, live container logs, RCON console, and player lists
-- Save upload/download, scheduled backups, restore, and retention policies
-- Mod Portal integration, reusable modpacks, and per-server Factorio versions
-- Map-generation controls, reusable templates, and per-planet previews
-- Global and per-server settings, whitelists, and administrator lists
+- A History of what happened to each server and who did it
+- Save upload/download, autosave history, manual saves, restore, and retention policies
+- Mod Portal integration, uploaded mods, and template updates to new Factorio and mod releases
+- Map-generation controls, per-planet previews, and map exchange strings
+- Global, per-template and per-server settings, whitelists, and administrator lists
+- Restart warnings in chat, and optional automatic restarts
 - Optional Cloudflare DNS SRV records and DDNS for per-server hostnames
 - Automatic database snapshots before migrations
 

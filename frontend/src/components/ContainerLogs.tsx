@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { copyText } from '../clipboard';
 import { run } from '../ui';
+import { Button, ButtonLink } from './Button';
+import { Checkbox } from './Checkbox';
 
 /** Classify a log line for coloring (Factorio prefixes errors/warnings). */
 function lineClass(line: string): string | undefined {
@@ -91,54 +93,49 @@ export function ContainerLogs({ id, running }: { id: string; running: boolean })
 
   return (
     <div className="panel">
-      <div className="spread" style={{ marginBottom: 10 }}>
-        <div className="row" style={{ alignItems: 'center', gap: 10 }}>
+      <h2>Container logs</h2>
+      <div className="spread mb-12">
+        <div className="row items-center gap-12">
           <span className={`log-dot ${live ? 'on' : ''}`} />
           <span className="small muted">{live ? 'Live' : 'Not streaming'}</span>
           <span className="small muted">· container stdout / stderr</span>
         </div>
-        <div className="row" style={{ alignItems: 'center' }}>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 6, margin: 0 }}>
-            <input
-              type="checkbox"
-              style={{ width: 'auto' }}
-              checked={follow}
-              onChange={(e) => setFollow(e.target.checked)}
-            />
-            <span className="small">Follow</span>
-          </label>
+        <div className="row items-center">
+          <Checkbox small checked={follow} onChange={setFollow} label="Follow" />
           {!live && (
-            <button className="ghost small" onClick={reconnect}>
+            <Button variant="ghost" size="small" onClick={reconnect}>
               Reconnect
-            </button>
+            </Button>
           )}
-          <button className="ghost small" onClick={() => setLines([])}>
+          <Button variant="ghost" size="small" onClick={() => setLines([])}>
             Clear
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="ghost small"
+            variant="ghost" size="small"
             disabled={lines.length === 0}
             onClick={() => void run(() => copyText(lines.join('\n')), 'Copied logs to clipboard')}
           >
             Copy
-          </button>
-          <a
-            className="button-link ghost small"
+          </Button>
+          <ButtonLink
+            variant="ghost"
+            size="small"
             href={`/api/servers/${encodeURIComponent(id)}/logs/active`}
             target="_blank"
             rel="noopener noreferrer"
           >
             View full log
-          </a>
-          <a
-            className="button-link ghost small"
+          </ButtonLink>
+          <ButtonLink
+            variant="ghost"
+            size="small"
             href={`/api/servers/${encodeURIComponent(id)}/logs/download`}
             download
             title="Download all available logs from the current container"
           >
             Download
-          </a>
+          </ButtonLink>
         </div>
       </div>
       <div className="console" ref={boxRef}>

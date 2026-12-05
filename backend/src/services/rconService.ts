@@ -2,6 +2,7 @@ import { Rcon } from 'rcon-client';
 import type { AppConfig } from '../config.js';
 import type { ServerRow } from '../db/models.js';
 import { RconError } from '../lib/errors.js';
+import { parseFactorioTime, parsePlayers } from '../lib/factorioReplies.js';
 import { RCON_PORT_INTERNAL } from './dockerService.js';
 
 interface Target {
@@ -11,9 +12,11 @@ interface Target {
 }
 
 /**
- * Maintains RCON connections to running servers and exposes command + player
- * queries. Connections are lazy and pooled per server; a dropped connection is
- * transparently re-established on the next call.
+ * Maintains RCON connections to running servers. `send` is the one way to talk to a
+ * server; the methods below it read one thing each (players, in-game time) by sending a
+ * command and parsing the reply with lib/factorioReplies. Add a new read the same way.
+ * Connections are lazy and pooled per server; a dropped connection is transparently
+ * re-established on the next call.
  *
  * RCON is never reachable from outside the host: in 'network' mode we dial the
  * Factorio container directly over the shared Docker network; in 'loopback' mode
@@ -80,31 +83,23 @@ export class RconService {
    *   "Online players (2):\n  alice (online)\n  bob (online)"
    */
   async players(server: ServerRow): Promise<{ count: number; names: string[] }> {
-    const raw = await this.send(server, '/players online');
-    const names: string[] = [];
-    let declared: number | undefined;
-    for (const line of raw.split('\n')) {
-      const header = /Online players \((\d+)\)/i.exec(line);
-      if (header) {
-        declared = Number.parseInt(header[1], 10);
-        continue;
-      }
-      const name = line.trim().replace(/\s*\(online\)\s*$/i, '').trim();
-      if (name) names.push(name);
-    }
+    const { declared, names } = parsePlayers(await this.send(server, '/players online'));
     return { count: declared ?? names.length, names };
   }
 
   /** Maintenance may disconnect players, so only an explicit game count is usable. */
   async onlineCount(server: ServerRow): Promise<number> {
-    const reply = await this.send(server, '/players online count');
-    const [header, ...players] = reply.trim().split(/\r?\n/);
-    const match = /^Online players \((\d+)\):?$/i.exec(header);
-    if (match) {
-      const count = Number(match[1]);
-      if (Number.isSafeInteger(count) && players.length <= count) return count;
-    }
+    const { declared, names } = parsePlayers(await this.send(server, '/players online count'));
+    if (declared !== null && Number.isSafeInteger(declared) && names.length <= declared) return declared;
     throw new RconError('Could not confirm the online player count');
+  }
+
+  /**
+   * How long the map has been played, in seconds, from `/time` (which, unlike Lua
+   * commands, doesn't disable achievements). Null when the reply isn't a time.
+   */
+  async gameTime(server: ServerRow): Promise<number | null> {
+    return parseFactorioTime(await this.send(server, '/time'));
   }
 
   async announce(server: ServerRow, message: string): Promise<void> {

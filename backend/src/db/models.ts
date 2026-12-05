@@ -1,3 +1,4 @@
+import { hasSubdomain } from '../services/dnsSettings.js';
 /** Row shapes as stored in SQLite (snake_case columns). */
 export interface ServerRow {
   id: string;
@@ -21,6 +22,10 @@ export interface ServerRow {
   settings_json: string | null;
   /** Modpack last applied to this server (for display / re-apply). Migration v2. */
   applied_modpack_id: string | null;
+  /** 1 when the applied pack's shared folder is mounted as this server's mods. */
+  modpack_mounted?: number;
+  /** The template version's folder the server was last started with. */
+  mods_folder?: string | null;
   /** Per-server player whitelist as a JSON string array. Migration v4. */
   whitelist_json: string | null;
   /** Per-server Factorio image tag; empty/null => global default. Migration v5. */
@@ -31,17 +36,21 @@ export interface ServerRow {
   adminlist_json: string | null;
   /** User's intended run state: 'running' | 'stopped'. Migration v8. */
   desired_state: string;
-  /** Scheduled backups. Migration v9. `backup_keep` = auto-backup retention. */
-  auto_backup: number;
-  backup_interval_minutes: number;
-  backup_keep: number;
   /** Manual-backup retention (separate from auto). Migration v11. */
   backup_keep_manual: number;
   /** Per-setting override flags (0 = inherits global default). Migration v12. */
+  /** The last start left out mods its world used (WorldWarning). */
+  world_warning_json?: string | null;
+  /** What the running game was started with (Applied). */
+  applied_json?: string | null;
+  auto_restart_templates?: number;
+  auto_restart_updates?: number;
+  auto_restart_templates_overridden?: number;
+  auto_restart_updates_overridden?: number;
+  max_players_overridden?: number;
+  /** Its template's settings as of its last start (TemplateConfig). */
+  template_config_json?: string | null;
   auto_restart_overridden: number;
-  auto_backup_overridden: number;
-  backup_interval_minutes_overridden: number;
-  backup_keep_overridden: number;
   backup_keep_manual_overridden: number;
   /** New-map generation settings (map-gen-settings.json). Nullable => image
    *  defaults. Applied when a new save is generated. Migration v10. */
@@ -60,6 +69,15 @@ export interface ServerRow {
   draft_state_json: string | null;
 }
 
+/** A world was started without mods it used; the backup is from before that. */
+export interface WorldWarning {
+  at: string;
+  missing: string[];
+  backup: string | null;
+  /** The world was saved in a newer Factorio than the server runs, so it started from an older save. */
+  olderWorld?: { saved: string; runs: string; started: string; kept: string };
+}
+
 /**
  * A new-server wizard's in-progress state, persisted on the draft row so the flow
  * survives restarts and is resumable ("Continue new server"). The intended subdomain
@@ -67,8 +85,17 @@ export interface ServerRow {
  * satisfy the NOT NULL/UNIQUE constraint) — real uniqueness is validated at finalize.
  */
 export interface DraftState {
-  /** Which wizard flow this draft is in. */
+  /** The Server Template the new server will use. */
+  templateId?: string;
+  /** Where its world comes from. */
   source: 'generate' | 'import' | 'save';
+  /** How the new-server flow was started: a quick start, an import from a save, or every step. */
+  flow?: 'quick' | 'import' | 'custom';
+  /** Import: the template made from the save, and once its downloads end, the mods that couldn't be found. */
+  importTemplateId?: string;
+  importDone?: boolean;
+  importMissing?: string[];
+  importError?: string;
   /** Furthest wizard stage reached, so resume lands on the right step. */
   step?: string;
   /** Intended fields (mirrored onto the row where columns exist). */
@@ -79,7 +106,7 @@ export interface DraftState {
   factorioTag?: string;
   gameMode?: string;
   mapGen?: Record<string, unknown>;
-  mapSettings?: Record<string, unknown>;
+  mapSettings?: Record<string, unknown> | null;
   mods?: { name: string; enabled: boolean }[];
   /** Import flow: the pasted exchange string and the settings it decoded to. */
   exchangeString?: string;
@@ -100,10 +127,10 @@ export interface DraftDto {
   name: string;
   subdomain: string;
   gameMode: string;
+  /** The Server Template it will use, once chosen. */
+  templateId: string | null;
   createdAt: string;
   updatedAt: string;
-  /** ISO time this draft is pruned at (for an "expires in Nh" display). */
-  expiresAt: string | null;
 }
 
 export function toDraftDto(row: ServerRow): DraftDto {
@@ -120,9 +147,9 @@ export function toDraftDto(row: ServerRow): DraftDto {
     name: (state?.name ?? row.name ?? '').trim(),
     subdomain: (state?.subdomain ?? '').trim(),
     gameMode: state?.gameMode ?? row.game_mode ?? 'space_age',
+    templateId: row.applied_modpack_id ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    expiresAt: row.expires_at,
   };
 }
 
@@ -144,21 +171,35 @@ export interface ServerDto {
   createdAt: string;
   updatedAt: string;
   appliedModpackId: string | null;
+  /** The Server Template's name, or null when it has none. */
+  templateName?: string | null;
+  /** Where its files are on the host: saves, mods and settings. */
+  folder?: string;
+  /** In-game time as last read with `/time`, and when; null until it has run. */
+  playTime?: { seconds: number; at: string } | null;
+  /** Restores whose left-behind autosaves are still kept (forks), and how much space they take. */
+  forks?: { count: number; bytes: number };
+  /** Bytes its own files take on disk: saves, autosaves and backups (not its template's mods). */
+  diskBytes?: number;
+  /** The server runs on the pack's shared folder rather than its own copy. */
+  modpackMounted: boolean;
   /** Per-server image tag ('' = global default). */
   factorioTag: string;
   autoRestart: boolean;
+  autoRestartTemplates: boolean;
+  autoRestartUpdates: boolean;
+  worldWarning: WorldWarning | null;
+  /** Its world is made already, so map generation settings no longer do anything. */
+  hasWorld?: boolean;
   /** Whether this server gets Cloudflare records at all. */
   dnsEnabled: boolean;
-  autoBackup: boolean;
-  backupIntervalMinutes: number;
-  backupKeep: number;
   backupKeepManual: number;
   /** Which cascading settings are overridden on this server (vs inheriting global). */
   overrides: {
+    maxPlayers: boolean;
     autoRestart: boolean;
-    autoBackup: boolean;
-    backupIntervalMinutes: boolean;
-    backupKeep: boolean;
+    autoRestartTemplates: boolean;
+    autoRestartUpdates: boolean;
     backupKeepManual: boolean;
   };
   /** Resolved Docker image the server will run (repo:tag). */
@@ -171,12 +212,12 @@ export function toDto(
   row: ServerRow,
   connectHost?: string,
   factorioImage?: string,
-  opts?: { hasFactorioCredentials?: boolean },
+  opts?: { hasFactorioCredentials?: boolean; hasWorld?: boolean; templateName?: string | null; folder?: string; playTime?: { seconds: number; at: string } | null; forks?: { count: number; bytes: number }; diskBytes?: number },
 ): ServerDto {
   return {
     id: row.id,
     name: row.name,
-    subdomain: row.subdomain,
+    subdomain: hasSubdomain(row.subdomain) ? row.subdomain : '',
     description: row.description,
     maxPlayers: row.max_players,
     gamePort: row.game_port,
@@ -190,18 +231,25 @@ export function toDto(
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     appliedModpackId: row.applied_modpack_id ?? null,
+    templateName: opts?.templateName,
+    folder: opts?.folder,
+    playTime: opts?.playTime,
+    forks: opts?.forks,
+    diskBytes: opts?.diskBytes,
+    modpackMounted: row.modpack_mounted === 1,
     factorioTag: row.factorio_tag ?? '',
     autoRestart: row.auto_restart === 1,
+    autoRestartTemplates: row.auto_restart_templates === 1,
+    autoRestartUpdates: row.auto_restart_updates === 1,
+    hasWorld: opts?.hasWorld,
+    worldWarning: row.world_warning_json ? (JSON.parse(row.world_warning_json) as WorldWarning) : null,
     dnsEnabled: row.dns_enabled !== 0,
-    autoBackup: row.auto_backup === 1,
-    backupIntervalMinutes: row.backup_interval_minutes,
-    backupKeep: row.backup_keep,
     backupKeepManual: row.backup_keep_manual,
     overrides: {
+      maxPlayers: row.max_players_overridden === 1,
       autoRestart: row.auto_restart_overridden === 1,
-      autoBackup: row.auto_backup_overridden === 1,
-      backupIntervalMinutes: row.backup_interval_minutes_overridden === 1,
-      backupKeep: row.backup_keep_overridden === 1,
+      autoRestartTemplates: row.auto_restart_templates_overridden === 1,
+      autoRestartUpdates: row.auto_restart_updates_overridden === 1,
       backupKeepManual: row.backup_keep_manual_overridden === 1,
     },
     factorioImage,

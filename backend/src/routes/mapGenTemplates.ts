@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { AppContext } from '../context.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
 import { ValidationError } from '../lib/errors.js';
+import { nameSchema, descriptionSchema } from '../lib/schemas.js';
 
 function parse<T>(schema: z.ZodType<T>, body: unknown): T {
   const r = schema.safeParse(body);
@@ -15,6 +16,15 @@ const settingsSchema = z.record(z.string(), z.unknown());
 export function mapGenTemplatesRouter(ctx: AppContext): Router {
   const r = Router();
   const { mapGenTemplates: templates } = ctx;
+  // "stable" moves; a locked seed has to know the exact version behind it.
+  const learn = async (packId?: string | null) => {
+    if (packId) await ctx.packMods.learnVersion(packId).catch(() => {});
+  };
+
+  const editable = (id: string) => {
+    const pack = templates.get(id).modpackId;
+    if (pack) ctx.drafts.requireEditable(pack);
+  };
 
   r.get('/', asyncHandler(async (_req, res) => res.json({ templates: templates.list() })));
 
@@ -26,12 +36,18 @@ export function mapGenTemplatesRouter(ctx: AppContext): Router {
     asyncHandler(async (req, res) => {
       const body = parse(
         z.object({
-          name: z.string().min(1).max(100),
-          description: z.string().max(1000).optional(),
+          name: nameSchema,
+          description: descriptionSchema.optional(),
           settings: settingsSchema,
+          mapSettings: settingsSchema.nullable().optional(),
+          // Left out: the global list.
+          modpackId: z.string().min(1).optional(),
+          lockSeed: z.boolean().optional(),
         }),
         req.body,
       );
+      if (body.modpackId) ctx.drafts.requireEditable(body.modpackId);
+      await learn(body.modpackId);
       res.status(201).json(templates.create(body));
     }),
   );
@@ -40,41 +56,61 @@ export function mapGenTemplatesRouter(ctx: AppContext): Router {
     '/from-server',
     asyncHandler(async (req, res) => {
       const body = parse(
-        z.object({ serverId: z.string().min(1), name: z.string().min(1).max(100) }),
+        z.object({ serverId: z.string().min(1), name: nameSchema }),
         req.body,
       );
-      res.status(201).json(templates.createFromServer(body.serverId, body.name));
+      res.status(201).json(templates.createFromServer(body.serverId, body.name, (id) => ctx.drafts.open(id).id));
     }),
   );
 
   r.post(
     '/import',
     asyncHandler(async (req, res) => {
-      const body = parse(z.object({ manifest: z.record(z.string(), z.unknown()) }), req.body);
-      res.status(201).json(templates.importManifest(body.manifest as never));
+      const body = parse(z.object({ manifest: z.record(z.string(), z.unknown()), modpackId: z.string().min(1).optional() }), req.body);
+      if (body.modpackId) ctx.drafts.requireEditable(body.modpackId);
+      res.status(201).json(templates.importManifest(body.manifest as never, body.modpackId));
     }),
   );
 
-  r.get('/:id', asyncHandler(async (req, res) => res.json(templates.get(req.params.id))));
+  r.get('/:id', asyncHandler(async (req, res) => {
+    await learn(templates.get(req.params.id).modpackId);
+    res.json(templates.get(req.params.id));
+  }));
 
   r.patch(
     '/:id',
     asyncHandler(async (req, res) => {
       const body = parse(
         z.object({
-          name: z.string().min(1).max(100).optional(),
-          description: z.string().max(1000).optional(),
+          name: nameSchema.optional(),
+          description: descriptionSchema.optional(),
           settings: settingsSchema.optional(),
+          mapSettings: settingsSchema.nullable().optional(),
+          lockSeed: z.boolean().optional(),
+          acceptChanges: z.boolean().optional(),
         }),
         req.body,
       );
+      editable(req.params.id);
+      await learn(templates.get(req.params.id).modpackId);
       res.json(templates.update(req.params.id, body));
+    }),
+  );
+
+  // Into the global list (null), or a template. A live template can't change, so the copy goes into its draft.
+  r.post(
+    '/:id/clone',
+    asyncHandler(async (req, res) => {
+      const { name, modpackId } = parse(z.object({ name: nameSchema, modpackId: z.string().min(1).nullable().optional() }), req.body);
+      const target = modpackId === undefined ? templates.get(req.params.id).modpackId : modpackId;
+      res.status(201).json(templates.clone(req.params.id, name, target && ctx.drafts.open(target).id));
     }),
   );
 
   r.delete(
     '/:id',
     asyncHandler(async (req, res) => {
+      editable(req.params.id);
       templates.delete(req.params.id);
       res.status(204).end();
     }),

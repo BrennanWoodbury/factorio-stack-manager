@@ -3,6 +3,8 @@ import { ResultMessage, type ResultMessageValue } from './ResultMessage';
 import { api } from '../api';
 import type { FactorioAccount } from '../types';
 import { run, toastError } from '../ui';
+import { askConfirm } from './ConfirmHost';
+import { Button } from './Button';
 
 /**
  * The single global Factorio.com account (username + token) applied to every
@@ -65,8 +67,10 @@ export function FactorioAccountPanel() {
   };
 
   const clearToken = async () => {
-    if (!confirm('Remove the Factorio.com token? Mods can’t be downloaded until it’s set again.'))
-      return;
+    const yes = await askConfirm({
+      title: 'Remove the Factorio.com token?', body: 'Mods can’t be downloaded until it’s set again.', confirmLabel: 'Remove token',
+    });
+    if (!yes) return;
     setAction('clear');
     setTestResult(null);
     await run(() => api.setFactorioAccount({ token: '' }), 'Token cleared');
@@ -76,8 +80,8 @@ export function FactorioAccountPanel() {
 
   return (
     <div className="panel">
-      <div className="spread" style={{ marginBottom: 8 }}>
-        <h2 style={{ margin: 0 }}>
+      <div className="spread mb-8">
+        <h2 className="m-0">
           Factorio.com account{' '}
           <span
             className={`badge ${account.configured ? 'running' : 'stopped'}`}
@@ -88,18 +92,19 @@ export function FactorioAccountPanel() {
           </span>
         </h2>
         <div className="row">
-          <button disabled={busy} onClick={() => void test()}>
+          <Button disabled={busy} onClick={() => void test()}>
             {action === 'test' ? 'Testing…' : 'Test'}
-          </button>
-          <button className="primary" disabled={busy} onClick={() => void save()}>
+          </Button>
+          <Button variant="primary" disabled={busy} onClick={() => void save()}>
             {action === 'save' ? 'Saving…' : 'Save'}
-          </button>
+          </Button>
         </div>
       </div>
-      <div className="small muted" style={{ marginBottom: 12 }}>
+      <div className="small muted mb-12">
         One account for every server — used to download mods from the mod portal and for the public
-        server listing. Get your token at{' '}
-        <span className="mono">factorio.com → Profile</span>. Stored in the app's database.
+        server listing. Your username and token are on your{' '}
+        <a href="https://factorio.com/profile" target="_blank" rel="noreferrer">factorio.com profile</a>{' '}
+        (sign in to see them). Stored in the app's database.
       </div>
 
       <div className="row">
@@ -130,10 +135,10 @@ export function FactorioAccountPanel() {
       <ResultMessage result={testResult} />
 
       {account.hasToken && (
-        <div className="row" style={{ marginTop: 12 }}>
-          <button className="danger ghost" disabled={busy} onClick={() => void clearToken()}>
+        <div className="row mt-12">
+          <Button variant="danger-ghost" disabled={busy} onClick={() => void clearToken()}>
             Clear token
-          </button>
+          </Button>
         </div>
       )}
     </div>

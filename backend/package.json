@@ -14,7 +14,7 @@
   "dependencies": {
     "adm-zip": "^0.5.16",
     "cookie-parser": "^1.4.6",
-    "cors": "^2.8.5",
+    "croner": "^11.0.1",
     "dockerode": "^4.0.2",
     "express": "^4.19.2",
     "jsonwebtoken": "^9.0.2",
@@ -28,7 +28,6 @@
   "devDependencies": {
     "@types/adm-zip": "^0.5.5",
     "@types/cookie-parser": "^1.4.7",
-    "@types/cors": "^2.8.17",
     "@types/dockerode": "^3.3.31",
     "@types/express": "^4.17.21",
     "@types/jsonwebtoken": "^9.0.6",

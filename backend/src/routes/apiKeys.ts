@@ -2,9 +2,10 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { ValidationError } from '../lib/errors.js';
 import type { ApiKeys } from '../services/apiKeys.js';
+import { nameSchema } from '../lib/schemas.js';
 
 const newKeySchema = z.object({
-  name: z.string().trim().min(1).max(100),
+  name: nameSchema,
   access: z.enum(['read', 'write']),
 });
 

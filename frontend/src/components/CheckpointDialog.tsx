@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ApiError } from '../api';
 import { toastError } from '../ui';
 import { manualSaveNameError, normalizeSaveName, suggestedPreRestoreName } from '../manualSaveName';
 import type { Checkpoint, CheckpointRestore, ServerHistory } from '../types';
+import { Modal } from './Modal';
+import { Button } from './Button';
+import { formatTime } from '../format';
 
-export const localDate = (date: string) => new Date(date).toLocaleString();
+export const localDate = (date: string) => formatTime(date);
 
 function restoreName(history: ServerHistory, id: number) {
   const run = history.runs.find(r => r.id === id)!;
@@ -38,22 +41,43 @@ function Dialog({ title, busy, onCancel, onConfirm, confirm, confirmDisabled, ch
   confirmDisabled?: boolean;
   children: ReactNode;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const dialog = ref.current!;
-    dialog.showModal();
-    return () => dialog.close();
-  }, []);
   return (
-    <dialog ref={ref} className="checkpoint-dialog" aria-labelledby="checkpoint-dialog-title"
-      onCancel={e => { e.preventDefault(); if (!busy) onCancel(); }}>
-      <h2 id="checkpoint-dialog-title">{title}</h2>
-      {children}
-      <div className="row history-actions">
-        <button autoFocus disabled={busy} onClick={onCancel}>Cancel</button>
-        <button className="danger" disabled={busy || confirmDisabled} onClick={onConfirm}>{busy ? 'Working…' : confirm}</button>
-      </div>
-    </dialog>
+    <Modal
+      title={title}
+      size="medium"
+      closeDisabled={busy}
+      onClose={onCancel}
+      actions={
+        <>
+          <Button autoFocus disabled={busy} onClick={onCancel}>Cancel</Button>
+          <Button variant="danger" disabled={busy || confirmDisabled} onClick={onConfirm}>{busy ? 'Working…' : confirm}</Button>
+        </>
+      }
+    >
+      <div className="checkpoint-dialog">{children}</div>
+    </Modal>
+  );
+}
+
+/** The autosaves of the current run newer than `after` (ms): what a restore leaves behind. */
+export function forkSince(history: ServerHistory, after: number): Checkpoint[] {
+  const current = history.runs[0];
+  return current ? history.checkpoints.filter(c => c.available && c.runId === current.id && Date.parse(c.createdAt) > after) : [];
+}
+
+/**
+ * Every restore asks the same question: keep the autosaves it leaves behind as a fork until
+ * they're released, or let them age out.
+ */
+export function ForkChoice({ count, keep, busy, onChange }: { count: number; keep: boolean; busy: boolean; onChange: (keep: boolean) => void }) {
+  if (count === 0) return <p className="small muted">No autosaves were made after this point, so there is no fork to keep.</p>;
+  const many = count === 1 ? '1 autosave' : `${count} autosaves`;
+  return (
+    <fieldset disabled={busy}>
+      <legend>Keep the autosaves from where you left off? {many} from this run are newer than the point you are restoring.</legend>
+      <label><input type="radio" name="fork" checked={keep} onChange={() => onChange(true)} />Keep them as a fork until I release them</label>
+      <label><input type="radio" name="fork" checked={!keep} onChange={() => onChange(false)} />Don&apos;t keep them (they age out like other autosaves)</label>
+    </fieldset>
   );
 }
 
@@ -141,6 +165,31 @@ export function ReleaseDialog({ history, checkpoint, runId, busy, onCancel, onCo
   );
 }
 
+/** Release every autosave one restore keeps, saying what is deleted now and what stays. */
+export function ReleaseForkDialog({ history, runId, busy, onCancel, onConfirm }: {
+  history: ServerHistory;
+  runId: number;
+  busy: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const held = history.checkpoints.filter(c => c.holds.includes(runId));
+  const deleted = held.filter(c => expiry(history, c, runId).deletesZip);
+  const stay = held.length - deleted.length;
+  const many = (n: number) => `${n} autosave${n === 1 ? '' : 's'}`;
+  return (
+    <Dialog title={`Release this fork (${many(held.length)})?`} confirm={deleted.length ? `Release and delete ${many(deleted.length)}` : 'Release fork'}
+      {...{ busy, onCancel, onConfirm }}>
+      <p>{deleted.length > 0
+        ? `${many(deleted.length)} (${deleted.map(c => '#' + c.serial).join(', ')}) will be deleted now.`
+        : 'Nothing is deleted now.'}</p>
+      {stay > 0 && <p className="small muted">
+        {`${many(stay)} stay${stay === 1 ? 's' : ''}: still kept by another fork, or among the newest ${history.keep} autosaves, which age out as usual.`}
+      </p>}
+    </Dialog>
+  );
+}
+
 export function RestoreDialog({ history, checkpoint, busy, onCancel, onConfirm, running, saveNames }: DialogProps & SaveBeforeRestoreProps & {
   onConfirm: (selection: CheckpointRestore) => Promise<void>;
 }) {
@@ -151,15 +200,8 @@ export function RestoreDialog({ history, checkpoint, busy, onCancel, onConfirm, 
   const candidates = history.checkpoints.filter(c => c.available && (
     availableEndpoints.includes(c.serial) || (c.runId === current.id && c.serial > checkpoint.serial)
   ));
-  const [mode, setMode] = useState<'endpoints' | 'all' | 'custom' | 'normal'>('endpoints');
-  const [custom, setCustom] = useState(availableEndpoints);
-  const retain = { endpoints: availableEndpoints, all: candidates.map(c => c.serial), custom, normal: [] }[mode];
-  const options = [
-    ['endpoints', `Retain endpoints (${availableEndpoints.map(n => '#' + n).join(', ')})`],
-    ['all', `Retain all relevant saves (${candidates.length})`],
-    ['custom', 'Choose a custom subset'],
-    ['normal', 'Use normal retention'],
-  ] as const;
+  const [keep, setKeep] = useState(true);
+  const retain = keep ? candidates.map(c => c.serial) : [];
   return (
     <SaveRestoreDialog title={`Restore autosave #${checkpoint.serial}?`} confirm={`Restore #${checkpoint.serial}`}
       {...{ busy, onCancel, running, saveNames }} onConfirm={preRestoreSaveName => onConfirm({
@@ -171,31 +213,7 @@ export function RestoreDialog({ history, checkpoint, busy, onCancel, onConfirm, 
           : `This starts a new run from #${checkpoint.serial}.`}</p>
         <p>Leaving {from == null ? current.source : `autosave #${from}`} · Restoring #{checkpoint.serial}</p>
       </>}>
-      <fieldset disabled={busy}>
-        <legend>Which autosaves should this restore retain?</legend>
-        {options.map(([value, label]) => (
-          <label key={value}><input type="radio" name="retention" checked={mode === value}
-            onChange={() => setMode(value)} />{label}</label>
-        ))}
-      </fieldset>
-      {mode === 'custom' && (
-        <fieldset disabled={busy}>
-          <legend>Autosaves to retain</legend>
-          {candidates.map(c => (
-            <label key={c.serial}><input type="checkbox" checked={custom.includes(c.serial)}
-              onChange={e => setCustom(e.target.checked ? [...custom, c.serial] : custom.filter(n => n !== c.serial))}
-            />#{c.serial} · {localDate(c.createdAt)}</label>
-          ))}
-        </fieldset>
-      )}
-      {mode === 'all' && <p className="small">Available endpoints and later saves from this run · {candidates.map(c => '#' + c.serial).join(', ')}</p>}
-      {mode !== 'normal' && <p className="small muted">Retained ZIPs stay available until you release them in History.</p>}
-      {mode === 'normal' && (
-        <div aria-live="polite">
-          <p>Normal retention keeps the newest {history.keep} autosaves.</p>
-          {endpoints.map(c => <p key={c.serial}>#{c.serial} — {expiry(history, c).text}</p>)}
-        </div>
-      )}
+      <ForkChoice count={candidates.length} keep={keep} busy={busy} onChange={setKeep} />
       {from != null && !availableEndpoints.includes(from) && <p className="small muted">The ZIP for #{from} has expired.</p>}
     </SaveRestoreDialog>
   );

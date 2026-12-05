@@ -149,5 +149,19 @@ export function getHostServersDir(): string {
   return hostServersDirOverride ?? config.hostServersDir;
 }
 
+/** One folder per modpack; a sibling of the servers dir. */
+export const modpacksDir = path.resolve(config.dataDir, 'ModPacks');
+
+let hostModpacksDir: string | null = null;
+
+export function setHostModpacksDir(dir: string): void {
+  hostModpacksDir = dir;
+}
+
+/** The modpacks dir as the *host* Docker daemon sees it. */
+export function getHostModpacksDir(): string {
+  return hostModpacksDir ?? path.join(path.dirname(getHostServersDir()), 'ModPacks');
+}
+
 /** Directory (as the manager process sees it) holding all per-server data dirs. */
 export const serversDir = path.resolve(config.dataDir, 'servers');

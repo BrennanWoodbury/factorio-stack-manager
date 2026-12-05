@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
+import { Button } from './Button';
 
 interface Line {
   kind: 'cmd' | 'out' | 'err';
@@ -36,8 +37,9 @@ export function Console({ id, running }: { id: string; running: boolean }) {
 
   return (
     <div className="panel">
+      <h2>Console</h2>
       {!running && (
-        <div className="small muted" style={{ marginBottom: 10 }}>
+        <div className="small muted mb-12">
           Server is stopped — start it to use the console.
         </div>
       )}
@@ -54,7 +56,7 @@ export function Console({ id, running }: { id: string; running: boolean }) {
           </div>
         ))}
       </div>
-      <form onSubmit={send} className="row" style={{ marginTop: 10 }}>
+      <form onSubmit={send} className="row mt-12">
         <input
           className="grow mono"
           value={cmd}
@@ -62,9 +64,9 @@ export function Console({ id, running }: { id: string; running: boolean }) {
           placeholder={running ? '/command or Lua…' : 'server stopped'}
           disabled={!running || busy}
         />
-        <button className="primary" disabled={!running || busy}>
+        <Button variant="primary" disabled={!running || busy}>
           Send
-        </button>
+        </Button>
       </form>
     </div>
   );

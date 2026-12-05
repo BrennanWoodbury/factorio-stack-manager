@@ -8,6 +8,73 @@ you are.
 Use MUI icons for new UI icons. Follow the [frontend icon convention](README.md#frontend-icons)
 for direct imports and accessible button labels.
 
+## Building blocks: reuse these, don't rebuild them
+
+Before writing new UI or backend plumbing, use the module that already does it. If one
+doesn't quite fit, extend it (a prop, an option) rather than copying it. Each file's
+header comment says more.
+
+### Frontend (`frontend/src`)
+
+| Need | Use | Notes |
+| --- | --- | --- |
+| Any button | `Button` (`components/Button.tsx`) | `variant`: `primary` (one main action per place), `default`, `ghost` (Cancel, Close, Back, quiet row actions), `danger`, `danger-ghost` (Delete in a row), `tint-*` (server controls). `size="small"` in rows, tables and panel headers. `icon={<MuiIcon />}` puts an icon before the text; add `iconOnly` plus an `aria-label` for an icon button. Never write a raw `<button>` or hand-type button classes. |
+| A way back out of a page or step | `BackButton` (same file) | `<BackButton onClick={…}>Back to Servers</BackButton>`: the arrow icon and ghost style. |
+| A tick or cross before a result | `OkMark` (`components/OkMark.tsx`) | `<OkMark ok={passed} />` next to the text that says what happened. Never type ✓ or ✗. |
+| A link that looks like a button | `ButtonLink` (same file) | Downloads, exports, going to another page. Never wrap a `Button` in an `<a>`. |
+| A yes/no question | `askConfirm(...)` / `askText(...)` (`components/ConfirmHost.tsx`) | Promise-based; no state needed. `ConfirmDialog` when the question needs its own state or an `extra` third button. |
+| Any other popup | `Modal` (`components/Modal.tsx`) | Backdrop, panel, title, `actions` (bottom) or `headerActions`, Escape/backdrop to close, `closeDisabled` while busy, `size` small/medium/large, `bare` for an enlarged picture. Never draw a `position: fixed` overlay yourself. |
+| Load data for a component | `useLoad(() => api.x(id), [id])` (`useLoad.ts`) | Gives `{ data, error, reload }`; ignores stale answers; `every` to poll, `onError` keep/toast/silent. Never hand-write a fetch in `useEffect` with a "stopped" flag. Show `<Loading />` (`components/Loading.tsx`) until it arrives and `<ErrorLine message={error} />` if it fails. |
+| A boxed section | `Panel` / `PanelHead` (`components/Panel.tsx`) | Title, a note under it, buttons on the right. Never hand-build a `spread` row with an `<h2>`. |
+| A checkbox with a label | `Checkbox` (`components/Checkbox.tsx`) | `onChange` gets the new value. In a form table where the label is elsewhere, a plain `<input type="checkbox">` is fine. |
+| A schedule setting | `ScheduleField` (`components/ScheduleField.tsx`) | Presets, every day at a time, or custom cron, with the next run and validation (`schedule.ts`). |
+| Sizes, dates, durations, counts | `format.ts` | `formatBytes`, `formatTime`, `formatDate`, `formatClock`, `formatDuration`, `formatCount`, `uptime`, `playTime`, `minutes`. Never call `toLocaleString()` on a date or write a size formatter inline. |
+| Colours | The variables in `:root` at the top of `styles.css` (Steel and copper palette) | `--accent` copper: actions, the main button, the active tab. `--warn` brass: warnings, drafts, things needing attention. `--accent-2` steel blue: information and hover. `--green` / `--red`: running / failed. `--accent-text` on an accent or brass fill. A tint is `color-mix(in srgb, var(--x) 15%, transparent)`. Native controls (checkboxes, radios, sliders) take `--accent-2` through `accent-color`, never the system's colour. Never write a hex or rgba colour anywhere else; keep text at 4.5:1 or better. |
+| Spacing, alignment, red/green text | Utility classes at the end of `styles.css` | `mt-4/8/12/16`, `mb-…`, `m-0`, `gap-8/12`, `items-center`, `wrap`, `pre-wrap`, `text-red`, `text-green`, `w-auto`. Use `style={{}}` only for one-off values. |
+| Tabs | `TabBar` (`components/PageHeader.tsx`) | Page tabs under a title, or `sub` for tabs inside a tab. A tab can be `{ disabled, title }`. |
+| Description and buttons above a tab's panel | `TabHead` (same file) | `PageHeader` for a page's title row. |
+| A list of mods | `ModList` + `ModItem` (`components/ModItem.tsx`) | Every mod row: picture, title, version, details on open. `before`/`after` for checkboxes and buttons, `included` for mods that ship with Factorio. |
+| A history list | `HistoryList` (`components/HistoryList.tsx`) | Time, tag (`label` + `tone`), message, who (`by`). Used by server History, template History and download history. |
+| A test server | `DraftTestPanel` with `TEMPLATE_TEST` or `newServerTest(...)` (`components/DraftTestPanel.tsx`) | The same panel for template drafts and new servers. |
+| Settings editor | `ConfigEditor` (`components/ConfigEditor.tsx`) | Global Config, a template's Config and a server's Config; `only="factorio"`/`"fsm"` for one part. |
+| Run an API call with a toast | `run(fn, 'Done message')` (`ui.tsx`) | `toastError` / `toastSuccess` for the rest. |
+| Icons | MUI icons, one import per icon | See README "Frontend icons". Never type a symbol (←, ✕, 🔔, ⚠) as an icon; in a line of text wrap the icon in `inline-icon`. Check the module exists first: some are named `…Outlined` (`CheckCircleOutlined`, `ErrorOutlineOutlined`). |
+
+### Backend (`backend/src`)
+
+| Need | Use | Notes |
+| --- | --- | --- |
+| Add a history entry | `ServerManager.event(id, kind, message)`, or `addServerHistory` / `addRestartEvent` / `addTemplateHistory` (`db/history.ts`) | Records who did it automatically (`lib/actor.ts`: Admin, an API key, or FSM). Never `INSERT` into a history table directly. Save restore points are separate (`services/saveHistory.ts`). |
+| Ask a running server something over RCON | `RconService.send` for the raw command; `players`, `onlineCount`, `gameTime` for reads | A new read: a method on `RconService` that calls `send` and parses the reply with a parser in `lib/factorioReplies.ts`. |
+| A test server | `BootTests` (`services/draftTest.ts`) and `mountTestRoutes` (`routes/testRoutes.ts`) | `DraftTestService` (template drafts) and `NewServerTestService` (new servers) share both. |
+| Who is acting | `currentActor()` (`lib/actor.ts`) | Set per request by the auth middleware. |
+| A background job | `Scheduled` (`lib/schedule.ts`) | Runs on a cron schedule: `new Scheduled(name, () => cronFromSettings, run, { fallback, runNow, firstAfterMs })`. Runs never overlap, errors are logged, `reschedule()` after the setting changes. Store the schedule as a cron string with a default (`SCHEDULES` in `services/advancedSettings.ts`) and edit it with `ScheduleField` on the frontend. Never write `setInterval`/`setTimeout` loops for a job. |
+| Something that ticks every second | `Every` (`lib/every.ts`) | Only for loops, such as the restart countdowns; scheduled work uses `Scheduled`. |
+| Validating a name, description, player or save name | `nameSchema`, `descriptionSchema`, `playerNameSchema`, `saveNameSchema` (`lib/schemas.ts`) | Same limits everywhere. |
+| A JSON value in the kv table | `kvJson(db, key, fallback, schema?)` / `setKvJson` (`db/index.ts`) | Falls back when missing or damaged. Never `JSON.parse(kvGet(...))`. |
+| Parsing what Factorio prints | `lib/factorioReplies.ts` | Keep every parser of a console reply there. |
+| A database change | A new entry at the end of `MIGRATIONS` (`db/migrations.ts`) | Set `backwardCompatible` honestly; add a test in `test/migrations.test.ts`. |
+| Template settings | `templateConfigSchema`, `parseConfig`, `storeConfig` (`services/templateConfig.ts`) | Removed keys go in `REMOVED` so old templates still parse. |
+| Global or server game settings | `serverSettingsSchema` / `settingsProblem` (same file) | Checks the fields FSM knows and lets any other `server-settings.json` field through. |
+| Which Factorio a save needs | `savedIn`, `tooNew`, `newestFitting` (`services/worldVersion.ts`) | Every start checks its world against the version it runs, and every restore its save. Factorio can't open a save from any newer version, patch releases included. |
+| Testing a route | `startApi()` (`test/http.ts`) | The real API (`src/app.ts`) on a free port with an in-memory database: `call`, `upload`, `download`. Docker's async methods and the internet are fenced off; give a test an answer with `ctx.docker.x = async () => …`. Import it before anything from `src`. |
+
+## Running checks
+
+There is no Node on the host. Run checks in the dev containers:
+
+```bash
+docker exec fsm-dev-backend-1 sh -c 'npm run typecheck; npm test'      # tests take 2+ minutes
+docker exec fsm-dev-frontend-1 sh -c 'npm run typecheck; npx vitest run; npm run build'
+```
+
+`node --test scripts/*.test.mjs` (in a `node:26` container) includes a check that every request
+in `frontend/src/api.ts` has a backend route.
+
+The dev backend runs under `tsx watch`, which can miss a change (especially after a file is
+deleted). Check `docker logs --since 1m fsm-dev-backend-1` for a restart, and
+`docker restart fsm-dev-backend-1` if it didn't.
+
 ## Agent workflows
 
 Reusable, repo-specific workflows for AI coding agents live under `.claude/skills/`

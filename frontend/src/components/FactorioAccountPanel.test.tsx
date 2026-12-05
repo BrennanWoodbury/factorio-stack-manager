@@ -23,14 +23,14 @@ test('tests the edited account, preserves the form and clears stale feedback', a
   fireEvent.change(username, { target: { value: 'edited' } });
   fireEvent.click(button);
   expect(await screen.findByText('Factorio.com rejected the username or token.')).toBeTruthy();
-  expect(screen.getByRole('status').querySelector('[aria-hidden="true"]')?.textContent).toBe('✗');
+  expect(screen.getByRole('status').querySelector('.ok-mark')?.classList.contains('text-red')).toBe(true);
   expect(api.testFactorioAccount).toHaveBeenLastCalledWith({ username: 'edited' });
 
   fireEvent.change(token, { target: { value: 'typed-token' } });
   expect(screen.getByRole('status').textContent).toBe('');
   fireEvent.click(button);
   expect(await screen.findByText('Factorio.com accepted the credentials.')).toBeTruthy();
-  expect(screen.getByRole('status').querySelector('[aria-hidden="true"]')?.textContent).toBe('✓');
+  expect(screen.getByRole('status').querySelector('.ok-mark')?.classList.contains('text-green')).toBe(true);
   expect(api.testFactorioAccount).toHaveBeenLastCalledWith({ username: 'edited', token: 'typed-token' });
   expect((token as HTMLInputElement).value).toBe('typed-token');
   expect(api.setFactorioAccount).not.toHaveBeenCalled();

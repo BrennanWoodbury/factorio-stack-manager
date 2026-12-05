@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { KNOWN_BUNDLED_MODS } from './imageProfile.js';
+import { ValidationError } from '../lib/errors.js';
 
 /**
  * Reads what a Factorio save needs — game version, scenario and full mod list —
@@ -96,6 +97,21 @@ function optUint(b: Buffer, o: Cursor): number {
   return full;
 }
 
+/**
+ * A mod version part: Factorio stores these as a space-optimized uint16, one byte, or 0xff
+ * and then two bytes. Reading the long form as optUint's four bytes threw every later mod
+ * out of place, so a save with any mod version part above 254 couldn't be read.
+ */
+function optUint16(b: Buffer, o: Cursor): number {
+  if (o.p >= b.length) throw new Error('truncated');
+  const v = b[o.p++];
+  if (v !== 0xff) return v;
+  if (o.p + 2 > b.length) throw new Error('truncated');
+  const full = b.readUInt16LE(o.p);
+  o.p += 2;
+  return full;
+}
+
 /** Length-prefixed string (length is an optimized uint). */
 function readString(b: Buffer, o: Cursor): string {
   const len = optUint(b, o);
@@ -121,7 +137,7 @@ function tryModList(b: Buffer, pos: number): SaveMod[] | null {
     for (let i = 0; i < count; i++) {
       const name = readString(b, o);
       if (!MOD_NAME_RE.test(name)) return null;
-      const version = [optUint(b, o), optUint(b, o), optUint(b, o)].join('.');
+      const version = [optUint16(b, o), optUint16(b, o), optUint16(b, o)].join('.');
       o.p += 4; // crc32
       if (o.p > b.length) return null;
       mods.push({ name, version });
@@ -184,7 +200,46 @@ export function parseSaveHeader(dat: Buffer): SaveHeader {
  * only the fallback for a save without a readable `level.dat0`.
  */
 export function readSaveHeader(savePath: string): SaveHeader {
+  return readSaveHeaderFromZip(fs.readFileSync(savePath));
+}
+
+/**
+ * Throw unless the file is a zip with a Factorio world in it, so an upload of something else
+ * is refused straight away rather than failing when a server tries to load it. Only checks
+ * the world is there; reading its header can fail on a release this doesn't know yet.
+ */
+export function requireFactorioSave(zip: Buffer): void {
+  const world = (n: string) => /(^|\/)level(\.dat0|-init\.dat)$/.test(n);
+  let found: Buffer | null;
+  try {
+    found = readZipEntry(zip, world);
+  } catch {
+    throw new ValidationError('That file isn’t a Factorio save: it isn’t a zip archive.');
+  }
+  if (!found) throw new ValidationError('That file isn’t a Factorio save: the zip has no world in it.');
+}
+
+/**
+ * Only the Factorio version that last saved a world: the first bytes of its header. It
+ * reads saves whose mod list readSaveHeader can't find, such as from a release whose
+ * header layout changed.
+ */
+export function readSaveVersion(savePath: string): string {
   const zip = fs.readFileSync(savePath);
+  const entry = (file: string) => (n: string) => n === file || n.endsWith(`/${file}`);
+  const version = (dat: Buffer) => {
+    if (dat.length < 8) throw new Error('save header is truncated');
+    return [dat.readUInt16LE(0), dat.readUInt16LE(2), dat.readUInt16LE(4)].join('.');
+  };
+  const current = readZipEntry(zip, entry('level.dat0'));
+  if (current) return version(zlib.inflateSync(current));
+  const init = readZipEntry(zip, entry('level-init.dat'));
+  if (!init) throw new Error('not a Factorio save (no level-init.dat)');
+  return version(init);
+}
+
+/** readSaveHeader for a save already in memory, such as an upload. */
+export function readSaveHeaderFromZip(zip: Buffer): SaveHeader {
   const entry = (file: string) => (n: string) => n === file || n.endsWith(`/${file}`);
 
   let currentError: Error | undefined;

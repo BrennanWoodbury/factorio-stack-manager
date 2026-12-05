@@ -1,13 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
-import type { BackupInfo, Checkpoint, HistoryRun, SaveList, Server, ServerHistory } from '../types';
+import type { BackupInfo, Checkpoint, SaveList, Server, ServerHistory } from '../types';
 import { manualSaveNames } from '../manualSaveName';
 import { toastError, toastSuccess } from '../ui';
 import { CurrentWorld } from './CurrentWorld';
 import { SaveLibrary } from './SaveLibrary';
-import { Collapsible } from './Collapsible';
-import { localDate, ReleaseDialog, RestoreDialog } from './CheckpointDialog';
+import { localDate, ReleaseDialog, ReleaseForkDialog, RestoreDialog } from './CheckpointDialog';
+import { Button, ButtonLink } from './Button';
+import { PanelHead } from './Panel';
+import { TabBar } from './PageHeader';
+
+type SavesTab = 'autosaves' | 'manual' | 'forks';
+/** The sub-tab a `section` link opens. Links from before the sub-tabs open Forks. */
+const SECTION_TAB: Record<string, SavesTab> = { autosaves: 'autosaves', manual: 'manual', forks: 'forks', history: 'forks', runs: 'forks', retained: 'forks' };
 
 function CheckpointActions({ serverId, checkpoint, onRestore }: {
   serverId: string;
@@ -16,10 +22,10 @@ function CheckpointActions({ serverId, checkpoint, onRestore }: {
 }) {
   if (!checkpoint.available) return <span className="small muted">ZIP expired</span>;
   return <div className="row checkpoint-actions">
-    <a className="small" aria-label={`Download #${checkpoint.serial}`}
-      href={api.downloadCheckpointUrl(serverId, checkpoint.serial)}>Download</a>
-    <button className="small" aria-label={`Restore #${checkpoint.serial}`}
-      onClick={() => onRestore(checkpoint)}>Restore</button>
+    <ButtonLink size="small" aria-label={`Download #${checkpoint.serial}`}
+      href={api.downloadCheckpointUrl(serverId, checkpoint.serial)}>Download</ButtonLink>
+    <Button size="small" aria-label={`Restore #${checkpoint.serial}`}
+      onClick={() => onRestore(checkpoint)}>Restore</Button>
   </div>;
 }
 
@@ -39,45 +45,14 @@ function CheckpointList({ serverId, checkpoints, onRestore }: {
       ))}
     </ul>
     {checkpoints.length > limit &&
-      <button className="small" onClick={() => setLimit(limit + 30)}>Show more autosaves</button>}
+      <Button size="small" onClick={() => setLimit(limit + 30)}>Show more autosaves</Button>}
   </>;
 }
 
-function RunDetails({ serverId, run, current, checkpoints, retained, onRestore }: {
-  serverId: string;
-  retained: Checkpoint[];
-  run: HistoryRun;
-  current: boolean;
-  checkpoints: Checkpoint[];
-  onRestore: (checkpoint: Checkpoint) => void;
-}) {
-  const newest = checkpoints[0]?.serial;
-  const oldest = checkpoints[checkpoints.length - 1]?.serial;
-  const produced = newest === oldest ? `#${newest}` : `#${oldest}–#${newest}`;
-  const source = run.sourceSerial == null ? run.source : `Restored autosave #${run.sourceSerial}`;
-  const [expanded, setExpanded] = useState(current);
-  return (
-    <Collapsible defaultOpen={current} onOpenChange={setExpanded}
-      title={<>{source} {current && <span className="badge current-run">Current run</span>}</>}
-      hint={<>{localDate(run.startedAt)} · Previous checkpoint {run.previousSerial == null ? '—' : `#${run.previousSerial}`} · {newest == null ? 'No autosaves yet' : `Produced ${produced}`}</>}>
-      {expanded && <>
-        {run.source !== 'Original run' && <p className="small">
-          Retained by this restore · {retained.length ? retained.map(c => '#' + c.serial).join(', ') : 'None'}
-        </p>}
-        {run.preRestoreSave && <p className="small">Saved before restore · {run.preRestoreSave.available
-          ? <Link to={`?tab=saves&restoreRun=${run.id}`}>{run.preRestoreSave.name}</Link>
-          : <span className="muted">{run.preRestoreSave.name} (deleted)</span>}</p>}
-        {checkpoints.length > 0 && <CheckpointList serverId={serverId} checkpoints={checkpoints} onRestore={onRestore} />}
-      </>}
-    </Collapsible>
-  );
-}
+type Choice = { review: ServerHistory; checkpoint: Checkpoint; releaseRunId?: number } | { review: ServerHistory; forkRunId: number };
 
-type Choice = { review: ServerHistory; checkpoint: Checkpoint; releaseRunId?: number };
-
-export function ServerHistoryPanel({ server, view, stopped, running, onChanged }: {
+export function ServerHistoryPanel({ server, stopped, running, onChanged }: {
   server: Server;
-  view: 'saves' | 'history';
   stopped: boolean;
   running: boolean;
   onChanged: () => void;
@@ -93,21 +68,24 @@ export function ServerHistoryPanel({ server, view, stopped, running, onChanged }
   const [catalogError, setCatalogError] = useState('');
   const [managed, setManaged] = useState<number | null>(null);
   const version = useRef(0);
-  const [searchParams] = useSearchParams();
-  const timelineHeading = useRef<HTMLHeadingElement>(null);
-  const showTimeline = view === 'history' && searchParams.get('section') === 'runs' && history !== null;
-  useEffect(() => {
-    if (showTimeline) timelineHeading.current?.focus();
-  }, [showTimeline]);
-  const linkedRun = searchParams.get('restoreRun');
-  const linkedSave = linkedRun && history?.runs.find(run => String(run.id) === linkedRun)?.preRestoreSave;
+  const [searchParams, setSearchParams] = useSearchParams();
+  // `section` picks the sub-tab: autosaves, manual (saves) or forks.
+  const section = searchParams.get('section');
+  const tab: SavesTab = (section && SECTION_TAB[section]) || 'autosaves';
+  const setTab = (next: SavesTab) => {
+    const params = new URLSearchParams(searchParams);
+    params.set('section', next);
+    setSearchParams(params);
+  };
+  // Following a link, or going back, leaves a restore that wasn't confirmed.
+  useEffect(() => () => setChoice(null), [section]);
   const load = useCallback(async () => {
     const request = ++version.current;
     setLoading(true);
     const [timeline, files, archives] = await Promise.allSettled([
       api.getHistory(server.id),
-      view === 'saves' || running ? api.listSaves(server.id) : Promise.resolve(null),
-      view === 'saves' ? api.listBackups(server.id) : Promise.resolve(null),
+      api.listSaves(server.id),
+      api.listBackups(server.id),
     ]);
     if (version.current !== request) return;
     if (timeline.status === 'fulfilled') {
@@ -123,16 +101,16 @@ export function ServerHistoryPanel({ server, view, stopped, running, onChanged }
       setBackupError('');
     } else setBackupError((archives.reason as Error).message);
     setLoading(false);
-  }, [server.id, view, running]);
+  }, [server.id]);
 
   useEffect(() => {
     void load();
     return () => { version.current++; };
   }, [load, server.updatedAt, server.status]);
 
-  const refresh = <button className="small" disabled={loading || busy} onClick={() => void load()}>
+  const refresh = <Button size="small" disabled={loading || busy} onClick={() => void load()}>
     {loading ? 'Refreshing…' : 'Refresh'}
-  </button>;
+  </Button>;
   const restore = (checkpoint: Checkpoint) => history && setChoice({ checkpoint, review: history });
   const cancel = () => setChoice(null);
   const apply = async (mutation: () => Promise<ServerHistory>, success: string, restored = false) => {
@@ -166,96 +144,104 @@ export function ServerHistoryPanel({ server, view, stopped, running, onChanged }
   const available = history?.checkpoints.filter(c => c.available) ?? [];
   const held = history?.checkpoints.filter(c => c.holds.length > 0) ?? [];
   const byRun = new Map<number, Checkpoint[]>();
-  if (view === 'history') {
-    for (const c of history?.checkpoints ?? []) {
-      const group = byRun.get(c.runId);
-      if (group) group.push(c);
-      else byRun.set(c.runId, [c]);
-    }
+  for (const c of history?.checkpoints ?? []) {
+    const group = byRun.get(c.runId);
+    if (group) group.push(c);
+    else byRun.set(c.runId, [c]);
   }
   const loadStatus = error
     ? <p role="alert">Could not load save history. {error}</p>
     : !history && <p role="status">Loading save history…</p>;
 
+  // A fork is one restore's kept autosaves: the branch it left.
+  const forks = history ? history.runs.filter(run => held.some(c => c.holds.includes(run.id))) : [];
   return <>
-    {view === 'saves' ? (
-      <>
-        {catalogError && <p role="alert">Could not load save files. {catalogError}</p>}
-        {history && catalog && !error && !catalogError && <CurrentWorld history={history} catalog={catalog} server={server} stopped={stopped} />}
-        <section className="panel saves-section" aria-labelledby="autosaves-title">
-          <div className="spread">
-            <div>
-              <h2 id="autosaves-title">Autosaves</h2>
-              {history && <p className="muted small">Keeps the newest {history.keep} autosaves and any retained by a restore.</p>}
-            </div>
-            <div className="row checkpoint-actions">
-              <Link className="small" to="?tab=settings&section=autosaves">Configure autosaves</Link>
-              {refresh}
-            </div>
-          </div>
-          {loadStatus}
-          {history && (available.length
-            ? <CheckpointList serverId={server.id} checkpoints={available} onRestore={restore} />
-            : <p className="muted small">No autosaves available.</p>)}
-          <Link className="small retained-link" to="?tab=history">{history
-            ? `View ${held.length} retained save${held.length === 1 ? '' : 's'}` : 'View retained saves'}</Link>
-        </section>
-        {backupError && <p role="alert">Could not load backups. {backupError}</p>}
-        {linkedSave && !loading && !linkedSave.available && <p role="status">The pre-restore save “{linkedSave.name}” has been deleted.</p>}
-        {catalog && <SaveLibrary server={server} catalog={catalog} backups={backups} stopped={stopped} running={running}
-          focusSaveName={linkedSave && !loading && linkedSave.available ? linkedSave.name : undefined}
-          showRawSlots={!!history && !error && history.checkpoints.length === 0}
-          onChanged={() => { onChanged(); void load(); }} />}
-      </>
-    ) : (
-      <>
-        <section className="panel" aria-labelledby="retained-heading">
-          <div className="spread"><h2 id="retained-heading">Retained saves</h2>{refresh}</div>
-          {loadStatus}
-          {history && (held.length === 0
-            ? <p className="muted small">No saves are retained by a restore.</p>
-            : <ul className="history-list">
-              {held.map(c => {
-                const open = managed === c.serial;
-                const owners = history.runs.filter(r => c.holds.includes(r.id));
-                return (
-                  <li key={c.serial}>
-                    <div>
-                      <strong>Autosave #{c.serial}</strong>
-                      <div className="small muted">{owners.length === 1
-                        ? `Retained by the restore on ${localDate(owners[0].startedAt)}`
-                        : `Retained by ${owners.length} restores`}</div>
-                    </div>
+    {catalogError && <p role="alert">Could not load save files. {catalogError}</p>}
+    {history && catalog && !error && !catalogError && <CurrentWorld history={history} catalog={catalog} server={server} stopped={stopped} />}
+    <TabBar sub label="Saves sections" current={tab} onChange={setTab} tabs={[
+      ['autosaves', 'Autosaves'],
+      ['manual', 'Manual saves'],
+      ['forks', forks.length > 0 ? `Forks (${forks.length})` : 'Forks'],
+    ]} />
+    {tab === 'autosaves' && <section className="panel saves-section" aria-labelledby="autosaves-title">
+      <PanelHead
+        title="Autosaves"
+        titleId="autosaves-title"
+        note={<>
+          Factorio saves the game on its own while it runs. FSM keeps a copy of the newest{history ? ` ${history.keep}` : ''},
+          so you can roll the world back to any of them. (See <Link to="?tab=config&section=autosaves">Autosaves in Config</Link>.)
+        </>}
+        actions={<div className="row checkpoint-actions">{refresh}</div>}
+      />
+      {loadStatus}
+      {history && (available.length
+        ? <CheckpointList serverId={server.id} checkpoints={available} onRestore={restore} />
+        : <p className="muted small">
+          No autosaves yet. Factorio only autosaves while the game is running, so with Auto-pause when empty on,
+          a server nobody is playing on makes none.
+        </p>)}
+      {forks.length > 0 && <Link className="small retained-link" to="?tab=saves&section=forks">
+        {`${forks.length} fork${forks.length === 1 ? ' is' : 's are'} kept from earlier restores`}
+      </Link>}
+    </section>}
+    {tab === 'manual' && <>
+    {backupError && <p role="alert">Could not load backups. {backupError}</p>}
+    {catalog && <SaveLibrary server={server} catalog={catalog} backups={backups} history={history} stopped={stopped} running={running}
+      showRawSlots={!!history && !error && history.checkpoints.length === 0}
+      onChanged={() => { onChanged(); void load(); }} />}
+    </>}
+    {tab === 'forks' && <section className="panel saves-section" aria-labelledby="forks-title">
+      <PanelHead
+        title="Forks"
+        titleId="forks-title"
+        note="Restoring starts the world again from an earlier point. The autosaves you leave behind are kept here as a fork, so you can go back to them, until you release it. Releasing a fork deletes the autosaves nothing else keeps."
+        actions={<div className="row checkpoint-actions">{refresh}</div>}
+      />
+      {loadStatus}
+      {history && (forks.length === 0
+        ? <p className="muted small">No forks. Each restore keeps the autosaves it leaves behind here, unless you choose not to.</p>
+        : <ul className="history-list fork-list">
+          {forks.map(run => {
+            const kept = held.filter(c => c.holds.includes(run.id));
+            const open = managed === run.id;
+            return (
+              <li key={run.id}>
+                <div>
+                  <strong>Left {localDate(run.startedAt)}</strong>
+                  <div className="small muted">
+                    {run.sourceSerial == null ? `When ${run.source.toLowerCase().startsWith('new world') ? 'a new world was started' : `${run.source} was restored`}` : `When autosave #${run.sourceSerial} was restored`}
+                    {` · ${kept.length} autosave${kept.length === 1 ? '' : 's'} (${kept.map(c => '#' + c.serial).join(', ')})`}
+                  </div>
+                </div>
+                <div className="row checkpoint-actions">
+                  <Button size="small" aria-expanded={open} aria-label={`Open the fork left ${localDate(run.startedAt)}`}
+                    onClick={() => setManaged(open ? null : run.id)}>{open ? 'Close' : 'Open'}</Button>
+                  <Button size="small" variant="danger" disabled={loading}
+                    onClick={() => setChoice({ forkRunId: run.id, review: history })}>Release fork</Button>
+                </div>
+                {open && <ul className="history-holds">
+                  {kept.map(c => <li key={c.serial}>
+                    <span>Autosave #{c.serial} · {localDate(c.createdAt)}{c.holds.length > 1 ? ' · also in another fork' : ''}</span>
                     <div className="row checkpoint-actions">
                       <CheckpointActions serverId={server.id} checkpoint={c} onRestore={restore} />
-                      <button className="small" aria-expanded={open} aria-label={`Manage #${c.serial}`}
-                        onClick={() => setManaged(open ? null : c.serial)}>{open ? 'Close' : 'Manage'}</button>
+                      <Button size="small" disabled={loading} aria-label={`Release #${c.serial} hold for run ${run.id}`}
+                        onClick={() => setChoice({ checkpoint: c, releaseRunId: run.id, review: history })}>Release</Button>
                     </div>
-                    {open && <ul className="history-holds">
-                      {owners.map(run => <li key={run.id}>
-                        <span>{localDate(run.startedAt)} · {run.sourceSerial == null ? run.source : `Restored #${run.sourceSerial}`} · Run {run.id}</span>
-                        <button className="small" disabled={loading}
-                          aria-label={`Release #${c.serial} hold for run ${run.id}`}
-                          onClick={() => setChoice({ checkpoint: c, releaseRunId: run.id, review: history })}>
-                          Release from this restore
-                        </button>
-                      </li>)}
-                    </ul>}
-                  </li>
-                );
-              })}
-            </ul>)}
-        </section>
-        {history && <section className="panel"><h2 ref={timelineHeading} tabIndex={-1}>Run history</h2>
-          <div className="history-runs">
-            {history.runs.map((run, index) => <RunDetails key={run.id} serverId={server.id} run={run} current={index === 0}
-              retained={held.filter(c => c.holds.includes(run.id))}
-              checkpoints={byRun.get(run.id) ?? []} onRestore={restore} />)}
-          </div>
-        </section>}
-      </>
-    )}
-    {choice && (choice.releaseRunId != null
+                  </li>)}
+                </ul>}
+              </li>
+            );
+          })}
+        </ul>)}
+    </section>}
+    {choice && 'forkRunId' in choice && <ReleaseForkDialog history={choice.review} runId={choice.forkRunId} busy={busy} onCancel={cancel}
+      onConfirm={() => void apply(() => {
+        const held = choice.review.checkpoints.filter(c => c.holds.includes(choice.forkRunId)).map(c => c.serial);
+        return api.releaseFork(server.id, choice.forkRunId, {
+          expectedHolds: held, expectedLatest: choice.review.checkpoints[0]?.serial ?? null, expectedKeep: choice.review.keep,
+        });
+      }, 'Fork released')} />}
+    {choice && !('forkRunId' in choice) && (choice.releaseRunId != null
       ? <ReleaseDialog history={choice.review} checkpoint={choice.checkpoint} runId={choice.releaseRunId}
           busy={busy} onCancel={cancel} onConfirm={() => void apply(
             () => api.releaseHold(server.id, choice.checkpoint.serial, choice.releaseRunId!, {

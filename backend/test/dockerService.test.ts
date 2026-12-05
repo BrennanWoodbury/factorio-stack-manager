@@ -1,3 +1,4 @@
+import './env.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
@@ -66,29 +67,30 @@ test('log download streams all retained stdout and stderr as a finite text file'
   assert.equal(await text(logs), older + '  warning 🔧\n\nready');
 });
 
-test('stopAllManaged filters containers by either the new or legacy managed label', async () => {
+test('stopAllManaged stops containers with either label generation, and nothing else', async () => {
   const service = new DockerService(fakeConfig());
-  let capturedFilters: unknown;
+  const stopped: string[] = [];
   withFakeDocker(service, {
-    listContainers: async (opts: { filters?: unknown }) => {
-      capturedFilters = opts?.filters;
-      return [];
-    },
+    // Docker's own filter would want both generations' labels at once.
+    listContainers: async (opts?: { filters?: unknown }) => opts?.filters ? [] : [
+      { Id: 'new', Labels: { [MANAGED_LABEL]: 'true' } },
+      { Id: 'legacy', Labels: { [LEGACY_MANAGED_LABEL]: 'true' } },
+      { Id: 'other', Labels: {} },
+    ],
+    getContainer: (id: string) => ({ stop: async () => void stopped.push(id) }),
   });
-
-  await service.stopAllManaged();
-
-  assert.deepEqual(capturedFilters, {
-    label: [`${MANAGED_LABEL}=true`, `${LEGACY_MANAGED_LABEL}=true`],
-  });
+  assert.equal(await service.stopAllManaged(), 2);
+  assert.deepEqual(stopped.sort(), ['legacy', 'new']);
 });
 
 test('runningServerIds reads the server id from either label generation', async () => {
   const service = new DockerService(fakeConfig());
   withFakeDocker(service, {
-    listContainers: async () => [
-      { Labels: { [SERVER_ID_LABEL]: 'new-server' } },
-      { Labels: { [LEGACY_SERVER_ID_LABEL]: 'legacy-server' } },
+    // Docker's own filter would want both generations' labels at once.
+    listContainers: async (opts?: { filters?: unknown }) => opts?.filters ? [] : [
+      { Labels: { [MANAGED_LABEL]: 'true', [SERVER_ID_LABEL]: 'new-server' } },
+      { Labels: { [LEGACY_MANAGED_LABEL]: 'true', [LEGACY_SERVER_ID_LABEL]: 'legacy-server' } },
+      { Labels: { [SERVER_ID_LABEL]: 'not-managed' } },
       { Labels: {} },
     ],
   });
@@ -209,39 +211,6 @@ test('checking an image reports registry failures even when the tag exists local
   await assert.rejects(() => service.pullImage('factorio:stable'), /offline/);
 });
 
-test('pinned creation uses the reviewed image even after the tag moves', async () => {
-  const service = new DockerService(fakeConfig());
-  let image: string | undefined;
-  withFakeDocker(service, {
-    createContainer: async (options: { Image: string }) => {
-      image = options.Image;
-      return { id: 'new-container' };
-    },
-  });
-  await service.createContainer({ game_port: 1, rcon_port: 2 } as never, '/data', 'sha256:reviewed');
-  assert.equal(image, 'sha256:reviewed');
-});
-
-test('updates stop by immutable container ID and cannot force-remove a running world', async () => {
-  const service = new DockerService(fakeConfig());
-  const operations: unknown[] = [];
-  withFakeDocker(service, {
-    getContainer: (id: string) => ({
-      stop: async (options: { t: number; abortSignal?: AbortSignal }) => {
-        assert.ok(options.abortSignal instanceof AbortSignal, 'bound the wait for a daemon response');
-        operations.push([id, 'stop', { t: options.t }]);
-      },
-      remove: async (options: unknown) => operations.push([id, 'remove', options]),
-    }),
-  });
-  await service.stopForImageUpdate('outgoing-container');
-  await service.removeStopped('outgoing-container');
-  assert.deepEqual(operations, [
-    ['outgoing-container', 'stop', { t: -1 }],
-    ['outgoing-container', 'remove', { force: false, v: false }],
-  ]);
-});
-
 test('canceling a scheduled registry pull aborts the Docker request', async () => {
   const service = new DockerService(fakeConfig());
   const controller = new AbortController();
@@ -267,4 +236,22 @@ test('reading a specific boot uses its immutable container ID and Docker numeric
     },
   });
   await service.logs('server', 200, { containerId: 'immutable-container', startedAt: '2024-04-24T00:00:00.125123456Z' });
+});
+
+test('an image is named by a version only when it holds that version', async () => {
+  const service = new DockerService(fakeConfig());
+  const tags: unknown[] = [];
+  let holds = '2.1.26';
+  withFakeDocker(service, {
+    getImage: () => ({
+      inspect: async () => ({ Config: { Labels: { 'factorio.version': holds } } }),
+      tag: async (opts: unknown) => tags.push(opts),
+    }),
+  });
+  // stable moved on since the test, so it must not be called 2.1.12.
+  assert.equal(await service.nameImage('factoriotools/factorio:stable', '2.1.12'), false);
+  assert.deepEqual(tags, []);
+  holds = '2.1.12';
+  assert.equal(await service.nameImage('factoriotools/factorio:stable', '2.1.12'), true);
+  assert.deepEqual(tags, [{ repo: 'factoriotools/factorio', tag: '2.1.12' }]);
 });

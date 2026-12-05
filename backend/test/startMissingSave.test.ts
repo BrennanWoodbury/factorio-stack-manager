@@ -21,6 +21,14 @@ const { ServersRepo } = await import('../src/db/serversRepo.js');
 const { ServerManager } = await import('../src/services/serverManager.js');
 const { serverFiles } = await import('../src/services/serverFiles.js');
 
+/** An upload has to be a Factorio save: a zip with a world. `label` tells them apart. */
+function world(text: string): Buffer {
+  const zip = new AdmZip();
+  zip.addFile('world/level-init.dat', Buffer.from(text));
+  return zip.toBuffer();
+}
+const label = (save: Buffer) => new AdmZip(save).readAsText('world/level-init.dat');
+
 // Satisfies the default 'space_age' game mode's dependency closure so
 // applyGameModeMods/modProblems don't reject it.
 const profile = {
@@ -46,12 +54,6 @@ function harness(bootLog: string | Error = 'Hosting game at IP ADDR', running = 
     { allocatePair: () => ({ gamePort: 34197, rconPort: 27015 }), reallocate: () => 27016, releaseServerPorts: () => {} } as never,
     {
       ensureNetwork: async () => {},
-      runProbe: async (row: { id: string }, _hostDir: string, args: string[]) => {
-        if (args[0] === '--create') {
-          serverFiles.writeSave(row.id, path.basename(args[1], '.zip'), Buffer.from('generated baseline'));
-        }
-        return { exitCode: 0, matched: true };
-      },
       runOneShot: async (row: { id: string }, _hostDir: string, args: string[]) => {
         serverFiles.writeSave(row.id, path.basename(args[1], '.zip'), Buffer.from('manual map'));
         return { exitCode: 0, logs: '' };
@@ -651,7 +653,7 @@ test('save inventory identifies only the selected slot revision and explicitly o
   repo.update(id, { generate_new_save: 0 });
   serverFiles.writeSave(id, '_autosave1', Buffer.from('replaced on disk'));
   assert.notEqual(manager.listSaves(id).selectedCheckpointSerial, 1);
-  manager.uploadSave(id, 'checkpoint-123-abcd', Buffer.from('uploaded bytes'));
+  manager.uploadSave(id, 'checkpoint-123-abcd', world('uploaded bytes'));
   const uploaded = manager.listSaves(id).saves.find(s => s.name === 'checkpoint-123-abcd')!;
   assert.equal(uploaded.working, false);
   assert.equal(uploaded.origin, 'uploaded');
@@ -665,7 +667,9 @@ test('wizard-generated baselines stay on disk after restoring a manually created
   const { db, repo, manager } = harness();
   const draft = await manager.createDraft({ source: 'generate' });
   const id = draft.id;
-  assert.deepEqual(await manager.probeDraft(id), { ok: true, errors: [] });
+  const made = path.join(process.env.DATA_DIR!, 'made.zip');
+  fs.writeFileSync(made, 'generated baseline');
+  manager.keepTestedWorld(id, made);
   repo.update(id, { lifecycle: 'active', subdomain: 'factory', dns_enabled: 0 } as never);
   await manager.createSave(id, 'another-map');
   const listing = manager.listSaves(id);
@@ -673,7 +677,7 @@ test('wizard-generated baselines stay on disk after restoring a manually created
   assert.equal(listing.saves.find(s => s.name === 'another-map')?.origin, 'manual');
   await manager.restoreFromSave(id, 'another-map');
   assert.equal(serverFiles.readSave(id, draft.save_name).toString(), 'generated baseline');
-  manager.uploadSave(id, draft.save_name, Buffer.from('player upload'));
+  manager.uploadSave(id, draft.save_name, world('player upload'));
   const replacement = manager.listSaves(id).saves.find(s => s.name === draft.save_name)!;
   assert.equal(replacement.working, false);
   assert.equal(replacement.origin, 'uploaded');
@@ -731,13 +735,13 @@ test('offline capture and scheduled backups use the active run even with a newer
   fs.utimesSync(serverFiles.savePath(id, 'my-world'), 100, 100);
   serverFiles.writeSave(id, '_autosave1', Buffer.from('active checkpoint'));
   fs.utimesSync(serverFiles.savePath(id, '_autosave1'), 110, 110);
-  manager.uploadSave(id, 'next-world', Buffer.from('unrelated'));
+  manager.uploadSave(id, 'next-world', world('unrelated'));
   await manager.captureSave(id, 'milestone');
   assert.equal(serverFiles.readSave(id, 'milestone').toString(), 'active checkpoint');
   assert.equal(manager.listSaves(id).saves.find(s => s.name === 'milestone')?.origin, 'manual');
   await assert.rejects(() => manager.captureSave(id, 'milestone'), /already exists/);
   serverFiles.writeSave(id, 'my-world', Buffer.from('clean shutdown'));
-  const backup = await manager.backupNow(id, undefined, 'auto');
+  const backup = await manager.backupNow(id);
   assert.equal(serverFiles.readBackup(id, backup.name).toString(), 'clean shutdown');
   assert.equal(manager.listSaves(id).selected, 'my-world');
   db.close();
@@ -776,34 +780,35 @@ test('live capture publishes a completed save produced by this RCON call and rem
 test('manual backup retention and restore preserve independently owned files', async () => {
   const { db, repo, manager } = harness();
   const id = await activeServer(repo, manager);
-  repo.update(id, { backup_keep_manual: 1, backup_keep: 1 } as never);
-  manager.uploadSave(id, 'player', Buffer.from('original'));
+  repo.update(id, { backup_keep_manual: 1 } as never);
+  manager.uploadSave(id, 'player', world('original'));
   const old = await manager.backupNow(id, 'player');
   await manager.backupNow(id, 'my-world');
   assert.equal(manager.listBackups(id).length, 2);
   manager.deleteSave(id, 'player');
-  manager.uploadSave(id, 'player', Buffer.from('next upload'));
+  manager.uploadSave(id, 'player', world('next upload'));
   const working = await manager.restoreBackup(id, old.name);
   assert.notEqual(working, 'player');
-  assert.equal(serverFiles.readSave(id, 'player').toString(), 'next upload');
-  assert.equal(serverFiles.readSave(id, working).toString(), 'original');
-  await manager.backupNow(id, 'player', 'auto');
-  const newest = await manager.backupNow(id, 'my-world', 'auto');
-  assert.deepEqual(manager.listBackups(id).filter(b => b.kind === 'auto').map(b => b.name), [newest.name]);
-  assert.deepEqual(manager.listBackups(id).map(b => b.kind).sort(), ['auto', 'manual', 'manual']);
+  assert.equal(label(serverFiles.readSave(id, 'player')), 'next upload');
+  assert.equal(label(serverFiles.readSave(id, working)), 'original');
+  // Scheduled backups from before they were removed stay listed, and nothing prunes them.
+  serverFiles.backupSave(id, 'player', 'auto');
+  serverFiles.backupSave(id, 'my-world', 'auto');
+  await manager.backupNow(id, 'my-world');
+  assert.deepEqual(manager.listBackups(id).map(b => b.kind).sort(), ['auto', 'auto', 'manual', 'manual', 'manual']);
   db.close();
 });
 
 test('starting an uploaded world protects its source from Factorio shutdown saves', async () => {
   const { db, repo, manager, createContainerCalls } = harness();
   const id = await activeServer(repo, manager);
-  manager.uploadSave(id, 'my-world', Buffer.from('persistent'));
+  manager.uploadSave(id, 'my-world', world('persistent'));
   await manager.start(id);
   const loaded = (createContainerCalls[0] as { save_name: string }).save_name;
   assert.notEqual(loaded, 'my-world');
   serverFiles.writeSave(id, loaded, Buffer.from('progress on shutdown'));
-  assert.equal(serverFiles.readSave(id, 'my-world').toString(), 'persistent');
-  const automatic = await manager.backupNow(id, undefined, 'auto');
+  assert.equal(label(serverFiles.readSave(id, 'my-world')), 'persistent');
+  const automatic = await manager.backupNow(id);
   assert.equal(automatic.source, 'test-server');
   assert.equal(serverFiles.readBackup(id, automatic.name).toString(), 'progress on shutdown');
   db.close();
@@ -825,7 +830,7 @@ test('uploading over the current file never passes unplayed bytes off as saved p
   const id = await activeServer(repo, manager);
   serverFiles.writeSave(id, '_autosave1', Buffer.from('played checkpoint'));
   fs.utimesSync(serverFiles.savePath(id, '_autosave1'), 101, 101);
-  manager.uploadSave(id, 'my-world', Buffer.from('unplayed upload'));
+  manager.uploadSave(id, 'my-world', world('unplayed upload'));
   await manager.captureSave(id, 'before-restart');
   assert.equal(serverFiles.readSave(id, 'before-restart').toString(), 'played checkpoint');
   serverFiles.writeSave(id, 'my-world', Buffer.from('later shutdown'));
@@ -941,457 +946,6 @@ test('capturing under a former working filename gives the new manual save normal
   db.close();
 });
 
-const oldImage = 'sha256:' + '1'.repeat(64);
-const newImage = 'sha256:' + '2'.repeat(64);
-
-function imageUpdateHarness({ exists = true, initiallyRunning = true, finalSave = true, failCreation = false,
-  loadedWorld = '', shutdownWorld = 'my-world', bootLogError = false, exitCode = 0, shutdownTail = '  34.095 Goodbye', oomKilled = false,
-  stopServersOnShutdown = false, onCreate = () => {}, onStart = async () => {}, interruptAt = '', requireScopedLogs = false } = {}) {
-  let running = initiallyRunning;
-  let containerId = exists ? 'original-container' : undefined;
-  let imageId = exists ? oldImage : undefined;
-  let bootSave = 'my-world';
-  let localId = newImage;
-  let updateLabel: string | undefined;
-  let created = false;
-  const interrupt = (boundary: string) => {
-    if (interruptAt === boundary) {
-      interruptAt = '';
-      throw new Error('interrupted ' + boundary);
-    }
-  };
-  const operations: string[] = [];
-  const { rcon } = liveWorld();
-  const finalZip = new AdmZip();
-  finalZip.addFile('world/level.dat0', Buffer.from('after the recovery capture'));
-  const final = finalZip.toBuffer();
-  let serverId: string;
-  const h = harness(undefined, initiallyRunning, {
-    imageFor: (row: { factorio_tag: string }) => 'factorio:' + (row.factorio_tag || 'stable'),
-    pullImage: async (image: string) => { operations.push('pull ' + image); },
-    imageIdentity: async (ref: string) => ({
-      id: ref === oldImage ? oldImage : localId, factorioVersion: '2.0.1',
-    }),
-    status: async (id: string) => {
-      serverId = id;
-      return { exists: !!containerId, running, containerId, imageId, imageUpdateId: updateLabel, saveName: bootSave,
-        state: running ? 'running' : created ? 'created' : 'exited', exitCode, oomKilled, restartCount: 0 };
-    },
-    stopForImageUpdate: async (container: string) => {
-      assert.equal(container, containerId);
-      interrupt('before stop');
-      operations.push(container === 'original-container' ? 'stop' : 'stop replacement');
-      running = false;
-      if (container === 'original-container' && finalSave) serverFiles.writeSave(serverId, 'my-world', final);
-      interrupt('after stop');
-    },
-    stop: async () => {
-      if (!containerId) throw new Error('No such container');
-      interrupt('operator stop');
-      operations.push('operator stop');
-      running = false;
-    },
-    removeStopped: async (container: string) => {
-      assert.equal(container, containerId);
-      assert.equal(running, false);
-      operations.push('remove');
-      containerId = undefined;
-      imageId = undefined;
-    },
-    createContainer: async (row: { save_name: string; generate_new_save: number }, _dir: string, pinned?: string, label?: string) => {
-      operations.push('create');
-      onCreate();
-      if (failCreation) { failCreation = false; throw new Error('disk full'); }
-      if (pinned !== undefined) assert.equal(pinned, newImage);
-      assert.equal(row.generate_new_save, 0);
-      bootSave = row.save_name;
-      imageId = pinned ?? localId;
-      updateLabel = label;
-      created = true;
-      containerId = pinned ? 'new-container' : 'restored-container';
-      interrupt('after create');
-      return containerId;
-    },
-    start: async () => { operations.push('start'); await onStart(); running = true; created = false; },
-    stopAllManaged: async () => { operations.push('sweep'); running = false; return 0; },
-    logs: async (_id: string, _tail: number, boot?: { containerId?: string }) => {
-      if (requireScopedLogs) assert.equal(boot?.containerId, containerId);
-      if (!running && containerId === 'original-container') {
-        return '  33.816 Quitting: signal.\n  33.816 Info MainLoop.cpp:447: Saving map as /factorio/saves/' + shutdownWorld + '.zip\n' + shutdownTail;
-      }
-      if (bootLogError) { bootLogError = false; throw new Error('lost Docker response'); }
-      return '   0.917 Loading map /factorio/saves/' + (loadedWorld || bootSave) + '.zip: 123 bytes\nHosting game at IP ADDR';
-    },
-  }, { ...rcon, disconnect: async () => {} }, { stopServersOnShutdown });
-  return { ...h, final, operations, retag: () => { localId = oldImage; } };
-}
-
-test('per-server checks pull the configured tag and compare immutable IDs, even with identical version labels', async () => {
-  for (const exists of [true, false]) {
-    const { repo, manager, operations } = imageUpdateHarness({ exists, initiallyRunning: false });
-    const id = await activeServer(repo, manager);
-    repo.update(id, { factorio_tag: 'experimental' });
-    const check = await manager.checkImageUpdate(id);
-    assert.equal(check.image, 'factorio:experimental');
-    assert.equal(check.targetId, newImage);
-    assert.equal(check.currentId, exists ? oldImage : null);
-    assert.equal(check.available, exists);
-    assert.equal(check.running, false);
-    assert.deepEqual(operations, ['pull factorio:experimental']);
-  }
-});
-
-test('a stopped server receives the pinned image without starting or saving', async () => {
-  const { repo, manager, operations } = imageUpdateHarness({ initiallyRunning: false });
-  const id = await activeServer(repo, manager);
-  await manager.applyImageUpdate(id, newImage);
-  assert.deepEqual(operations, ['remove', 'create']);
-  assert.equal(manager.get(id).desired_state, 'stopped');
-  assert.equal(manager.get(id).container_id, 'new-container');
-  assert.deepEqual(manager.listSaves(id).saves.map(s => s.name), ['my-world']);
-});
-
-test('a moved image tag or a cancelled update leaves the current game intact', async () => {
-  const { repo, manager, operations, retag } = imageUpdateHarness();
-  const id = await activeServer(repo, manager);
-  await assert.rejects(() => manager.applyImageUpdate(id, newImage, async () => {
-    await assert.rejects(() => manager.stop(id), /in progress/);
-    throw new Error('player joined');
-  }), /player joined/);
-  retag();
-  await assert.rejects(() => manager.applyImageUpdate(id, newImage), /changed|check again/i);
-  assert.deepEqual(operations, []);
-  assert.deepEqual(manager.listSaves(id).saves.map(s => s.name), ['my-world']);
-});
-
-test('image update continues the same history run from the verified final shutdown world', async () => {
-  const { repo, manager, operations, final } = imageUpdateHarness();
-  const id = await activeServer(repo, manager);
-  const run = manager.history(id).runs[0].id;
-  await manager.applyImageUpdate(id, newImage, async () => { operations.push('ready'); });
-  assert.deepEqual(operations, ['ready', 'stop', 'remove', 'create', 'start']);
-  assert.deepEqual(serverFiles.readSave(id, manager.get(id).save_name), final);
-  assert.equal(manager.history(id).runs[0].id, run);
-  assert.equal(manager.get(id).container_id, 'new-container');
-  assert.equal(manager.get(id).desired_state, 'running');
-  assert.equal(manager.listSaves(id).saves.filter(s => s.name.startsWith('image-update-recovery-')).length, 1);
-});
-
-test('an unverified shutdown keeps the stopped container and a named recovery copy', async () => {
-  const { repo, manager, operations } = imageUpdateHarness({ finalSave: false });
-  const id = await activeServer(repo, manager);
-  await assert.rejects(() => manager.applyImageUpdate(id, newImage), /shutdown.*image-update-recovery-/i);
-  assert.deepEqual(operations, ['stop']);
-  assert.equal(manager.get(id).desired_state, 'stopped');
-  assert.equal(manager.listSaves(id).saves.filter(s => s.name.startsWith('image-update-recovery-')).length, 1);
-});
-
-test('creation failure leaves the exact verified final world selected for a retry', async () => {
-  const { repo, manager, final } = imageUpdateHarness({ failCreation: true });
-  const id = await activeServer(repo, manager);
-  repo.update(id, { save_name: 'queued-save', generate_new_save: 1 });
-  await assert.rejects(() => manager.applyImageUpdate(id, newImage), /disk full/);
-  const row = manager.get(id);
-  assert.equal(row.generate_new_save, 0);
-  assert.deepEqual(serverFiles.readSave(id, row.save_name), final);
-  assert.equal(row.desired_state, 'stopped');
-});
-
-test('wizard drafts cannot check or apply game image updates', async () => {
-  const { manager, operations } = imageUpdateHarness();
-  const draft = await manager.createDraft({ source: 'generate' });
-  await assert.rejects(() => manager.checkImageUpdate(draft.id), /not found/i);
-  await assert.rejects(() => manager.applyImageUpdate(draft.id, newImage), /not found/i);
-  assert.deepEqual(operations, []);
-});
-
-test('cancellation immediately before a stopped-container replacement preserves the original', async () => {
-  const { repo, manager, operations } = imageUpdateHarness({ initiallyRunning: false });
-  const id = await activeServer(repo, manager);
-  await assert.rejects(() => manager.applyImageUpdate(id, newImage, async running => {
-    assert.equal(running, false);
-    throw new Error('disabled');
-  }), /disabled/);
-  assert.deepEqual(operations, []);
-});
-
-test('failed stopped creation can be retried without starting the game', async () => {
-  const { repo, manager, operations } = imageUpdateHarness({ initiallyRunning: false, failCreation: true });
-  const id = await activeServer(repo, manager);
-  await assert.rejects(() => manager.applyImageUpdate(id, newImage), /disk full/);
-  const retry = await manager.checkImageUpdate(id);
-  assert.equal(retry.available, true);
-  assert.equal(retry.currentId, null);
-  await manager.applyImageUpdate(id, newImage);
-  assert.deepEqual(operations, ['remove', 'create', 'pull factorio:stable', 'create']);
-  assert.equal(manager.get(id).container_id, 'new-container');
-  assert.equal(manager.get(id).desired_state, 'stopped');
-});
-
-test('interrupted verification releases the lifecycle lock when the boot log identifies a different world', async () => {
-  const { repo, manager, operations } = imageUpdateHarness({ loadedWorld: 'different-world', bootLogError: true });
-  const id = await activeServer(repo, manager);
-  await assert.rejects(() => manager.applyImageUpdate(id, newImage), /lost Docker response/);
-  await manager.scanHistory({ captureAutosaves: false });
-  assert.doesNotThrow(() => manager.history(id));
-  assert.equal(manager.get(id).desired_state, 'stopped');
-  assert.deepEqual(operations, ['stop', 'remove', 'create', 'start', 'stop replacement']);
-  assert.equal((await manager.checkImageUpdate(id)).running, false);
-});
-
-test('a changed save cannot stand in for a different world written during shutdown', async () => {
-  const { repo, manager, operations } = imageUpdateHarness({ shutdownWorld: 'other-factory' });
-  const id = await activeServer(repo, manager);
-  await assert.rejects(() => manager.applyImageUpdate(id, newImage), /shutdown.*image-update-recovery-/i);
-  assert.deepEqual(operations, ['stop']);
-});
-
-test('a replacement that explicitly loads a different world is stopped with the verified world still selected', async () => {
-  const { repo, manager, operations, final } = imageUpdateHarness({ loadedWorld: 'a-different-factory' });
-  const id = await activeServer(repo, manager);
-  await assert.rejects(() => manager.applyImageUpdate(id, newImage), /loaded.*different-factory/i);
-  assert.deepEqual(operations, ['stop', 'remove', 'create', 'start', 'stop replacement']);
-  assert.equal((await manager.checkImageUpdate(id)).running, false);
-  assert.equal(manager.get(id).desired_state, 'stopped');
-  assert.deepEqual(serverFiles.readSave(id, manager.get(id).save_name), final);
-  assert.doesNotThrow(() => manager.history(id));
-});
-
-test('a SIGTERM shutdown can finish saving before the entrypoint cuts off Goodbye', async () => {
-  const progress = '1353.660 Info MainLoop.cpp:444: Saving progress: 100.000000%';
-  const disconnect = '1353.855 Info ServerMultiplayerManager.cpp:120: Disconnecting multiplayer connection.';
-  const completed = [progress, disconnect, 'Session terminated, killing shell... ...killed.'].join('\n');
-  for (const options of [{}, { interruptAt: 'after stop' }]) {
-    const { repo, manager, final } = imageUpdateHarness({ exitCode: 143, shutdownTail: completed, ...options });
-    const id = await activeServer(repo, manager);
-    if (options.interruptAt) {
-      await assert.rejects(() => manager.applyImageUpdate(id, newImage), /interrupted after stop/);
-      await manager.scanHistory();
-    } else {
-      await manager.applyImageUpdate(id, newImage);
-    }
-    assert.equal(manager.get(id).container_id, 'new-container');
-    assert.deepEqual(serverFiles.readSave(id, manager.get(id).save_name), final);
-  }
-
-  for (const options of [
-    { shutdownTail: '' }, { shutdownTail: progress }, { shutdownTail: disconnect },
-    { shutdownTail: [disconnect, progress].join('\n') },
-    { shutdownTail: [progress, '1353.700 Error Util.cpp:81: Failed to save map', disconnect].join('\n') },
-    { exitCode: 137 }, { oomKilled: true }, { finalSave: false }, { shutdownWorld: 'other' },
-  ]) {
-    const { repo, manager, operations } = imageUpdateHarness({ exitCode: 143, shutdownTail: completed, ...options });
-    const id = await activeServer(repo, manager);
-    await assert.rejects(() => manager.applyImageUpdate(id, newImage), /shutdown/i);
-    assert.deepEqual(operations, ['stop']);
-  }
-});
-
-test('a complete shutdown save and Goodbye verify a SIGTERM wrapper exit', async () => {
-  const { repo, manager, operations } = imageUpdateHarness({ exitCode: 143 });
-  const id = await activeServer(repo, manager);
-  await manager.applyImageUpdate(id, newImage);
-  assert.ok(operations.includes('start'));
-});
-
-test('a shutdown during replacement creation keeps the boot intent for the next startup', async () => {
-  for (const stopServersOnShutdown of [true, false]) {
-    const { repo, manager, db, operations, final } = imageUpdateHarness({
-      stopServersOnShutdown, onCreate: () => manager.stopHistoryScans(),
-    });
-    const id = await activeServer(repo, manager);
-    const apply = manager.applyImageUpdate(id, newImage);
-    if (stopServersOnShutdown) {
-      await assert.rejects(apply, /shutting down/i);
-      assert.equal(operations.includes('start'), false);
-      const intent = db.prepare('SELECT target_json FROM pending_image_updates WHERE server_id = ?').get(id);
-      assert.ok(JSON.parse(intent.target_json).resumeAfterShutdown);
-    } else {
-      await apply;
-      assert.ok(operations.includes('start'));
-    }
-    assert.deepEqual(serverFiles.readSave(id, manager.get(id).save_name), final);
-  }
-});
-
-test('shutdown sweeps again after an already-issued image replacement start completes', async () => {
-  const issued = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
-  const { repo, manager, db, operations } = imageUpdateHarness({
-    stopServersOnShutdown: true, onStart: async () => { issued.resolve(); await release.promise; },
-  });
-  const id = await activeServer(repo, manager);
-  const apply = manager.applyImageUpdate(id, newImage);
-  await issued.promise;
-  manager.stopHistoryScans();
-  const shutdown = manager.stopManagedOnShutdown(30);
-  release.resolve();
-  await assert.rejects(apply, /shutting down/i);
-  await shutdown;
-  assert.equal(operations.filter(op => op === 'sweep').length, 2);
-  const intent = db.prepare('SELECT target_json FROM pending_image_updates WHERE server_id = ?').get(id);
-  assert.ok(JSON.parse(intent.target_json).resumeAfterShutdown);
-});
-
-test('a resumed image boot waits for hosting in the new boot before completing its intent', async () => {
-  let running = false;
-  let hosting = false;
-  const startedAt = new Date().toISOString();
-  const { repo, manager, db } = harness(undefined, false, {
-    status: async () => ({ containerId: 'replacement', imageId: newImage, running, startedAt,
-      state: running ? 'running' : 'exited', exitCode: 0, restartCount: 0 }),
-    start: async () => { running = true; },
-    logs: async (_id: string, _tail: number, boot?: { startedAt: string }) => {
-      if (running && !hosting && boot?.startedAt === startedAt) return 'Loading mods';
-      return '   0.917 Loading map /factorio/saves/my-world.zip: 123 bytes.\nHosting game at IP ADDR';
-    },
-  });
-  const id = await activeServer(repo, manager);
-  db.prepare("INSERT INTO pending_image_updates (server_id, phase, container_id, target_json) VALUES (?, 'booting', ?, ?)").run(id, 'replacement', JSON.stringify({
-    saveName: 'my-world', source: 'Image update', sourceSerial: null, continueRun: true,
-    imageId: newImage, resumeAfterShutdown: true,
-  }));
-  await manager.scanHistory({ captureAutosaves: false });
-  assert.equal(running, true);
-  await manager.scanHistory({ captureAutosaves: false });
-  assert.throws(() => manager.history(id), /in progress/);
-  hosting = true;
-  await manager.scanHistory({ captureAutosaves: false });
-  assert.doesNotThrow(() => manager.history(id));
-  assert.equal(manager.get(id).desired_state, 'running');
-});
-
-for (const boundary of ['after stop', 'after create']) {
-  test(`recovery completes the verified image handoff interrupted ${boundary} exactly once`, async () => {
-    const { db, repo, manager, operations, final } = imageUpdateHarness({ interruptAt: boundary });
-    const id = await activeServer(repo, manager);
-    repo.setDesiredState(id, 'running');
-    await assert.rejects(() => manager.applyImageUpdate(id, newImage), /interrupted/);
-    assert.equal(manager.get(id).desired_state, 'stopped');
-    assert.equal(db.prepare('SELECT 1 FROM history_boot_intents').get(), undefined);
-    await manager.reconcileStartupServers(true);
-    await manager.scanHistory();
-    const row = manager.get(id);
-    assert.equal(row.desired_state, 'running');
-    assert.deepEqual(serverFiles.readSave(id, row.save_name), final);
-    assert.equal(row.container_id, 'new-container');
-    assert.equal(db.prepare('SELECT 1 FROM pending_image_updates').get(), undefined);
-    await manager.scanHistory();
-    assert.deepEqual(operations, ['stop', 'remove', 'create', 'start']);
-  });
-}
-
-test('a lost stop request cannot stop a subsequently populated server on recovery and permits an explicit restore', async () => {
-  const { db, repo, manager, operations } = imageUpdateHarness({ interruptAt: 'before stop' });
-  const id = await activeServer(repo, manager);
-  repo.setDesiredState(id, 'running');
-  await assert.rejects(() => manager.applyImageUpdate(id, newImage, async () => {}), /interrupted/);
-  await manager.reconcileStartupServers(true);
-  assert.deepEqual(operations, []);
-  assert.equal(manager.get(id).desired_state, 'stopped');
-  assert.ok(db.prepare('SELECT 1 FROM pending_image_updates WHERE server_id = ?').get(id));
-  await assert.rejects(() => manager.restoreFromSave(id, 'missing'), /missing/);
-  assert.ok(db.prepare('SELECT 1 FROM pending_image_updates WHERE server_id = ?').get(id));
-  serverFiles.writeSave(id, 'chosen', Buffer.from('different save'));
-  await manager.restoreFromSave(id, 'chosen');
-  assert.equal(manager.get(id).save_name, 'chosen');
-  assert.equal(manager.get(id).container_id, 'restored-container');
-  assert.equal(manager.get(id).desired_state, 'running');
-  assert.equal(db.prepare('SELECT 1 FROM pending_image_updates').get(), undefined);
-  assert.equal(manager.listSaves(id).saves.filter(s => s.name.startsWith('image-update-recovery-')).length, 1);
-});
-
-test('image verification reads the specific replacement boot log', async () => {
-  const { repo, manager } = imageUpdateHarness({ requireScopedLogs: true });
-  const id = await activeServer(repo, manager);
-  await manager.applyImageUpdate(id, newImage);
-  assert.equal(manager.get(id).desired_state, 'running');
-});
-
-for (const boundary of ['after stop', 'after create']) {
-  test(`an upload on v17 following interruption ${boundary} cannot stand in for the verified world`, async () => {
-    const { db, repo, manager, operations } = imageUpdateHarness({ interruptAt: boundary });
-    const id = await activeServer(repo, manager);
-    await assert.rejects(() => manager.applyImageUpdate(id, newImage), /interrupted/);
-    const selected = manager.get(id).save_name;
-    const uploaded = new AdmZip();
-    uploaded.addFile('other/level.dat0', Buffer.from('operator upload'));
-    const bytes = uploaded.toBuffer();
-    // On v17 uploadSave writes the file, then records this revision's origin.
-    serverFiles.writeSave(id, selected, bytes);
-    const { recordSaveOrigin } = await import('../src/services/saveOrigins.js');
-    recordSaveOrigin(db, id, selected, 'uploaded');
-    await manager.reconcileStartupServers(true);
-    await manager.scanHistory();
-    assert.equal(manager.get(id).desired_state, 'stopped');
-    assert.deepEqual(serverFiles.readSave(id, selected), bytes);
-    assert.ok(!operations.includes('start'));
-    assert.equal(db.prepare('SELECT 1 FROM pending_image_updates').get(), undefined);
-  });
-}
-
-test('a shutdown marker cannot restart an exited replacement whose last boot hosted a different world', async () => {
-  const { repo, manager, db, events } = harness('  3.2 Loading map /factorio/saves/different.zip: 123 bytes\nHosting game', false, {
-    status: async () => ({ containerId: 'replacement', imageId: newImage, saveName: 'my-world',
-      state: 'exited', running: false, exitCode: 0, restartCount: 0 }),
-  });
-  const id = await activeServer(repo, manager);
-  db.prepare("INSERT INTO pending_image_updates (server_id, phase, container_id, target_json) VALUES (?, 'booting', ?, ?)").run(
-    id, 'replacement', JSON.stringify({ saveName: 'my-world', imageId: newImage, resumeAfterShutdown: true }),
-  );
-  await manager.reconcileStartupServers(true);
-  assert.deepEqual(events, []);
-  assert.equal(manager.get(id).desired_state, 'stopped');
-  assert.equal(db.prepare('SELECT 1 FROM pending_image_updates').get(), undefined);
-});
-
-test('Stop cancels a pending update while no Docker container exists', async () => {
-  const { db, repo, manager, operations } = imageUpdateHarness({ failCreation: true });
-  const id = await activeServer(repo, manager);
-  await assert.rejects(() => manager.applyImageUpdate(id, newImage), /disk full/);
-  const selected = manager.get(id).save_name;
-  await manager.stop(id);
-  await manager.reconcileStartupServers(true);
-  assert.equal(manager.get(id).save_name, selected);
-  assert.equal(manager.get(id).desired_state, 'stopped');
-  assert.equal(db.prepare('SELECT 1 FROM pending_image_updates').get(), undefined);
-  assert.deepEqual(operations, ['stop', 'remove', 'create']);
-});
-
-test('a lost Docker response during explicit Stop cannot revive a canceled image update', async () => {
-  const { db, repo, manager, operations } = imageUpdateHarness({ bootLogError: true, interruptAt: 'operator stop' });
-  const id = await activeServer(repo, manager);
-  await assert.rejects(() => manager.applyImageUpdate(id, newImage), /lost Docker response/);
-  await assert.rejects(() => manager.stop(id), /interrupted operator stop/);
-  await manager.reconcileStartupServers(true);
-  assert.equal(manager.get(id).desired_state, 'stopped');
-  assert.equal(db.prepare('SELECT 1 FROM pending_image_updates').get(), undefined);
-  assert.deepEqual(operations, ['stop', 'remove', 'create', 'start']);
-});
-
-test('a late boot-log response cannot revive an image update already canceled', async () => {
-  const requested = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
-  const { db, repo, manager } = harness(undefined, true, {
-    status: async () => ({ exists: true, containerId: 'replacement', imageId: newImage, running: true }),
-    logs: async () => {
-      requested.resolve();
-      await release.promise;
-      return '   0.9 Loading map /factorio/saves/my-world.zip: 123 bytes\nHosting game';
-    },
-  });
-  const id = await activeServer(repo, manager);
-  db.prepare("INSERT INTO pending_image_updates (server_id, phase, container_id, target_json) VALUES (?, 'booting', ?, ?)").run(
-    id, 'replacement', JSON.stringify({ saveName: 'my-world', imageId: newImage, continueRun: true }),
-  );
-  const scan = manager.scanHistory({ captureAutosaves: false });
-  await requested.promise;
-  db.prepare('DELETE FROM pending_image_updates WHERE server_id = ?').run(id);
-  release.resolve();
-  await scan;
-  assert.equal(manager.get(id).desired_state, 'stopped');
-  assert.equal(db.prepare('SELECT 1 FROM kv WHERE key = ?').get('active-save:' + id), undefined);
-});
 
 test('debug logs time server start and backup stages without recording dependency errors or input names', async t => {
   const { attachManagerLog, setManagerDebug } = await import('../src/lib/logger.js');
@@ -1413,17 +967,227 @@ test('debug logs time server start and backup stages without recording dependenc
   assert.doesNotMatch(lines.join('\n'), /private-save-title/);
 });
 
-test('scheduled backup warnings with debug off omit RCON and dependency payloads', async t => {
-  const { attachManagerLog } = await import('../src/lib/logger.js');
-  const events: string[] = [];
-  const detach = attachManagerLog(line => events.push(line));
-  t.after(detach);
-  const { repo, manager } = harness(undefined, false, {
-    status: () => { throw Object.assign(new Error('GET https://user:pw@service/?token=private /command private'), { code: 'ETIMEDOUT' }); },
-  });
+test('a server on a template cannot pick its own Factorio version, but can set its player limit', async () => {
+  const { repo, manager } = harness();
   const id = await activeServer(repo, manager);
-  repo.update(id, { auto_backup: 1 });
-  await manager.runDueBackups();
-  assert.ok(events.some(line => line.includes(id) && line.includes('ETIMEDOUT') && /services\/serverManager\.ts:\d+/.test(line)));
-  assert.doesNotMatch(events.join('\n'), /private|user:pw|command| debug: /);
+  repo.update(id, { modpack_mounted: 1, factorio_tag: '2.1.25' } as never);
+  await assert.rejects(() => manager.update(id, { factorioTag: 'stable' }), /Server Template decides its Factorio version/);
+  await manager.update(id, { factorioTag: '2.1.25', maxPlayers: 4 });
+  const row = repo.getById(id)!;
+  assert.deepEqual([row.factorio_tag, row.max_players, row.max_players_overridden], ['2.1.25', 4, 1]);
+});
+
+test('a running server knows what its next start would change, and undoing it clears that', async () => {
+  const { db, repo, manager } = harness('Hosting game at IP ADDR', true);
+  const id = await activeServer(repo, manager, 'reasons');
+  const texts = () => manager.restartReasons(id).map((r) => r.text);
+  assert.deepEqual(texts(), []);
+  await manager.start(id);
+  assert.deepEqual(texts(), []);
+  await manager.setServerWhitelist(id, ['secret-ann']);
+  await manager.update(id, { maxPlayers: 4 });
+  await manager.updateSettings(id, { game_password: 'hush' });
+  assert.deepEqual(texts(), ['Settings changed', 'Whitelist changed']);
+  const stored = repo.getById(id)!.applied_json!;
+  assert.ok(!stored.includes('hush') && !stored.includes('secret-ann'));
+  await manager.setServerWhitelist(id, []);
+  await manager.updateSettings(id, {});
+  manager.resetSetting(id, 'maxPlayers');
+  assert.deepEqual(texts(), []);
+  // Template changes: a new version, then its settings, then the game alone.
+  const base = { template: 't', name: 'Pack', folder: 't', tag: '2.1.25', config: null as string | null };
+  let next = base;
+  let note = '';
+  manager.templates = { nextStart: () => next, publishNote: () => note, useNewest() {}, nextVersion: () => null, releaseFolder() {} } as never;
+  repo.update(id, { modpack_mounted: 1, applied_modpack_id: 't', mods_folder: 't', factorio_tag: '2.1.25' } as never);
+  repo.update(id, { applied_json: JSON.stringify({ ...JSON.parse(stored), at: '', template: 't', folder: 't', tag: '2.1.25', config: null, parts: { ...JSON.parse(stored).parts, mods: 'template' } }) } as never);
+  assert.deepEqual(texts(), []);
+  next = { ...base, tag: '2.1.26' };
+  assert.deepEqual(manager.restartReasons(id), [{ kind: 'update', text: 'Factorio 2.1.25 → 2.1.26' }]);
+  next = { ...base, config: '{"maxPlayers":3}' };
+  note = 'fewer players';
+  assert.deepEqual(manager.restartReasons(id), [{ kind: 'template', text: 'New version of Pack: fewer players' }]);
+  db.close();
+});
+
+/** A save whose header lists these mods. */
+async function worldWith(names: string[]): Promise<Buffer> {
+  const { default: AdmZip } = await import('adm-zip');
+  const str = (t: string) => Buffer.concat([Buffer.from([t.length]), Buffer.from(t)]);
+  const version = Buffer.alloc(8);
+  [2, 0, 77, 0].forEach((n, i) => version.writeUInt16LE(n, i * 2));
+  const zip = new AdmZip();
+  zip.addFile('w/level-init.dat', Buffer.concat([
+    version, Buffer.from([0]), str(''), str('freeplay'), str('base'), Buffer.alloc(20), Buffer.from([names.length]),
+    ...names.flatMap((n) => [str(n), Buffer.from([1, 0, 0]), Buffer.alloc(4)]), Buffer.alloc(64, 0xab),
+  ]));
+  return zip.toBuffer();
+}
+
+async function templateServer(t: ReturnType<typeof harness>, subdomain: string, mods: string[]) {
+  const id = await activeServer(t.repo, t.manager, subdomain);
+  t.repo.update(id, { modpack_mounted: 1, applied_modpack_id: 'tpl', mods_folder: 'tpl' } as never);
+  serverFiles.writeModList('pack-tpl', [{ name: 'base', enabled: true }, ...mods.map((name) => ({ name, enabled: true }))]);
+  t.manager.packMods = { ensure: async () => {} } as never;
+  t.manager.templates = {
+    nextStart: () => ({ template: 'tpl', name: 'T', folder: 'tpl', tag: '', config: null }),
+    publishNote: () => '', useNewest() {}, nextVersion: () => null, releaseFolder() {},
+  } as never;
+  return id;
+}
+
+test('a world that loses mods is backed up first, started, and says so until dismissed', async () => {
+  const t = harness();
+  const id = await templateServer(t, 'loses', ['kept']);
+  serverFiles.writeSave(id, 'my-world', await worldWith(['base', 'kept', 'gone']));
+  await t.manager.start(id);
+  const warning = JSON.parse(t.repo.getById(id)!.world_warning_json!);
+  assert.deepEqual(warning.missing, ['gone']);
+  assert.ok(serverFiles.listBackups(id).some((b) => b.name === warning.backup));
+  assert.match(t.db.prepare<{ message: string }>('SELECT message FROM restart_events').get()!.message, /without mods its world uses: gone/);
+  t.manager.dismissWorldWarning(id);
+  assert.equal(t.repo.getById(id)!.world_warning_json, null);
+});
+
+test('a world with all its mods starts without a backup or warning', async () => {
+  const t = harness();
+  const id = await templateServer(t, 'complete', ['kept']);
+  serverFiles.writeSave(id, 'my-world', await worldWith(['base', 'kept']));
+  await t.manager.start(id);
+  assert.equal(t.repo.getById(id)!.world_warning_json ?? null, null);
+  assert.deepEqual(serverFiles.listBackups(id), []);
+});
+
+test('without a backup, a world that would lose mods is not started', async () => {
+  const t = harness();
+  const id = await templateServer(t, 'nobackup', []);
+  serverFiles.writeSave(id, 'my-world', await worldWith(['base', 'gone']));
+  const real = serverFiles.backupSave;
+  serverFiles.backupSave = () => {
+    throw new Error('disk full');
+  };
+  try {
+    await assert.rejects(() => t.manager.start(id), /gone.*couldn't be backed up.*disk full/s);
+  } finally {
+    serverFiles.backupSave = real;
+  }
+  assert.equal(t.createContainerCalls.length, 0);
+});
+
+test('a world made without testing is still checked for missing mods', async () => {
+  const t = harness();
+  const id = await templateServer(t, 'untested', []);
+  serverFiles.writeSave(id, 'my-world', await worldWith(['base', 'gone']));
+  t.repo.update(id, { generate_new_save: 1 } as never);
+  await t.manager.start(id);
+  assert.deepEqual(JSON.parse(t.repo.getById(id)!.world_warning_json!).missing, ['gone']);
+});
+
+test('changing templates says what is lost, and refuses an older Factorio', async () => {
+  const t = harness();
+  const id = await templateServer(t, 'switch', ['kept']);
+  serverFiles.writeSave(id, 'my-world', await worldWith(['base', 'kept', 'gone']));
+  t.repo.update(id, { template_config_json: JSON.stringify({ maxPlayers: 5, whitelist: ['ann'], adminlist: ['bob'], settings: { autosave_interval: 3 } }) } as never);
+  const to = (version: string, config: object | null = null) =>
+    t.manager.templateChange(id, { id: 'tpl', name: 'New', version, config_json: config && JSON.stringify(config) }, 'Old');
+  const c = await to('2.1.0');
+  assert.equal(c.blocked, null);
+  assert.deepEqual([c.missing, c.version], [['gone'], { from: '2.0.77', to: '2.1.0' }]);
+  assert.deepEqual([c.whitelistLost, c.adminsLost, c.opens], [['ann'], ['bob'], true]);
+  assert.ok(c.settings.some((x) => x.what === 'Minutes between autosaves' && x.from === '3' && x.to === '10'));
+  assert.equal((await to('2.1.0', { whitelist: ['eve'] })).opens, false);
+  // What the server sets itself doesn't change.
+  t.repo.update(id, { max_players: 2, max_players_overridden: 1 } as never);
+  assert.ok(!(await to('2.1.0')).settings.some((x) => x.what === 'Max players'));
+  assert.match((await to('2.0.60')).blocked!, /last used in Factorio 2.0.77/);
+  assert.equal((await to('stable')).blocked, null, 'an unknown version blocks nothing');
+  serverFiles.deleteSave(id, 'my-world');
+  assert.equal((await to('2.0.60')).blocked, null, 'no world, nothing to open');
+});
+
+
+test('restoring a save keeps the autosaves made since it as a fork, unless told not to, and a fork releases whole', async () => {
+  const { repo, manager } = harness();
+  const id = await activeServer(repo, manager);
+  const old = new Date(Date.now() - 3_600_000);
+  fs.utimesSync(serverFiles.savePath(id, 'my-world'), old, old);
+  await manager.start(id);
+  // Play since the save: an autosave, archived on the next look at the history.
+  serverFiles.writeSave(id, '_autosave1', world('played since'));
+  const before = manager.history(id);
+  assert.equal(before.checkpoints.length, 1);
+
+  await manager.restoreFromSave(id, 'my-world');
+  const after = manager.history(id);
+  const fork = after.runs[0].id;
+  const kept = after.checkpoints.filter((c) => c.holds.includes(fork)).map((c) => c.serial).sort();
+  // The autosave played since. (A running server's last autosave as it stops would join it.)
+  assert.equal(kept.length, 1, JSON.stringify(after.checkpoints));
+
+  assert.equal(manager.forkSummary(id).count, 1, 'the card counts one fork');
+  assert.ok(manager.forkSummary(id).bytes > 0);
+  const review = { expectedHolds: kept, expectedKeep: after.keep, expectedLatest: after.checkpoints[0]?.serial ?? null };
+  assert.throws(() => manager.releaseFork(id, fork, { ...review, expectedHolds: [] }), /changed/i);
+  manager.releaseFork(id, fork, review);
+  assert.ok(manager.history(id).checkpoints.every((c) => c.holds.length === 0));
+  assert.deepEqual(manager.forkSummary(id), { count: 0, bytes: 0 });
+
+  // Told not to keep them: nothing is held.
+  serverFiles.writeSave(id, '_autosave1', world('more play'));
+  manager.history(id);
+  await manager.restoreFromSave(id, 'my-world', undefined, false);
+  const none = manager.history(id);
+  assert.ok(none.checkpoints.every((c) => !c.holds.includes(none.runs[0].id)));
+});
+
+test('a new world is made from the map settings; starting on it keeps the whole run it leaves as a fork', async () => {
+  const { repo, manager } = harness();
+  const id = await activeServer(repo, manager);
+  await manager.start(id);
+  serverFiles.writeSave(id, '_autosave1', world('old world'));
+  const before = manager.history(id);
+  assert.equal(before.checkpoints.length, 1);
+
+  // Only made: no restore, no fork.
+  await manager.newWorld(id, 'fresh', { start: false, keepFork: true });
+  assert.equal(serverFiles.saveExists(id, 'fresh'), true);
+  assert.equal(manager.history(id).runs.length, before.runs.length);
+  await assert.rejects(manager.newWorld(id, 'fresh', { start: false, keepFork: true }), /already exists/);
+
+  await manager.newWorld(id, 'fresh-2', { start: true, keepFork: true });
+  const after = manager.history(id);
+  assert.equal(after.runs[0].source, 'New world fresh-2');
+  assert.deepEqual(after.checkpoints.filter((c) => c.holds.includes(after.runs[0].id)).map((c) => c.serial), [before.checkpoints[0].serial]);
+});
+
+test('a new server keeps its world, as it was made, in Manual saves; one from an upload keeps the upload', async () => {
+  const { repo, manager } = harness();
+  // A tested world: kept straight away when the server is created.
+  const tested = await manager.createDraft({ source: 'generate', name: 'Tested' });
+  const testedFile = path.join(os.tmpdir(), `tested-${tested.id}.zip`);
+  fs.writeFileSync(testedFile, world('tested map'));
+  manager.keepTestedWorld(tested.id, testedFile);
+  await manager.finalize(tested.id);
+  assert.equal(label(serverFiles.readSave(tested.id, 'starting-world')), 'tested map');
+  assert.equal(manager.listSaves(tested.id).saves.find((s) => s.name === 'starting-world')?.origin, 'manual');
+
+  // A world Factorio makes at the first start: kept at the first check once it's there, once.
+  const made = await manager.createDraft({ source: 'generate', name: 'Made' });
+  await manager.finalize(made.id);
+  await manager.scanHistory({ captureAutosaves: false });
+  assert.equal(serverFiles.saveExists(made.id, 'starting-world'), false, 'nothing yet');
+  serverFiles.writeSave(made.id, repo.getById(made.id)!.save_name, world('fresh map'));
+  await manager.scanHistory({ captureAutosaves: false });
+  assert.equal(label(serverFiles.readSave(made.id, 'starting-world')), 'fresh map');
+  serverFiles.writeSave(made.id, repo.getById(made.id)!.save_name, world('played'));
+  await manager.scanHistory({ captureAutosaves: false });
+  assert.equal(serverFiles.saveExists(made.id, 'starting-world-2'), false, 'only the first time');
+
+  // From an uploaded save: the upload itself is the kept copy, listed as uploaded.
+  const uploaded = await manager.createDraft({ source: 'save', name: 'Uploaded' });
+  await manager.stageDraftSave(uploaded.id, world('their world'), 'their.zip');
+  await manager.finalize(uploaded.id);
+  await manager.scanHistory({ captureAutosaves: false });
+  assert.equal(serverFiles.saveExists(uploaded.id, 'starting-world'), false);
+  assert.equal(manager.listSaves(uploaded.id).saves.find((s) => s.name === 'their')?.origin, 'uploaded');
 });

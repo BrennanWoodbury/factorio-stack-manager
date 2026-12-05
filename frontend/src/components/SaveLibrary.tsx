@@ -1,16 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useRef, useState } from 'react';
 import { api } from '../api';
-import type { BackupInfo, SaveList, Server } from '../types';
+import type { BackupInfo, SaveList, Server, ServerHistory } from '../types';
 import { manualSaveNameError, manualSaveNames, normalizeSaveName, saveTimestamp } from '../manualSaveName';
-import { SaveRestoreDialog } from './CheckpointDialog';
+import { ForkChoice, forkSince, SaveRestoreDialog } from './CheckpointDialog';
 import { run, toastSuccess } from '../ui';
-
-function fmtSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-}
+import { askConfirm, askText } from './ConfirmHost';
+import { Button, ButtonLink } from './Button';
+import { formatBytes, formatTime } from '../format';
+import { PanelHead } from './Panel';
+import { NewWorldDialog } from './NewWorldDialog';
 
 interface LibraryEntry {
   archive: boolean;
@@ -28,7 +26,7 @@ function entriesFor(server: Server, catalog: SaveList, backups: BackupInfo[], sh
       archive: false,
       name: save.name,
       label: save.name,
-      type: save.origin === 'manual' ? 'Manual save' : save.origin === 'uploaded' ? 'Uploaded save' : 'Saved file',
+      type: save.origin === 'manual' ? 'Manual save' : save.origin === 'uploaded' ? 'Uploaded save' : 'World file',
       date: save.modifiedAt,
       bytes: save.sizeBytes,
     }));
@@ -38,7 +36,7 @@ function entriesFor(server: Server, catalog: SaveList, backups: BackupInfo[], sh
       archive: true,
       name: backup.name,
       label: internal ? server.name : backup.source,
-      type: backup.kind === 'auto' ? 'Scheduled backup' : 'Manual save',
+      type: backup.kind === 'auto' ? 'Old scheduled backup' : 'Manual save',
       date: backup.createdAt,
       bytes: backup.sizeBytes,
     });
@@ -46,8 +44,9 @@ function entriesFor(server: Server, catalog: SaveList, backups: BackupInfo[], sh
   return entries.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
 }
 
-export function SaveLibrary({ server, catalog, backups, stopped, running, onChanged, showRawSlots, focusSaveName }: {
-  focusSaveName?: string;
+export function SaveLibrary({ server, catalog, backups, history, stopped, running, onChanged, showRawSlots }: {
+  /** For how many autosaves a restore would leave behind. */
+  history: ServerHistory | null;
   server: Server;
   catalog: SaveList;
   backups: BackupInfo[];
@@ -61,10 +60,6 @@ export function SaveLibrary({ server, catalog, backups, stopped, running, onChan
   const [choice, setChoice] = useState<LibraryEntry | null>(null);
   const saveNames = manualSaveNames(catalog, server.saveName);
   const fileRef = useRef<HTMLInputElement>(null);
-  const linkedRow = useRef<HTMLTableRowElement>(null);
-  useEffect(() => {
-    if (focusSaveName) linkedRow.current?.focus();
-  }, [focusSaveName]);
   const entries = entriesFor(server, catalog, backups, showRawSlots);
 
   const upload = async (file: File) => {
@@ -82,9 +77,12 @@ export function SaveLibrary({ server, catalog, backups, stopped, running, onChan
       const loadsNext = latest.selected === name && !server.generateNewSave;
       const exists = latest.saves.some(save => save.name === name);
       if (loadsNext || exists) {
-        const question = exists ? `Replace “${name}” with this upload?` : `Upload “${name}”?`;
-        const impact = loadsNext ? ' The next start will load the uploaded file.' : '';
-        if (!confirm(question + impact)) return;
+        const yes = await askConfirm({
+          title: exists ? `Replace “${name}” with this upload?` : `Upload “${name}”?`,
+          body: loadsNext ? 'The next start will load the uploaded file.' : undefined,
+          confirmLabel: exists ? 'Replace save' : 'Upload save',
+        });
+        if (!yes) return;
       }
       await api.uploadSave(server.id, file, file.name);
       toastSuccess('Save uploaded');
@@ -97,7 +95,13 @@ export function SaveLibrary({ server, catalog, backups, stopped, running, onChan
   };
 
   const capture = async () => {
-    const input = prompt('Name this manual save', `world-${saveTimestamp()}`);
+    const input = await askText({
+      title: 'Save the world now',
+      label: 'Name of the manual save',
+      initial: `world-${saveTimestamp()}`,
+      confirmLabel: 'Save',
+      validate: (v) => manualSaveNameError(normalizeSaveName(v), saveNames),
+    });
     if (input === null) return;
     const name = normalizeSaveName(input);
     const invalid = manualSaveNameError(name, saveNames);
@@ -118,11 +122,13 @@ export function SaveLibrary({ server, catalog, backups, stopped, running, onChan
     }
   };
 
+  const [keepFork, setKeepFork] = useState(true);
+  const [newWorld, setNewWorld] = useState(false);
   const restore = async (entry: LibraryEntry, preRestoreSaveName?: string) => {
     setBusy(true);
     try {
-      if (entry.archive) await api.restoreBackup(server.id, entry.name, preRestoreSaveName);
-      else await api.restoreSave(server.id, entry.name, preRestoreSaveName);
+      if (entry.archive) await api.restoreBackup(server.id, entry.name, preRestoreSaveName, keepFork);
+      else await api.restoreSave(server.id, entry.name, preRestoreSaveName, keepFork);
       toastSuccess(`Restored “${entry.label}”.`);
       setChoice(null);
     } finally {
@@ -132,8 +138,9 @@ export function SaveLibrary({ server, catalog, backups, stopped, running, onChan
   };
 
   const remove = async (entry: LibraryEntry) => {
-    const date = new Date(entry.date).toLocaleString();
-    if (!confirm(`Delete the ${entry.type.toLowerCase()} “${entry.label}” from ${date}?`)) return;
+    const date = formatTime(entry.date);
+    const yes = await askConfirm({ title: `Delete “${entry.label}”?`, body: `This ${entry.type.toLowerCase()} is from ${date}.`, confirmLabel: entry.archive ? 'Delete backup' : 'Delete save' });
+    if (!yes) return;
     const ok = await run(() => entry.archive
       ? api.deleteBackup(server.id, entry.name)
       : api.deleteSave(server.id, entry.name), 'Deleted');
@@ -142,30 +149,26 @@ export function SaveLibrary({ server, catalog, backups, stopped, running, onChan
 
   return (
     <section className="panel save-library" aria-labelledby="save-library-title">
-      <div className="spread" style={{ marginBottom: 12 }}>
-        <div>
-          <h2 id="save-library-title">Save library</h2>
-          <p className="muted small">
-            Manual saves and uploads stay until you delete them.{' '}
-            {server.autoBackup
-              ? `Scheduled every ${server.backupIntervalMinutes} minutes. Newest ${server.backupKeep} kept.`
-              : 'Scheduled backups are off.'}
-            {' '}<Link to="?tab=settings&section=backups">Backup settings</Link>
-          </p>
-        </div>
-        <div className="row">
-          <button className="primary" disabled={busy} onClick={() => void capture()}>Back up now</button>
-          <input ref={fileRef} type="file" aria-label="Upload save ZIP" accept=".zip" hidden
-            onChange={event => {
-              const file = event.target.files?.[0];
-              if (file) void upload(file);
-              event.target.value = '';
-            }} />
-          <button disabled={busy} onClick={() => fileRef.current?.click()}>Upload .zip</button>
-        </div>
-      </div>
+      <PanelHead
+        title="Manual saves"
+        titleId="save-library-title"
+        note="Worlds kept on purpose: Save now, uploads, new worlds, and the copies FSM makes before a Factorio version change. Download, restore or delete them; they stay until you delete them. To go back to a recent point in play, use Autosaves; to return to a branch you left by restoring, use Forks."
+        actions={
+          <>
+            <Button variant="primary" disabled={busy} onClick={() => void capture()}>Save now</Button>
+            <input ref={fileRef} type="file" aria-label="Upload save ZIP" accept=".zip" hidden
+              onChange={event => {
+                const file = event.target.files?.[0];
+                if (file) void upload(file);
+                event.target.value = '';
+              }} />
+            <Button disabled={busy} onClick={() => fileRef.current?.click()}>Upload .zip</Button>
+            <Button disabled={busy} onClick={() => setNewWorld(true)}>New world…</Button>
+          </>
+        }
+      />
       {error && <p role="alert">{error}</p>}
-      {entries.length === 0 ? <p className="small muted">No saves in the library yet.</p> : (
+      {entries.length === 0 ? <p className="small muted">Nothing here yet. Save now saves the world as it is.</p> : (
         <div className="save-table-wrap">
           <table aria-labelledby="save-library-title">
             <thead>
@@ -174,19 +177,18 @@ export function SaveLibrary({ server, catalog, backups, stopped, running, onChan
             <tbody>
               {entries.map(entry => (
                 <tr key={`${entry.archive ? 'backup' : 'save'}:${entry.name}`}
-                  ref={!entry.archive && entry.name === focusSaveName ? linkedRow : undefined}
-                  tabIndex={!entry.archive && entry.name === focusSaveName ? -1 : undefined}>
+>
                   <td><strong>{entry.label}</strong></td>
                   <td>{entry.type}</td>
-                  <td className="small muted"><time dateTime={entry.date}>{new Date(entry.date).toLocaleString()}</time></td>
-                  <td>{fmtSize(entry.bytes)}</td>
+                  <td className="small muted"><time dateTime={entry.date} title={formatTime(entry.date)}>{new Date(entry.date).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</time></td>
+                  <td>{formatBytes(entry.bytes)}</td>
                   <td>
                     <div className="row checkpoint-actions">
-                      <a className="small" href={entry.archive
+                      <ButtonLink size="small" href={entry.archive
                         ? api.downloadBackupUrl(server.id, entry.name)
-                        : api.downloadSaveUrl(server.id, entry.name)}>Download</a>
-                      <button className="small" disabled={busy} onClick={() => setChoice(entry)}>Restore</button>
-                      <button className="danger small" disabled={busy} onClick={() => void remove(entry)}>Delete</button>
+                        : api.downloadSaveUrl(server.id, entry.name)}>Download</ButtonLink>
+                      <Button size="small" disabled={busy} onClick={() => { setKeepFork(true); setChoice(entry); }}>Restore</Button>
+                      <Button variant="danger" size="small" disabled={busy} onClick={() => void remove(entry)}>Delete</Button>
                     </div>
                   </td>
                 </tr>
@@ -196,9 +198,13 @@ export function SaveLibrary({ server, catalog, backups, stopped, running, onChan
         </div>
       )}
       {choice && <SaveRestoreDialog title={`Restore ${choice.type.toLowerCase()} “${choice.label}”?`} confirm="Restore"
-        description={<p>{`Saved ${new Date(choice.date).toLocaleString()}. `}{stopped ? 'This starts the server with that world.'
+        description={<p>{`Saved ${formatTime(choice.date)}. `}{stopped ? 'This starts the server with that world.'
           : 'This restarts the server with that world.'}</p>}
-        {...{ busy, running, saveNames }} onCancel={() => setChoice(null)} onConfirm={name => restore(choice, name)} />}
+        {...{ busy, running, saveNames }} onCancel={() => setChoice(null)} onConfirm={name => restore(choice, name)}>
+        <ForkChoice count={history ? forkSince(history, Date.parse(choice.date)).length : 0} keep={keepFork} busy={busy} onChange={setKeepFork} />
+      </SaveRestoreDialog>}
+      {newWorld && <NewWorldDialog server={server} history={history} saveNames={saveNames} running={running}
+        onClose={() => setNewWorld(false)} onDone={() => { setNewWorld(false); onChanged(); }} />}
     </section>
   );
 }

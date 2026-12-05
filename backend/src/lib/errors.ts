@@ -56,6 +56,12 @@ export class ValidationError extends AppError {
   }
 }
 
+export class ConflictError extends AppError {
+  constructor(message: string) {
+    super(message, 409, 'CONFLICT');
+  }
+}
+
 export class DockerError extends AppError {
   constructor(message: string) {
     super(`Docker error: ${message}`, 502, 'DOCKER_ERROR');

@@ -1,19 +1,10 @@
 import type { AppConfig } from '../config.js';
 import { compareVersions } from '../services/modCompat.js';
 import { getLogger } from '../lib/logger.js';
+import { advanced } from '../services/advancedSettings.js';
+import { Scheduled } from '../lib/schedule.js';
 
 const log = getLogger('update-check');
-
-/** Local hour (0-23) the nightly recheck fires at. */
-const NIGHTLY_HOUR = 3;
-
-/** Milliseconds from now until the next occurrence of `hour:00` local time. */
-function msUntilNextRun(hour: number): number {
-  const now = new Date();
-  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour, 0, 0, 0);
-  if (next.getTime() <= now.getTime()) next.setDate(next.getDate() + 1);
-  return next.getTime() - now.getTime();
-}
 
 interface GithubRelease {
   tag_name: string;
@@ -29,13 +20,13 @@ export function isUpdateAvailable(current: string, latest: string | undefined): 
 }
 
 /**
- * Update-check job. Asks GitHub for the latest release once at startup and again
- * every night at {@link NIGHTLY_HOUR} local time, so a long-running instance
- * eventually notices a new tag without needing a restart. Read-only: it never
+ * Update-check job. Asks GitHub for the latest release once at startup and again on
+ * the update check interval (Advanced settings), along with Factorio and mod updates,
+ * so a long-running instance notices a new tag without needing a restart. Read-only: it never
  * pulls an image or touches a container, just informs the dashboard.
  */
 export class UpdateCheckJob {
-  private timer?: NodeJS.Timeout;
+  private readonly every = new Scheduled('update check', () => advanced().updateCheckSchedule, () => this.runOnce(), { fallback: '*/30 * * * *' });
   private latestVersion?: string;
   private releaseUrl?: string;
   private lastChecked?: string;
@@ -69,22 +60,18 @@ export class UpdateCheckJob {
       log.info('disabled (UPDATE_CHECK_ENABLED=false)');
       return;
     }
-    if (this.timer) return;
-    void this.runOnce();
-    this.scheduleNext();
-    log.info(`started (nightly at ${NIGHTLY_HOUR}:00 local time)`);
+    if (this.every.started) return;
+    this.every.start();
+    log.info(`started (schedule ${advanced().updateCheckSchedule})`);
   }
 
-  private scheduleNext(): void {
-    this.timer = setTimeout(() => {
-      void this.runOnce();
-      this.scheduleNext();
-    }, msUntilNextRun(NIGHTLY_HOUR));
+  /** Wait the current interval again, as after it changes. */
+  reschedule(): void {
+    this.every.reschedule();
   }
 
   stop(): void {
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = undefined;
+    this.every.stop();
   }
 
   status() {
