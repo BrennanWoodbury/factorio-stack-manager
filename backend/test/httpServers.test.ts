@@ -189,3 +189,22 @@ test('no template change moves a world to an older Factorio than it was saved in
   assert.deepEqual(all.body.results, []);
   assert.deepEqual(all.body.skipped.map((s: { name: string }) => s.name), ['Newer world']);
 });
+
+test('a subdomain must be a valid DNS label, unique, and can be cleared', async (t) => {
+  const a = await api(t);
+  const id = await newServer(a, 'Labels', 'labels');
+  for (const bad of ['Has Space', 'under_score', '-dash', 'x'.repeat(64), 'dot.ted']) {
+    const r = await a.call('PATCH', `/servers/${id}`, { subdomain: bad });
+    assert.equal(r.status, 400, `${bad}: ${r.status} ${JSON.stringify(r.body)}`);
+  }
+  // The page lowercases as you type; the API takes lower case only.
+  assert.equal((await a.call('PATCH', `/servers/${id}`, { subdomain: 'Factory-2' })).status, 400);
+  const ok = await a.call('PATCH', `/servers/${id}`, { subdomain: 'factory-2' });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.equal(ok.body.server.subdomain, 'factory-2');
+  await newServer(a, 'Other', 'taken');
+  assert.equal((await a.call('PATCH', `/servers/${id}`, { subdomain: 'taken' })).status, 409);
+  const cleared = await a.call('PATCH', `/servers/${id}`, { subdomain: '' });
+  assert.equal(cleared.status, 200, JSON.stringify(cleared.body));
+  assert.equal(cleared.body.server.subdomain, '');
+});
