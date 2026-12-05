@@ -9,7 +9,6 @@ const apiMocks = vi.hoisted(() => ({
   setGlobalDefaults: vi.fn(),
   getGlobalAdvancedSettings: vi.fn(),
   setGlobalAdvancedSettings: vi.fn(),
-  getRunningCount: vi.fn(),
   getGlobalWhitelist: vi.fn(),
   setGlobalWhitelist: vi.fn(),
   getGlobalAdminlist: vi.fn(),
