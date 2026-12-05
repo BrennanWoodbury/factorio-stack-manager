@@ -16,7 +16,7 @@
   <ReadMe>https://raw.githubusercontent.com/BrennanWoodbury/factorio-stack-manager/main/README.md</ReadMe>
 
   <Category>GameServers: Tools:Utilities</Category>
-  <ExtraSearchTerms>factorio game server multiplayer dedicated srv mods modpack</ExtraSearchTerms>
+  <ExtraSearchTerms>factorio game server multiplayer dedicated srv mods modpack templates</ExtraSearchTerms>
 
   <Overview>
 Run and manage **many Factorio dedicated servers** from one web UI.
@@ -24,9 +24,9 @@ Run and manage **many Factorio dedicated servers** from one web UI.
 This container is the manager only. It creates each Factorio server as its own
 sibling container through the Docker socket, so servers keep running across a
 manager update and are managed entirely from the UI: create, start/stop, live
-RCON console and container logs, saves and backups, mods and shared modpacks,
-map-generation settings with per-planet previews, whitelists, and per-server
-Factorio version.
+RCON console and container logs, saves and restores, Server Templates that share
+mods, Factorio version and settings across servers, map-generation settings with
+per-planet previews, and whitelists.
 
 Optionally, each server can be reachable at its own subdomain with no port number
 to type (for example factory1.yourdomain.com), using Cloudflare DNS SRV records
