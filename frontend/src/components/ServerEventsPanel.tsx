@@ -59,13 +59,14 @@ export function ServerEventsPanel({ id, refresh }: {
       title="History"
       titleId="server-history-title"
       note="What happened to this server, newest first: starts, stops, restarts, updates, changes to its settings, mods and template, saves and restores, and who did each."
-      actions={
-        <select className="w-auto" aria-label="Show" value={group} onChange={(e) => setGroup(e.target.value as Group)}>
+    >
+      <div className="row items-center gap-8 mb-12">
+        <label htmlFor="server-history-show" className="m-0">Show</label>
+        <select id="server-history-show" className="w-auto" value={group} onChange={(e) => setGroup(e.target.value as Group)}>
           <option value="all">Everything</option>
           {Object.entries(GROUPS).map(([key, g]) => <option key={key} value={key}>{g.label}</option>)}
         </select>
-      }
-    >
+      </div>
       <HistoryList
         error={error}
         entries={shown}
