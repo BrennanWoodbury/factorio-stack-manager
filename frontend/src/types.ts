@@ -38,6 +38,8 @@ export interface Server {
   hasWorld?: boolean;
   /** Restores whose left-behind autosaves are still kept (forks), and the space they take. */
   forks?: { count: number; bytes: number };
+  /** Bytes its own files take on disk: saves, autosaves and backups (not its template's mods). */
+  diskBytes?: number;
   /** Its last start left out mods its world uses, or started from an older save. */
   worldWarning?: {
     at: string;

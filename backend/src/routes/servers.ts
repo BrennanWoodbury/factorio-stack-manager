@@ -159,6 +159,7 @@ export function serversRouter(ctx: AppContext): Router {
       folder: path.join(getHostServersDir(), row.id),
       playTime: currentPlayTime(row.id),
       forks: manager.forkSummary(row.id),
+      diskBytes: serverFiles.diskUsage(row.id),
     });
 
   // ---- CRUD ----

@@ -44,6 +44,42 @@ export class ServerFilesService {
     return path.join(serversDir, serverId);
   }
 
+  private usage = new Map<string, { at: number; bytes: number }>();
+
+  /**
+   * The space a server's own files take: saves, archived and kept autosaves, backups and
+   * config. Its template's mods live with the template, so they aren't counted. Links aren't
+   * followed. Worked out at most every 30 seconds, as the dashboard asks often.
+   */
+  diskUsage(serverId: string): number {
+    const hit = this.usage.get(serverId);
+    if (hit && Date.now() - hit.at < 30_000) return hit.bytes;
+    const walk = (dir: string): number => {
+      let total = 0;
+      let entries: fs.Dirent[];
+      try {
+        entries = fs.readdirSync(dir, { withFileTypes: true });
+      } catch {
+        return 0;
+      }
+      for (const e of entries) {
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) total += walk(full);
+        else if (e.isFile()) {
+          try {
+            total += fs.statSync(full).size;
+          } catch {
+            // gone meanwhile
+          }
+        }
+      }
+      return total;
+    };
+    const bytes = walk(this.localDir(serverId));
+    this.usage.set(serverId, { at: Date.now(), bytes });
+    return bytes;
+  }
+
   /** Path as the Docker daemon sees it, for the bind mount. */
   hostDir(serverId: string): string {
     return path.join(getHostServersDir(), serverId);
@@ -576,6 +612,7 @@ end)
    * `<kind>-` prefix on the rest tags it manual vs auto for separate retention.
    */
   backupSave(serverId: string, saveName: string, kind: BackupKind = 'manual', src = this.savePath(serverId, saveName)): string {
+    this.usage.delete(serverId);
     if (!fs.existsSync(src)) throw new NotFoundError(`Save "${saveName}"`);
     fs.mkdirSync(this.backupsDir(serverId), { recursive: true });
     const ts = new Date().toISOString().replace(/[:.]/g, '-');
@@ -615,6 +652,7 @@ end)
   }
 
   deleteBackup(serverId: string, backupName: string): void {
+    this.usage.delete(serverId);
     const p = this.backupPath(serverId, backupName);
     if (fs.existsSync(p)) fs.rmSync(p);
   }
@@ -666,6 +704,7 @@ end)
 
   /** Persist an uploaded save buffer under the given name. */
   writeSave(serverId: string, saveName: string, data: Buffer): void {
+    this.usage.delete(serverId);
     this.ensureDirs(serverId);
     fs.writeFileSync(this.savePath(serverId, saveName), data);
   }
@@ -677,6 +716,7 @@ end)
   }
 
   deleteSave(serverId: string, saveName: string): void {
+    this.usage.delete(serverId);
     const p = this.savePath(serverId, saveName);
     if (fs.existsSync(p)) fs.rmSync(p);
   }

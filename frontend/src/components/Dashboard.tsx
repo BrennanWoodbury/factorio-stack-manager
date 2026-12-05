@@ -317,6 +317,11 @@ function ServerCard({ server: s, status: st, inTemplate, host, onOpen, onChanged
               Played {playTime(s.playTime.seconds)}
             </span>
           )}
+          {s.diskBytes != null && (
+            <span title="Space this server's own files take: its saves, autosaves and backups. Its template's mods aren't counted.">
+              Disk {formatBytes(s.diskBytes)}
+            </span>
+          )}
         </div>
       </div>
       {/* A template's group already says which Factorio version it runs. */}

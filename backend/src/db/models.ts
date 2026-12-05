@@ -179,6 +179,8 @@ export interface ServerDto {
   playTime?: { seconds: number; at: string } | null;
   /** Restores whose left-behind autosaves are still kept (forks), and how much space they take. */
   forks?: { count: number; bytes: number };
+  /** Bytes its own files take on disk: saves, autosaves and backups (not its template's mods). */
+  diskBytes?: number;
   /** The server runs on the pack's shared folder rather than its own copy. */
   modpackMounted: boolean;
   /** Per-server image tag ('' = global default). */
@@ -210,7 +212,7 @@ export function toDto(
   row: ServerRow,
   connectHost?: string,
   factorioImage?: string,
-  opts?: { hasFactorioCredentials?: boolean; hasWorld?: boolean; templateName?: string | null; folder?: string; playTime?: { seconds: number; at: string } | null; forks?: { count: number; bytes: number } },
+  opts?: { hasFactorioCredentials?: boolean; hasWorld?: boolean; templateName?: string | null; folder?: string; playTime?: { seconds: number; at: string } | null; forks?: { count: number; bytes: number }; diskBytes?: number },
 ): ServerDto {
   return {
     id: row.id,
@@ -233,6 +235,7 @@ export function toDto(
     folder: opts?.folder,
     playTime: opts?.playTime,
     forks: opts?.forks,
+    diskBytes: opts?.diskBytes,
     modpackMounted: row.modpack_mounted === 1,
     factorioTag: row.factorio_tag ?? '',
     autoRestart: row.auto_restart === 1,

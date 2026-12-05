@@ -184,3 +184,15 @@ test('a subdomain must be a valid DNS label, unique, and can be cleared', async 
   assert.equal(cleared.status, 200, JSON.stringify(cleared.body));
   assert.equal(cleared.body.server.subdomain, '');
 });
+
+test('a server reports the space its own files take: saves and backups, not its template\'s mods', async (t) => {
+  const { serverFiles } = await import('../src/services/serverFiles.js');
+  const a = await api(t);
+  const id = await newServer(a, 'Disk');
+  serverFiles.writeSave(id, 'one', Buffer.alloc(1000));
+  serverFiles.writeSave(id, 'two', Buffer.alloc(2000));
+  serverFiles.backupSave(id, 'one');
+  const settings = (await a.call('GET', `/servers/${id}`)).body.server.diskBytes;
+  // Two saves, a backup of one, and the small config files a new server has.
+  assert.ok(settings >= 4000 && settings < 4000 + 20_000, String(settings));
+});

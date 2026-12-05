@@ -47,12 +47,14 @@ afterEach(() => {
 describe('ServerDetail overview', () => {
   test('shows the full container ID in the server overview', async () => {
     const id = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
-    apiMocks.getServer.mockResolvedValue({ server: server(id) });
+    apiMocks.getServer.mockResolvedValue({ server: { ...server(id), diskBytes: 2_000_000 } });
 
     render(<ServerDetail id="server-1" onBack={vi.fn()} />);
 
     expect(await screen.findByText('Container ID')).toBeTruthy();
     expect(screen.getByText(id)).toBeTruthy();
+    expect(screen.getByText('Disk use (saves, autosaves, backups)')).toBeTruthy();
+    expect(screen.getByText('2 MB')).toBeTruthy();
   });
 
   test('hides subdomain and connect host while DNS is not set up', async () => {
