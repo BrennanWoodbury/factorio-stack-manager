@@ -93,7 +93,9 @@ export function DraftBar({ id, draftOf, builtin = false, unsaved, downloads, ser
         onTest={setTest}
         hasMod={hasMod}
         onAddMod={onAddMod}
-        blocked={unsaved ? 'Update the draft first.' : !downloads?.ready ? 'Wait for every mod to download.' : null}
+        blocked={unsaved ? 'Update the draft first.' : !downloads?.ready
+          ? downloads && downloads.total > 0 ? `Waiting for mods to download: ${downloads.done} of ${downloads.total} ready.` : 'Waiting for mods to download.'
+          : null}
       />}
       <div className="draft-publish">
         {summary?.warning && <div className="small mod-failed">{summary.warning}</div>}

@@ -10,7 +10,7 @@ import { CustomMods } from './CustomMods';
 import { SaveModsButton } from './SaveModsButton';
 import { DownloadsPanel } from './DownloadsPanel';
 import { ModListBuilder, type ModTab } from './ModListBuilder';
-import { run, toastError, toastSuccess } from '../ui';
+import { run, toast, toastError, toastSuccess } from '../ui';
 import { ModUpdates } from './ModUpdates';
 import { isLive, TemplateState } from './TemplateState';
 import { TemplateVersion } from './TemplateVersion';
@@ -254,6 +254,7 @@ export function ModpackDetail({
     setSaving(true);
     try {
       const trimmed = name.trim();
+      const newVersion = !!detail && (factorioTag !== detail.pack.factorioTag || baseGame !== detail.pack.baseGame);
       if (id) {
         // Only what changed: saving mods or the version clears the mod test.
         const p = detail!.pack;
@@ -271,6 +272,7 @@ export function ModpackDetail({
         onCreated(made.pack.id);
       }
       toastSuccess(id ? 'Draft updated' : 'Draft created');
+      if (id && newVersion) toast('The mods are downloading again in the releases that fit this Factorio version. The mod test opens once they are all here.');
       afterSave.current?.();
     } catch (err) {
       toastError((err as Error).message);
