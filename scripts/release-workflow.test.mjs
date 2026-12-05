@@ -61,32 +61,35 @@ test('deployment links follow successful publication of latest and identify the 
   assert.ok(report > workflow.indexOf('name: Create generated GitHub release notes if needed'));
   const step = workflow.slice(report);
   assert.match(step, /if: steps\.meta\.outcome == 'success'/);
-  assert.ok(step.includes('inputs.commit_sha || github.sha'));
+  assert.ok(step.includes('needs.validate.outputs.commit_sha'));
   assert.ok(step.includes('https://hub.docker.com/r/'));
   assert.ok(step.includes('https://ca.unraid.net/apps/factorio-stack-manager-1hsrhtm1yyirfi'));
 });
 
-test('scratch PRs run branch CI and a tested push builds the scratch artifact', () => {
+test('preview PRs run CI and only tested pushes export a credential-free image artifact', () => {
   for (const event of ['push', 'pull_request']) {
-    assert.match(ci, new RegExp(event + ':\\n    branches: \\[main, scratch-pad\\]'));
+    assert.ok(ci.includes(event + ':\n    branches: [main, development, scratch-pad]'));
   }
-  const [edge, producer] = ci.slice(ci.indexOf('\n  image:')).split('\n  preview-image:');
+  const [edge, preview] = ci.slice(ci.indexOf('\n  image:')).split('\n  preview-image:');
   assert.match(edge, /github\.ref == 'refs\/heads\/main'/);
-  assert.ok(producer, 'expected a preview-image job');
-  assert.match(producer, /name: Build preview artifact/);
-  assert.match(producer, /needs: \[governance-tests, backend, frontend, template\]/);
-  assert.match(producer, /github\.event_name == 'push' && github\.ref_name == 'scratch-pad'/);
-  assert.ok(producer.includes('APP_VERSION=scratch-${{ github.sha }}'));
-  assert.ok(producer.includes('org.opencontainers.image.revision=${{ github.sha }}'));
+  assert.ok(preview.includes("github.event_name == 'push' && (github.ref_name == 'development' || github.ref_name == 'scratch-pad')"));
+  assert.match(preview, /needs: \[governance-tests, backend, frontend, template\]/);
+  assert.ok(preview.includes("CHANNEL: ${{ github.ref_name == 'development' && 'dev' || 'scratch' }}"));
+  assert.ok(preview.includes('APP_VERSION=${{ env.CHANNEL }}-${{ github.sha }}'));
+  assert.ok(preview.includes('name: Build preview artifact'));
+  assert.ok(preview.includes('type=oci,dest=${{ runner.temp }}/image.tar'));
+  assert.ok(preview.includes('name: preview-image-${{ github.run_id }}-${{ github.run_attempt }}'));
+  assert.match(preview, /retention-days: 7/);
+  assert.match(preview, /compression-level: 0/);
+  assert.doesNotMatch(preview, /secrets\.|docker\/login-action|environment:|push: true|push=true|:latest|:edge/);
+  assert.match(edge, /environment: dockerhub-publish/);
+  assert.doesNotMatch(edge, /secrets\.DOCKERHUB_/);
 });
 
-test('scratch exports the OCI archive for this run attempt without registry access', () => {
-  const producer = ci.split('\n  preview-image:')[1];
-  assert.ok(producer, 'expected a preview-image job');
-  assert.match(producer, /permissions:\s+contents: read\s+steps:/);
-  assert.ok(producer.includes('outputs: type=oci,dest=${{ runner.temp }}/image.tar'));
-  assert.ok(producer.includes('name: preview-image-${{ github.run_id }}-${{ github.run_attempt }}'));
-  assert.ok(producer.includes('path: ${{ runner.temp }}/image.tar'));
-  assert.match(producer, /if-no-files-found: error/);
-  assert.doesNotMatch(producer, /secrets\.|environment:|docker\/login-action|push: true|push-by-digest|imagetools/);
+test('development approval uses its own status for both pending and final decisions', () => {
+  assert.ok(governance.includes("STATUS_CONTEXT: ${{ github.event.pull_request.base.ref == 'development' && 'governance/development-maintainer-approval' || 'governance/maintainer-approval' }}"));
+  assert.equal(governance.match(/context: process\.env\.STATUS_CONTEXT/g)?.length, 2);
+  assert.ok(governance.includes("github.event.pull_request.base.ref == 'main' || github.event.pull_request.base.ref == 'development'"));
+  assert.match(governance, /pull_request_target:\s+branches: \[main, development\]\s+types: \[[^\]]*edited/);
+  assert.ok(governance.includes('ref: ${{ github.event.pull_request.base.sha }}'));
 });

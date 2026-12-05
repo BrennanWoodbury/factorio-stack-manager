@@ -480,6 +480,16 @@ export function serversRouter(ctx: AppContext): Router {
       res.json(await manager.updateSettings(req.params.id, body.settings));
     }),
   );
+  r.patch(
+    '/:id/settings',
+    asyncHandler(async (req, res) => {
+      const body = parse(z.object({
+        settings: z.record(z.string(), z.unknown()),
+        fields: z.array(z.string()),
+      }), req.body);
+      res.json(await manager.updateSettings(req.params.id, body.settings, body.fields));
+    }),
+  );
 
   // Reset one cascading setting back to inheriting the global default.
   r.post(

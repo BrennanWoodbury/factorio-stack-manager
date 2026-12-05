@@ -6,30 +6,62 @@ on:
   workflow_dispatch:
     inputs:
       commit_sha:
-        description: Merge commit to reconcile (defaults to current main)
+        description: Full main first-parent commit SHA to reconcile (defaults to current main)
         required: false
         type: string
 
 permissions:
-  contents: write
-  deployments: write
-  pull-requests: read
-
-# Tag calculation, tagging, and publication share one repository-wide lock.
-concurrency:
-  group: main-release-coordinator
-  cancel-in-progress: false
+  contents: read
 
 jobs:
+  validate:
+    name: Validate release commit on main
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      commit_sha: ${{ steps.commit.outputs.commit_sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: commit
+        name: Require a full SHA on the first-parent history of main
+        env:
+          REQUESTED_SHA: ${{ inputs.commit_sha || github.sha }}
+        shell: bash
+        run: |
+          if [[ ! "$REQUESTED_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then
+            echo "::error::Expected a full 40-character commit SHA."
+            exit 1
+          fi
+          sha=${REQUESTED_SHA,,}
+          if ! git rev-list --first-parent refs/remotes/origin/main | grep -Fx "$sha" > /dev/null; then
+            echo "::error::Commit $sha is outside the first-parent history of main or history is unavailable."
+            exit 1
+          fi
+          echo "commit_sha=$sha" >> "$GITHUB_OUTPUT"
+
   coordinate:
     name: Recalculate, verify, and publish
+    needs: validate
+    environment: dockerhub-publish
+    permissions:
+      contents: write
+      deployments: write
+      pull-requests: read
+    # Tag calculation, tagging, and publication share one repository-wide lock.
+    concurrency:
+      group: main-release-coordinator
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ inputs.commit_sha || github.sha }}
+          ref: ${{ needs.validate.outputs.commit_sha }}
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '26'
       - name: Re-fetch release state after acquiring the lock
@@ -37,10 +69,12 @@ jobs:
 
       - id: pr
         name: Find the merged pull request
-        uses: actions/github-script@v7
+        env:
+          RELEASE_SHA: ${{ needs.validate.outputs.commit_sha }}
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
         with:
           script: |
-            const sha = context.payload.inputs?.commit_sha || context.sha;
+            const sha = process.env.RELEASE_SHA;
             const { data: pulls } = await github.rest.repos.listPullRequestsAssociatedWithCommit({
               ...context.repo,
               commit_sha: sha,
@@ -69,7 +103,7 @@ jobs:
       - name: Report invalid main state
         if: steps.policy.outcome == 'failure'
         env:
-          COMMIT_SHA: ${{ inputs.commit_sha || github.sha }}
+          COMMIT_SHA: ${{ needs.validate.outputs.commit_sha }}
           PR_NUMBER: ${{ steps.pr.outputs.number }}
           RELEASE_CLASS: ${{ steps.policy.outputs.release_class }}
           VERSION: ${{ steps.policy.outputs.version }}
@@ -94,7 +128,7 @@ jobs:
 
       - name: Require approval or authorized merge bypass
         if: steps.policy.outputs.release == 'true'
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
         env:
           PULL_NUMBER: ${{ steps.pr.outputs.number }}
           PR_AUTHOR: ${{ steps.pr.outputs.author }}
@@ -152,12 +186,12 @@ jobs:
         if: steps.policy.outputs.release == 'true'
         env:
           DOCKERHUB_IMAGE: ${{ vars.DOCKERHUB_IMAGE }}
-          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          HAS_PUBLISH_USERNAME: ${{ secrets.PUBLISH_DOCKERHUB_USERNAME != '' }}
+          HAS_PUBLISH_TOKEN: ${{ secrets.PUBLISH_DOCKERHUB_TOKEN != '' }}
         run: |
           test -n "$DOCKERHUB_IMAGE" || { echo "::error::missing DOCKERHUB_IMAGE"; exit 1; }
-          test -n "$DOCKERHUB_USERNAME" || { echo "::error::missing DOCKERHUB_USERNAME"; exit 1; }
-          test -n "$DOCKERHUB_TOKEN" || { echo "::error::missing DOCKERHUB_TOKEN"; exit 1; }
+          test "$HAS_PUBLISH_USERNAME" = true || { echo "::error::missing PUBLISH_DOCKERHUB_USERNAME"; exit 1; }
+          test "$HAS_PUBLISH_TOKEN" = true || { echo "::error::missing PUBLISH_DOCKERHUB_TOKEN"; exit 1; }
 
       - name: Backend regression tests
         if: steps.policy.outputs.release == 'true'
@@ -187,16 +221,16 @@ jobs:
             git push origin "$TAG"
           fi
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
         if: steps.policy.outputs.release == 'true'
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         if: steps.policy.outputs.release == 'true'
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          username: ${{ secrets.PUBLISH_DOCKERHUB_USERNAME }}
+          password: ${{ secrets.PUBLISH_DOCKERHUB_TOKEN }}
       - id: meta
         if: steps.policy.outputs.release == 'true' && steps.policy.outputs.stale_reconciliation != 'true'
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
         with:
           images: ${{ vars.DOCKERHUB_IMAGE }}
           tags: |
@@ -206,7 +240,7 @@ jobs:
             type=raw,value=latest
       - id: stale_meta
         if: steps.policy.outputs.release == 'true' && steps.policy.outputs.stale_reconciliation == 'true'
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
         with:
           images: ${{ vars.DOCKERHUB_IMAGE }}
           # An interrupted older release may be reconciled after a newer one, but
@@ -214,7 +248,7 @@ jobs:
           tags: type=raw,value=${{ steps.policy.outputs.version }}
       - name: Publish Docker aliases
         if: steps.policy.outputs.release == 'true'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           push: true
@@ -241,9 +275,9 @@ jobs:
 
       - name: Record distribution deployments
         if: steps.meta.outcome == 'success'
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
         env:
-          RELEASE_SHA: ${{ inputs.commit_sha || github.sha }}
+          RELEASE_SHA: ${{ needs.validate.outputs.commit_sha }}
           RELEASE_TAG: ${{ steps.policy.outputs.tag }}
           IMAGE: ${{ vars.DOCKERHUB_IMAGE }}
         with:

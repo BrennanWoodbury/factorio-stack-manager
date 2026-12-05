@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { copyText } from '../clipboard';
 import { api } from '../api';
 import type { MapGenSettings, Server } from '../types';
 import { run, toastError, toastSuccess } from '../ui';
@@ -86,6 +87,7 @@ export function MapGenPanel({ server }: { server: Server }) {
   };
 
   const doExport = async () => {
+    setExported(null);
     setBusy(true);
     try {
       const r = await api.exportExchangeString(server.id, mapGen);
@@ -161,9 +163,11 @@ export function MapGenPanel({ server }: { server: Server }) {
           </Button>
         </div>
         {exported && (
-          <div className="mt-12">
-            <label className="small">Exchange string (copy to share)</label>
-            <textarea readOnly rows={3} className="mono" value={exported} onClick={(e) => (e.target as HTMLTextAreaElement).select()} />
+          <div className="exchange-export">
+            <code className="mono">{exported}</code>
+            <Button size="small" onClick={() => void run(() => copyText(exported), 'Exchange string copied')}>
+              Copy exchange string
+            </Button>
           </div>
         )}
       </Collapsible>

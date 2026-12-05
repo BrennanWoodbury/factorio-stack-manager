@@ -368,7 +368,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
 - **Map exchange strings:** paste a `>>>…<<<` string from Factorio's in-game map generator to
   **import** it — decoded to JSON by Factorio's own parser in a one-shot (needs the same version +
   mods), which populates the sliders and attaches version-correct map settings — or **export** the
-  current settings as a shareable string on demand. An **Advanced** section edits the raw
+  current settings and use **Copy exchange string** to share the full export. An **Advanced** section edits the raw
   map-gen-settings JSON directly.
 - **World generation templates:** each modpack owns a list of named, reusable world settings
   (e.g. "all ores at 300%"), managed under **Modpacks & Templates**. The editor asks Factorio which
@@ -547,19 +547,22 @@ tests/build, and Unraid template validation. Only then does it create an annotat
 exact merge SHA and publish `1.2.3` / `1.2` / `1` / `latest`, stamping version `1.2.3` into
 the image. GitHub generates the Release notes from pull requests merged since the prior tag.
 
-The coordinator is idempotent. A manual workflow dispatch can reconcile a run interrupted after
-tagging. If a newer release already exists, reconciliation publishes only the older immutable
-version alias and GitHub Release; it never moves `latest`, major, or minor aliases backward. If
+To reconcile an interrupted release, run the release workflow from `main` and enter the full
+SHA of the original main commit. The workflow verifies the commit against main's first-parent
+history before running the coordinator. If a newer release already exists, reconciliation publishes
+only the older immutable version alias and GitHub Release; it never moves `latest`, major, or minor aliases backward. If
 invalid policy somehow reaches `main`, the workflow emits a prominent summary and stops before
 creating a tag, Docker image, or GitHub Release.
 
 Every push to `main` may still publish `edge` and `main-<short-sha>` for testing. `latest` — which
 the Unraid template tracks — moves only after a calculated release passes the coordinator.
 
-For pre-merge testing on Unraid, set the manager's **Repository** to
-`brennanwoodbury/factorio-stack-manager:scratch`, apply, then use the normal container update
-action for subsequent builds. In Compose, set the `manager` service's `image` to the same value
-and run `docker compose up -d --pull always manager`. The manager version is `scratch-<commit SHA>`.
+For development builds on Unraid, set the manager's **Repository** to
+`brennanwoodbury/factorio-stack-manager:dev`. To test changes on `scratch-pad`, use
+`brennanwoodbury/factorio-stack-manager:scratch`. Apply once, then use the normal container
+update action for subsequent builds. In Compose, set the `manager` service's `image` to the
+chosen value and run `docker compose up -d --pull always manager`. The manager reports
+`dev-<commit SHA>` or `scratch-<commit SHA>` for the build you pulled.
 
 #### Where the version number comes from
 
@@ -611,18 +614,24 @@ as a breaking change.
 `.github/workflows/ci.yml` runs the backend (typecheck + `node:test`), frontend (typecheck +
 Vitest + Vite build), Unraid/template validation, version policy, impact validation, and policy
 unit tests. On `scratch-pad`, all six checks must pass on the proposed merge. BrennanWoodbury
-and OccamsChainsaw42 can then merge their own PRs. After the merged commit passes scratch CI, the build uploads an OCI image archive.
-The publisher on `main` verifies the archive and updates `:scratch` if the commit is still the
-current tip of `scratch-pad`. On `main`, branch rules also require the governance status and one current
-non-author maintainer approval. The template check is not optional politeness: Community Applications serves
+and OccamsChainsaw42 can then merge their own PRs. Pull requests into `development` follow the
+same review and CI policy as `main`, including code-owner review and a current non-author
+maintainer approval. Community Applications serves
 `templates/*.xml` and `ca_profile.xml` straight from `main`'s raw URLs, so a malformed template
 is live the moment it merges. On pushes to `main`, CI additionally builds and publishes `edge` and
 `main-<short-sha>`.
 
-Image publishing is opt-in on ordinary `main` pushes: a fork without `DOCKERHUB_IMAGE` still gets
-green checks. A calculated release is different: the coordinator fails before tagging if
-`DOCKERHUB_IMAGE` or the Docker Hub credentials in the `dockerhub-publish` environment are missing, rather than silently
-skipping the image and GitHub Release.
+After a passing push build, each preview branch uploads the manager image as a seven-day CI
+artifact. The **Publish preview image** workflow on `main` checks the source run, image revision
+and current branch tip, then publishes `:scratch` from `scratch-pad` or `:dev` from `development`.
+For a transient publishing error, rerun the publisher while the artifact is available and the
+source commit is current. If the artifact expired, rerun all jobs in the current branch's CI run.
+
+Set the repository variable `DOCKERHUB_IMAGE` to the image repository. For registry access,
+configure the `dockerhub-publish` GitHub environment to allow only the branch named `main`.
+Store `PUBLISH_DOCKERHUB_USERNAME` and `PUBLISH_DOCKERHUB_TOKEN` as environment secrets.
+The token needs access to publish images and update the Hub overview. The preview builds use
+GitHub artifact storage. Forks can omit the image variable to skip the optional image jobs.
 
 When `DOCKERHUB.md` changes on `main`, `.github/workflows/dockerhub-description.yml` publishes its
 installation-focused documentation as the Docker Hub repository overview using that same image
@@ -737,14 +746,16 @@ operations listed above.
 | GET/HEAD | `/servers/:id/logs/active` | inline plain-text snapshot of all retained current-container logs |
 | GET | `/servers/:id/logs/download` | text file of all available logs from the current container |
 | GET | `/servers/:id/logs/stream` | **SSE** — live container log stream (scrollback + follow) |
-| GET/PUT | `/servers/:id/settings` · POST `/settings/reset` | full server-settings.json body / reset a field to global |
+| GET/PUT/PATCH | `/servers/:id/settings` | read effective settings, replace overrides, or update selected fields |
+| POST | `/servers/:id/settings/reset` | reset a cascading server setting to its global default |
 | GET/PUT | `/servers/:id/mapgen` | this server's map-gen-settings (new-map generation) |
 | POST | `/servers/:id/mapgen/{import,export,baseline,preview}` | exchange-string import/export · mod-detected sliders · render a preview PNG |
 | GET/POST/PATCH/DELETE | `/mapgen-templates[...]` | map-gen template registry (list/create/edit/delete) |
 | POST/GET | `/mapgen-templates/{import,from-server}` · `/:id/export` | import / snapshot / export a template |
 | GET/PUT | `/servers/:id/{whitelist,adminlist}` · `/global/{whitelist,adminlist}` | per-server / global whitelist + admin list |
 | GET/PUT | `/global/factorio` | the global Factorio.com account (mods + public listing) |
-| GET/PUT | `/global/defaults` · `/global/advanced-settings` | cascading server defaults / global server-settings defaults |
+| GET/PUT | `/global/defaults` | read or update cascading server defaults |
+| GET/PUT/PATCH | `/global/advanced-settings` | read global Factorio settings, replace overrides, or update selected fields |
 | GET | `/global/images` | Factorio images nothing uses |
 | POST | `/global/images/clean-up` | remove every unused Factorio image now; returns how many and the space freed |
 | GET/PUT | `/global/dns` · POST `/global/dns/test` | Cloudflare settings / test connection |

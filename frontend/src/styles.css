@@ -754,3 +754,22 @@ button.icon-only { display: inline-flex; align-items: center; justify-content: c
 /* Docker and public IP in the top bar (SystemChips). */
 .system-chips { display: inline-flex; align-items: center; gap: 14px; padding: 5px 10px; border-right: 1px solid var(--border); }
 .text-warn { color: var(--warn); }
+.exchange-export {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+}
+.exchange-export code {
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: all;
+}

@@ -714,8 +714,21 @@ end)
   }
 }
 
+/** A named field omitted from the replacement returns to its inherited value. */
+export function replaceSettingFields(
+  current: Record<string, unknown>,
+  replacement: Record<string, unknown>,
+  fields: string[],
+): Record<string, unknown> {
+  const selected = new Set(fields);
+  return Object.fromEntries([
+    ...Object.entries(current).filter(([key]) => !selected.has(key)),
+    ...Object.entries(replacement).filter(([key]) => selected.has(key)),
+  ]);
+}
+
 /** Parse a JSON string into a plain object, or {} on null/invalid input. */
-function parseJsonObject(json: string | null): Record<string, unknown> {
+export function parseJsonObject(json: string | null | undefined): Record<string, unknown> {
   if (!json) return {};
   try {
     const parsed = JSON.parse(json);
