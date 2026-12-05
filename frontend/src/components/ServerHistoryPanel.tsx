@@ -216,7 +216,7 @@ export function ServerHistoryPanel({ server, stopped, running, onChanged }: {
     </section>
     {backupError && <p role="alert">Could not load backups. {backupError}</p>}
     {linkedSave && !loading && !linkedSave.available && <p role="status">The pre-restore save “{linkedSave.name}” has been deleted.</p>}
-    {catalog && <SaveLibrary server={server} catalog={catalog} backups={backups} stopped={stopped} running={running}
+    {catalog && <SaveLibrary server={server} catalog={catalog} backups={backups} history={history} stopped={stopped} running={running}
       focusSaveName={linkedSave && !loading && linkedSave.available ? linkedSave.name : undefined}
       showRawSlots={!!history && !error && history.checkpoints.length === 0}
       onChanged={() => { onChanged(); void load(); }} />}

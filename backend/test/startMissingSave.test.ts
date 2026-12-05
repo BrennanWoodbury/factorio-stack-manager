@@ -1105,3 +1105,34 @@ test('changing templates says what is lost, and refuses an older Factorio', asyn
   assert.equal((await to('2.0.60')).blocked, null, 'no world, nothing to open');
 });
 
+
+test('restoring a save keeps the autosaves made since it as a fork, unless told not to, and a fork releases whole', async () => {
+  const { repo, manager } = harness();
+  const id = await activeServer(repo, manager);
+  const old = new Date(Date.now() - 3_600_000);
+  fs.utimesSync(serverFiles.savePath(id, 'my-world'), old, old);
+  await manager.start(id);
+  // Play since the save: an autosave, archived on the next look at the history.
+  serverFiles.writeSave(id, '_autosave1', world('played since'));
+  const before = manager.history(id);
+  assert.equal(before.checkpoints.length, 1);
+
+  await manager.restoreFromSave(id, 'my-world');
+  const after = manager.history(id);
+  const fork = after.runs[0].id;
+  const kept = after.checkpoints.filter((c) => c.holds.includes(fork)).map((c) => c.serial).sort();
+  // The autosave played since. (A running server's last autosave as it stops would join it.)
+  assert.equal(kept.length, 1, JSON.stringify(after.checkpoints));
+
+  const review = { expectedHolds: kept, expectedKeep: after.keep, expectedLatest: after.checkpoints[0]?.serial ?? null };
+  assert.throws(() => manager.releaseFork(id, fork, { ...review, expectedHolds: [] }), /changed/i);
+  manager.releaseFork(id, fork, review);
+  assert.ok(manager.history(id).checkpoints.every((c) => c.holds.length === 0));
+
+  // Told not to keep them: nothing is held.
+  serverFiles.writeSave(id, '_autosave1', world('more play'));
+  manager.history(id);
+  await manager.restoreFromSave(id, 'my-world', undefined, false);
+  const none = manager.history(id);
+  assert.ok(none.checkpoints.every((c) => !c.holds.includes(none.runs[0].id)));
+});

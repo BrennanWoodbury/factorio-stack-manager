@@ -153,28 +153,16 @@ describe('server history', () => {
   });
 
   test.each([
-    ['endpoints', [6, 2]],
-    ['all', [6, 5, 2]],
-    ['custom', [5]],
-    ['normal', []],
-  ] as const)('restores with the %s retention choice and the reviewed history version', async (mode, retain) => {
+    ['keep', [6, 5, 2]],
+    ['drop', []],
+  ] as const)('restores keeping the newer autosaves as a fork or not (%s), with the reviewed history version', async (mode, retain) => {
     openTab('saves');
     fireEvent.click(await screen.findByRole('button', { name: 'Restore #2' }));
     const dialog = within(screen.getByRole('dialog'));
     expect(dialog.queryByRole('checkbox', { name: 'Save before restore' })).toBeNull();
-    expect((dialog.getByRole('radio', { name: /endpoints/i }) as HTMLInputElement).checked).toBe(true);
-    if (mode !== 'endpoints') fireEvent.click(dialog.getByRole('radio', { name: new RegExp(mode, 'i') }));
-    if (mode === 'custom') {
-      for (const box of dialog.getAllByRole('checkbox') as HTMLInputElement[]) {
-        const wanted = box.labels![0].textContent?.includes('#5');
-        if (box.checked !== wanted) fireEvent.click(box);
-      }
-    }
-    if (mode === 'normal') {
-      expect(dialog.getByText(/#6.*4 more autosaves.*#10/i)).toBeTruthy();
-      expect(dialog.getByText(/newest 4/i)).toBeTruthy();
-      expect(dialog.getByText(/#2.*retained.*restore/i)).toBeTruthy();
-    }
+    expect(dialog.getByText(/3 autosaves from this run are newer/)).toBeTruthy();
+    expect((dialog.getByRole('radio', { name: /Keep them as a fork/ }) as HTMLInputElement).checked).toBe(true);
+    if (mode === 'drop') fireEvent.click(dialog.getByRole('radio', { name: /Don.t keep them/ }));
     fireEvent.click(dialog.getByRole('button', { name: 'Restore #2' }));
     await waitFor(() => expect(writes).toEqual([{
       method: 'POST', url: '/api/servers/nauvis/history/2/restore',
@@ -235,7 +223,7 @@ describe('server history', () => {
     const dialog = within(screen.getByRole('dialog'));
     expect(dialog.queryByRole('checkbox', { name: 'Save before restore' })).toBeNull();
     fireEvent.click(dialog.getByRole('button', { name: 'Restore' }));
-    await waitFor(() => expect(writes[0]).toEqual({ method: 'POST', url: '/api/servers/nauvis/backups/rail-world/restore' }));
+    await waitFor(() => expect(writes[0]).toEqual({ method: 'POST', url: '/api/servers/nauvis/backups/rail-world/restore', body: { keepFork: true } }));
     fireEvent.click(backup.getByRole('button', { name: 'Delete' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Delete backup' }));
     await waitFor(() => expect(library.queryByText('Old scheduled backup')).toBeNull());
@@ -292,7 +280,7 @@ describe('server history', () => {
         expect(restore.disabled).toBe(true);
       }
       fireEvent.change(name, { target: { value: 'before trains.zip' } });
-      fireEvent.click(dialog.getByRole('radio', { name: /normal retention/i }));
+      fireEvent.click(dialog.getByRole('radio', { name: /Don.t keep them/ }));
       restoreError = { code: 'PRE_RESTORE_SAVE_NAME', message: 'A save named "before trains" already exists' };
       fireEvent.click(restore);
       expect(await dialog.findByRole('alert')).toHaveProperty('textContent', 'A save named "before trains" already exists');
@@ -321,7 +309,7 @@ describe('server history', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Restore' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(writes).toEqual([{ method: 'POST', url: '/api/servers/nauvis/' + (kind === 'archive' ? 'backups/old' : 'saves/trains') + '/restore',
-      body: { preRestoreSaveName: 'my factory' } }]);
+      body: { preRestoreSaveName: 'my factory', keepFork: true } }]);
   });
 
   test('closes a library restore confirmation when the replacement server is already starting', async () => {
@@ -460,9 +448,25 @@ describe('server history', () => {
     expect(screen.queryByText('_autosave1')).toBeNull();
     expect(screen.getByText('_AutoSave1')).toBeTruthy();
     const dialog = within(screen.getByRole('dialog'));
-    expect(dialog.getByRole('radio', { name: /endpoints.*#3.*#2/i })).toBeTruthy();
+    // The restored checkpoint counts as where this run left off, until it makes an autosave.
+    expect(dialog.getByRole('radio', { name: /Keep them as a fork/ })).toBeTruthy();
     fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
     fireEvent.click(historyLink);
     expect(await screen.findByText(/no autosaves yet/i)).toBeTruthy();
+  });
+});
+
+describe('forks from a library restore', () => {
+  test('restoring a save asks about the autosaves made since it, and can leave them to age out', async () => {
+    saveNames.push('trains');
+    openTab('saves');
+    // "trains" was saved on day 1; this run's autosaves #5 and #6 are from day 3.
+    const row = (await screen.findByText('trains')).closest('tr')!;
+    fireEvent.click(within(row).getByRole('button', { name: 'Restore' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText(/2 autosaves from this run are newer/)).toBeTruthy();
+    fireEvent.click(dialog.getByRole('radio', { name: /Don.t keep them/ }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Restore' }));
+    await waitFor(() => expect(writes[writes.length - 1]?.body).toEqual({ keepFork: false }));
   });
 });

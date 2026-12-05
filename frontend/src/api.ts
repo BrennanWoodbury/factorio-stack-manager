@@ -207,6 +207,9 @@ export const api = {
   downloadCheckpointUrl: (id: string, serial: number) => `/api/servers/${id}/history/${serial}/download`,
   restoreCheckpoint: (id: string, serial: number, selection: CheckpointRestore) =>
     req<ServerHistory>('POST', `/servers/${id}/history/${serial}/restore`, selection),
+  /** Release a whole fork: every autosave the restore `runId` keeps. */
+  releaseFork: (id: string, runId: number, reviewed: { expectedHolds: number[]; expectedLatest: number | null; expectedKeep: number }) =>
+    req<ServerHistory>('DELETE', `/servers/${id}/history/runs/${runId}/holds`, reviewed),
   releaseHold: (id: string, serial: number, runId: number, reviewed: {
     expectedHolds: number[]; expectedLatest: number | null; expectedKeep: number;
   }) => req<ServerHistory>('DELETE', `/servers/${id}/history/${serial}/holds/${runId}`, reviewed),
@@ -216,9 +219,9 @@ export const api = {
     req<SaveList>('GET', `/servers/${id}/saves`),
   captureSave: (id: string, name: string) =>
     req<{ name: string }>('POST', `/servers/${id}/saves/capture`, { name }),
-  restoreSave: (id: string, name: string, preRestoreSaveName?: string) =>
-    req<{ server: Server }>('POST', `/servers/${id}/saves/${encodeURIComponent(name)}/restore`,
-      preRestoreSaveName === undefined ? undefined : { preRestoreSaveName }),
+  /** `keepFork`: keep the autosaves this restore leaves until they're released (the default). */
+  restoreSave: (id: string, name: string, preRestoreSaveName?: string, keepFork = true) =>
+    req<{ server: Server }>('POST', `/servers/${id}/saves/${encodeURIComponent(name)}/restore`, { preRestoreSaveName, keepFork }),
   deleteSave: (id: string, name: string) =>
     req<void>('DELETE', `/servers/${id}/saves/${encodeURIComponent(name)}`),
   uploadSave: async (id: string, file: File, name?: string) => {
@@ -301,9 +304,8 @@ export const api = {
 
   // backups
   listBackups: (id: string) => req<{ backups: BackupInfo[] }>('GET', `/servers/${id}/backups`),
-  restoreBackup: (id: string, name: string, preRestoreSaveName?: string) =>
-    req<{ restoredTo: string }>('POST', `/servers/${id}/backups/${encodeURIComponent(name)}/restore`,
-      preRestoreSaveName === undefined ? undefined : { preRestoreSaveName }),
+  restoreBackup: (id: string, name: string, preRestoreSaveName?: string, keepFork = true) =>
+    req<{ restoredTo: string }>('POST', `/servers/${id}/backups/${encodeURIComponent(name)}/restore`, { preRestoreSaveName, keepFork }),
   deleteBackup: (id: string, name: string) =>
     req<void>('DELETE', `/servers/${id}/backups/${encodeURIComponent(name)}`),
   downloadBackupUrl: (id: string, name: string) =>

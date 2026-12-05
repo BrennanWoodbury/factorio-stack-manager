@@ -184,6 +184,19 @@ export class SaveHistory {
     return { name, file, at: Date.parse(latest.createdAt) };
   }
 
+  /**
+   * The autosaves a restore leaves behind: those of the current run made after `after` (ms),
+   * or the whole run when it's null. Kept as a fork until released.
+   */
+  forkOf(id: string, after: number | null): number[] {
+    const run = this.currentRun(id);
+    return this.db.prepare<{ serial: number; createdAt: string; available: number }>(
+      'SELECT serial, created_at AS createdAt, available FROM save_checkpoints WHERE server_id = ? AND run_id = ? ORDER BY serial',
+    ).all(id, run.id)
+      .filter((c) => c.available && fs.existsSync(archivePath(id, c.serial)) && (after === null || Date.parse(c.createdAt) > after))
+      .map((c) => c.serial);
+  }
+
   pathFor(id: string, serial: number): string {
     const row = this.db.prepare<{ available: number }>(
       'SELECT available FROM save_checkpoints WHERE server_id = ? AND serial = ?',
@@ -229,6 +242,14 @@ export class SaveHistory {
       this.requireCheckpoint(id, serial);
       this.db.prepare('DELETE FROM save_holds WHERE server_id = ? AND serial = ? AND run_id = ?').run(id, serial, runId);
     })();
+    this.prune(id, keep);
+  }
+
+  /** Release every autosave one restore keeps: the whole fork. What nothing else keeps is deleted. */
+  releaseRun(id: string, runId: number, keep: number): void {
+    checkKeep(keep);
+    if (!this.db.prepare('SELECT 1 FROM save_runs WHERE server_id = ? AND id = ?').get(id, runId)) throw new NotFoundError('Run');
+    this.db.prepare('DELETE FROM save_holds WHERE server_id = ? AND run_id = ?').run(id, runId);
     this.prune(id, keep);
   }
 

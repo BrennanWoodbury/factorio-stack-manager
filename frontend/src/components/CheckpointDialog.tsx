@@ -59,6 +59,28 @@ function Dialog({ title, busy, onCancel, onConfirm, confirm, confirmDisabled, ch
   );
 }
 
+/** The autosaves of the current run newer than `after` (ms): what a restore leaves behind. */
+export function forkSince(history: ServerHistory, after: number): Checkpoint[] {
+  const current = history.runs[0];
+  return current ? history.checkpoints.filter(c => c.available && c.runId === current.id && Date.parse(c.createdAt) > after) : [];
+}
+
+/**
+ * Every restore asks the same question: keep the autosaves it leaves behind as a fork until
+ * they're released, or let them age out.
+ */
+export function ForkChoice({ count, keep, busy, onChange }: { count: number; keep: boolean; busy: boolean; onChange: (keep: boolean) => void }) {
+  if (count === 0) return <p className="small muted">No autosaves were made after this point, so there is no fork to keep.</p>;
+  const many = count === 1 ? '1 autosave' : `${count} autosaves`;
+  return (
+    <fieldset disabled={busy}>
+      <legend>Keep the autosaves from where you left off? {many} from this run are newer than the point you are restoring.</legend>
+      <label><input type="radio" name="fork" checked={keep} onChange={() => onChange(true)} />Keep them as a fork until I release them</label>
+      <label><input type="radio" name="fork" checked={!keep} onChange={() => onChange(false)} />Don&apos;t keep them (they age out like other autosaves)</label>
+    </fieldset>
+  );
+}
+
 interface SaveBeforeRestoreProps {
   running: boolean;
   saveNames: Set<string>;
@@ -153,15 +175,8 @@ export function RestoreDialog({ history, checkpoint, busy, onCancel, onConfirm, 
   const candidates = history.checkpoints.filter(c => c.available && (
     availableEndpoints.includes(c.serial) || (c.runId === current.id && c.serial > checkpoint.serial)
   ));
-  const [mode, setMode] = useState<'endpoints' | 'all' | 'custom' | 'normal'>('endpoints');
-  const [custom, setCustom] = useState(availableEndpoints);
-  const retain = { endpoints: availableEndpoints, all: candidates.map(c => c.serial), custom, normal: [] }[mode];
-  const options = [
-    ['endpoints', `Retain endpoints (${availableEndpoints.map(n => '#' + n).join(', ')})`],
-    ['all', `Retain all relevant saves (${candidates.length})`],
-    ['custom', 'Choose a custom subset'],
-    ['normal', 'Use normal retention'],
-  ] as const;
+  const [keep, setKeep] = useState(true);
+  const retain = keep ? candidates.map(c => c.serial) : [];
   return (
     <SaveRestoreDialog title={`Restore autosave #${checkpoint.serial}?`} confirm={`Restore #${checkpoint.serial}`}
       {...{ busy, onCancel, running, saveNames }} onConfirm={preRestoreSaveName => onConfirm({
@@ -173,31 +188,7 @@ export function RestoreDialog({ history, checkpoint, busy, onCancel, onConfirm, 
           : `This starts a new run from #${checkpoint.serial}.`}</p>
         <p>Leaving {from == null ? current.source : `autosave #${from}`} · Restoring #{checkpoint.serial}</p>
       </>}>
-      <fieldset disabled={busy}>
-        <legend>Which autosaves should this restore retain?</legend>
-        {options.map(([value, label]) => (
-          <label key={value}><input type="radio" name="retention" checked={mode === value}
-            onChange={() => setMode(value)} />{label}</label>
-        ))}
-      </fieldset>
-      {mode === 'custom' && (
-        <fieldset disabled={busy}>
-          <legend>Autosaves to retain</legend>
-          {candidates.map(c => (
-            <label key={c.serial}><input type="checkbox" checked={custom.includes(c.serial)}
-              onChange={e => setCustom(e.target.checked ? [...custom, c.serial] : custom.filter(n => n !== c.serial))}
-            />#{c.serial} · {localDate(c.createdAt)}</label>
-          ))}
-        </fieldset>
-      )}
-      {mode === 'all' && <p className="small">Available endpoints and later saves from this run · {candidates.map(c => '#' + c.serial).join(', ')}</p>}
-      {mode !== 'normal' && <p className="small muted">Retained ZIPs stay available until you release them in History.</p>}
-      {mode === 'normal' && (
-        <div aria-live="polite">
-          <p>Normal retention keeps the newest {history.keep} autosaves.</p>
-          {endpoints.map(c => <p key={c.serial}>#{c.serial} — {expiry(history, c).text}</p>)}
-        </div>
-      )}
+      <ForkChoice count={candidates.length} keep={keep} busy={busy} onChange={setKeep} />
       {from != null && !availableEndpoints.includes(from) && <p className="small muted">The ZIP for #{from} has expired.</p>}
     </SaveRestoreDialog>
   );

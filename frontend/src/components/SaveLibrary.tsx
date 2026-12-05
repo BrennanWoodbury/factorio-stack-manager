@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
-import type { BackupInfo, SaveList, Server } from '../types';
+import type { BackupInfo, SaveList, Server, ServerHistory } from '../types';
 import { manualSaveNameError, manualSaveNames, normalizeSaveName, saveTimestamp } from '../manualSaveName';
-import { SaveRestoreDialog } from './CheckpointDialog';
+import { ForkChoice, forkSince, SaveRestoreDialog } from './CheckpointDialog';
 import { run, toastSuccess } from '../ui';
 import { askConfirm, askText } from './ConfirmHost';
 import { Button, ButtonLink } from './Button';
@@ -43,7 +43,9 @@ function entriesFor(server: Server, catalog: SaveList, backups: BackupInfo[], sh
   return entries.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
 }
 
-export function SaveLibrary({ server, catalog, backups, stopped, running, onChanged, showRawSlots, focusSaveName }: {
+export function SaveLibrary({ server, catalog, backups, history, stopped, running, onChanged, showRawSlots, focusSaveName }: {
+  /** For how many autosaves a restore would leave behind. */
+  history: ServerHistory | null;
   focusSaveName?: string;
   server: Server;
   catalog: SaveList;
@@ -124,11 +126,12 @@ export function SaveLibrary({ server, catalog, backups, stopped, running, onChan
     }
   };
 
+  const [keepFork, setKeepFork] = useState(true);
   const restore = async (entry: LibraryEntry, preRestoreSaveName?: string) => {
     setBusy(true);
     try {
-      if (entry.archive) await api.restoreBackup(server.id, entry.name, preRestoreSaveName);
-      else await api.restoreSave(server.id, entry.name, preRestoreSaveName);
+      if (entry.archive) await api.restoreBackup(server.id, entry.name, preRestoreSaveName, keepFork);
+      else await api.restoreSave(server.id, entry.name, preRestoreSaveName, keepFork);
       toastSuccess(`Restored “${entry.label}”.`);
       setChoice(null);
     } finally {
@@ -187,7 +190,7 @@ export function SaveLibrary({ server, catalog, backups, stopped, running, onChan
                       <ButtonLink size="small" href={entry.archive
                         ? api.downloadBackupUrl(server.id, entry.name)
                         : api.downloadSaveUrl(server.id, entry.name)}>Download</ButtonLink>
-                      <Button size="small" disabled={busy} onClick={() => setChoice(entry)}>Restore</Button>
+                      <Button size="small" disabled={busy} onClick={() => { setKeepFork(true); setChoice(entry); }}>Restore</Button>
                       <Button variant="danger" size="small" disabled={busy} onClick={() => void remove(entry)}>Delete</Button>
                     </div>
                   </td>
@@ -200,7 +203,9 @@ export function SaveLibrary({ server, catalog, backups, stopped, running, onChan
       {choice && <SaveRestoreDialog title={`Restore ${choice.type.toLowerCase()} “${choice.label}”?`} confirm="Restore"
         description={<p>{`Saved ${formatTime(choice.date)}. `}{stopped ? 'This starts the server with that world.'
           : 'This restarts the server with that world.'}</p>}
-        {...{ busy, running, saveNames }} onCancel={() => setChoice(null)} onConfirm={name => restore(choice, name)} />}
+        {...{ busy, running, saveNames }} onCancel={() => setChoice(null)} onConfirm={name => restore(choice, name)}>
+        <ForkChoice count={history ? forkSince(history, Date.parse(choice.date)).length : 0} keep={keepFork} busy={busy} onChange={setKeepFork} />
+      </SaveRestoreDialog>}
     </section>
   );
 }

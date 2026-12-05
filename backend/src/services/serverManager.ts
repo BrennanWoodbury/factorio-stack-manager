@@ -192,9 +192,24 @@ interface RestoreTarget {
   selection?: RestoreSelection;
   preRestoreSave?: SaveReference;
   continueRun?: boolean;
+  /**
+   * Keep the autosaves this restore leaves as a fork: those of the current run newer than
+   * `after` (ms), or all of it when null. Worked out once the old server has stopped, so its
+   * last autosaves count. An autosave restore lists its own in `selection` instead.
+   */
+  keepFork?: { after: number | null };
 }
 
 /** A tag that names one exact Factorio version, such as 2.0.76, or null for stable and latest. */
+/** When a save file was last written, in ms; null when it can't be read, which keeps the whole run. */
+const savedAt = (file: string): number | null => {
+  try {
+    return fs.statSync(file).mtimeMs;
+  } catch {
+    return null;
+  }
+};
+
 const exactVersion = (tag: string | null | undefined): string | null => (tag && /^\d+\.\d+\.\d+$/.test(tag) ? tag : null);
 
 const SUBDOMAIN_RE = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -1442,6 +1457,18 @@ export class ServerManager {
     return this.history(id);
   }
 
+  /** Release a whole fork: every autosave the restore `runId` keeps, as they were reviewed. */
+  releaseFork(id: string, runId: number, review: { expectedHolds: number[]; expectedLatest: number | null; expectedKeep: number }) {
+    const view = this.history(id);
+    const held = view.checkpoints.filter((c) => c.holds.includes(runId)).map((c) => c.serial);
+    if (view.keep !== review.expectedKeep || (view.checkpoints[0]?.serial ?? null) !== review.expectedLatest ||
+        !sameHolds(held, review.expectedHolds)) {
+      throw new AppError('Save history changed. Review the fork again before releasing it.', 409, 'HISTORY_CHANGED');
+    }
+    this.saveHistory.releaseRun(id, runId, view.keep);
+    return this.history(id);
+  }
+
   private validateRestore(
     id: string, serial: number, selection: RestoreSelection, phase: 'review' | 'after-stop' | 'retry' = 'review',
   ): number | null {
@@ -1731,7 +1758,10 @@ export class ServerManager {
     const copy = kept ?? serverFiles.backupSave(id, world.name, 'manual', world.file);
     this.templates?.useNewest(id);
     const startedAt = Date.now();
-    await this.startArchivedWorld(id, pick.file, 'older-world', { source: `${pick.label[0].toUpperCase()}${pick.label.slice(1)}`, sourceSerial: pick.serial });
+    // Nothing can ask here, so the newer world's autosaves are always kept as a fork.
+    await this.startArchivedWorld(id, pick.file, 'older-world', {
+      source: `${pick.label[0].toUpperCase()}${pick.label.slice(1)}`, sourceSerial: pick.serial, keepFork: { after: null },
+    });
     // A missing-mods warning from this same start stays alongside.
     const before = this.get(id).world_warning_json ? (JSON.parse(this.get(id).world_warning_json!) as WorldWarning) : null;
     const same = before && Date.parse(before.at) >= startedAt ? before : null;
@@ -1869,7 +1899,9 @@ export class ServerManager {
         this.repo.update(id, { save_name: restore.saveName, generate_new_save: 0 });
         if (!restore.continueRun) {
           this.saveHistory.recordRestore(
-            id, restore.source, restore.sourceSerial, restore.selection?.retain ?? [], this.historyKeep(id), restore.preRestoreSave,
+            id, restore.source, restore.sourceSerial,
+            restore.selection?.retain ?? (restore.keepFork ? this.saveHistory.forkOf(id, restore.keepFork.after) : []),
+            this.historyKeep(id), restore.preRestoreSave,
           );
         }
         this.clearBootIntent(id);
@@ -2037,11 +2069,13 @@ export class ServerManager {
    * (re)start so it loads immediately. Starts the server if it was stopped, restarts
    * it if running. Optionally capture live progress before replacing the game.
    */
-  async restoreFromSave(id: string, saveName: string, preRestoreSaveName?: string): Promise<ServerRow> {
+  async restoreFromSave(id: string, saveName: string, preRestoreSaveName?: string, keepFork = true): Promise<ServerRow> {
     return this.withLifecycle(id, async () => {
       this.get(id);
       const name = sanitizeName(saveName);
-      await this.restoring(id, `save ${name}`, () => this.startServer(id, { saveName: name, source: `Save ${name}`, sourceSerial: null }, preRestoreSaveName));
+      // The autosaves made since this save are the branch being left.
+      const after = keepFork ? { after: savedAt(serverFiles.savePath(id, name)) } : undefined;
+      await this.restoring(id, `save ${name}`, () => this.startServer(id, { saveName: name, source: `Save ${name}`, sourceSerial: null, keepFork: after }, preRestoreSaveName));
       return this.get(id);
     });
   }
@@ -2321,13 +2355,14 @@ export class ServerManager {
     this.event(id, 'backup', `Deleted backup ${name}.`);
   }
 
-  async restoreBackup(id: string, name: string, preRestoreSaveName?: string): Promise<string> {
+  async restoreBackup(id: string, name: string, preRestoreSaveName?: string, keepFork = true): Promise<string> {
     return this.withLifecycle(id, async () => {
       this.get(id);
       this.saveHistory.sync(id, this.historyKeep(id));
       const backup = serverFiles.backupPath(id, name);
       if (!fs.existsSync(backup)) throw new NotFoundError(`Backup "${name}"`);
-      return this.restoring(id, `backup ${name}`, () => this.startArchivedWorld(id, backup, 'backup-restore', { source: `Backup ${name}`, sourceSerial: null }, preRestoreSaveName));
+      const after = keepFork ? { after: savedAt(backup) } : undefined;
+      return this.restoring(id, `backup ${name}`, () => this.startArchivedWorld(id, backup, 'backup-restore', { source: `Backup ${name}`, sourceSerial: null, keepFork: after }, preRestoreSaveName));
     });
   }
 

@@ -608,7 +608,8 @@ export function serversRouter(ctx: AppContext): Router {
     }),
   );
 
-  const restoreOptions = z.object({ preRestoreSaveName: z.string().optional() });
+  // keepFork: keep the autosaves this restore leaves until they're released (the default).
+  const restoreOptions = z.object({ preRestoreSaveName: z.string().optional(), keepFork: z.boolean().optional() });
   const historyId = z.number().int().positive().safe();
   const historyRouteId = (value: string) => parse(historyId, Number(value));
 
@@ -650,6 +651,19 @@ export function serversRouter(ctx: AppContext): Router {
         expectedKeep: z.number().int().nonnegative().safe(),
       }), req.body);
       res.json(manager.releaseHistoryHold(req.params.id, historyRouteId(req.params.serial), historyRouteId(req.params.runId), review));
+    }),
+  );
+
+  // A whole fork: every autosave one restore keeps.
+  r.delete(
+    '/:id/history/runs/:runId/holds',
+    asyncHandler(async (req, res) => {
+      const review = parse(z.object({
+        expectedHolds: z.array(historyId),
+        expectedLatest: historyId.nullable(),
+        expectedKeep: z.number().int().nonnegative().safe(),
+      }), req.body);
+      res.json(manager.releaseFork(req.params.id, historyRouteId(req.params.runId), review));
     }),
   );
 
@@ -709,7 +723,7 @@ export function serversRouter(ctx: AppContext): Router {
     asyncHandler(async (req, res) => {
       const name = sanitizeName(req.params.name);
       const body = parse(restoreOptions, req.body ?? {});
-      const row = await manager.restoreFromSave(req.params.id, name, body.preRestoreSaveName);
+      const row = await manager.restoreFromSave(req.params.id, name, body.preRestoreSaveName, body.keepFork ?? true);
       res.json({ server: dtoOf(row) });
     }),
   );
@@ -760,7 +774,7 @@ export function serversRouter(ctx: AppContext): Router {
       const body = parse(restoreOptions.extend({
         startNow: z.literal(true, { errorMap: () => ({ message: 'Backup restores start the server immediately.' }) }).optional(),
       }), req.body ?? {});
-      const source = await manager.restoreBackup(req.params.id, sanitizeName(req.params.name), body.preRestoreSaveName);
+      const source = await manager.restoreBackup(req.params.id, sanitizeName(req.params.name), body.preRestoreSaveName, body.keepFork ?? true);
       res.json({ restoredTo: source });
     }),
   );
