@@ -40,5 +40,7 @@ export function createApiApp(ctx: AppContext, logs: { settings: ManagerLogSettin
   app.use('/api/global', globalRouter(ctx));
   app.use('/api/system/manager-logs', managerLogsRouter(logs.settings, logs.store));
   app.use('/api/system', systemRouter(ctx));
+  // Anything else under /api is a mistake; say so in JSON like every other answer.
+  app.use('/api', (req, res) => void res.status(404).json({ error: { code: 'NOT_FOUND', message: `No API route ${req.method} ${req.originalUrl}` } }));
   return app;
 }

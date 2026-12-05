@@ -10,4 +10,7 @@ test('the API needs a login, and every list page answers on a fresh install', as
     const r = await api.call('GET', url);
     assert.equal(r.status, 200, `${url}: ${JSON.stringify(r.body)}`);
   }
+  const unknown = await api.call('GET', '/no/such/route');
+  assert.equal(unknown.status, 404);
+  assert.equal(unknown.body.error.code, 'NOT_FOUND');
 });
