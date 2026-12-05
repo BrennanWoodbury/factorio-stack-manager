@@ -16,7 +16,8 @@ export function buildHeader(mods: SaveMod[], gameVersion = [2, 0, 77, 0]): Buffe
     Buffer.from([mods.length]),
     ...mods.flatMap((m) => [
       str(m.name),
-      Buffer.from(m.version.split('.').map(Number)),
+      // Each part as Factorio writes it: one byte, or 0xff and two bytes from 255 up.
+      ...m.version.split('.').map(Number).map((n) => (n < 255 ? Buffer.from([n]) : Buffer.from([0xff, n & 0xff, n >> 8]))),
       Buffer.alloc(4), // crc32
     ]),
     Buffer.alloc(64, 0xab), // trailing map data

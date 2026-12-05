@@ -252,3 +252,31 @@ test('the game mode a save should run as names the base its mods sit on', () => 
   assert.equal(gameModeForSave(vanilla), 'modded_vanilla');
   assert.equal(gameModeForSave(parseSaveHeader(buildHeader())), 'modded_vanilla');
 });
+
+test('a mod version part above 254 is read, and so is every mod after it', async () => {
+  const { saveZip } = await import('./saveFixture.js');
+  const { readSaveHeaderFromZip } = await import('../src/services/saveInspect.js');
+  const mods = [
+    { name: 'base', version: '2.1.25' },
+    { name: 'even-distribution-fork', version: '2.2.500' },
+    { name: 'planetaris-unbound', version: '1.0.3' },
+  ];
+  const header = readSaveHeaderFromZip(saveZip(mods, [2, 1, 25, 10]));
+  assert.equal(header.gameVersion, '2.1.25');
+  assert.deepEqual(header.mods, mods);
+});
+
+test('the version alone is read even when the mod list can\'t be', async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const AdmZip = (await import('adm-zip')).default;
+  const { readSaveVersion } = await import('../src/services/saveInspect.js');
+  const version = Buffer.alloc(8);
+  [2, 1, 25, 10].forEach((n, i) => version.writeUInt16LE(n, i * 2));
+  const zip = new AdmZip();
+  zip.addFile('w/level-init.dat', Buffer.concat([version, Buffer.from('unreadable after this')]));
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'fsm-ver-')), 'w.zip');
+  fs.writeFileSync(file, zip.toBuffer());
+  assert.equal(readSaveVersion(file), '2.1.25');
+});

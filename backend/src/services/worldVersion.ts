@@ -1,5 +1,5 @@
 import { compareVersions } from './modCompat.js';
-import { readSaveHeader } from './saveInspect.js';
+import { readSaveVersion } from './saveInspect.js';
 
 /*
  * Factorio won't open a world saved by a newer version than the one running, not even a
@@ -13,7 +13,7 @@ const EXACT = /^\d+\.\d+\.\d+$/;
 /** The Factorio version that last saved a world, or null when its header can't be read. */
 export function savedIn(file: string): string | null {
   try {
-    const version = readSaveHeader(file).gameVersion;
+    const version = readSaveVersion(file);
     return version && EXACT.test(version) ? version : null;
   } catch {
     return null;
