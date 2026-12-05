@@ -4,6 +4,7 @@ import { isBuiltin } from '../builtinMods';
 import type { ModpackMod, PackDownloads } from '../types';
 import { toastError, toastSuccess } from '../ui';
 import { ModItem } from './ModItem';
+import { Button } from './Button';
 
 /** Mods uploaded as files, for ones the mod portal doesn't have. */
 export function CustomMods({ id, mods, downloads, tag, readOnly, blocked, hasMod, onAddMod, onUploaded }: {
@@ -68,9 +69,9 @@ export function CustomMods({ id, mods, downloads, tag, readOnly, blocked, hasMod
           </div>
           {!readOnly && (
             <div>
-              <button className="primary" disabled={busy || !!blocked} onClick={() => add.current?.click()}>
+              <Button variant="primary" disabled={busy || !!blocked} onClick={() => add.current?.click()}>
                 {busy ? 'Uploading…' : 'Upload mods'}
-              </button>
+              </Button>
               <input ref={add} type="file" accept=".zip" multiple hidden aria-label="Mod files" onChange={(e) => void send(e.target)} />
               <input ref={swap} type="file" accept=".zip" hidden aria-label="Replacement file" onChange={(e) => void send(e.target, replacing)} />
             </div>
@@ -96,10 +97,10 @@ export function CustomMods({ id, mods, downloads, tag, readOnly, blocked, hasMod
                 <>
                   {state?.state === 'failed'
                     ? <span className="small mod-failed">{state.error}</span>
-                    : <button className="small" aria-label={`Download ${m.name}`} onClick={() => window.location.assign(api.uploadedModUrl(id!, m.name))}>Download</button>}
+                    : <Button size="small" aria-label={`Download ${m.name}`} onClick={() => window.location.assign(api.uploadedModUrl(id!, m.name))}>Download</Button>}
                   {!readOnly && (
-                    <button
-                      className="small"
+                    <Button
+                      size="small"
                       aria-label={`Replace the file of ${m.name}`}
                       disabled={busy || !!blocked}
                       onClick={() => {
@@ -108,7 +109,7 @@ export function CustomMods({ id, mods, downloads, tag, readOnly, blocked, hasMod
                       }}
                     >
                       Replace file
-                    </button>
+                    </Button>
                   )}
                 </>
               }
@@ -116,7 +117,7 @@ export function CustomMods({ id, mods, downloads, tag, readOnly, blocked, hasMod
               {needs.map((n) => (
                 <div key={n} className="small mod-failed">
                   Needs {n}{' '}
-                  {!readOnly && <button className="small" onClick={() => onAddMod(n)}>Add {n}</button>}
+                  {!readOnly && <Button size="small" onClick={() => onAddMod(n)}>Add {n}</Button>}
                 </div>
               ))}
             </ModItem>

@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import type { Modpack, ModpackDetail } from '../types';
 import { run } from '../ui';
 import { ConfirmDialog } from './ConfirmDialog';
+import { useLoad } from '../useLoad';
 
 /** Delete a template, but only once no server runs on it. */
 export function DeleteTemplateDialog({ template, onCancel, onDeleted }: {
@@ -12,18 +13,7 @@ export function DeleteTemplateDialog({ template, onCancel, onDeleted }: {
   onDeleted: () => void;
 }) {
   const [busy, setBusy] = useState(false);
-  const [detail, setDetail] = useState<ModpackDetail | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
-  useEffect(() => {
-    let stopped = false;
-    api.getModpack(template.id).then(
-      (d) => !stopped && setDetail(d),
-      (err: Error) => !stopped && setFailed(err.message),
-    );
-    return () => {
-      stopped = true;
-    };
-  }, [template.id]);
+  const { data: detail, error: failed } = useLoad<ModpackDetail>(() => api.getModpack(template.id), [template.id]);
 
   const running = detail?.usedBy.filter((s) => s.mounted) ?? [];
   const copies = detail?.usedBy.filter((s) => !s.mounted) ?? [];

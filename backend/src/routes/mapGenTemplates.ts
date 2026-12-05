@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { AppContext } from '../context.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
 import { ValidationError } from '../lib/errors.js';
+import { nameSchema, descriptionSchema } from '../lib/schemas.js';
 
 function parse<T>(schema: z.ZodType<T>, body: unknown): T {
   const r = schema.safeParse(body);
@@ -35,8 +36,8 @@ export function mapGenTemplatesRouter(ctx: AppContext): Router {
     asyncHandler(async (req, res) => {
       const body = parse(
         z.object({
-          name: z.string().min(1).max(100),
-          description: z.string().max(1000).optional(),
+          name: nameSchema,
+          description: descriptionSchema.optional(),
           settings: settingsSchema,
           mapSettings: settingsSchema.nullable().optional(),
           // Left out: the global list.
@@ -55,7 +56,7 @@ export function mapGenTemplatesRouter(ctx: AppContext): Router {
     '/from-server',
     asyncHandler(async (req, res) => {
       const body = parse(
-        z.object({ serverId: z.string().min(1), name: z.string().min(1).max(100) }),
+        z.object({ serverId: z.string().min(1), name: nameSchema }),
         req.body,
       );
       res.status(201).json(templates.createFromServer(body.serverId, body.name, (id) => ctx.drafts.open(id).id));
@@ -81,8 +82,8 @@ export function mapGenTemplatesRouter(ctx: AppContext): Router {
     asyncHandler(async (req, res) => {
       const body = parse(
         z.object({
-          name: z.string().min(1).max(100).optional(),
-          description: z.string().max(1000).optional(),
+          name: nameSchema.optional(),
+          description: descriptionSchema.optional(),
           settings: settingsSchema.optional(),
           mapSettings: settingsSchema.nullable().optional(),
           lockSeed: z.boolean().optional(),
@@ -100,7 +101,7 @@ export function mapGenTemplatesRouter(ctx: AppContext): Router {
   r.post(
     '/:id/clone',
     asyncHandler(async (req, res) => {
-      const { name, modpackId } = parse(z.object({ name: z.string().min(1).max(100), modpackId: z.string().min(1).nullable().optional() }), req.body);
+      const { name, modpackId } = parse(z.object({ name: nameSchema, modpackId: z.string().min(1).nullable().optional() }), req.body);
       const target = modpackId === undefined ? templates.get(req.params.id).modpackId : modpackId;
       res.status(201).json(templates.clone(req.params.id, name, target && ctx.drafts.open(target).id));
     }),

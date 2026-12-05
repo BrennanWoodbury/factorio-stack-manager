@@ -1,5 +1,6 @@
 import type { DnsService } from '../services/dnsService.js';
 import { getLogger } from '../lib/logger.js';
+import { Scheduled } from '../lib/schedule.js';
 
 const log = getLogger('ddns');
 
@@ -14,8 +15,7 @@ const log = getLogger('ddns');
  * starts/stops it as DNS is enabled/disabled.
  */
 export class DdnsJob {
-  private timer?: NodeJS.Timeout;
-  private running = false;
+  private readonly every = new Scheduled('ddns', () => this.dns.settings().ddnsSchedule, () => this.runOnce(), { fallback: '*/5 * * * *' });
   private lastError?: string;
   private lastIp?: string;
   private lastCheck?: string;
@@ -54,19 +54,14 @@ export class DdnsJob {
       log.info('DNS not configured — DDNS job idle');
       return;
     }
-    if (this.running) return;
-    this.running = true;
-    const intervalMs = this.dns.settings().ddnsIntervalSeconds * 1000;
-    // Fire once shortly after start, then on the configured interval.
-    void this.runOnce();
-    this.timer = setInterval(() => void this.runOnce(), intervalMs);
-    log.info(`started (every ${this.dns.settings().ddnsIntervalSeconds}s)`);
+    if (this.every.started) return;
+    // Once right away, then on the configured interval.
+    this.every.start();
+    log.info(`started (schedule ${this.dns.settings().ddnsSchedule})`);
   }
 
   stop(): void {
-    if (this.timer) clearInterval(this.timer);
-    this.timer = undefined;
-    this.running = false;
+    this.every.stop();
   }
 
   /** Restart with current settings (call after DNS settings change). */
@@ -78,11 +73,12 @@ export class DdnsJob {
   status() {
     return {
       enabled: this.dns.enabled,
-      running: this.running,
+      running: this.every.started,
       lastIp: this.lastIp,
       lastCheck: this.lastCheck,
       lastError: this.lastError,
       intervalSeconds: this.dns.settings().ddnsIntervalSeconds,
+      schedule: this.dns.settings().ddnsSchedule,
     };
   }
 }

@@ -7,6 +7,8 @@ import { PresetOptions } from './PresetOptions';
 import { toastError } from '../ui';
 import { Collapsible } from './Collapsible';
 import { ExperimentalNote } from './ExperimentalNote';
+import { Button } from './Button';
+import { Checkbox } from './Checkbox';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -58,8 +60,8 @@ export function Slider({
       <div className="mapgen-slider-caption">
         <span className="small">{label}</span>
         <span className="small muted mono">{display}</span>
-        <button type="button" className="small ghost" aria-label={`Reset ${label}`}
-          disabled={disabled || value === 1} onClick={() => onChange(1)}>Reset</button>
+        <Button type="button" variant="ghost" size="small" aria-label={`Reset ${label}`}
+          disabled={disabled || value === 1} onClick={() => onChange(1)}>Reset</Button>
       </div>
       <input
         type="range"
@@ -99,7 +101,7 @@ function Section({ title, customized, onReset, children }: {
       {title}{customized && <span className="badge mapgen-customized">Customized</span>}
     </>}>
       <div className="mapgen-actions">
-        <button type="button" className="small" disabled={!customized} onClick={onReset}>Reset {title}</button>
+        <Button type="button" size="small" disabled={!customized} onClick={onReset}>Reset {title}</Button>
       </div>
       <div className="mapgen-cards">{children}</div>
     </Collapsible>
@@ -421,7 +423,7 @@ export function MapGenEditor({
   return (
     <div>
       {showTemplates && (
-        <div className="row" style={{ marginBottom: 14, flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+        <div className="row mb-16 wrap items-center gap-8">
           <select
             aria-label="World Gen Preset"
             value={current?.id ?? ''}
@@ -436,9 +438,9 @@ export function MapGenEditor({
           {current && drifted && (
             <>
               <span className="small muted">modified</span>
-              <button type="button" className="small ghost" onClick={() => void applyTemplate(current.id)}>
+              <Button type="button" variant="ghost" size="small" onClick={() => void applyTemplate(current.id)}>
                 Reload
-              </button>
+              </Button>
             </>
           )}
         </div>
@@ -446,16 +448,13 @@ export function MapGenEditor({
 
       <div className="mapgen-sections">
         <div className="mapgen-actions">
-          <button type="button" disabled={!allSettings.some(changed) && !enemiesChanged} onClick={() => { reset(allSettings); resetEnemies(); }}>
+          <Button type="button" disabled={!allSettings.some(changed) && !enemiesChanged} onClick={() => { reset(allSettings); resetEnemies(); }}>
             Reset all settings
-          </button>
+          </Button>
         </div>
         <Section title="Global" customized={globalSettings.some(changed) || enemiesChanged} onReset={() => { reset(globalSettings); resetEnemies(); }}>
           <Group title="Cliffs" help="Cliffs">
-            <label className="mapgen-check">
-              <input type="checkbox" checked={cliffRichness > 0} onChange={(e) => toggleCliffs(e.target.checked)} />
-              Enable cliffs
-            </label>
+            <Checkbox className="mapgen-check" checked={cliffRichness > 0} onChange={toggleCliffs} label="Enable cliffs" />
             <Slider label="Frequency" percent min={0.05} value={cliffFreq} disabled={!cliffRichness} onChange={setCliffFreq} />
             <Slider label="Continuity" percent min={0.05} max={10} value={cliffRichness || previousContinuity}
               disabled={!cliffRichness} onChange={(v) => sg(['cliff_settings', 'richness'], v)} />
@@ -464,18 +463,12 @@ export function MapGenEditor({
             <Slider label="Size" value={g(['starting_area'])} onChange={(v) => sg(['starting_area'], v)} />
           </Group>
           <Group title="World options">
-            <label className="mapgen-check">
-              <input type="checkbox" checked={peaceful} onChange={(e) => sg(['peaceful_mode'], e.target.checked)} />
-              Peaceful mode (enemies don't attack unless provoked)
-            </label>
+            <Checkbox className="mapgen-check" checked={peaceful} onChange={(v) => sg(['peaceful_mode'], v)} label="Peaceful mode (enemies don't attack unless provoked)" />
           </Group>
           {editMapSettings && onMapSettings && <EnemySettings value={mapSettings ?? null} onChange={onMapSettings} />}
           {/* Master control: when checked, every resource inherits these values. */}
           <Group title="All resources" help="Resources">
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: bulk ? 12 : 0 }}>
-              <input type="checkbox" style={{ width: 'auto' }} checked={bulk} onChange={(e) => toggleBulk(e.target.checked)} />
-              Set values for every resource at once
-            </label>
+            <Checkbox className={bulk ? 'mb-12' : undefined} checked={bulk} onChange={toggleBulk} label="Set values for every resource at once" />
             <p className="small muted">Turning this on copies the first resource’s frequency, size, and richness to every resource. Turning it off lets you edit them individually again.</p>
             {resourceKeys.length > 0 && (
               <>

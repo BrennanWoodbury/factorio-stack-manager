@@ -1,5 +1,7 @@
-import { fmtDownloads, useModSearch } from '../useModSearch';
+import { useModSearch } from '../useModSearch';
+import { formatCount } from '../format';
 import { ModDependencyDialog } from './ModDependencyDialog';
+import { Button } from './Button';
 
 /**
  * Debounced Factorio Mod Portal search box with a results list. Reused by the
@@ -27,13 +29,13 @@ export function ModSearchBox({
 
   return (
     <div>
-      <label style={{ marginTop: 0 }}>Search the mod portal</label>
+      <label className="mt-0">Search the mod portal</label>
       <input
         placeholder="e.g. space exploration, bob, logistics…"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
       />
-      {searching && <div className="small muted" style={{ marginTop: 8 }}>Searching…</div>}
+      {searching && <div className="small muted mt-8">Searching…</div>}
 
       {results.length > 0 && (
         <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -70,22 +72,22 @@ export function ModSearchBox({
                       {r.summary}
                     </div>
                   )}
-                  <div className="small muted" style={{ marginTop: 4 }}>
-                    ⬇ {fmtDownloads(r.downloadsCount)}
+                  <div className="small muted mt-4">
+                    ⬇ {formatCount(r.downloadsCount)}
                     {r.latestVersion ? ` · v${r.latestVersion}` : ''}
                     {r.factorioVersion ? ` · Factorio ${r.factorioVersion}` : ''}
                   </div>
                 </div>
-                <button disabled={added || resolving !== undefined} onClick={() => void add(r.name)}>
+                <Button disabled={added || resolving !== undefined} onClick={() => void add(r.name)}>
                   {added ? 'Added' : resolving === r.name ? 'Checking…' : 'Add'}
-                </button>
+                </Button>
               </div>
             );
           })}
         </div>
       )}
       {query.trim().length >= 2 && !searching && results.length === 0 && (
-        <div className="small muted" style={{ marginTop: 8 }}>
+        <div className="small muted mt-8">
           No matching mods.
         </div>
       )}

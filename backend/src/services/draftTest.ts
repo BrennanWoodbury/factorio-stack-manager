@@ -130,7 +130,7 @@ interface Subject {
 }
 
 /** Boots a throwaway Factorio server and reports what goes wrong. */
-abstract class BootTests {
+export abstract class BootTests {
   private readonly running = new Map<string, Run>();
 
   constructor(

@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { kvGet, kvSet, type DB } from '../db/index.js';
+import { kvGet, kvJson, kvSet, type DB } from '../db/index.js';
 import { serverFiles } from './serverFiles.js';
 
 type Origin = 'uploaded' | 'manual' | 'generated';
@@ -7,7 +7,7 @@ type OriginRecord = { origin: Origin; revision: string };
 export type SaveReference = { name: string; revision: string };
 
 function records(db: DB, id: string): Map<string, OriginRecord> {
-  return new Map(Object.entries(JSON.parse(kvGet(db, 'save-origins:' + id) ?? '{}')));
+  return new Map(Object.entries(kvJson<Record<string, OriginRecord>>(db, 'save-origins:' + id, {})));
 }
 
 function fileRevision(id: string, name: string) {

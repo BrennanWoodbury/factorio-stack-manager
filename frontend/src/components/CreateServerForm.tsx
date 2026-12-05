@@ -4,7 +4,7 @@ import type { DraftSource, DraftState, DraftTest, MapGenSettings, ModpackMod, Ne
 import { toastError, toastSuccess } from '../ui';
 import { defaultWorld } from '../defaultPreset';
 import { isBuiltin } from '../builtinMods';
-import { DraftTestPanel, type TestSource } from './DraftTestPanel';
+import { DraftTestPanel, newServerTest } from './DraftTestPanel';
 import { ServerWorld } from './ServerWorld';
 import { TemplateSelect } from './TemplateSelect';
 import { TemplatePicker } from './TemplatePicker';
@@ -14,6 +14,12 @@ import { ServerConfigTab } from './ServerConfigTab';
 import { SaveFileInput } from './SaveFileInput';
 import { usePublishedTemplates } from '../publishedTemplates';
 import { startNewServer } from './NewServerStart';
+import { Button, BackButton } from './Button';
+import { TabBar } from './PageHeader';
+import { ModItem, ModList } from './ModItem';
+import { Loading } from './Loading';
+import { Checkbox } from './Checkbox';
+import { OkMark } from './OkMark';
 
 type Step = 'template' | 'world' | 'details' | 'create' | 'upload' | 'review' | 'mods';
 
@@ -347,24 +353,8 @@ export function CreateServerForm({
 
   const latestPatch = useRef(patch);
   latestPatch.current = patch;
-  const testSource = useMemo<TestSource>(
-    () => ({
-      get: (id) => api.newServerTest(id),
-      start: async (id) => {
-        await api.updateDraft(id, latestPatch.current); // what is on screen is what gets tested
-        return api.startNewServerTest(id);
-      },
-      approve: (id) => api.approveNewServerTest(id),
-      stop: (id) => api.stopNewServerTest(id),
-      label: 'Server test',
-      button: 'Test server',
-      notes: [
-        "Starts a temporary server with this world and the template's mods.",
-        'Check the log for any problems, then click Looks good.',
-        ...(source === 'save' ? [] : ['The tested world becomes the world of your new server.']),
-      ],
-      changed: 'Something changed after this test. Run it again.',
-    }),
+  const testSource = useMemo(
+    () => newServerTest((id) => api.updateDraft(id, latestPatch.current), source !== 'save'),
     [source],
   );
 
@@ -409,7 +399,7 @@ export function CreateServerForm({
   const reachable = (i: number) => steps.slice(0, i).every((s) => ready[s]);
   const templateOf = (id: string) => published?.templates.find((t) => t.id === id);
 
-  if (!loaded) return <div className="muted">Loading…</div>;
+  if (!loaded) return <Loading />;
 
   const nameFields = (
     <div className="new-server-fields">
@@ -462,7 +452,7 @@ export function CreateServerForm({
         id="new-save"
         busy={uploading}
         onFile={(f) => void uploadSave(f)}
-        status={uploading ? 'Uploading…' : savedSaveName ? <span style={{ color: 'var(--green)' }}>Uploaded “{savedSaveName}” ✓</span> : 'A Factorio save from your old server or your own computer.'}
+        status={uploading ? 'Uploading…' : savedSaveName ? <span className="text-green"><OkMark ok /> Uploaded “{savedSaveName}”</span> : 'A Factorio save from your old server or your own computer.'}
       />
     </>
   );
@@ -471,33 +461,26 @@ export function CreateServerForm({
     template: (
       <div className="panel">
         <h2>Template</h2>
-        <div className="small muted info-note" style={{ marginBottom: 12 }}>It decides the mods, the Factorio version and the starting settings.</div>
+        <div className="small muted info-note mb-12">It decides the mods, the Factorio version and the starting settings.</div>
         <TemplatePicker value={templateId} busy={choosing} onChange={(id) => void chooseTemplate(id)} />
-        {templateId && <TemplateMods name={templateOf(templateId)?.name} mods={templateMods?.id === templateId && !choosing ? templateMods.mods : null} />}
+        {templateId && <TemplateMods name={templateOf(templateId)?.name} tag={templateOf(templateId)?.factorioTag} mods={templateMods?.id === templateId && !choosing ? templateMods.mods : null} />}
       </div>
     ),
     world: (
       <div className="panel">
         <h2>World</h2>
-        <nav className="tabs server-tabs" aria-label="Where the world settings come from">
-          {(['generate', 'import'] as const).map((t) => (
-            <button
-              key={t}
-              type="button"
-              className={`tab ${shownWorldTab === t ? 'active' : ''}`}
-              aria-current={shownWorldTab === t ? 'page' : undefined}
-              onClick={() => {
-                if (t === shownWorldTab) return;
-                setWorldTab(t);
-                if (t === source) return;
-                if (source === 'save' && savedSaveName) setLeavingSave(t);
-                else void switchSource(t);
-              }}
-            >
-              {SOURCE_LABEL[t]}
-            </button>
-          ))}
-        </nav>
+        <TabBar
+          label="Where the world settings come from"
+          current={shownWorldTab}
+          tabs={(['generate', 'import'] as const).map((t) => [t, SOURCE_LABEL[t]] as const)}
+          onChange={(t) => {
+            if (t === shownWorldTab) return;
+            setWorldTab(t);
+            if (t === source) return;
+            if (source === 'save' && savedSaveName) setLeavingSave(t);
+            else void switchSource(t);
+          }}
+        />
         {shownWorldTab === 'generate' && worldEditor}
         {shownWorldTab === 'import' && (
           <>
@@ -513,23 +496,23 @@ export function CreateServerForm({
               }}
               placeholder=">>>eNpj..."
             />
-            <div className="row" style={{ marginTop: 8, alignItems: 'center', gap: 10 }}>
-              <button disabled={decoding || !exchangeString.trim()} onClick={() => void decodeString()}>
+            <div className="row mt-8 items-center gap-12">
+              <Button disabled={decoding || !exchangeString.trim()} onClick={() => void decodeString()}>
                 {decoding ? 'Decoding…' : importDecoded ? 'Decode again' : 'Decode and preview'}
-              </button>
-              {importDecoded && <span className="small" style={{ color: 'var(--green)' }}>Decoded ✓</span>}
+              </Button>
+              {importDecoded && <span className="small text-green"><OkMark ok /> Decoded</span>}
             </div>
             <section className="new-server-from-save" aria-labelledby="new-from-save">
               <h3 id="new-from-save">From a save</h3>
-              <div className="small muted info-note" style={{ marginBottom: 10 }}>
+              <div className="small muted info-note mb-12">
                 Reads a save&apos;s map exchange string into the box above, so this server starts a new world with that
                 save&apos;s settings and seed. The save itself isn&apos;t used or kept. To use the save and its mods, start a
                 new draft with the Bring a save option.
               </div>
               {onOpenDraft && (
-                <button
-                  className="small"
-                  style={{ marginBottom: 12 }}
+                <Button className="mb-12"
+                  size="small"
+                 
                   disabled={pulling}
                   onClick={() => {
                     // This draft stays on the dashboard to come back to.
@@ -537,7 +520,7 @@ export function CreateServerForm({
                   }}
                 >
                   Bring a save instead
-                </button>
+                </Button>
               )}
               <SaveFileInput
                 id="new-settings-save"
@@ -546,7 +529,7 @@ export function CreateServerForm({
                 status={pulling ? 'Pulling the map exchange string…' : 'It loads a copy for a moment with this template\'s mods.'}
               />
             </section>
-            {importDecoded && <div style={{ marginTop: 14 }}>{worldEditor}</div>}
+            {importDecoded && <div className="mt-16">{worldEditor}</div>}
           </>
         )}
       </div>
@@ -601,29 +584,34 @@ export function CreateServerForm({
           <div className="pack-warning" role="alert">The template couldn&apos;t be set up: {imported.importError}</div>
         ) : (
           <>
-            <div className="small muted info-note" style={{ marginBottom: 10 }}>
+            <div className="small muted info-note mb-12">
               {imported.importDone ? 'Downloads finished.' : 'Downloading this save\'s mods from the mod portal…'}
             </div>
             {downloads && (
-              <ul className="new-server-mods">
+              <ModList label="This save's mods">
                 {downloads.mods.filter((m) => m.state !== 'included' && m.state !== 'disabled').map((m) => (
-                  <li key={m.name}>
-                    <span className="mono">{m.name}</span>
-                    <span className={`small ${m.state === 'downloaded' ? 'test-passed' : m.state === 'failed' || m.state === 'missing' ? 'mod-failed' : 'muted'}`}>
-                      {m.state === 'downloaded' ? `${m.version} ✓` : m.state === 'failed' || m.state === 'missing' ? 'not found' : 'downloading…'}
-                    </span>
-                  </li>
+                  <ModItem
+                    key={m.name}
+                    name={m.name}
+                    tag="stable"
+                    version={m.version ?? null}
+                    after={
+                      <span className={`small ${m.state === 'downloaded' ? 'test-passed' : m.state === 'failed' || m.state === 'missing' ? 'mod-failed' : 'muted'}`}>
+                        {m.state === 'downloaded' ? 'Downloaded' : m.state === 'failed' || m.state === 'missing' ? 'not found' : 'downloading…'}
+                      </span>
+                    }
+                  />
                 ))}
                 {(imported.importMissing ?? []).filter((n) => !downloads.mods.some((m) => m.name === n)).map((n) => (
-                  <li key={n}><span className="mono">{n}</span><span className="small mod-failed">not found</span></li>
+                  <ModItem key={n} name={n} tag="stable" after={<span className="small mod-failed">not found</span>} />
                 ))}
-              </ul>
+              </ModList>
             )}
             {downloads && downloads.mods.every((m) => m.state === 'included' || m.state === 'disabled') && (imported.importMissing ?? []).length === 0 && imported.importDone && (
               <div className="small muted">This save uses no mods beyond the game&apos;s own.</div>
             )}
             {imported.importDone && (imported.importMissing ?? []).length > 0 && (
-              <div className="pack-warning" style={{ marginTop: 10 }} role="alert">
+              <div className="pack-warning mt-12" role="alert">
                 {imported.importMissing!.length} mod{imported.importMissing!.length === 1 ? '' : 's'} couldn&apos;t be found on the mod
                 portal: {imported.importMissing!.join(', ')}. The server may not load this save without {imported.importMissing!.length === 1 ? 'it' : 'them'}.
               </div>
@@ -639,7 +627,7 @@ export function CreateServerForm({
             <h2>{flow === 'quick' ? 'Your server' : 'Details'}</h2>
             {nameFields}
             {flow === 'quick' && (
-              <div className="new-server-fields" style={{ marginTop: 8 }}>
+              <div className="new-server-fields mt-8">
                 <div>
                   <TemplateSelect value={templateId} busy={choosing} onChange={(id) => id !== templateId && void chooseTemplate(id)} />
                 </div>
@@ -650,9 +638,9 @@ export function CreateServerForm({
               </div>
             )}
             {flow === 'quick' && (
-              <button
-                className="ghost small"
-                style={{ marginTop: 10 }}
+              <Button className="mt-12"
+                variant="ghost" size="small"
+               
                 onClick={() => {
                   setFlow('custom');
                   setStep('template');
@@ -660,7 +648,7 @@ export function CreateServerForm({
                 }}
               >
                 Customize every step instead
-              </button>
+              </Button>
             )}
           </div>
         )}
@@ -675,19 +663,16 @@ export function CreateServerForm({
             onTest={setTest}
           />
           <div className="new-server-actions">
-            <label className="mod-check">
-              <input type="checkbox" checked={startAfter} onChange={(e) => setStartAfter(e.target.checked)} />
-              Start server after creating
-            </label>
+            <Checkbox checked={startAfter} onChange={setStartAfter} label="Start server after creating" />
             <div className="row">
               {!tested && (
-                <button className="ghost" disabled={creating || testing || !canCreate} onClick={() => void create()}>
+                <Button variant="ghost" disabled={creating || testing || !canCreate} onClick={() => void create()}>
                   Create without testing
-                </button>
+                </Button>
               )}
-              <button className="primary" disabled={creating || !tested || !canCreate} onClick={() => void create()}>
+              <Button variant="primary" disabled={creating || !tested || !canCreate} onClick={() => void create()}>
                 {creating ? 'Creating…' : 'Create server'}
-              </button>
+              </Button>
             </div>
           </div>
           <div className="small muted info-note new-server-note">
@@ -708,16 +693,16 @@ export function CreateServerForm({
   return (
     <>
       <div className="save-bar">
-        <button className="ghost" onClick={onBack ?? onClose}>{onBack ? '← Back' : '← Back to Servers'}</button>
+        <BackButton onClick={onBack ?? onClose}>{onBack ? 'Back to the start' : 'Back to Servers'}</BackButton>
         <span className="grow" />
-        <button className="danger ghost" onClick={() => setDiscarding(true)}>Discard</button>
+        <Button variant="danger-ghost" onClick={() => setDiscarding(true)}>Discard</Button>
       </div>
       <h1 className="page-title">{FLOW_TITLE[flow]}</h1>
 
       {steps.length > 1 && (
         <nav className="new-server-steps" aria-label="Steps">
           {steps.map((s, i) => (
-            <button
+            <Button
               key={s}
               type="button"
               className={`new-server-step ${s === step ? 'active' : ''} ${i < at ? 'done' : ''}`}
@@ -726,7 +711,7 @@ export function CreateServerForm({
               onClick={() => goTo(s)}
             >
               <span className="new-server-step-n">{i + 1}</span> {STEP_LABEL[s]}
-            </button>
+            </Button>
           ))}
         </nav>
       )}
@@ -736,14 +721,14 @@ export function CreateServerForm({
           {stepBody[step]}
           {steps.length > 1 && (
             <div className="row new-server-nav">
-              {at > 0 && <button onClick={() => goTo(steps[at - 1])}>Back</button>}
+              {at > 0 && <Button onClick={() => goTo(steps[at - 1])}>Back</Button>}
               <span className="grow" />
               {step === 'review' ? (
-                <button className="primary" disabled={!ready.review} onClick={() => void startImport()}>
+                <Button variant="primary" disabled={!ready.review} onClick={() => void startImport()}>
                   {importing ? 'Making the template…' : imported.importTemplateId ? 'Next' : 'Make the template and get its mods'}
-                </button>
+                </Button>
               ) : at < steps.length - 1 ? (
-                <button className="primary" disabled={!ready[step]} onClick={() => goTo(steps[at + 1])}>Next</button>
+                <Button variant="primary" disabled={!ready[step]} onClick={() => goTo(steps[at + 1])}>Next</Button>
               ) : null}
             </div>
           )}
@@ -781,7 +766,7 @@ export function CreateServerForm({
 }
 
 /** A template's mods, with their versions, so it's clear what a server on it gets. */
-function TemplateMods({ name, mods }: { name?: string; mods: ModpackMod[] | null }) {
+function TemplateMods({ name, tag, mods }: { name?: string; tag?: string; mods: ModpackMod[] | null }) {
   const shown = mods?.filter((m) => m.enabled && !isBuiltin(m.name)).sort((a, b) => a.name.localeCompare(b.name));
   return (
     <section className="new-server-template-mods" aria-labelledby="new-template-mods">
@@ -791,14 +776,11 @@ function TemplateMods({ name, mods }: { name?: string; mods: ModpackMod[] | null
       ) : shown.length === 0 ? (
         <div className="small muted">Only the game&apos;s own mods.</div>
       ) : (
-        <ul className="new-server-mods">
+        <ModList label={`Mods in ${name ?? 'the template'}`}>
           {shown.map((m) => (
-            <li key={m.name}>
-              <span className="mono">{m.name}</span>
-              <span className="small muted">{m.version ?? 'latest'}</span>
-            </li>
+            <ModItem key={m.name} name={m.name} tag={tag || 'stable'} version={m.version} />
           ))}
-        </ul>
+        </ModList>
       )}
     </section>
   );

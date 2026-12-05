@@ -2,6 +2,7 @@ import type { AppConfig } from '../config.js';
 import { compareVersions } from '../services/modCompat.js';
 import { getLogger } from '../lib/logger.js';
 import { advanced } from '../services/advancedSettings.js';
+import { Scheduled } from '../lib/schedule.js';
 
 const log = getLogger('update-check');
 
@@ -25,7 +26,7 @@ export function isUpdateAvailable(current: string, latest: string | undefined): 
  * pulls an image or touches a container, just informs the dashboard.
  */
 export class UpdateCheckJob {
-  private timer?: NodeJS.Timeout;
+  private readonly every = new Scheduled('update check', () => advanced().updateCheckSchedule, () => this.runOnce(), { fallback: '*/30 * * * *' });
   private latestVersion?: string;
   private releaseUrl?: string;
   private lastChecked?: string;
@@ -59,29 +60,18 @@ export class UpdateCheckJob {
       log.info('disabled (UPDATE_CHECK_ENABLED=false)');
       return;
     }
-    if (this.timer) return;
-    void this.runOnce();
-    this.scheduleNext();
-    log.info(`started (every ${advanced().updateCheckMinutes} minutes)`);
-  }
-
-  private scheduleNext(): void {
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = setTimeout(() => {
-      void this.runOnce();
-      this.scheduleNext();
-    }, advanced().updateCheckMinutes * 60_000);
-    this.timer.unref?.();
+    if (this.every.started) return;
+    this.every.start();
+    log.info(`started (schedule ${advanced().updateCheckSchedule})`);
   }
 
   /** Wait the current interval again, as after it changes. */
   reschedule(): void {
-    if (this.timer) this.scheduleNext();
+    this.every.reschedule();
   }
 
   stop(): void {
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = undefined;
+    this.every.stop();
   }
 
   status() {

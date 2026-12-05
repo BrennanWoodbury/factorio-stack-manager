@@ -4,6 +4,7 @@ import type { DraftSource, NewServerFlow } from '../types';
 import { toastError } from '../ui';
 import { loadPublishedTemplates, startingTemplate } from '../publishedTemplates';
 import { IconUpload, IconWorld } from './icons';
+import { Button, BackButton } from './Button';
 
 const WAYS: { flow: NewServerFlow; source: DraftSource; title: string; blurb: string; Icon: (p: { size?: number }) => JSX.Element }[] = [
   {
@@ -60,19 +61,17 @@ export function NewServerStart({ templateId, onStarted, onClose }: {
   };
   return (
     <>
-      <button className="ghost" onClick={onClose} style={{ marginBottom: 14 }}>
-        ← Back to Servers
-      </button>
+      <BackButton className="mb-16" onClick={onClose}>Back to Servers</BackButton>
       <div className="panel">
-        <h2 style={{ marginTop: 0 }}>New server</h2>
-        <div className="small muted" style={{ marginBottom: 14 }}>How do you want to start?</div>
+        <h2 className="mt-0">New server</h2>
+        <div className="small muted mb-16">How do you want to start?</div>
         <div className="new-server-ways">
           {WAYS.map((w) => (
-            <button key={w.flow} className="ghost new-server-way" disabled={busy} onClick={() => void start(w)}>
+            <Button key={w.flow} variant="ghost" className="new-server-way" disabled={busy} onClick={() => void start(w)}>
               <span style={{ color: 'var(--accent)', display: 'flex' }}><w.Icon size={26} /></span>
               <strong>{w.title}</strong>
               <span className="small muted">{w.blurb}</span>
-            </button>
+            </Button>
           ))}
         </div>
       </div>

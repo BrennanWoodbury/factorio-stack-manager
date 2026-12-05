@@ -5,12 +5,19 @@ import {
   subscribeHistory,
   type Notice,
 } from '../ui';
+import { Button } from './Button';
+import { formatClock } from '../format';
+import type { ReactNode } from 'react';
+import CheckCircleOutline from '@mui/icons-material/CheckCircleOutlined';
+import ErrorOutline from '@mui/icons-material/ErrorOutlineOutlined';
+import InfoOutlined from '@mui/icons-material/InfoOutlined';
+import NotificationsNone from '@mui/icons-material/NotificationsNone';
 
-function fmtTime(t: number): string {
-  return new Date(t).toLocaleTimeString();
-}
-
-const kindIcon: Record<Notice['kind'], string> = { error: '⛔', success: '✅', info: 'ℹ️' };
+const kindIcon: Record<Notice['kind'], ReactNode> = {
+  error: <ErrorOutline fontSize="small" className="text-red" />,
+  success: <CheckCircleOutline fontSize="small" className="text-green" />,
+  info: <InfoOutlined fontSize="small" className="muted" />,
+};
 
 /**
  * Header bell that opens a persistent log of every notification (the same ones
@@ -33,10 +40,9 @@ export function NotificationsCenter() {
 
   return (
     <div style={{ position: 'relative' }}>
-      <button className="ghost" onClick={toggle} title="Notifications">
-        🔔
+      <Button variant="ghost" onClick={toggle} title="Notifications" aria-label={unread > 0 ? `Notifications, ${unread} new` : 'Notifications'} icon={<NotificationsNone fontSize="small" />}>
         {unread > 0 && <span className="notif-badge">{unread > 99 ? '99+' : unread}</span>}
-      </button>
+      </Button>
 
       {open && (
         <>
@@ -45,12 +51,12 @@ export function NotificationsCenter() {
             <div className="spread" style={{ padding: '10px 12px', borderBottom: '1px solid var(--border)' }}>
               <strong>Notifications</strong>
               <div className="row">
-                <button className="ghost small" onClick={() => clearHistory()} disabled={items.length === 0}>
+                <Button variant="ghost" size="small" onClick={() => clearHistory()} disabled={items.length === 0}>
                   Clear
-                </button>
-                <button className="ghost small" onClick={() => setOpen(false)}>
+                </Button>
+                <Button variant="ghost" size="small" onClick={() => setOpen(false)}>
                   Close
-                </button>
+                </Button>
               </div>
             </div>
             <div className="notif-list">
@@ -64,7 +70,7 @@ export function NotificationsCenter() {
                   <span className="notif-icon">{kindIcon[n.kind]}</span>
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div className="notif-msg">{n.message}</div>
-                    <div className="small muted">{fmtTime(n.time)}</div>
+                    <div className="small muted">{formatClock(n.time)}</div>
                   </div>
                 </div>
               ))}

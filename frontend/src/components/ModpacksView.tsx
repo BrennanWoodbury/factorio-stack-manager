@@ -8,6 +8,7 @@ import { CloneDialog } from './CloneDialog';
 import { ConfirmDialog } from './ConfirmDialog';
 import { DeleteTemplateDialog } from './DeleteTemplateDialog';
 import { isCustomized, ResetTemplateDialog } from './ResetTemplateDialog';
+import { Button } from './Button';
 
 /** The shared modpack registry: list, create, import. */
 export function ModpacksView({
@@ -81,12 +82,12 @@ export function ModpacksView({
         title="Server Templates"
         description="Each template holds mods, World Gen Presets and settings. Servers change only when you publish."
         actions={<>
-          <button className="ghost" onClick={() => fileRef.current?.click()}>
+          <Button variant="ghost" onClick={() => fileRef.current?.click()}>
             Import
-          </button>
-          <button className="primary" onClick={onNew}>
-            <AddIcon fontSize="inherit" /> New template
-          </button>
+          </Button>
+          <Button variant="primary" onClick={onNew} icon={<AddIcon fontSize="inherit" />}>
+            New template
+          </Button>
         </>}
       />
       {tabs}
@@ -110,18 +111,18 @@ export function ModpacksView({
             </div>
           </div>
           <div className="row template-buttons">
-            <button className="small" onClick={(e) => { e.stopPropagation(); onOpen(p.id); }}>
+            <Button size="small" onClick={(e) => { e.stopPropagation(); onOpen(p.id); }}>
               {p.published ? 'View' : 'Edit'}
-            </button>
-            <button className="ghost small" onClick={(e) => { e.stopPropagation(); setCloning(p); }}>
+            </Button>
+            <Button variant="ghost" size="small" onClick={(e) => { e.stopPropagation(); setCloning(p); }}>
               Clone
-            </button>
+            </Button>
             <a href={api.exportModpackUrl(p.id)} onClick={(e) => e.stopPropagation()}>
-              <button className="ghost small">Export</button>
+              <Button variant="ghost" size="small">Export</Button>
             </a>
             {p.builtin ? (
-              <button
-                className="danger ghost small"
+              <Button
+                variant="danger-ghost" size="small"
                 disabled={!isCustomized(p)}
                 title={isCustomized(p) ? undefined : 'It is already as it came'}
                 onClick={(e) => {
@@ -130,17 +131,17 @@ export function ModpacksView({
                 }}
               >
                 Reset
-              </button>
+              </Button>
             ) : (
-              <button
-                className="danger ghost small"
+              <Button
+                variant="danger-ghost" size="small"
                 onClick={(e) => {
                   e.stopPropagation();
                   setRemoving(p);
                 }}
               >
                 Delete
-              </button>
+              </Button>
             )}
           </div>
         </div>
@@ -151,12 +152,12 @@ export function ModpacksView({
               <div className="small muted info-note">Not live yet</div>
             </div>
             <div className="row template-buttons">
-              <button className="small" onClick={(e) => { e.stopPropagation(); onOpen(p.draftId!); }}>
+              <Button size="small" onClick={(e) => { e.stopPropagation(); onOpen(p.draftId!); }}>
                 Resume
-              </button>
-              <button className="danger ghost small" onClick={(e) => { e.stopPropagation(); setDiscarding(p); }}>
+              </Button>
+              <Button variant="danger-ghost" size="small" onClick={(e) => { e.stopPropagation(); setDiscarding(p); }}>
                 Discard
-              </button>
+              </Button>
             </div>
           </div>
         )}

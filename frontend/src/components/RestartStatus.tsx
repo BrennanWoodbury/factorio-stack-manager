@@ -5,6 +5,7 @@ import type { PendingRestart } from '../types';
 import { run } from '../ui';
 import { refreshRestarts, useRestarts } from '../useRestarts';
 import { ConfirmDialog } from './ConfirmDialog';
+import { Button } from './Button';
 
 function Countdown({ at }: { at: string }) {
   const left = () => Math.max(0, Math.ceil((new Date(at).getTime() - Date.now()) / 1000));
@@ -46,17 +47,17 @@ export function RestartStatus({ id, onChanged }: { id: string; onChanged?: () =>
         <div className="small restart-reason" title={p.error ?? p.reasons.join('\n')}>{p.error ?? p.reasons.join('\n')}</div>
       </div>
       <div className="row">
-        <button className="small" disabled={off} onClick={() => void act(() => api.restartNow(id), 'Restarted')}>
+        <Button size="small" disabled={off} onClick={() => void act(() => api.restartNow(id), 'Restarted')}>
           {p.state === 'failed' ? 'Try again' : 'Restart now'}
-        </button>
+        </Button>
         {p.state === 'counting' && (
           <>
-            <button className="small" disabled={off} onClick={() => void act(() => api.delayRestart(id), `Delayed by ${minutes(delay)}`)}>
+            <Button size="small" disabled={off} onClick={() => void act(() => api.delayRestart(id), `Delayed by ${minutes(delay)}`)}>
               Delay {delay} min
-            </button>
-            <button className="ghost small" disabled={off} onClick={() => void act(() => api.cancelRestart(id), 'Automatic restart canceled')}>
+            </Button>
+            <Button variant="ghost" size="small" disabled={off} onClick={() => void act(() => api.cancelRestart(id), 'Automatic restart canceled')}>
               Cancel
-            </button>
+            </Button>
           </>
         )}
       </div>
@@ -71,7 +72,7 @@ export function RestartAllButton() {
   if (pending.length === 0) return null;
   return (
     <>
-      <button onClick={() => setAsking(true)}>Restart all pending ({pending.length})</button>
+      <Button onClick={() => setAsking(true)}>Restart all pending ({pending.length})</Button>
       {asking && (
         <ConfirmDialog
           title={`Restart ${pending.length} server${pending.length === 1 ? '' : 's'}?`}

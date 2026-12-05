@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import Casino from '@mui/icons-material/Casino';
 import ContentCopy from '@mui/icons-material/ContentCopy';
 import Refresh from '@mui/icons-material/Refresh';
@@ -12,6 +11,8 @@ import { FieldHelp } from './FieldHelp';
 import { PreviewStarting } from './PreviewStarting';
 import { randomSeed } from './MapPreview';
 import { useAdvanced } from '../useAdvanced';
+import { Modal } from './Modal';
+import { Button } from './Button';
 
 const AUTO_KEY = 'fsm.autoPreview';
 const WAIT_MS = 1000;
@@ -23,7 +24,7 @@ const savedSize = () => {
   return SIZES.includes(n) ? n : DEFAULT_SIZE;
 };
 const sizeLabel = (n: number) =>
-  `${n} × ${n}${n === DEFAULT_SIZE ? ' (game default)' : n >= 3072 ? ' ⚠ much slower' : n >= 2048 ? ' ⚠ slower' : ''}`;
+  `${n} × ${n}${n === DEFAULT_SIZE ? ' (game default)' : n >= 3072 ? ' (much slower)' : n >= 2048 ? ' (slower)' : ''}`;
 
 interface Shot {
   url?: string;
@@ -163,18 +164,15 @@ export function PackPreviews({
           disabled={readOnly}
           onChange={(e) => onSeed(e.target.value.trim() === '' ? null : Number(e.target.value))}
         />
-        <button className="small" aria-label="New random seed" title="New random seed" disabled={readOnly && seedLocked} onClick={() => onSeed(randomSeed())}>
-          <Casino fontSize="inherit" />
-        </button>
-        <button
-          className="small"
+        <Button size="small" aria-label="New random seed" title="New random seed" disabled={readOnly && seedLocked} onClick={() => onSeed(randomSeed())} icon={<Casino fontSize="inherit" />}>
+                  </Button>
+        <Button
+          size="small"
           aria-label="Copy seed"
           title="Copy seed"
           disabled={seed === null}
-          onClick={() => void copyText(String(seed)).then(() => toastSuccess('Copied seed'), () => toastError("Couldn't copy the seed"))}
-        >
-          <ContentCopy fontSize="inherit" />
-        </button>
+          onClick={() => void copyText(String(seed)).then(() => toastSuccess('Copied seed'), () => toastError("Couldn't copy the seed"))} icon={<ContentCopy fontSize="inherit" />}>
+                  </Button>
         <span className="grow" />
         <label className="mod-check" title={autoAllowed ? undefined : 'Turned off in FSM Settings → Advanced'}>
           <input
@@ -188,13 +186,12 @@ export function PackPreviews({
           />
           Refresh automatically
         </label>
-        <button
-          className="small"
+        <Button
+          size="small"
           disabled={!ready || seed === null}
-          onClick={() => shown.forEach((p) => void draw(p.key, true))}
-        >
-          <Refresh fontSize="inherit" /> Refresh
-        </button>
+          onClick={() => shown.forEach((p) => void draw(p.key, true))} icon={<Refresh fontSize="inherit" />}>
+          Refresh
+        </Button>
       </div>
       <div className="preview-size small">
         <label htmlFor="preview-size">Preview size</label>
@@ -212,7 +209,7 @@ export function PackPreviews({
           ))}
         </select>
       </div>
-      <div className="small muted" style={{ marginBottom: 10 }}>
+      <div className="small muted mb-12">
         {forServer
           ? 'The world is made with this seed.'
           : seedLocked
@@ -221,11 +218,11 @@ export function PackPreviews({
       </div>
 
       {!wide && planets.length > 1 && (
-        <div className="row" style={{ gap: 6, marginBottom: 8, flexWrap: 'wrap' }}>
+        <div className="row gap-8 mb-8 wrap">
           {planets.map((p) => (
-            <button key={p.key} className={p.key === current ? 'primary small' : 'ghost small'} onClick={() => setCurrent(p.key)}>
+            <Button key={p.key} variant={p.key === current ? 'primary' : 'ghost'} size="small" onClick={() => setCurrent(p.key)}>
               {p.label}
-            </button>
+            </Button>
           ))}
         </div>
       )}
@@ -238,7 +235,7 @@ export function PackPreviews({
           const old = !!shot?.url && shot.key !== keys.get(p.key);
           return (
             <figure key={p.key} className="preview-tile">
-              <button
+              <Button
                 className="preview-picture"
                 aria-label={`Enlarge ${p.label}`}
                 disabled={!shot?.url}
@@ -249,7 +246,7 @@ export function PackPreviews({
                 ) : (
                   <span className="muted small">{shot?.busy ? 'Drawing…' : ready ? 'No preview yet' : 'Waiting for mods'}</span>
                 )}
-              </button>
+              </Button>
               <figcaption>
                 <strong>{p.label}</strong>
                 <span className="small muted">
@@ -258,7 +255,7 @@ export function PackPreviews({
                 {shot?.error && !shot.busy && (
                   <>
                     <span className="small preview-error" title={shot.error}>{shot.error}</span>
-                    <button className="small" onClick={() => void draw(p.key, true)}>Try again</button>
+                    <Button size="small" onClick={() => void draw(p.key, true)}>Try again</Button>
                   </>
                 )}
               </figcaption>
@@ -267,11 +264,10 @@ export function PackPreviews({
         })}
       </div>
 
-      {expanded && shots[expanded]?.url && createPortal(
-        <div className="preview-full" role="dialog" aria-label="Enlarged preview" onClick={() => setExpanded(null)}>
-          <img src={shots[expanded].url} alt="Enlarged map preview" />
-        </div>,
-        document.body,
+      {expanded && shots[expanded]?.url && (
+        <Modal bare label="Enlarged preview" onClose={() => setExpanded(null)}>
+          <div className="preview-full"><img src={shots[expanded].url} alt="Enlarged map preview" /></div>
+        </Modal>
       )}
     </div>
   );

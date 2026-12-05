@@ -6,6 +6,7 @@ import { run, toastError } from '../ui';
 import { ClonePresetDialog } from './CloneDialog';
 import { ConfirmDialog } from './ConfirmDialog';
 import { TabBar, TabHead } from './PageHeader';
+import { Button, ButtonLink } from './Button';
 
 /**
  * A Server Template's World Gen Presets: its own, which are made with its mods' settings,
@@ -71,22 +72,20 @@ export function PackTemplates({
           </div>
           <div className="row">
             {!readOnly && onDefault && !isDefault(t) && (
-              <button className="ghost small" onClick={() => onDefault(t.builtin && t.name === 'Default' ? null : t.id)}>
+              <Button variant="ghost" size="small" onClick={() => onDefault(t.builtin && t.name === 'Default' ? null : t.id)}>
                 Make default
-              </button>
+              </Button>
             )}
-            <button className="small" onClick={() => (t.builtin ? onOpenPreset(null, t.id) : onOpen(t.id))}>
+            <Button size="small" onClick={() => (t.builtin ? onOpenPreset(null, t.id) : onOpen(t.id))}>
               {readOnly || t.builtin ? 'View' : 'Edit'}
-            </button>
-            <button className="ghost small" onClick={() => setCloning(t)}>
+            </Button>
+            <Button variant="ghost" size="small" onClick={() => setCloning(t)}>
               Clone
-            </button>
-            <a href={api.exportMapGenTemplateUrl(t.id)}>
-              <button className="ghost small">Export</button>
-            </a>
-            {!readOnly && !t.builtin && <button className="danger ghost small" onClick={() => setRemoving(t)}>
+            </Button>
+            <ButtonLink variant="ghost" size="small" href={api.exportMapGenTemplateUrl(t.id)}>Export</ButtonLink>
+            {!readOnly && !t.builtin && <Button variant="danger-ghost" size="small" onClick={() => setRemoving(t)}>
               Delete
-            </button>}
+            </Button>}
           </div>
         </div>
       ))}
@@ -119,12 +118,12 @@ export function PackTemplates({
                 e.target.value = '';
               }}
             />
-            <button className="ghost" onClick={() => fileRef.current?.click()}>
+            <Button variant="ghost" onClick={() => fileRef.current?.click()}>
               Import
-            </button>
-            <button className="primary" onClick={() => onOpen('new')}>
-              <AddIcon fontSize="inherit" /> New World Gen Preset
-            </button>
+            </Button>
+            <Button variant="primary" onClick={() => onOpen('new')} icon={<AddIcon fontSize="inherit" />}>
+              New World Gen Preset
+            </Button>
           </>
         )}
       />

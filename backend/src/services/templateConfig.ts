@@ -1,6 +1,7 @@
 import { z } from 'zod';
+import { playerNameSchema } from '../lib/schemas.js';
 
-const name = z.string().trim().min(1).max(100);
+const name = playerNameSchema.trim().min(1);
 
 /** Game settings a template can set. Names and ports belong to each server. */
 const gameSettings = z

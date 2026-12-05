@@ -1,10 +1,11 @@
 import type { DB } from '../db/index.js';
 import { AppError, ConflictError } from '../lib/errors.js';
-import { currentActor } from '../lib/actor.js';
+import { addRestartEvent } from '../db/history.js';
 import { getLogger } from '../lib/logger.js';
 import type { ServerRow } from '../db/models.js';
 import type { RestartReason } from '../services/serverManager.js';
 import { advanced } from '../services/advancedSettings.js';
+import { Every } from '../lib/every.js';
 
 const log = getLogger('restarts');
 const SECOND = 1000;
@@ -16,7 +17,6 @@ export function inWords(seconds: number): string {
   const minutes = Math.round(seconds / 60);
   return `${minutes} minute${minutes === 1 ? '' : 's'}`;
 }
-const KEEP_EVENTS = 200;
 /** Marks a countdown someone started by hand: it runs whatever changed, and to the end. */
 const BY_HAND = 'by-hand:';
 const byHand = (r?: Row) => r?.state === 'counting' && r.change.startsWith(BY_HAND);
@@ -69,7 +69,8 @@ const SWITCH = { template: 'auto_restart_templates', settings: 'auto_restart', u
  * in chat. Countdowns are stored, so they go on after the manager restarts.
  */
 export class RestartJob {
-  private timer?: NodeJS.Timeout;
+  // Countdowns need every second; looking for changes doesn't.
+  private readonly every = new Every('restarts', () => SECOND, () => (this.ticks++ % 10 === 0 ? this.check() : this.countDown()), { runNow: false });
   private running = new Set<string>();
   private readonly busy = new Set<string>();
   private checking?: Promise<void>;
@@ -89,19 +90,13 @@ export class RestartJob {
   }
 
   start(): void {
-    if (this.timer) return;
-    this.timer = setInterval(() => {
-      // Countdowns need every second; looking for changes doesn't.
-      if (this.ticks++ % 10 === 0) void this.check();
-      else void this.countDown();
-    }, SECOND);
-    this.timer.unref();
+    if (this.every.started) return;
+    this.every.start();
     void this.check();
   }
 
   stop(): void {
-    clearInterval(this.timer);
-    this.timer = undefined;
+    this.every.stop();
   }
 
   private row(id: string): Row | undefined {
@@ -123,9 +118,7 @@ export class RestartJob {
   }
 
   private event(id: string, kind: RestartEvent['kind'], message: string): void {
-    this.db.prepare('INSERT INTO restart_events (server_id, at, kind, message, actor) VALUES (?, ?, ?, ?, ?)')
-      .run(id, new Date(this.now()).toISOString(), kind, message, currentActor());
-    this.db.prepare('DELETE FROM restart_events WHERE id <= (SELECT MAX(id) FROM restart_events) - ?').run(KEEP_EVENTS);
+    addRestartEvent(this.db, id, kind, message, new Date(this.now()));
   }
 
   /** What happened since an event the page has seen, or on one server. */

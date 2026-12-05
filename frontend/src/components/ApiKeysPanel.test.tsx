@@ -5,6 +5,7 @@ import { SettingsView } from './SettingsView';
 import * as clipboard from '../clipboard';
 import { Toaster } from '../ui';
 import { ConfirmHost } from './ConfirmHost';
+import { stubFetch } from '../test-fetch';
 
 const endpoint = '/api/system/api-keys';
 const observer = { id: 'key-1', name: 'Monitor', access: 'read', createdAt: '2026-12-01T12:00:00.000Z' };
@@ -20,7 +21,7 @@ function openKeys() {
 
 function mockRequests() {
   const fetch = vi.fn();
-  vi.stubGlobal('fetch', fetch);
+  stubFetch(fetch);
   return fetch;
 }
 

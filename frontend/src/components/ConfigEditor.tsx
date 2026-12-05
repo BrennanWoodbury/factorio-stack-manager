@@ -4,6 +4,9 @@ import VisibilityOff from '@mui/icons-material/VisibilityOff';
 import type { ServerConfig } from '../types';
 import { FieldHelp, hasFieldHelp } from './FieldHelp';
 import { NameRows } from './NameRows';
+import { Button } from './Button';
+import { Loading } from './Loading';
+import { PanelHead } from './Panel';
 
 /** Whose config a page edits: the global defaults, a template's or a server's. */
 export type ConfigScope = 'global' | 'template' | 'server';
@@ -163,7 +166,7 @@ export function ConfigEditor({ scope, config, base, readOnly = false, raw = fals
     group?.querySelector<HTMLElement>('input, select')?.focus();
   }, [focus, loaded]);
 
-  if (!config || !loaded) return <div className="panel muted">Loading…</div>;
+  if (!config || !loaded) return <Loading panel />;
   const problem = configProblem(config);
 
   const own = (f: Field) => ((f.game ? config.settings : config) as Record<string, unknown> | undefined)?.[f.key];
@@ -227,15 +230,15 @@ export function ConfigEditor({ scope, config, base, readOnly = false, raw = fals
                   {base && (inherited
                     ? sourceText(f) === 'template' ? 'From its template' : 'Global default'
                     : !readOnly && (
-                      <button className="ghost small" aria-label={`Revert ${f.label}`} onClick={() => set(f, undefined)}>
+                      <Button variant="ghost" size="small" aria-label={`Revert ${f.label}`} onClick={() => set(f, undefined)}>
                         Revert to {sourceText(f)} ({show(f, fallback(f))})
-                      </button>
+                      </Button>
                     ))}
                 </span>
               </div>
             );
           })}
-          {g.note && <div className="small muted" style={{ marginTop: 4 }}>{g.note}</div>}
+          {g.note && <div className="small muted mt-4">{g.note}</div>}
         </section>
       ));
 
@@ -300,9 +303,9 @@ export function PasswordInput({ id, value, disabled, onChange }: {
   return (
     <span className="password-input">
       <input id={id} type={shown ? 'text' : 'password'} autoComplete="new-password" disabled={disabled} value={value} onChange={(e) => onChange(e.target.value)} />
-      <button type="button" className="ghost small" aria-label={shown ? 'Hide password' : 'Show password'} aria-pressed={shown} onClick={() => setShown(!shown)}>
+      <Button type="button" variant="ghost" size="small" aria-label={shown ? 'Hide password' : 'Show password'} aria-pressed={shown} onClick={() => setShown(!shown)}>
         {shown ? <VisibilityOff fontSize="inherit" /> : <Visibility fontSize="inherit" />}
-      </button>
+      </Button>
     </span>
   );
 }
@@ -331,22 +334,22 @@ function RawSettings({ config, scope, onChange }: { config: ServerConfig; scope:
     <section className="config-group" aria-label="Game settings as JSON">
       <strong>Advanced</strong>
       {text === null ? (
-        <div style={{ marginTop: 8 }}>
-          <button className="ghost small" onClick={() => setText(JSON.stringify(settings, null, 2))}>
+        <div className="mt-8">
+          <Button variant="ghost" size="small" onClick={() => setText(JSON.stringify(settings, null, 2))}>
             Edit game settings as JSON…
-          </button>
+          </Button>
         </div>
       ) : (
-        <div style={{ marginTop: 8 }}>
+        <div className="mt-8">
           <div className="small muted info-note">
             {scope === 'server' ? "This server's own game settings. Anything left out is inherited." : 'The game settings every server starts from.'}{' '}
             Written to <span className="mono">server-settings.json</span>. The password isn&apos;t shown here.
           </div>
           <textarea className="mono json-editor" rows={Math.min(40, Math.max(20, text.split('\n').length + 2))} aria-label="Game settings JSON" value={text} onChange={(e) => setText(e.target.value)} />
-          {error && <div className="small" style={{ color: 'var(--red)', marginTop: 4 }}>{error}</div>}
-          <div className="row" style={{ marginTop: 8 }}>
-            <button onClick={apply}>Apply to form</button>
-            <button className="ghost" onClick={() => setText(null)}>Cancel</button>
+          {error && <div className="small text-red mt-4">{error}</div>}
+          <div className="row mt-8">
+            <Button onClick={apply}>Apply to form</Button>
+            <Button variant="ghost" onClick={() => setText(null)}>Cancel</Button>
           </div>
         </div>
       )}
@@ -376,23 +379,11 @@ export function SaveButtons({ dirty, saving, problem, onSave, onUndo }: {
   return (
     <div className="row save-buttons">
       <span className="small muted" role="status">{dirty ? 'Unsaved changes' : ''}</span>
-      <button disabled={!dirty || saving} onClick={onUndo}>Undo unsaved changes</button>
-      <button className="primary" disabled={!dirty || saving || !!problem} title={problem ?? (dirty ? undefined : 'Nothing has changed')} onClick={onSave}>
+      <Button disabled={!dirty || saving} onClick={onUndo}>Undo unsaved changes</Button>
+      <Button variant="primary" disabled={!dirty || saving || !!problem} title={problem ?? (dirty ? undefined : 'Nothing has changed')} onClick={onSave}>
         {saving ? 'Saving…' : 'Save changes'}
-      </button>
+      </Button>
     </div>
   );
 }
 
-/** A panel's title and a line about it, with its buttons on the same row. */
-export function PanelHead({ title, note, actions }: { title: ReactNode; note?: ReactNode; actions?: ReactNode }) {
-  return (
-    <div className="mod-header">
-      <div className="mod-header-title">
-        <h2>{title}</h2>
-        {note && <div className="small muted info-note">{note}</div>}
-      </div>
-      {actions && <div className="mod-header-buttons">{actions}</div>}
-    </div>
-  );
-}

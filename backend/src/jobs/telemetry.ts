@@ -5,6 +5,7 @@ import type { DB } from '../db/index.js';
 import { kvGet, kvSet } from '../db/index.js';
 import type { ServersRepo } from '../db/serversRepo.js';
 import { getLogger } from '../lib/logger.js';
+import { Scheduled } from '../lib/schedule.js';
 
 const log = getLogger('telemetry');
 
@@ -13,14 +14,6 @@ const log = getLogger('telemetry');
 const NIGHTLY_HOUR = 4;
 
 const KV_INSTANCE_ID = 'telemetry_instance_id';
-
-/** Milliseconds from now until the next occurrence of `hour:00` local time. */
-function msUntilNextRun(hour: number): number {
-  const now = new Date();
-  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour, 0, 0, 0);
-  if (next.getTime() <= now.getTime()) next.setDate(next.getDate() + 1);
-  return next.getTime() - now.getTime();
-}
 
 /**
  * A random id generated once per install and persisted in the `kv` table —
@@ -87,7 +80,7 @@ export function buildPingEvent(config: AppConfig, instanceId: string, serverCoun
  * install never fires requests at a placeholder URL.
  */
 export class TelemetryJob {
-  private timer?: NodeJS.Timeout;
+  private readonly every = new Scheduled('telemetry', () => `0 ${NIGHTLY_HOUR} * * *`, () => this.runOnce(), { fallback: `0 ${NIGHTLY_HOUR} * * *` });
   private lastSent?: string;
   private lastError?: string;
 
@@ -125,22 +118,13 @@ export class TelemetryJob {
       log.info('disabled (APTABASE_HOST / APTABASE_APP_KEY not configured)');
       return;
     }
-    if (this.timer) return;
-    void this.runOnce();
-    this.scheduleNext();
+    if (this.every.started) return;
+    this.every.start();
     log.info(`started (nightly at ${NIGHTLY_HOUR}:00 local time)`);
   }
 
-  private scheduleNext(): void {
-    this.timer = setTimeout(() => {
-      void this.runOnce();
-      this.scheduleNext();
-    }, msUntilNextRun(NIGHTLY_HOUR));
-  }
-
   stop(): void {
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = undefined;
+    this.every.stop();
   }
 
   status() {

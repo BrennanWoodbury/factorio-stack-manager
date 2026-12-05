@@ -20,6 +20,11 @@ import { useRestarts } from '../useRestarts';
 import { toastError } from '../ui';
 import { useDnsActive } from '../useDnsActive';
 import { ServerFolder } from './ServerFolder';
+import { BackButton } from './Button';
+import { TabBar } from './PageHeader';
+import { Loading } from './Loading';
+import { formatTime } from '../format';
+import Group from '@mui/icons-material/Group';
 
 type Tab = 'overview' | 'general' | 'config' | 'mods' | 'mapgen' | 'saves' | 'console' | 'history';
 const TABS: Tab[] = ['overview', 'general', 'config', 'mods', 'mapgen', 'saves', 'console', 'history'];
@@ -63,17 +68,15 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
     return () => clearInterval(t);
   }, [id, load]);
 
-  if (!server) return <div className="muted">Loading…</div>;
+  if (!server) return <Loading />;
   const running = status?.running ?? server.status === 'running';
   const restarting = restarts[id]?.state === 'counting' || restarts[id]?.state === 'restarting';
 
   return (
     <>
-      <button className="ghost" onClick={onBack} style={{ marginBottom: 14 }}>
-        ← Back to Servers
-      </button>
+      <BackButton className="mb-16" onClick={onBack}>Back to Servers</BackButton>
 
-      <div className="row" style={{ alignItems: 'center' }}>
+      <div className="row items-center">
         <h1 className="page-title">{server.name}</h1>
         <StatusBadge status={status?.status ?? server.status} />
       </div>
@@ -87,13 +90,13 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
               ) : null}
               game port {server.gamePort} · rcon 127.0.0.1:{server.rconPort} (loopback)
             </div>
-            <div className="small muted" style={{ marginTop: 4 }}>
+            <div className="small muted mt-4">
               <ServerTemplateName server={server} link />
               {!server.modpackMounted && server.appliedModpackId && server.templateName && (
                 <>
                   {' '}
                   <FollowTemplate
-                    className="ghost small"
+                    variant="ghost"
                     serverId={server.id}
                     templateId={server.appliedModpackId}
                     templateName={server.templateName}
@@ -102,7 +105,7 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
                 </>
               )}
             </div>
-            <div className="small muted" style={{ marginTop: 2 }}>
+            <div className="small muted mt-4">
               <ServerFolder folder={server.folder} />
             </div>
           </div>
@@ -111,8 +114,8 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
           <LifecycleControls key={id} id={id} running={running} onChanged={load} countdown={!restarting} />
         </div>
         {running && status?.players && (
-          <div className="small muted" style={{ marginTop: 10 }}>
-            👥 {status.players.count} online
+          <div className="small muted mt-12 inline-icon">
+            <Group fontSize="inherit" aria-hidden /> {status.players.count} online
             {status.players.names.length > 0 ? `: ${status.players.names.join(', ')}` : ''}
           </div>
         )}
@@ -123,13 +126,7 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
         )}
       </div>
 
-      <nav className="tabs server-tabs" aria-label="Server sections">
-        {tabs.map((t) => (
-          <button key={t} type="button" className={`tab ${tab === t ? 'active' : ''}`} aria-current={tab === t ? 'page' : undefined} onClick={() => setTab(t)}>
-            {TAB_LABELS[t]}
-          </button>
-        ))}
-      </nav>
+      <TabBar label="Server sections" current={tab} onChange={setTab} tabs={tabs.map((t) => [t, TAB_LABELS[t]] as const)} />
 
       {tab === 'overview' && (
         <Overview server={server} status={status} />
@@ -143,7 +140,7 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
       {tab === 'saves' && (
         <ServerHistoryPanel key={id} server={server} running={status?.status === 'running' && status.running} stopped={(status?.status ?? server.status) === 'stopped' && !running} onChanged={load} />
       )}
-      {tab === 'mapgen' && <MapGenPanel server={server} />}
+      {tab === 'mapgen' && <MapGenPanel key={server.id} server={server} />}
       {tab === 'history' && <ServerEventsPanel id={id} refresh={`${status?.status ?? server.status}|${server.updatedAt ?? ''}`} />}
       {tab === 'mods' && <ModsPanel server={server} onChanged={() => void load()} />}
       {tab === 'config' && <ServerConfigTab key={id} tabs server={server} focus={searchParams.get('section')} onChanged={() => void load()} />}
@@ -167,8 +164,8 @@ function Overview({ server, status }: { server: Server; status: ServerStatus | n
     ['Generate new save on start', server.generateNewSave ? 'yes' : 'no'],
     ['Factorio.com account (global)', server.hasFactorioCredentials ? 'set' : 'not set'],
     ['Container state', status?.status ?? server.status],
-    ['Started at', status?.startedAt ? new Date(status.startedAt).toLocaleString() : '—'],
-    ['Created', new Date(server.createdAt).toLocaleString()],
+    ['Started at', status?.startedAt ? formatTime(status.startedAt) : '—'],
+    ['Created', formatTime(server.createdAt)],
   ];
   return (
     <div className="panel">
@@ -182,7 +179,7 @@ function Overview({ server, status }: { server: Server; status: ServerStatus | n
           ))}
         </tbody>
       </table>
-      {server.description && <p className="muted" style={{ marginTop: 14 }}>{server.description}</p>}
+      {server.description && <p className="muted mt-16">{server.description}</p>}
     </div>
   );
 }

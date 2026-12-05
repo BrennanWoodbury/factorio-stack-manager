@@ -1,6 +1,7 @@
 import InfoOutlined from '@mui/icons-material/InfoOutlined';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { Button } from './Button';
 
 const descriptions = {
   'Auto-restart on settings change': 'Restart the server by itself when its settings, whitelist, admins or own mods change. Players get a countdown in chat first.',
@@ -15,7 +16,7 @@ const descriptions = {
   'Autosave slots': 'How many autosaves Factorio keeps in rotation. Once all slots are full, the next autosave replaces the oldest.',
   'Auto-pause when empty': 'Pause the simulation when the last player leaves. The server stays online so players can reconnect.',
   'Non-blocking saving': 'Do not pause the game when autosaving.',
-  'DDNS check interval (seconds)': 'How often the manager checks your public IP address and updates the shared DNS record if it changes.',
+  'DDNS check schedule': 'When the manager checks your public IP address and updates the shared DNS record if it changed.',
   'Public-IP check URL': 'Use a URL that returns your public IPv4 address as plain text.',
   'Resources': 'Frequency changes how often patches appear. Size changes how much ground they cover. Richness changes how much each patch yields.',
   'Cliffs': 'Higher frequency creates more cliff lines. Higher continuity makes each line longer, with fewer gaps.',
@@ -85,14 +86,14 @@ export function FieldHelp({ topic }: { topic: HelpTopic }) {
     <span className="field-help" ref={root}
       onPointerEnter={(e) => { if (e.pointerType === 'mouse') setOpen(true); }}
       onPointerLeave={() => { if (!pinned && !root.current?.contains(document.activeElement)) close(); }}>
-      <button type="button" className="field-help-trigger" aria-label={`Help for ${topic}`}
+      <Button type="button" className="field-help-trigger" aria-label={`Help for ${topic}`}
         aria-describedby={open ? id : undefined} onFocus={() => setOpen(true)} onBlur={close}
         onClick={() => {
           if (pinned) close();
           else { setOpen(true); setPinned(true); }
         }}>
         <InfoOutlined style={{ fontSize: 16, verticalAlign: 'middle' }} />
-      </button>
+      </Button>
       {open && createPortal(
         <span ref={tip} className="field-help-tip" style={position} id={id} role="tooltip">
           {descriptions[topic]}

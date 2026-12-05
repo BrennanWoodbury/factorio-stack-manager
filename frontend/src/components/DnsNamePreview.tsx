@@ -33,7 +33,7 @@ export function DnsNamePreview({
     <div className="small muted" style={{ marginTop: 4, ...style }}>
       Players connect to <span className="mono">{host}</span>
       {!enabled && ' (finish DNS setup to activate)'}
-      <div style={{ marginTop: 2 }}>
+      <div className="mt-4">
         SRV <span className="mono">_factorio._udp.{host}</span>
       </div>
     </div>

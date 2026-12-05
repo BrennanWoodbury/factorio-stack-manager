@@ -1,31 +1,47 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
-import type { AdvancedLimits, AdvancedSettings, UnusedImage } from '../types';
-import { byteSize } from '../bytes';
+import type { AdvancedLimits, AdvancedSettings, ScheduleKey, UnusedImage } from '../types';
+import { scheduleProblem } from '../schedule';
+import { ScheduleField } from './ScheduleField';
+import { formatBytes } from '../format';
 import { toastError, toastSuccess } from '../ui';
-import { PanelHead, SaveButtons } from './ConfigEditor';
+import { SaveButtons } from './ConfigEditor';
+import { PanelHead } from './Panel';
 import { advancedChanged } from '../useAdvanced';
+import { Button } from './Button';
+import { Loading } from './Loading';
 
 type Key = keyof AdvancedSettings;
 
-/** A row is a number box, or a checkbox when `toggle` is set (saved as 1 for on, 0 for off). */
-const GROUPS: { title: string; note: string; rows: { key: Key; label: string; unit: string; about: string; toggle?: boolean }[] }[] = [
+/**
+ * A row is a number box, a checkbox when `toggle` is set (saved as 1 for on, 0 for off),
+ * or a ScheduleField when `schedule` is set.
+ */
+const GROUPS: { title: string; note: string; rows: { key: Key; label: string; unit: string; about: string; toggle?: boolean; schedule?: boolean }[] }[] = [
   {
-    title: 'Checks',
-    note: 'How often FSM looks for things that change on their own.',
+    title: 'Schedules',
+    note: "When FSM's background jobs run, in the server's time. Each also runs once when FSM starts.",
     rows: [
       {
-        key: 'updateCheckMinutes',
-        label: 'Check for updates every',
-        unit: 'minutes',
-        about:
-          'How often FSM looks for new Factorio releases for templates on Stable or Experimental, newer releases of each template\'s mods, and a new version of FSM itself.',
+        key: 'templateUpdateSchedule',
+        label: 'Check templates for updates',
+        unit: '',
+        schedule: true,
+        about: "Looks for new Factorio releases for templates on Stable or Experimental, and newer releases of each template's mods.",
       },
       {
-        key: 'playTimeMinutes',
-        label: 'Read in-game time every',
-        unit: 'minutes',
-        about: 'How often FSM asks each running server for its in-game time, which shows on its card. Each read is one quick console command.',
+        key: 'updateCheckSchedule',
+        label: 'Check for a new FSM version',
+        unit: '',
+        schedule: true,
+        about: 'Looks for a newer version of FSM itself. Off entirely with UPDATE_CHECK_ENABLED=false.',
+      },
+      {
+        key: 'playTimeSchedule',
+        label: 'Read in-game time',
+        unit: '',
+        schedule: true,
+        about: 'Asks each running server for its in-game time, which shows on its card. Each read is one quick console command.',
       },
     ],
   },
@@ -123,7 +139,7 @@ function UnusedImages() {
     try {
       const r = await api.cleanUpImages();
       if (r.failed.length > 0) toastError(`Couldn't remove ${r.failed.map((f) => `${f.image} (${f.error})`).join(', ')}`);
-      if (r.removed > 0) toastSuccess(`Removed ${r.removed} image${r.removed === 1 ? '' : 's'}, freeing ${byteSize(r.freedBytes)}`);
+      if (r.removed > 0) toastSuccess(`Removed ${r.removed} image${r.removed === 1 ? '' : 's'}, freeing ${formatBytes(r.freedBytes)}`);
     } catch (err) {
       toastError((err as Error).message);
     } finally {
@@ -139,18 +155,18 @@ function UnusedImages() {
       <div className="advanced-images-head">
         <div>
           <strong>Unused now</strong>
-          <div className="small muted">{unused.length === 0 ? 'Every Factorio image here is in use.' : `${unused.length} image${unused.length === 1 ? '' : 's'}, ${byteSize(total)} in all.`}</div>
+          <div className="small muted">{unused.length === 0 ? 'Every Factorio image here is in use.' : `${unused.length} image${unused.length === 1 ? '' : 's'}, ${formatBytes(total)} in all.`}</div>
         </div>
-        <button disabled={unused.length === 0 || cleaning} onClick={() => void cleanUp()}>
-          {cleaning ? 'Cleaning up…' : unused.length === 0 ? 'Clean up old images' : `Clean up old images (frees ${byteSize(total)})`}
-        </button>
+        <Button disabled={unused.length === 0 || cleaning} onClick={() => void cleanUp()}>
+          {cleaning ? 'Cleaning up…' : unused.length === 0 ? 'Clean up old images' : `Clean up old images (frees ${formatBytes(total)})`}
+        </Button>
       </div>
       {unused.length > 0 && (
         <ul className="advanced-images-list small">
           {unused.map((i) => (
             <li key={i.id}>
               <span>{i.tags.length > 0 ? i.tags.join(', ') : `Factorio ${i.version ?? '?'}, no longer named`}</span>
-              <span className="muted">{byteSize(i.size)}</span>
+              <span className="muted">{formatBytes(i.size)}</span>
             </li>
           ))}
         </ul>
@@ -164,6 +180,7 @@ export function AdvancedPanel() {
   const [saved, setSaved] = useState<AdvancedSettings | null>(null);
   const [form, setForm] = useState<Record<Key, string> | null>(null);
   const [limits, setLimits] = useState<AdvancedLimits | null>(null);
+  const [scheduleDefaults, setScheduleDefaults] = useState<Record<ScheduleKey, string> | null>(null);
   const [saving, setSaving] = useState(false);
 
   const show = (s: AdvancedSettings) => Object.fromEntries(Object.entries(s).map(([k, v]) => [k, String(v)])) as Record<Key, string>;
@@ -173,6 +190,7 @@ export function AdvancedPanel() {
       setSaved(r.settings);
       setForm(show(r.settings));
       setLimits(r.limits);
+      setScheduleDefaults(r.scheduleDefaults);
     } catch (err) {
       toastError((err as Error).message);
     }
@@ -181,9 +199,12 @@ export function AdvancedPanel() {
     void load();
   }, [load]);
 
-  if (!saved || !form || !limits) return <div className="panel muted">Loading…</div>;
+  if (!saved || !form || !limits || !scheduleDefaults) return <Loading panel />;
 
+  const isSchedule = (k: Key): k is ScheduleKey => k in scheduleDefaults;
+  const defaultOf = (k: Key) => (isSchedule(k) ? scheduleDefaults[k] : limits[k].default);
   const problemFor = (k: Key): string | null => {
+    if (isSchedule(k)) return scheduleProblem(form[k]);
     const v = Number(form[k]);
     const { min, max } = limits[k];
     return form[k].trim() !== '' && Number.isInteger(v) && v >= min && v <= max ? null : `From ${min} to ${max}`;
@@ -195,7 +216,7 @@ export function AdvancedPanel() {
   const save = async () => {
     setSaving(true);
     try {
-      const r = await api.setAdvanced(Object.fromEntries(changed.map((k) => [k, Number(form[k])])));
+      const r = await api.setAdvanced(Object.fromEntries(changed.map((k) => [k, isSchedule(k) ? form[k].trim() : Number(form[k])])));
       setSaved(r.settings);
       setForm(show(r.settings));
       advancedChanged();
@@ -220,7 +241,7 @@ export function AdvancedPanel() {
           />
           {g.rows.map((row) => {
             const id = `advanced-${row.key}`;
-            const def = limits[row.key].default;
+            const def = defaultOf(row.key);
             const bad = problemFor(row.key);
             return (
               <div key={row.key} className="advanced-row">
@@ -229,11 +250,13 @@ export function AdvancedPanel() {
                   <div className="small muted">{row.about}</div>
                 </div>
                 <div className="advanced-row-control">
-                  {row.toggle ? (
-                    <input
+                  {row.schedule ? (
+                    <ScheduleField id={id} label={row.label} value={form[row.key]} onChange={(cron) => setForm({ ...form, [row.key]: cron })} />
+                  ) : row.toggle ? (
+                    <input className="w-auto"
                       id={id}
                       type="checkbox"
-                      style={{ width: 'auto' }}
+                     
                       checked={form[row.key] === '1'}
                       onChange={(e) => setForm({ ...form, [row.key]: e.target.checked ? '1' : '0' })}
                     />
@@ -241,8 +264,8 @@ export function AdvancedPanel() {
                   <input
                     id={id}
                     type="number"
-                    min={limits[row.key].min}
-                    max={limits[row.key].max}
+                    min={isSchedule(row.key) ? undefined : limits[row.key].min}
+                    max={isSchedule(row.key) ? undefined : limits[row.key].max}
                     aria-invalid={bad ? true : undefined}
                     value={form[row.key]}
                     onChange={(e) => setForm({ ...form, [row.key]: e.target.value })}
@@ -251,10 +274,10 @@ export function AdvancedPanel() {
                   {row.unit && <span className="small muted">{row.unit}</span>}
                 </div>
                 <div className="small muted advanced-row-default">
-                  {bad ? <span style={{ color: 'var(--red)' }}>{bad}</span> : form[row.key] === String(def) ? 'Default' : (
-                    <button className="ghost small" aria-label={`Reset ${row.label} to ${row.toggle ? (def ? 'on' : 'off') : def}`} onClick={() => setForm({ ...form, [row.key]: String(def) })}>
-                      Reset to {row.toggle ? (def ? 'on' : 'off') : def}
-                    </button>
+                  {bad && !row.schedule ? <span className="text-red">{bad}</span> : bad ? null : form[row.key] === String(def) ? 'Default' : (
+                    <Button variant="ghost" size="small" aria-label={`Reset ${row.label} to ${row.toggle ? (def ? 'on' : 'off') : def}`} onClick={() => setForm({ ...form, [row.key]: String(def) })}>
+                      {row.schedule ? 'Reset' : `Reset to ${row.toggle ? (def ? 'on' : 'off') : def}`}
+                    </Button>
                   )}
                 </div>
               </div>

@@ -9,6 +9,7 @@ const apiMocks = vi.hoisted(() => ({
   setGlobalDefaults: vi.fn(),
   getGlobalAdvancedSettings: vi.fn(),
   setGlobalAdvancedSettings: vi.fn(),
+  getRunningCount: vi.fn(),
   getGlobalWhitelist: vi.fn(),
   setGlobalWhitelist: vi.fn(),
   getGlobalAdminlist: vi.fn(),
@@ -132,13 +133,15 @@ describe('Global Config tabs', () => {
 describe('Advanced', () => {
   test('shows each setting with what it does, saves only changes, and resets to the default', async () => {
     const settings = {
-      updateCheckMinutes: 30, playTimeMinutes: 10, restartCountdownMinutes: 5, restartDelayMinutes: 15,
+      restartCountdownMinutes: 5, restartDelayMinutes: 15,
       testRunMinutes: 10, previewIdleMinutes: 10, previewsAtOnce: 3, autoPreviews: 1, modDownloadsAtOnce: 3, modDownloadAttempts: 3,
     };
     const limits = Object.fromEntries(Object.entries(settings).map(([k, v]) => [k, { default: v, min: 1, max: 60 }]));
+    const scheduleDefaults = { updateCheckSchedule: '*/30 * * * *', templateUpdateSchedule: '*/30 * * * *', playTimeSchedule: '*/10 * * * *' };
+    const all = { ...settings, ...scheduleDefaults };
     Object.assign(apiMocks, {
-      getAdvanced: vi.fn().mockResolvedValue({ settings, limits }),
-      setAdvanced: vi.fn().mockResolvedValue({ settings: { ...settings, restartCountdownMinutes: 2 }, limits }),
+      getAdvanced: vi.fn().mockResolvedValue({ settings: all, limits, scheduleDefaults }),
+      setAdvanced: vi.fn().mockResolvedValue({ settings: { ...all, restartCountdownMinutes: 2, playTimeSchedule: '0 4 * * *' }, limits, scheduleDefaults }),
       getUnusedImages: vi.fn().mockResolvedValue({ unused: [] }),
     });
     render(
@@ -153,19 +156,25 @@ describe('Advanced', () => {
     expect((screen.getByRole('button', { name: 'Save changes' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(countdown, { target: { value: '2' } });
     expect(screen.getByRole('button', { name: 'Reset Countdown before a restart to 5' })).toBeTruthy();
+    // A schedule: a preset, or every day at a time.
+    expect((screen.getByLabelText('Read in-game time') as HTMLSelectElement).selectedOptions[0].textContent).toBe('Every 10 minutes');
+    fireEvent.change(screen.getByLabelText('Read in-game time'), { target: { value: 'daily' } });
+    fireEvent.change(screen.getByLabelText('Read in-game time: time of day'), { target: { value: '04:00' } });
+    expect(screen.getAllByText(/^Next run: /).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
-    await waitFor(() => expect((apiMocks as unknown as { setAdvanced: ReturnType<typeof vi.fn> }).setAdvanced).toHaveBeenCalledWith({ restartCountdownMinutes: 2 }));
+    await waitFor(() => expect((apiMocks as unknown as { setAdvanced: ReturnType<typeof vi.fn> }).setAdvanced).toHaveBeenCalledWith({ restartCountdownMinutes: 2, playTimeSchedule: '0 4 * * *' }));
   });
 
   test('automatic world previews are a checkbox, saved as 0 when turned off', async () => {
     const settings = {
-      updateCheckMinutes: 30, playTimeMinutes: 10, restartCountdownMinutes: 5, restartDelayMinutes: 15,
+      restartCountdownMinutes: 5, restartDelayMinutes: 15,
       testRunMinutes: 10, previewIdleMinutes: 10, previewsAtOnce: 3, autoPreviews: 1, modDownloadsAtOnce: 3, modDownloadAttempts: 3,
     };
     const limits = Object.fromEntries(Object.entries(settings).map(([k, v]) => [k, { default: v, min: k === 'autoPreviews' ? 0 : 1, max: 60 }]));
-    const setAdvanced = vi.fn().mockResolvedValue({ settings: { ...settings, autoPreviews: 0 }, limits });
+    const scheduleDefaults = { updateCheckSchedule: '*/30 * * * *', templateUpdateSchedule: '*/30 * * * *', playTimeSchedule: '*/10 * * * *' };
+    const setAdvanced = vi.fn().mockResolvedValue({ settings: { ...settings, ...scheduleDefaults, autoPreviews: 0 }, limits, scheduleDefaults });
     Object.assign(apiMocks, {
-      getAdvanced: vi.fn().mockResolvedValue({ settings, limits }),
+      getAdvanced: vi.fn().mockResolvedValue({ settings: { ...settings, ...scheduleDefaults }, limits, scheduleDefaults }),
       setAdvanced,
       getUnusedImages: vi.fn().mockResolvedValue({ unused: [] }),
     });

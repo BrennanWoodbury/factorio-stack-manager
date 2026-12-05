@@ -8,6 +8,8 @@ import { CurrentWorld } from './CurrentWorld';
 import { SaveLibrary } from './SaveLibrary';
 import { Collapsible } from './Collapsible';
 import { localDate, ReleaseDialog, RestoreDialog } from './CheckpointDialog';
+import { Button, ButtonLink } from './Button';
+import { PanelHead } from './Panel';
 
 function CheckpointActions({ serverId, checkpoint, onRestore }: {
   serverId: string;
@@ -16,10 +18,10 @@ function CheckpointActions({ serverId, checkpoint, onRestore }: {
 }) {
   if (!checkpoint.available) return <span className="small muted">ZIP expired</span>;
   return <div className="row checkpoint-actions">
-    <a className="button-link small" aria-label={`Download #${checkpoint.serial}`}
-      href={api.downloadCheckpointUrl(serverId, checkpoint.serial)}>Download</a>
-    <button className="small" aria-label={`Restore #${checkpoint.serial}`}
-      onClick={() => onRestore(checkpoint)}>Restore</button>
+    <ButtonLink size="small" aria-label={`Download #${checkpoint.serial}`}
+      href={api.downloadCheckpointUrl(serverId, checkpoint.serial)}>Download</ButtonLink>
+    <Button size="small" aria-label={`Restore #${checkpoint.serial}`}
+      onClick={() => onRestore(checkpoint)}>Restore</Button>
   </div>;
 }
 
@@ -39,7 +41,7 @@ function CheckpointList({ serverId, checkpoints, onRestore }: {
       ))}
     </ul>
     {checkpoints.length > limit &&
-      <button className="small" onClick={() => setLimit(limit + 30)}>Show more autosaves</button>}
+      <Button size="small" onClick={() => setLimit(limit + 30)}>Show more autosaves</Button>}
   </>;
 }
 
@@ -142,9 +144,9 @@ export function ServerHistoryPanel({ server, stopped, running, onChanged }: {
     return () => { version.current++; };
   }, [load, server.updatedAt, server.status]);
 
-  const refresh = <button className="small" disabled={loading || busy} onClick={() => void load()}>
+  const refresh = <Button size="small" disabled={loading || busy} onClick={() => void load()}>
     {loading ? 'Refreshing…' : 'Refresh'}
-  </button>;
+  </Button>;
   const restore = (checkpoint: Checkpoint) => history && setChoice({ checkpoint, review: history });
   const cancel = () => setChoice(null);
   const apply = async (mutation: () => Promise<ServerHistory>, success: string, restored = false) => {
@@ -192,18 +194,15 @@ export function ServerHistoryPanel({ server, stopped, running, onChanged }: {
     {catalogError && <p role="alert">Could not load save files. {catalogError}</p>}
     {history && catalog && !error && !catalogError && <CurrentWorld history={history} catalog={catalog} server={server} stopped={stopped} />}
     <section className="panel saves-section" aria-labelledby="autosaves-title">
-      <div className="spread">
-        <div>
-          <h2 id="autosaves-title">Autosaves</h2>
-          <p className="muted small">
-            Factorio saves the game on its own while it runs. FSM keeps a copy of the newest{history ? ` ${history.keep}` : ''},
-            so you can roll the world back to any of them. (See <Link to="?tab=config&section=autosaves">Autosaves in Config</Link>.)
-          </p>
-        </div>
-        <div className="row checkpoint-actions">
-          {refresh}
-        </div>
-      </div>
+      <PanelHead
+        title="Autosaves"
+        titleId="autosaves-title"
+        note={<>
+          Factorio saves the game on its own while it runs. FSM keeps a copy of the newest{history ? ` ${history.keep}` : ''},
+          so you can roll the world back to any of them. (See <Link to="?tab=config&section=autosaves">Autosaves in Config</Link>.)
+        </>}
+        actions={<div className="row checkpoint-actions">{refresh}</div>}
+      />
       {loadStatus}
       {history && (available.length
         ? <CheckpointList serverId={server.id} checkpoints={available} onRestore={restore} />
@@ -251,17 +250,17 @@ export function ServerHistoryPanel({ server, stopped, running, onChanged }: {
                       </div>
                       <div className="row checkpoint-actions">
                         <CheckpointActions serverId={server.id} checkpoint={c} onRestore={restore} />
-                        <button className="small" aria-expanded={open} aria-label={`Manage #${c.serial}`}
-                          onClick={() => setManaged(open ? null : c.serial)}>{open ? 'Close' : 'Manage'}</button>
+                        <Button size="small" aria-expanded={open} aria-label={`Manage #${c.serial}`}
+                          onClick={() => setManaged(open ? null : c.serial)}>{open ? 'Close' : 'Manage'}</Button>
                       </div>
                       {open && <ul className="history-holds">
                         {owners.map(run => <li key={run.id}>
                           <span>{localDate(run.startedAt)} · {run.sourceSerial == null ? run.source : `Restored #${run.sourceSerial}`} · Run {run.id}</span>
-                          <button className="small" disabled={loading}
+                          <Button size="small" disabled={loading}
                             aria-label={`Release #${c.serial} hold for run ${run.id}`}
                             onClick={() => setChoice({ checkpoint: c, releaseRunId: run.id, review: history })}>
                             Release from this restore
-                          </button>
+                          </Button>
                         </li>)}
                       </ul>}
                     </li>
@@ -269,7 +268,7 @@ export function ServerHistoryPanel({ server, stopped, running, onChanged }: {
                 })}
               </ul>)}
           </section>
-          {history && <section aria-labelledby="runs-heading" style={{ marginTop: 16 }}>
+          {history && <section className="mt-16" aria-labelledby="runs-heading">
             <h3 id="runs-heading" ref={timelineHeading} tabIndex={-1}>Run history</h3>
             <p className="small muted">Each run is the world played from one starting point: the original world, a restore or a loaded save. Newest first.</p>
             <div className="history-runs">

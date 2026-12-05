@@ -241,7 +241,7 @@ describe('CreateServerForm: Server Template', () => {
     renderWizard({ flow: 'custom', step: 'template' });
     const list = within(await screen.findByRole('region', { name: 'Mods in Pack' }));
     expect(await list.findByText('Krastorio2')).toBeTruthy();
-    expect(list.getByText('1.3.24')).toBeTruthy();
+    expect(list.getByText(/v1\.3\.24/)).toBeTruthy();
     expect(list.getByText('even-distribution')).toBeTruthy();
     expect(list.queryByText('base')).toBeNull();
     expect(list.queryByText('off-mod')).toBeNull();
@@ -258,7 +258,7 @@ describe('CreateServerForm: Server Template', () => {
     const onBack = vi.fn();
     const onClose = vi.fn();
     render(<CreateServerForm onClose={onClose} onBack={onBack} onCreated={vi.fn()} dnsEnabled={false} baseDomain={null} draftId="d1" />);
-    fireEvent.click(await screen.findByRole('button', { name: '← Back' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Back to the start' }));
     expect(onBack).toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
   });
@@ -326,7 +326,8 @@ describe('CreateServerForm: steps', () => {
     await waitFor(() => expect(apiMocks.importDraft).toHaveBeenCalledWith('d1', 'My Base'));
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toMatch(/1 mod couldn't be found on the mod portal: gone/);
-    expect(screen.getByText('0.16.3 ✓')).toBeTruthy();
+    expect(screen.getByText(/v0\.16\.3/)).toBeTruthy();
+    expect(screen.getByText('Downloaded')).toBeTruthy();
     const next = screen.getByRole('button', { name: 'Next' }) as HTMLButtonElement;
     await waitFor(() => expect(next.disabled).toBe(false));
   });

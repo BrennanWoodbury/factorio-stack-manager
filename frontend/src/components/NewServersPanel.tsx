@@ -2,7 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
 import type { GlobalDefaults, Modpack } from '../types';
 import { run, toastError } from '../ui';
-import { PanelHead, SaveButtons } from './ConfigEditor';
+import { SaveButtons } from './ConfigEditor';
+import { PanelHead } from './Panel';
+import { Loading } from './Loading';
 
 type NewServers = Pick<GlobalDefaults, 'modpackId'>;
 
@@ -28,7 +30,7 @@ export function NewServersPanel() {
     void load();
   }, [load]);
 
-  if (!newServers) return <div className="panel muted">Loading…</div>;
+  if (!newServers) return <Loading panel />;
   const dirty = JSON.stringify(newServers) !== JSON.stringify(saved);
   const save = async () => {
     setSaving(true);

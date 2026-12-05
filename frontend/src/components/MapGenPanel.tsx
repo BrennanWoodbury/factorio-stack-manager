@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { copyText } from '../clipboard';
 import { api } from '../api';
 import type { MapGenSettings, Server } from '../types';
 import { run, toastError, toastSuccess } from '../ui';
@@ -7,6 +8,9 @@ import { ServerMapGenEditor } from './ServerMapGenEditor';
 import { GameModeSelect } from './GameModeSelect';
 import { Collapsible } from './Collapsible';
 import { useFactorioImage } from '../useFactorioImage';
+import { Button } from './Button';
+import { Loading } from './Loading';
+import { PanelHead } from './Panel';
 
 export function MapGenPanel({ server }: { server: Server }) {
   const [mapGen, setMapGen] = useState<MapGenSettings | null>(null);
@@ -36,7 +40,7 @@ export function MapGenPanel({ server }: { server: Server }) {
     void load();
   }, [load]);
 
-  if (!mapGen) return <div className="muted">Loading…</div>;
+  if (!mapGen) return <Loading />;
 
   const changeMode = async (m: string) => {
     setMode(m);
@@ -83,6 +87,7 @@ export function MapGenPanel({ server }: { server: Server }) {
   };
 
   const doExport = async () => {
+    setExported(null);
     setBusy(true);
     try {
       const r = await api.exportExchangeString(server.id, mapGen);
@@ -116,21 +121,20 @@ export function MapGenPanel({ server }: { server: Server }) {
 
   return (
     <div className="panel">
-      <div className="spread" style={{ marginBottom: 6 }}>
-        <h2 style={{ margin: 0 }}>Map generation</h2>
-        <button className="primary" disabled={busy} onClick={() => void save()}>
-          {busy ? 'Saving…' : 'Save'}
-        </button>
-      </div>
-      <div className="small muted" style={{ marginBottom: 14 }}>
-        These are used when this server&apos;s world is made, at its first start. After that they can&apos;t be changed.
-        {mapSettings && (
+      <PanelHead
+        title="Map generation"
+        note={
           <>
-            {' '}
-            Enemy, pollution and research settings from a World Gen Preset or map string will be used too.
+            These are used when this server&apos;s world is made, at its first start. After that they can&apos;t be changed.
+            {mapSettings && ' Enemy, pollution and research settings from a World Gen Preset or map string will be used too.'}
           </>
-        )}
-      </div>
+        }
+        actions={
+          <Button variant="primary" disabled={busy} onClick={() => void save()}>
+            {busy ? 'Saving…' : 'Save'}
+          </Button>
+        }
+      />
 
       {/* Import / export exchange strings */}
       <Collapsible
@@ -138,7 +142,7 @@ export function MapGenPanel({ server }: { server: Server }) {
         hint="Paste a string to load its settings, or export the current ones to share"
         style={{ marginBottom: 14 }}
       >
-        <div className="small muted" style={{ marginBottom: 8 }}>
+        <div className="small muted mb-8">
           Paste a <span className="mono">&gt;&gt;&gt;…&lt;&lt;&lt;</span> string from Factorio's map
           generator (needs the same Factorio version and mods as this server). It populates the
           sliders below and attaches its map settings.
@@ -150,18 +154,20 @@ export function MapGenPanel({ server }: { server: Server }) {
           value={importStr}
           onChange={(e) => setImportStr(e.target.value)}
         />
-        <div className="row" style={{ marginTop: 8 }}>
-          <button disabled={importing || !importStr.trim()} onClick={() => void doImport()}>
+        <div className="row mt-8">
+          <Button disabled={importing || !importStr.trim()} onClick={() => void doImport()}>
             {importing ? 'Importing…' : 'Import string'}
-          </button>
-          <button className="ghost" disabled={busy} onClick={() => void doExport()}>
+          </Button>
+          <Button variant="ghost" disabled={busy} onClick={() => void doExport()}>
             Export current as string
-          </button>
+          </Button>
         </div>
         {exported && (
-          <div style={{ marginTop: 10 }}>
-            <label className="small">Exchange string (copy to share)</label>
-            <textarea readOnly rows={3} className="mono" value={exported} onClick={(e) => (e.target as HTMLTextAreaElement).select()} />
+          <div className="exchange-export">
+            <code className="mono">{exported}</code>
+            <Button size="small" onClick={() => void run(() => copyText(exported), 'Exchange string copied')}>
+              Copy exchange string
+            </Button>
           </div>
         )}
       </Collapsible>
@@ -177,13 +183,13 @@ export function MapGenPanel({ server }: { server: Server }) {
         />
       ) : (
         <>
-          <div style={{ marginBottom: 12 }}>
+          <div className="mb-12">
             <GameModeSelect value={mode} onChange={(m) => void changeMode(m)} modeIssues={imageInfo?.modeIssues} />
             {mode === 'modded' && (
-              <div className="row" style={{ marginTop: 8, alignItems: 'center', gap: 10 }}>
-                <button disabled={busy} onClick={() => void detectResources()}>
+              <div className="row mt-8 items-center gap-12">
+                <Button disabled={busy} onClick={() => void detectResources()}>
                   {busy ? 'Detecting…' : 'Detect resources from mods'}
-                </button>
+                </Button>
                 <span className="small muted">
                   Runs this server's mods once to load their resource controls into the sliders.
                 </span>
@@ -201,7 +207,7 @@ export function MapGenPanel({ server }: { server: Server }) {
         onOpenChange={openAdvanced}
         style={{ marginTop: 12 }}
       >
-        <div className="small muted" style={{ marginBottom: 8 }}>
+        <div className="small muted mb-8">
           Applying updates the editor; Save persists it.
         </div>
         <textarea
@@ -212,12 +218,12 @@ export function MapGenPanel({ server }: { server: Server }) {
           style={{ fontSize: 12 }}
         />
         {advancedErr && (
-          <div className="small" style={{ color: 'var(--red)', marginTop: 4 }}>
+          <div className="small text-red mt-4">
             {advancedErr}
           </div>
         )}
-        <div className="row" style={{ marginTop: 8 }}>
-          <button onClick={applyAdvanced}>Apply JSON to editor</button>
+        <div className="row mt-8">
+          <Button onClick={applyAdvanced}>Apply JSON to editor</Button>
         </div>
       </Collapsible>
     </div>

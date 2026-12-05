@@ -9,7 +9,9 @@ import { templateConfigSchema, withoutRemoved } from '../services/templateConfig
 import { MAX_NOTE } from '../services/templateDrafts.js';
 import type { AppContext } from '../context.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
+import { mountTestRoutes } from './testRoutes.js';
 import { ConflictError, ValidationError } from '../lib/errors.js';
+import { nameSchema, descriptionSchema } from '../lib/schemas.js';
 
 const modSchema = z.object({
   name: z.string().min(1),
@@ -98,19 +100,7 @@ export function modpacksRouter(ctx: AppContext): Router {
 
   r.get('/:id/draft/changes', (req, res) => void res.json(ctx.drafts.summary(req.params.id)));
 
-  r.get('/:id/test', (req, res) => void res.json({ test: ctx.draftTests.get(req.params.id) }));
-  r.post('/:id/test', asyncHandler(async (req, res) => {
-    await ctx.draftTests.start(req.params.id);
-    res.status(202).json({ test: ctx.draftTests.get(req.params.id) });
-  }));
-  r.post('/:id/test/approve', (req, res) => {
-    ctx.draftTests.approve(req.params.id);
-    res.status(204).end();
-  });
-  r.delete('/:id/test', (req, res) => {
-    ctx.draftTests.stop(req.params.id);
-    res.status(204).end();
-  });
+  mountTestRoutes(r, '/:id/test', ctx.draftTests);
 
   r.get('/:id/mod-updates', asyncHandler(async (req, res) => res.json(await packMods.modUpdates(req.params.id))));
 
@@ -144,7 +134,7 @@ export function modpacksRouter(ctx: AppContext): Router {
   });
 
   r.post('/:id/clone', (req, res) => {
-    const { name } = parse(z.object({ name: z.string().trim().min(1).max(100) }), req.body);
+    const { name } = parse(z.object({ name: nameSchema }), req.body);
     res.status(201).json(modpacks.get(ctx.drafts.clone(req.params.id, name).id));
   });
 
@@ -158,8 +148,8 @@ export function modpacksRouter(ctx: AppContext): Router {
     asyncHandler(async (req, res) => {
       const body = parse(
         z.object({
-          name: z.string().min(1).max(100),
-          description: z.string().max(1000).optional(),
+          name: nameSchema,
+          description: descriptionSchema.optional(),
           mods: z.array(modSchema).optional(),
           ignoreModUpdates: z.boolean().optional(),
           ...baseFields,
@@ -177,7 +167,7 @@ export function modpacksRouter(ctx: AppContext): Router {
     '/from-server',
     asyncHandler(async (req, res) => {
       const body = parse(
-        z.object({ serverId: z.string().min(1), name: z.string().min(1).max(100) }),
+        z.object({ serverId: z.string().min(1), name: nameSchema }),
         req.body,
       );
       const pack = modpacks.createFromServer(body.serverId, body.name);
@@ -195,8 +185,8 @@ export function modpacksRouter(ctx: AppContext): Router {
         z.object({
           templates: z
             .array(z.object({
-              name: z.string().min(1).max(100),
-              description: z.string().max(1000).optional(),
+              name: nameSchema,
+              description: descriptionSchema.optional(),
               settings: z.record(z.string(), z.unknown()),
               mapSettings: z.record(z.string(), z.unknown()).nullable().optional(),
               seedLocked: z.boolean().optional(),
@@ -301,8 +291,8 @@ export function modpacksRouter(ctx: AppContext): Router {
     asyncHandler(async (req, res) => {
       const body = parse(
         z.object({
-          name: z.string().min(1).max(100).optional(),
-          description: z.string().max(1000).optional(),
+          name: nameSchema.optional(),
+          description: descriptionSchema.optional(),
           factorioVersion: z.string().max(20).optional(),
           ignoreModUpdates: z.boolean().optional(),
           defaultPresetId: z.string().nullable().optional(),

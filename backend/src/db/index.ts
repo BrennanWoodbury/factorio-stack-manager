@@ -203,6 +203,26 @@ export function kvGet(db: DB, key: string): string | undefined {
   return row?.value;
 }
 
+/**
+ * A JSON value kept in the kv table, or `fallback` when it's missing or damaged. Pass a
+ * zod schema to check its shape too. Use this rather than JSON.parse(kvGet(...)).
+ */
+export function kvJson<T>(db: DB, key: string, fallback: T, schema?: { parse: (v: unknown) => T }): T {
+  const raw = kvGet(db, key);
+  if (!raw) return fallback;
+  try {
+    const value = JSON.parse(raw) as unknown;
+    return schema ? schema.parse(value) : (value as T);
+  } catch {
+    return fallback;
+  }
+}
+
+/** Keep a JSON value in the kv table. */
+export function setKvJson(db: DB, key: string, value: unknown): void {
+  kvSet(db, key, JSON.stringify(value));
+}
+
 export function kvSet(db: DB, key: string, value: string): void {
   db.prepare(
     'INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',

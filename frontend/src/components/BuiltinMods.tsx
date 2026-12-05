@@ -1,5 +1,8 @@
 import type { BuiltinMod, Modpack, ModpackMod, PackDownloads } from '../types';
 import { builtinStates, builtinTitle } from '../builtinMods';
+import { ModItem, ModList } from './ModItem';
+import { Loading } from './Loading';
+import { Checkbox } from './Checkbox';
 
 /** Switches for the mods that come with Factorio. */
 export function BuiltinMods({ all, baseGame, mods, downloads, readOnly, onToggle }: {
@@ -12,7 +15,7 @@ export function BuiltinMods({ all, baseGame, mods, downloads, readOnly, onToggle
   readOnly: boolean;
   onToggle: (name: string, enabled: boolean) => void;
 }) {
-  if (!all) return <div className="small muted">Loading…</div>;
+  if (!all) return <Loading small />;
   const on = builtinStates(all, baseGame, mods);
   const enabled = new Set(mods.filter((m) => m.enabled).map((m) => m.name));
   const neededBy = (name: string) => [
@@ -21,33 +24,27 @@ export function BuiltinMods({ all, baseGame, mods, downloads, readOnly, onToggle
   ];
   return (
     <section className="mod-pane" aria-label="Built-in mods">
-      <div className="mod-pane-list">
+      <ModList>
         {all.map((m) => {
           const isOn = !!on.get(m.name);
           const needs = neededBy(m.name);
           const why = m.name === 'base' ? 'Always on' : needs.length > 0 ? `${isOn ? 'Needed by' : 'Off, but needed by'} ${needs.join(', ')}` : '';
           return (
-            <div key={m.name} className="mod-item">
-              <div className="mod-row">
-                <div>
-                  <strong>{builtinTitle(m.name)}</strong>
-                  {why && <div className={`small ${!isOn && needs.length > 0 ? 'mod-failed' : 'muted'}`}>{why}</div>}
-                </div>
-                {m.name !== 'base' && <label className="mod-check">
-                  <input
-                    type="checkbox"
-                    aria-label={`${builtinTitle(m.name)} enabled`}
-                    checked={isOn}
-                    disabled={readOnly}
-                    onChange={(e) => onToggle(m.name, e.target.checked)}
-                  />
-                  Enabled
-                </label>}
-              </div>
-            </div>
+            <ModItem
+              key={m.name}
+              name={m.name}
+              title={builtinTitle(m.name)}
+              tag=""
+              included
+              after={m.name !== 'base' && (
+                <Checkbox aria-label={`${builtinTitle(m.name)} enabled`} checked={isOn} disabled={readOnly} onChange={(on) => onToggle(m.name, on)} label="Enabled" />
+              )}
+            >
+              {why && <div className={`small ${!isOn && needs.length > 0 ? 'mod-failed' : 'muted'}`}>{why}</div>}
+            </ModItem>
           );
         })}
-      </div>
+      </ModList>
     </section>
   );
 }

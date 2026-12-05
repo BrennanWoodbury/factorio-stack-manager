@@ -11,6 +11,7 @@ const apiMocks = vi.hoisted(() => ({
   getGlobalDefaults: vi.fn().mockResolvedValue({ defaults: null }),
   restarts: vi.fn().mockResolvedValue({ pending: {}, events: [] }),
   startRestartCountdown: vi.fn().mockResolvedValue(undefined),
+  updateSettings: vi.fn(),
   getSettings: vi.fn().mockResolvedValue({ settings: null }),
   getAdminlist: vi.fn().mockResolvedValue({ adminlist: [] }),
   getWhitelist: vi.fn().mockResolvedValue({ whitelist: [] }),

@@ -548,6 +548,7 @@ test('concurrent admin saves cannot restore a stale DNS token', async () => {
   await service.activateSettings({ ddnsIntervalSeconds: 600 }, refreshedRevision);
   assert.equal(getDnsSettings(db).cloudflareToken, 'replacement-token');
   assert.equal(getDnsSettings(db).ddnsIntervalSeconds, 600);
+  assert.equal(getDnsSettings(db).ddnsSchedule, '*/10 * * * *', 'an interval from an older client becomes the schedule');
   assert.deepEqual(zoneAuthorizations, [
     'Bearer replacement-token',
     'Bearer replacement-token',
@@ -938,5 +939,17 @@ test('servers without a subdomain, or opted out, get no record, even from a full
   const result = await dns.reconcile();
   assert.equal(result.ok, true);
   assert.deepEqual(result.records.filter((r) => r.type === 'SRV').map((r) => r.name), ['_factorio._udp.public.games.example.com']);
+  db.close();
+});
+
+test('the DDNS schedule is made from the interval until one is saved, and a bad one is refused', () => {
+  const db = openDb(':memory:');
+  assert.equal(getDnsSettings(db).ddnsSchedule, '*/5 * * * *');
+  setDnsSettings(db, { ddnsSchedule: '0 * * * *' });
+  assert.equal(getDnsSettings(db).ddnsSchedule, '0 * * * *');
+  assert.equal(getDnsSettings(db).ddnsIntervalSeconds, 300, 'the interval stays, for a rollback');
+  assert.throws(() => setDnsSettings(db, { ddnsSchedule: 'hourly' }), /DDNS schedule/);
+  setDnsSettings(db, { ddnsIntervalSeconds: 60 });
+  assert.equal(getDnsSettings(db).ddnsSchedule, '* * * * *', 'an older client saving an interval still takes effect');
   db.close();
 });

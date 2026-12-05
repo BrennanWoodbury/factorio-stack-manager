@@ -4,8 +4,22 @@ import ExpandMore from '@mui/icons-material/ExpandMore';
 import Extension from '@mui/icons-material/Extension';
 import type { ModDetails } from '../types';
 import { useModDetails } from '../useModDetails';
-import { fmtDownloads } from '../useModSearch';
-import { fmtSize } from './PackDownloads';
+import { formatCount, formatBytes, formatDate } from '../format';
+import { Button } from './Button';
+
+/**
+ * Any list of mods: a scrolling column of ModItem rows, with a line for when it's empty.
+ * Use ModItem for every row so each mod shows its picture, name, version and details the
+ * same way everywhere.
+ */
+export function ModList({ label, empty, children }: { label?: string; empty?: string; children?: ReactNode }) {
+  const rows = Array.isArray(children) ? children.flat().filter(Boolean) : children ? [children] : [];
+  return (
+    <div className="mod-pane-list" aria-label={label} role={label ? 'list' : undefined}>
+      {rows.length === 0 && empty ? <div className="small muted">{empty}</div> : children}
+    </div>
+  );
+}
 
 /** One mod in any of the mod lists: picture, name, facts, and more when opened. */
 export function ModItem({ name, title, tag, version = null, size, included = false, before, after, children }: {
@@ -45,20 +59,20 @@ export function ModItem({ name, title, tag, version = null, size, included = fal
           <strong>{label}</strong>
           {label !== name && <div className="small mono muted">{name}</div>}
           <div className="small muted">
-            {[version && `v${version}`, size !== undefined && fmtSize(size)].filter(Boolean).join(' · ')}
+            {[version && `v${version}`, size !== undefined && formatBytes(size)].filter(Boolean).join(' · ')}
           </div>
           {children}
         </div>
         {after}
         {!included && (
-          <button
-            className="ghost small"
+          <Button
+            variant="ghost" size="small"
             aria-expanded={open}
             aria-label={`${open ? 'Hide' : 'Show'} details for ${label}`}
             onClick={() => setOpen(!open)}
           >
             {open ? <ExpandLess fontSize="inherit" /> : <ExpandMore fontSize="inherit" />}
-          </button>
+          </Button>
         )}
       </div>
       {open && (
@@ -82,14 +96,14 @@ function Details({ d, size }: { d: ModDetails; size?: number }) {
       {d.summary && <p>{d.summary}</p>}
       <dl>
         <dt>Author</dt><dd>{d.owner}</dd>
-        <dt>Downloads</dt><dd>{fmtDownloads(d.downloadsCount)}</dd>
+        <dt>Downloads</dt><dd>{formatCount(d.downloadsCount)}</dd>
         <dt>Newest{d.series ? ` for Factorio ${d.series}` : ''}</dt>
         <dd>
           {d.newest
-            ? `${d.newest.version}${d.newest.releasedAt ? ` (${new Date(d.newest.releasedAt).toLocaleDateString()})` : ''}`
+            ? `${d.newest.version}${d.newest.releasedAt ? ` (${formatDate(d.newest.releasedAt)})` : ''}`
             : <span className="mod-failed">None</span>}
         </dd>
-        {size !== undefined && <><dt>File size</dt><dd>{fmtSize(size)}</dd></>}
+        {size !== undefined && <><dt>File size</dt><dd>{formatBytes(size)}</dd></>}
         {KINDS.map(([kind, label]) => {
           const list = d.dependencies.filter((x) => x.kind === kind);
           return list.length > 0 && (
@@ -106,9 +120,9 @@ function Details({ d, size }: { d: ModDetails; size?: number }) {
       </dl>
       {d.dependenciesFor && <div className="muted">Dependencies are for version {d.dependenciesFor}.</div>}
       {text && (
-        <button className="small" style={{ marginTop: 8 }} onClick={() => setFull(!full)}>
+        <Button className="mt-8" size="small" onClick={() => setFull(!full)}>
           {full ? 'Hide full description' : 'Show full description'}
-        </button>
+        </Button>
       )}
       {full && <div className="mod-description">{text}</div>}
     </>

@@ -4,8 +4,9 @@ import type { AdvancedSettings } from './types';
 
 /** What FSM uses until its settings load, or if they can't. */
 const DEFAULTS: AdvancedSettings = {
-  updateCheckMinutes: 30,
-  playTimeMinutes: 10,
+  updateCheckSchedule: '*/30 * * * *',
+  templateUpdateSchedule: '*/30 * * * *',
+  playTimeSchedule: '*/10 * * * *',
   restartCountdownMinutes: 5,
   restartDelayMinutes: 15,
   testRunMinutes: 10,
@@ -40,5 +41,4 @@ export function advancedChanged(): void {
   cached = null;
 }
 
-/** "5 minutes" or "1 minute". */
-export const minutes = (n: number) => `${n} minute${n === 1 ? '' : 's'}`;
+export { minutes } from './format';

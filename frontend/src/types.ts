@@ -116,8 +116,10 @@ export interface DraftResult {
 /** Global server defaults (cascading, per-server overridable). */
 /** FSM's timings and limits, from FSM Settings → Advanced. */
 export interface AdvancedSettings {
-  updateCheckMinutes: number;
-  playTimeMinutes: number;
+  /** When the background jobs run, as cron schedules. */
+  updateCheckSchedule: string;
+  templateUpdateSchedule: string;
+  playTimeSchedule: string;
   restartCountdownMinutes: number;
   restartDelayMinutes: number;
   testRunMinutes: number;
@@ -128,7 +130,8 @@ export interface AdvancedSettings {
   modDownloadsAtOnce: number;
   modDownloadAttempts: number;
 }
-export type AdvancedLimits = Record<keyof AdvancedSettings, { default: number; min: number; max: number }>;
+export type ScheduleKey = 'updateCheckSchedule' | 'templateUpdateSchedule' | 'playTimeSchedule';
+export type AdvancedLimits = Record<Exclude<keyof AdvancedSettings, ScheduleKey>, { default: number; min: number; max: number }>;
 
 export interface GlobalDefaults {
   maxPlayers: number;
@@ -550,6 +553,8 @@ export interface TemplateEvent {
   id: number;
   at: string;
   note: string;
+  /** Who published it; empty for older versions. */
+  by: string;
 }
 
 export interface ModpackDetail {
@@ -575,6 +580,8 @@ export interface DnsSettings {
   cloudflareZoneName: string;
   hasToken: boolean;
   ddnsIntervalSeconds: number;
+  /** When the public IP is checked, as a cron schedule. */
+  ddnsSchedule: string;
   ipCheckUrl: string;
   /** The user's on/off switch — settings are kept either way. */
   enabled: boolean;

@@ -21,7 +21,7 @@ export function SaveFileInput({ id, busy, status, onFile }: {
           if (f) onFile(f);
         }}
       />
-      <div className="small muted" style={{ marginTop: 8 }}>{status}</div>
+      <div className="small muted mt-8">{status}</div>
     </>
   );
 }

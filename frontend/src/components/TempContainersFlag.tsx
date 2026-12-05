@@ -4,11 +4,10 @@ import { api } from '../api';
 import type { TempContainer } from '../types';
 import { run } from '../ui';
 import { ConfirmDialog } from './ConfirmDialog';
+import { Modal } from './Modal';
+import { Button } from './Button';
+import { formatDuration } from '../format';
 
-const minutes = (ms: number) => {
-  const s = Math.max(0, Math.round(ms / 1000));
-  return s < 60 ? `${s} sec` : `${Math.round(s / 60)} min`;
-};
 
 /** Shown only while short-lived containers are running; opens a list to stop them. */
 export function TempContainersFlag() {
@@ -35,46 +34,47 @@ export function TempContainersFlag() {
   if (items.length === 0 && !open) return null;
   return (
     <>
-      <button className="ghost temp-flag" title="Temporary containers" onClick={() => setOpen(true)}>
-        <Flag fontSize="inherit" /> {items.length} running
-      </button>
+      <Button variant="ghost" className="temp-flag" title="Temporary containers" onClick={() => setOpen(true)} icon={<Flag fontSize="inherit" />}>
+        {items.length} running
+      </Button>
       {open && (
-        <div className="temp-backdrop" onClick={() => setOpen(false)}>
-          <div className="panel temp-panel" role="dialog" aria-label="Temporary containers" onClick={(e) => e.stopPropagation()}>
-            <div className="spread" style={{ marginBottom: 12 }}>
-              <h3 style={{ margin: 0 }}>Temporary containers</h3>
-              <div className="row">
-                <button
-                  className="small"
-                  disabled={!items.some((c) => c.idle)}
-                  onClick={() => void run(() => api.stopIdleTempContainers(), 'Stopped idle containers').then(load)}
-                >
-                  Stop all idle
-                </button>
-                <button className="ghost small" onClick={() => setOpen(false)}>Close</button>
-              </div>
-            </div>
-            <div className="small muted" style={{ marginBottom: 10 }}>
+        <Modal
+          title="Temporary containers"
+          size="medium"
+          onClose={() => setOpen(false)}
+          headerActions={
+            <>
+              <Button
+                size="small"
+                disabled={!items.some((c) => c.idle)}
+                onClick={() => void run(() => api.stopIdleTempContainers(), 'Stopped idle containers').then(load)}
+              >
+                Stop all idle
+              </Button>
+              <Button variant="ghost" size="small" onClick={() => setOpen(false)}>Close</Button>
+            </>
+          }
+        >
+            <div className="small muted mb-12">
               Short-lived helpers for previews, tests and new saves. Your game servers are never listed here.
             </div>
             {items.length === 0 && <div className="muted">Nothing is running.</div>}
             {items.map((c) => (
-              <div key={c.id} className="mod-row" style={{ marginTop: 8 }}>
+              <div key={c.id} className="mod-row mt-8">
                 <div>
                   <strong>{c.what}</strong>
                   <div className="small muted">{c.why}</div>
                   <div className="small muted">
-                    Running for {minutes(Date.now() - Date.parse(c.startedAt))}
-                    {c.stopsAt && ` · stops by itself in ${minutes(Date.parse(c.stopsAt) - Date.now())}`}
+                    Running for {formatDuration(Date.now() - Date.parse(c.startedAt))}
+                    {c.stopsAt && ` · stops by itself in ${formatDuration(Date.parse(c.stopsAt) - Date.now())}`}
                   </div>
                 </div>
-                <button className="danger small" aria-label={`Stop ${c.what}`} onClick={() => (c.idle ? stop(c) : setAsking(c))}>
+                <Button variant="danger" size="small" aria-label={`Stop ${c.what}`} onClick={() => (c.idle ? stop(c) : setAsking(c))}>
                   Stop
-                </button>
+                </Button>
               </div>
             ))}
-          </div>
-        </div>
+        </Modal>
       )}
       {asking && (
         <ConfirmDialog

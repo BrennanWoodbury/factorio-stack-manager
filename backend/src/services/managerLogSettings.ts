@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { kvGet, kvSet, type DB } from '../db/index.js';
+import { kvGet, kvJson, kvSet, type DB } from '../db/index.js';
 import { ValidationError } from '../lib/errors.js';
 
 const whole = z.number().int().safe();
@@ -26,9 +26,7 @@ const debugKey = 'manager_logging_debug';
 const retentionKey = 'manager_logging_retention';
 
 function readSetting<T>(db: DB, key: string, schema: z.ZodType<T>, fallback: T): T {
-  const raw = kvGet(db, key);
-  if (!raw) return fallback;
-  try { return schema.parse(JSON.parse(raw)); } catch { return fallback; }
+  return kvJson(db, key, fallback, schema);
 }
 
 export class ManagerLogSettings {

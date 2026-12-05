@@ -23,6 +23,7 @@ import type {
   GlobalDefaults,
   AdvancedSettings,
   AdvancedLimits,
+  ScheduleKey,
   UnusedImage,
   ManagerDebugChange,
   ManagerLogRetention,
@@ -188,12 +189,16 @@ export const api = {
   },
   getSettings: (id: string) =>
     req<AdvancedSettingsResult>('GET', `/servers/${id}/settings`),
-  updateSettings: (id: string, settings: Record<string, unknown>) =>
-    req<AdvancedSettingsResult>('PUT', `/servers/${id}/settings`, { settings }),
+  updateSettings: (id: string, settings: Record<string, unknown>, fields?: string[]) =>
+    req<AdvancedSettingsResult>(fields ? 'PATCH' : 'PUT', `/servers/${id}/settings`, { settings, fields }),
   getGlobalAdvancedSettings: () =>
     req<{ settings: Record<string, unknown> }>('GET', '/global/advanced-settings'),
-  setGlobalAdvancedSettings: (settings: Record<string, unknown>) =>
-    req<{ settings: Record<string, unknown> }>('PUT', '/global/advanced-settings', { settings }),
+  setGlobalAdvancedSettings: (settings: Record<string, unknown>, fields?: string[]) =>
+    req<{ settings: Record<string, unknown> }>(fields ? 'PATCH' : 'PUT', '/global/advanced-settings', { settings, fields }),
+  getRunningCount: () => req<{ count: number }>('GET', '/global/running-count'),
+  restartRunning: () =>
+    req<{ restarted: string[]; failed: { id: string; error: string }[] }>('POST', '/global/restart-running'),
+
   start: (id: string) => req<{ ok: boolean }>('POST', `/servers/${id}/start`),
   stop: (id: string) => req<{ ok: boolean }>('POST', `/servers/${id}/stop`),
   restart: (id: string) => req<{ ok: boolean }>('POST', `/servers/${id}/restart`),
@@ -471,9 +476,9 @@ export const api = {
     req<{ adminlist: string[] }>('PUT', '/global/adminlist', { adminlist }),
 
   // global server defaults (cascading, per-server overridable)
-  getAdvanced: () => req<{ settings: AdvancedSettings; limits: AdvancedLimits }>('GET', '/global/advanced'),
+  getAdvanced: () => req<{ settings: AdvancedSettings; limits: AdvancedLimits; scheduleDefaults: Record<ScheduleKey, string> }>('GET', '/global/advanced'),
   setAdvanced: (settings: Partial<AdvancedSettings>) =>
-    req<{ settings: AdvancedSettings; limits: AdvancedLimits }>('PUT', '/global/advanced', settings),
+    req<{ settings: AdvancedSettings; limits: AdvancedLimits; scheduleDefaults: Record<ScheduleKey, string> }>('PUT', '/global/advanced', settings),
   getUnusedImages: () => req<{ unused: UnusedImage[] }>('GET', '/global/images'),
   cleanUpImages: () =>
     req<{ removed: number; freedBytes: number; failed: { image: string; error: string }[] }>('POST', '/global/images/clean-up'),
