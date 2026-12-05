@@ -7,8 +7,17 @@ import {
 } from '../ui';
 import { Button } from './Button';
 import { formatClock } from '../format';
+import type { ReactNode } from 'react';
+import CheckCircleOutline from '@mui/icons-material/CheckCircleOutlined';
+import ErrorOutline from '@mui/icons-material/ErrorOutlineOutlined';
+import InfoOutlined from '@mui/icons-material/InfoOutlined';
+import NotificationsNone from '@mui/icons-material/NotificationsNone';
 
-const kindIcon: Record<Notice['kind'], string> = { error: '⛔', success: '✅', info: 'ℹ️' };
+const kindIcon: Record<Notice['kind'], ReactNode> = {
+  error: <ErrorOutline fontSize="small" className="text-red" />,
+  success: <CheckCircleOutline fontSize="small" className="text-green" />,
+  info: <InfoOutlined fontSize="small" className="muted" />,
+};
 
 /**
  * Header bell that opens a persistent log of every notification (the same ones
@@ -31,8 +40,7 @@ export function NotificationsCenter() {
 
   return (
     <div style={{ position: 'relative' }}>
-      <Button variant="ghost" onClick={toggle} title="Notifications">
-        🔔
+      <Button variant="ghost" onClick={toggle} title="Notifications" aria-label={unread > 0 ? `Notifications, ${unread} new` : 'Notifications'} icon={<NotificationsNone fontSize="small" />}>
         {unread > 0 && <span className="notif-badge">{unread > 99 ? '99+' : unread}</span>}
       </Button>
 

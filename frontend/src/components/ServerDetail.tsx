@@ -20,10 +20,11 @@ import { useRestarts } from '../useRestarts';
 import { toastError } from '../ui';
 import { useDnsActive } from '../useDnsActive';
 import { ServerFolder } from './ServerFolder';
-import { Button } from './Button';
+import { BackButton } from './Button';
 import { TabBar } from './PageHeader';
 import { Loading } from './Loading';
 import { formatTime } from '../format';
+import Group from '@mui/icons-material/Group';
 
 type Tab = 'overview' | 'general' | 'config' | 'mods' | 'mapgen' | 'saves' | 'console' | 'history';
 const TABS: Tab[] = ['overview', 'general', 'config', 'mods', 'mapgen', 'saves', 'console', 'history'];
@@ -73,9 +74,7 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
 
   return (
     <>
-      <Button className="mb-16" variant="ghost" onClick={onBack}>
-        ← Back to Servers
-      </Button>
+      <BackButton className="mb-16" onClick={onBack}>Back to Servers</BackButton>
 
       <div className="row items-center">
         <h1 className="page-title">{server.name}</h1>
@@ -115,8 +114,8 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
           <LifecycleControls key={id} id={id} running={running} onChanged={load} countdown={!restarting} />
         </div>
         {running && status?.players && (
-          <div className="small muted mt-12">
-            👥 {status.players.count} online
+          <div className="small muted mt-12 inline-icon">
+            <Group fontSize="inherit" aria-hidden /> {status.players.count} online
             {status.players.names.length > 0 ? `: ${status.players.names.join(', ')}` : ''}
           </div>
         )}

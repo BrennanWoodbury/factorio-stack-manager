@@ -258,7 +258,7 @@ describe('CreateServerForm: Server Template', () => {
     const onBack = vi.fn();
     const onClose = vi.fn();
     render(<CreateServerForm onClose={onClose} onBack={onBack} onCreated={vi.fn()} dnsEnabled={false} baseDomain={null} draftId="d1" />);
-    fireEvent.click(await screen.findByRole('button', { name: '← Back' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Back to the start' }));
     expect(onBack).toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
   });

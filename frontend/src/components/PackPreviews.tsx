@@ -24,7 +24,7 @@ const savedSize = () => {
   return SIZES.includes(n) ? n : DEFAULT_SIZE;
 };
 const sizeLabel = (n: number) =>
-  `${n} × ${n}${n === DEFAULT_SIZE ? ' (game default)' : n >= 3072 ? ' ⚠ much slower' : n >= 2048 ? ' ⚠ slower' : ''}`;
+  `${n} × ${n}${n === DEFAULT_SIZE ? ' (game default)' : n >= 3072 ? ' (much slower)' : n >= 2048 ? ' (slower)' : ''}`;
 
 interface Shot {
   url?: string;

@@ -14,11 +14,12 @@ import { ServerConfigTab } from './ServerConfigTab';
 import { SaveFileInput } from './SaveFileInput';
 import { usePublishedTemplates } from '../publishedTemplates';
 import { startNewServer } from './NewServerStart';
-import { Button } from './Button';
+import { Button, BackButton } from './Button';
 import { TabBar } from './PageHeader';
 import { ModItem, ModList } from './ModItem';
 import { Loading } from './Loading';
 import { Checkbox } from './Checkbox';
+import { OkMark } from './OkMark';
 
 type Step = 'template' | 'world' | 'details' | 'create' | 'upload' | 'review' | 'mods';
 
@@ -451,7 +452,7 @@ export function CreateServerForm({
         id="new-save"
         busy={uploading}
         onFile={(f) => void uploadSave(f)}
-        status={uploading ? 'Uploading…' : savedSaveName ? <span className="text-green">Uploaded “{savedSaveName}” ✓</span> : 'A Factorio save from your old server or your own computer.'}
+        status={uploading ? 'Uploading…' : savedSaveName ? <span className="text-green"><OkMark ok /> Uploaded “{savedSaveName}”</span> : 'A Factorio save from your old server or your own computer.'}
       />
     </>
   );
@@ -499,7 +500,7 @@ export function CreateServerForm({
               <Button disabled={decoding || !exchangeString.trim()} onClick={() => void decodeString()}>
                 {decoding ? 'Decoding…' : importDecoded ? 'Decode again' : 'Decode and preview'}
               </Button>
-              {importDecoded && <span className="small text-green">Decoded ✓</span>}
+              {importDecoded && <span className="small text-green"><OkMark ok /> Decoded</span>}
             </div>
             <section className="new-server-from-save" aria-labelledby="new-from-save">
               <h3 id="new-from-save">From a save</h3>
@@ -692,7 +693,7 @@ export function CreateServerForm({
   return (
     <>
       <div className="save-bar">
-        <Button variant="ghost" onClick={onBack ?? onClose}>{onBack ? '← Back' : '← Back to Servers'}</Button>
+        <BackButton onClick={onBack ?? onClose}>{onBack ? 'Back to the start' : 'Back to Servers'}</BackButton>
         <span className="grow" />
         <Button variant="danger-ghost" onClick={() => setDiscarding(true)}>Discard</Button>
       </div>

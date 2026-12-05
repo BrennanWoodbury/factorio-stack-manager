@@ -104,7 +104,7 @@ describe('DnsSettingsPanel', () => {
         ipCheckUrl: 'https://api.ipify.org',
       }),
     );
-    expect(await screen.findByText('✓ Public IP 203.0.113.42')).toBeTruthy();
+    expect(await screen.findByText(/Public IP 203\.0\.113\.42/)).toBeTruthy();
     expect(screen.getByTestId('dns-host-record').textContent).toBe('factorio-stack-manager.games.example.com');
     expect(screen.queryByRole('textbox', { name: /host record/i })).toBeNull();
     expect((screen.getByRole('textbox', { name: 'Cloudflare Zone ID' }) as HTMLInputElement).value)

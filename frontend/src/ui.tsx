@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from './components/Button';
+import Close from '@mui/icons-material/Close';
 
 export type NoticeKind = 'error' | 'success' | 'info';
 export interface Notice {
@@ -69,9 +70,7 @@ function ToastItem({ notice, onDismiss }: { notice: Notice; onDismiss: () => voi
       onMouseLeave={startTimer}
     >
       <span className="toast-msg">{notice.message}</span>
-      <Button className="toast-close" onClick={onDismiss} title="Dismiss" aria-label="Dismiss">
-        ×
-      </Button>
+      <Button className="toast-close" iconOnly icon={<Close fontSize="small" />} onClick={onDismiss} title="Dismiss" aria-label="Dismiss" />
     </div>
   );
 }

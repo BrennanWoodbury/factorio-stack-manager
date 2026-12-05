@@ -89,8 +89,8 @@ test('the size is picked from a list that warns about the slow ones', async () =
   drawn();
   const pick = screen.getByLabelText('Preview size') as HTMLSelectElement;
   expect([...pick.options].map((o) => o.text)).toEqual([
-    '512 × 512', '1024 × 1024 (game default)', '1536 × 1536', '2048 × 2048 ⚠ slower', '2560 × 2560 ⚠ slower',
-    '3072 × 3072 ⚠ much slower', '3584 × 3584 ⚠ much slower', '4096 × 4096 ⚠ much slower',
+    '512 × 512', '1024 × 1024 (game default)', '1536 × 1536', '2048 × 2048 (slower)', '2560 × 2560 (slower)',
+    '3072 × 3072 (much slower)', '3584 × 3584 (much slower)', '4096 × 4096 (much slower)',
   ]);
   fireEvent.change(pick, { target: { value: '2048' } });
   await later();

@@ -10,6 +10,7 @@ import { formatTime } from '../format';
 import { Checkbox } from './Checkbox';
 import { scheduleProblem } from '../schedule';
 import { SCHEDULE_PRESETS, ScheduleField } from './ScheduleField';
+import { OkMark } from './OkMark';
 
 /**
  * Cloudflare / DNS settings, edited entirely here (nothing in env). Configuring
@@ -27,7 +28,7 @@ export function DnsSettingsPanel() {
   const [busy, setBusy] = useState(false);
   const [testing, setTesting] = useState(false);
   const [syncing, setSyncing] = useState(false);
-  const [testResult, setTestResult] = useState<string | null>(null);
+  const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [reconciliation, setReconciliation] = useState<DnsReconcileResult | null>(null);
   const [validatedFingerprint, setValidatedFingerprint] = useState<string | null>(null);
   const [enabled, setEnabled] = useState(true);
@@ -115,7 +116,7 @@ export function DnsSettingsPanel() {
 
   const test = async () => {
     setTesting(true);
-    setTestResult('Testing…');
+    setTestResult(null); // the button says it's testing
     try {
       const candidate: Record<string, unknown> = {
         baseDomain,
@@ -127,15 +128,15 @@ export function DnsSettingsPanel() {
       setZoneName(r.zoneName ?? '');
       if (r.ok) {
         setValidatedFingerprint(fingerprint(dns.hasToken));
-        setTestResult(`✓ Public IP ${r.publicIp}`);
+        setTestResult({ ok: true, message: `Public IP ${r.publicIp}` });
         toastSuccess('DNS configuration test passed');
       } else {
         setValidatedFingerprint(null);
-        setTestResult(`✗ ${r.error}`);
+        setTestResult({ ok: false, message: r.error ?? 'The test failed.' });
       }
     } catch (err) {
       setValidatedFingerprint(null);
-      setTestResult(`✗ ${(err as Error).message}`);
+      setTestResult({ ok: false, message: (err as Error).message });
     } finally {
       setTesting(false);
     }
@@ -206,9 +207,9 @@ export function DnsSettingsPanel() {
                 {reconciliation.records.map((record) => (
                   <div
                     key={`${record.type}:${record.serverId ?? record.name}`}
-                    style={{ color: record.ok ? 'var(--green)' : 'var(--red)' }}
+                    className={record.ok ? 'text-green' : 'text-red'}
                   >
-                    {record.ok ? '✓' : '✗'} {record.type}{' '}
+                    <OkMark ok={record.ok} /> {record.type}{' '}
                     <span className="mono">{record.name}</span>
                     {record.action ? ` · ${record.action}` : ''}
                     {record.error ? ` · ${record.error}` : ''}
@@ -354,8 +355,8 @@ export function DnsSettingsPanel() {
             {busy ? 'Saving…' : enabled ? 'Save & enable DNS' : 'Save'}
           </Button>
           {testResult && (
-            <span className="small" style={{ color: testResult.startsWith('✓') ? 'var(--green)' : 'var(--red)' }}>
-              {testResult}
+            <span className={`small ${testResult.ok ? 'text-green' : 'text-red'}`}>
+              <OkMark ok={testResult.ok} /> {testResult.message}
             </span>
           )}
           {!tested && configurationComplete && !testing && <span className="small muted">Test the current values before saving.</span>}

@@ -1,4 +1,5 @@
 import { Button } from './Button';
+import Close from '@mui/icons-material/Close';
 /** Factorio usernames, one per row, with at least one row to type into. */
 export function NameRows({ rows, onChange, addLabel, note, disabled = false }: {
   rows: string[];
@@ -27,12 +28,13 @@ export function NameRows({ rows, onChange, addLabel, note, disabled = false }: {
             {!disabled && (
               <Button
                 variant="danger-ghost"
+                iconOnly
+                icon={<Close fontSize="small" />}
                 title="Remove"
+                aria-label={`Remove ${shown[i] || 'this name'}`}
                 onClick={() => onChange(shown.filter((_, j) => j !== i))}
                 style={{ flex: '0 0 auto' }}
-              >
-                ✕
-              </Button>
+              />
             )}
           </div>
         ))}

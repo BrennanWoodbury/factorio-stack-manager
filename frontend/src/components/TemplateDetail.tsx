@@ -10,7 +10,7 @@ import { PackPreviews } from './PackPreviews';
 import { PreviewStarting } from './PreviewStarting';
 import { PreviewWarning } from './PackDownloads';
 import { usePackDownloads } from '../usePackDownloads';
-import { Button } from './Button';
+import { Button, BackButton } from './Button';
 import { Loading } from './Loading';
 import { PanelHead } from './Panel';
 
@@ -169,9 +169,7 @@ export function TemplateDetail({ packId: own = null, id, onBack, onOpenPreset, u
   return (
     <>
       <div className="save-bar">
-        <Button variant="ghost" onClick={() => (dirty ? setLeaving(true) : onBack())}>
-          ← Back to {pack?.name ?? 'World Gen Presets'}
-        </Button>
+        <BackButton onClick={() => (dirty ? setLeaving(true) : onBack())}>Back to {pack?.name ?? 'World Gen Presets'}</BackButton>
         <TemplateState pack={pack} />
         <span className="grow" />
         {id && (

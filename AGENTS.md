@@ -19,6 +19,8 @@ header comment says more.
 | Need | Use | Notes |
 | --- | --- | --- |
 | Any button | `Button` (`components/Button.tsx`) | `variant`: `primary` (one main action per place), `default`, `ghost` (Cancel, Close, Back, quiet row actions), `danger`, `danger-ghost` (Delete in a row), `tint-*` (server controls). `size="small"` in rows, tables and panel headers. `icon={<MuiIcon />}` puts an icon before the text; add `iconOnly` plus an `aria-label` for an icon button. Never write a raw `<button>` or hand-type button classes. |
+| A way back out of a page or step | `BackButton` (same file) | `<BackButton onClick={…}>Back to Servers</BackButton>`: the arrow icon and ghost style. |
+| A tick or cross before a result | `OkMark` (`components/OkMark.tsx`) | `<OkMark ok={passed} />` next to the text that says what happened. Never type ✓ or ✗. |
 | A link that looks like a button | `ButtonLink` (same file) | Downloads, exports, going to another page. Never wrap a `Button` in an `<a>`. |
 | A yes/no question | `askConfirm(...)` / `askText(...)` (`components/ConfirmHost.tsx`) | Promise-based; no state needed. `ConfirmDialog` when the question needs its own state or an `extra` third button. |
 | Any other popup | `Modal` (`components/Modal.tsx`) | Backdrop, panel, title, `actions` (bottom) or `headerActions`, Escape/backdrop to close, `closeDisabled` while busy, `size` small/medium/large, `bare` for an enlarged picture. Never draw a `position: fixed` overlay yourself. |
@@ -35,7 +37,7 @@ header comment says more.
 | A test server | `DraftTestPanel` with `TEMPLATE_TEST` or `newServerTest(...)` (`components/DraftTestPanel.tsx`) | The same panel for template drafts and new servers. |
 | Settings editor | `ConfigEditor` (`components/ConfigEditor.tsx`) | Global Config, a template's Config and a server's Config; `only="factorio"`/`"fsm"` for one part. |
 | Run an API call with a toast | `run(fn, 'Done message')` (`ui.tsx`) | `toastError` / `toastSuccess` for the rest. |
-| Icons | MUI icons, one import per icon | See README "Frontend icons". |
+| Icons | MUI icons, one import per icon | See README "Frontend icons". Never type a symbol (←, ✕, 🔔, ⚠) as an icon; in a line of text wrap the icon in `inline-icon`. Check the module exists first: some are named `…Outlined` (`CheckCircleOutlined`, `ErrorOutlineOutlined`). |
 
 ### Backend (`backend/src`)
 

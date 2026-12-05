@@ -153,7 +153,6 @@ th { color: var(--muted); font-weight: 500; font-size: 12px; }
 .drawer-summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .drawer-chevron {
   flex: 0 0 auto;
-  font-size: 12px;
   color: var(--muted);
   transition: transform 0.18s ease, color 0.15s ease;
 }
@@ -749,3 +748,7 @@ button.icon-only { display: inline-flex; align-items: center; justify-content: c
 
 /* ScheduleField */
 .schedule-cron { width: 16ch; }
+
+/* An icon inside a line of text, lined up with it (OkMark, the players count). */
+.inline-icon { display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; }
+.ok-mark { vertical-align: -0.15em; }

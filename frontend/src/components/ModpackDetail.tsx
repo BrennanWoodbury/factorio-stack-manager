@@ -22,7 +22,7 @@ import { PackTemplates } from './PackTemplates';
 import { DownloadHistory, PreviewWarning } from './PackDownloads';
 import { usePackDownloads } from '../usePackDownloads';
 import { ConfirmDialog } from './ConfirmDialog';
-import { Button, ButtonLink } from './Button';
+import { Button, ButtonLink, BackButton } from './Button';
 import { TabBar } from './PageHeader';
 import { useLoad } from '../useLoad';
 import { Loading } from './Loading';
@@ -327,9 +327,7 @@ export function ModpackDetail({
   return (
     <>
       <div className="save-bar">
-        <Button variant="ghost" onClick={() => (dirty ? setLeaving(true) : onBack())}>
-          ← Back to Server Templates
-        </Button>
+        <BackButton onClick={() => (dirty ? setLeaving(true) : onBack())}>Back to Server Templates</BackButton>
         <TemplateState pack={detail?.pack} />
         <span className="grow small muted" role="status">
           {queued.length > 0 || removed.size > 0

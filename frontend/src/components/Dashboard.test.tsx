@@ -108,7 +108,8 @@ describe('Dashboard', () => {
     render(<Dashboard onOpen={vi.fn()} />);
     const players = await screen.findByTitle('Players online');
     expect(screen.getByTitle('/mnt/user/appdata/fsm/servers/server-1').textContent).toMatch(/Folder: servers\/server-1/);
-    expect(players.textContent).toBe('👥 3 / 8');
+    expect(players.textContent).toBe(' 3 / 8');
+    expect(players.querySelector('svg')).toBeTruthy();
     expect(screen.getByTitle('Time since it started').textContent).toBe('Up 2h 5m');
     expect(screen.getByText('Played 2h 30m')).toBeTruthy();
     expect(screen.getByText('Port:').textContent).toBe('Port: 34197');

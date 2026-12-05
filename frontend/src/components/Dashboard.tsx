@@ -16,6 +16,8 @@ import { CopyValue } from './CopyValue';
 import { playTime, uptime, formatTime } from '../format';
 import { startNewServer } from './NewServerStart';
 import { Button } from './Button';
+import AddIcon from '@mui/icons-material/Add';
+import Group from '@mui/icons-material/Group';
 
 const SOURCE_LABEL: Record<string, string> = {
   generate: 'New world',
@@ -101,8 +103,8 @@ export function Dashboard({ onOpen }: { onOpen: (id: string) => void }) {
         <div className="row">
           <RestartAllButton />
           <StopAllButton servers={servers} statuses={statuses} onDone={() => void refresh()} />
-          <Button variant="primary" onClick={() => navigate('/servers/new')}>
-            + New server
+          <Button variant="primary" icon={<AddIcon fontSize="inherit" />} onClick={() => navigate('/servers/new')}>
+            New server
           </Button>
         </div>
       </div>
@@ -282,8 +284,8 @@ function ServerCard({ server: s, status: st, inTemplate, host, onOpen, onChanged
         <strong style={{ fontSize: 15 }}>{s.name}</strong>
         <span className="row items-center gap-12">
           {running && st?.players && (
-            <span className="small muted" title="Players online">
-              👥 {st.players.count}
+            <span className="small muted inline-icon" title="Players online">
+              <Group fontSize="inherit" aria-hidden /> {st.players.count}
               {s.maxPlayers > 0 ? ` / ${s.maxPlayers}` : ''}
             </span>
           )}

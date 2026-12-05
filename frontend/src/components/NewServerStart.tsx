@@ -4,7 +4,7 @@ import type { DraftSource, NewServerFlow } from '../types';
 import { toastError } from '../ui';
 import { loadPublishedTemplates, startingTemplate } from '../publishedTemplates';
 import { IconUpload, IconWorld } from './icons';
-import { Button } from './Button';
+import { Button, BackButton } from './Button';
 
 const WAYS: { flow: NewServerFlow; source: DraftSource; title: string; blurb: string; Icon: (p: { size?: number }) => JSX.Element }[] = [
   {
@@ -61,9 +61,7 @@ export function NewServerStart({ templateId, onStarted, onClose }: {
   };
   return (
     <>
-      <Button className="mb-16" variant="ghost" onClick={onClose}>
-        ← Back to Servers
-      </Button>
+      <BackButton className="mb-16" onClick={onClose}>Back to Servers</BackButton>
       <div className="panel">
         <h2 className="mt-0">New server</h2>
         <div className="small muted mb-16">How do you want to start?</div>
