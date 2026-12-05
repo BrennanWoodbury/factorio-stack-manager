@@ -127,6 +127,7 @@ export function globalRouter(ctx: AppContext): Router {
     ctx.templateUpdates.reschedule();
     ctx.updateCheck.reschedule();
     ctx.playTime.reschedule();
+    ctx.bookmarks.reschedule();
     res.json({ settings, limits: ADVANCED, scheduleDefaults: SCHEDULE_DEFAULTS });
   });
 
@@ -197,6 +198,8 @@ export function globalRouter(ctx: AppContext): Router {
         req.body,
       );
       setFactorioAccount(ctx.db, body);
+      // A new account has other bookmarks.
+      void ctx.bookmarks.run();
       res.json({ factorio: factorioAccountDto(getFactorioAccount(ctx.db)) });
     }),
   );

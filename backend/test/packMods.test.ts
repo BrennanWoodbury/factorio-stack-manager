@@ -362,7 +362,7 @@ test('the four built-in templates take over the plain packs and leave changed on
   ensureBuiltins(h.packs, svc, h.drafts);
   assert.equal(h.packs.getBuiltin('base-stable')!.id, 'bbbbbbbb');
   assert.equal(h.packs.getById('cccccccc')!.name, 'Space Age (yours)');
-  assert.equal(h.packs.list().filter((p) => p.builtin).length, 4);
+  assert.equal(h.packs.list().filter((p) => p.builtin).length, 5);
   for (const p of h.packs.list().filter((x) => x.builtin)) assert.equal(h.presets.listByModpack(p.id).length, 0, 'factory presets are global');
   assert.throws(() => h.modpacks.delete('bbbbbbbb'), /Built-in/);
   assert.throws(() => h.drafts.requireUnlocked(h.drafts.open('bbbbbbbb').id), /Clone it/);
@@ -797,4 +797,50 @@ test('importing a save makes a published template, leaves out mods the portal la
 test('a template config from before scheduled backups were removed keeps everything else', () => {
   const old = JSON.stringify({ maxPlayers: 8, autoBackup: true, backupIntervalMinutes: 30, backupKeep: 4, whitelist: ['ann'] });
   assert.deepEqual(parseConfig(old), { maxPlayers: 8, whitelist: ['ann'] });
+});
+
+test('the Bookmarked Mods template gets a draft with the bookmarks and what they need, when they change', async () => {
+  const { BookmarksJob, lastBookmarksCheck } = await import('../src/jobs/bookmarks.js');
+  const h = harness();
+  ensureBuiltins(h.packs, new MapGenTemplateService(h.presets, h.servers, h.packs), h.drafts);
+  const id = h.packs.getBuiltin('bookmarks')!.id;
+  assert.equal(h.modpacks.get(id).pack.followsBookmarks, true);
+  let answer: { ok: true; bookmarks: string[] } | { ok: false; error: string } = { ok: true, bookmarks: ['rail', 'belts', 'gone', 'space-age'] };
+  const changed: string[] = [];
+  const job = new BookmarksJob(h.db, h.packs, {
+    bookmarks: async () => answer,
+    needs: async (name, have) => {
+      if (name === 'gone') throw new Error('not on the portal');
+      return name === 'rail' ? ['lib', 'belts'].filter((n) => !have.includes(n)) : [];
+    },
+    openDraft: (t) => h.drafts.open(t),
+    modsChanged: (d) => changed.push(d),
+  });
+  const names = (t: string) => h.packs.listMods(t).map((m) => m.name).sort();
+
+  const first = await job.run();
+  const draft = h.packs.draftOf(id)!;
+  assert.deepEqual(names(draft.id), ['belts', 'lib', 'rail']);
+  assert.deepEqual(names(id), [], 'the live version waits for a publish');
+  assert.equal(draft.draft_note, 'Bookmarks changed: added belts, lib, rail');
+  assert.deepEqual(first, { ...first, bookmarks: 3, skipped: ['gone'], error: null });
+  assert.deepEqual(changed, [draft.id]);
+
+  // Nothing new: the draft is left as it is.
+  await job.run();
+  assert.equal(changed.length, 1);
+
+  // Published, then one bookmark goes.
+  h.packs.replaceMods(id, h.packs.listMods(draft.id).map((m) => ({ ...m, enabled: true })));
+  h.drafts.discard(draft.id);
+  answer = { ok: true, bookmarks: ['belts'] };
+  await job.run();
+  const next = h.packs.draftOf(id)!;
+  assert.deepEqual(names(next.id), ['belts']);
+  assert.equal(next.draft_note, 'Bookmarks changed: removed lib, rail');
+
+  answer = { ok: false, error: 'Factorio.com rejected the username or token.' };
+  await job.run();
+  assert.equal(lastBookmarksCheck(h.db)!.error, 'Factorio.com rejected the username or token.');
+  assert.deepEqual(names(next.id), ['belts'], 'a failed check changes nothing');
 });

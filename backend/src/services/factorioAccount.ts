@@ -45,10 +45,18 @@ export async function testFactorioAccount(
   if (!username) return { ok: false, error: 'Enter a Factorio.com username.' };
   const token = candidate.token?.trim() || getFactorioAccount(db).token;
   if (!token) return { ok: false, error: 'Enter a Factorio.com token.' };
+  const result = await fetchBookmarks({ username, token }, fetchImpl);
+  return result.ok ? { ok: true } : result;
+}
 
+/** The names of the mods the account has bookmarked on the mod portal. */
+export async function fetchBookmarks(
+  account: FactorioAccount,
+  fetchImpl = fetch,
+): Promise<{ ok: true; bookmarks: string[] } | { ok: false; error: string }> {
   const url = new URL('https://mods.factorio.com/api/bookmarks');
-  url.searchParams.set('username', username);
-  url.searchParams.set('token', token);
+  url.searchParams.set('username', account.username);
+  url.searchParams.set('token', account.token);
 
   // The request URL contains the token. Only return locally defined messages.
   const unexpected = { ok: false, error: 'Unexpected response from the Factorio mod portal.' } as const;
@@ -65,7 +73,7 @@ export async function testFactorioAccount(
     }
     const bookmarks: unknown = await response.json();
     return Array.isArray(bookmarks) && bookmarks.every(name => typeof name === 'string')
-      ? { ok: true }
+      ? { ok: true, bookmarks }
       : unexpected;
   } catch (err) {
     if (err instanceof SyntaxError) return unexpected;

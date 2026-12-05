@@ -4,6 +4,7 @@ import type { Modpack, ModpackDetail as Detail, ModpackMod, TemplateConfig, Temp
 import type { PickedMod } from '../useModSearch';
 import { checkRemovals, type RemovalProblems } from '../modRemovalCheck';
 import { builtinChanges, builtinStates, builtinTitle, dependents, isBuiltin, setBuiltin } from '../builtinMods';
+import { BookmarksPanel } from './BookmarksPanel';
 import { BuiltinMods } from './BuiltinMods';
 import { CustomMods } from './CustomMods';
 import { SaveModsButton } from './SaveModsButton';
@@ -164,6 +165,8 @@ export function ModpackDetail({
   const live = isLive(detail?.pack);
   // Built-in templates keep their name, mods and version.
   const builtin = !!detail?.pack.builtin;
+  // Its mods come from the account's bookmarks, through drafts the bookmarks check makes.
+  const bookmarks = !!detail?.pack.followsBookmarks;
   const shownTab = tab;
   const openDraft = async () => {
     if (!id) return;
@@ -395,7 +398,7 @@ export function ModpackDetail({
         <DraftBar
           id={id}
           draftOf={detail.pack.draftOf ?? null}
-          builtin={builtin}
+          builtin={builtin && !bookmarks}
           unsaved={dirty}
           downloads={downloads}
           servers={liveServers}
@@ -410,7 +413,8 @@ export function ModpackDetail({
           }}
         />
       )}
-      {builtin && (
+      {id && bookmarks && <BookmarksPanel id={id} onDraft={() => void load()} />}
+      {builtin && !bookmarks && (
         <div className="panel">
           <strong>Built-in template</strong>
           <div className="small muted info-note">You can change its presets and config{live ? ' in a draft' : ''}. To change its name, mods or version, clone it. Reset puts it back as it came.</div>
@@ -426,7 +430,7 @@ export function ModpackDetail({
           </div>
         </div>
       )}
-      {live && !builtin && detail?.pack.modUpdates && detail.pack.modUpdates.updates.length > 0 && (
+      {live && (!builtin || bookmarks) && detail?.pack.modUpdates && detail.pack.modUpdates.updates.length > 0 && (
         <ModUpdatesFlag
           updates={detail.pack.modUpdates.updates}
           draftExists={!!detail.pack.draftId}
@@ -516,7 +520,7 @@ export function ModpackDetail({
           actions={modActions}
           isNew={!id}
           readOnly={live || builtin}
-          onlyBuiltin={builtin}
+          onlyBuiltin={builtin && !bookmarks}
           tab={modTab}
           changed={changedMods}
           builtinChanged={builtinChanged}

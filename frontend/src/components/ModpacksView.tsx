@@ -1,3 +1,4 @@
+import { LinkedText } from './LinkedText';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { PageHeader, TabBar } from './PageHeader';
 import AddIcon from '@mui/icons-material/Add';
@@ -107,7 +108,7 @@ export function ModpacksView({
               {p.modCount} mod{p.modCount === 1 ? '' : 's'}
               {' · '}
               {p.templateCount} preset{p.templateCount === 1 ? '' : 's'}
-              {p.description ? ` · ${p.description}` : ''}
+              {p.description && <> · <LinkedText text={p.description} /></>}
             </div>
           </div>
           <div className="row template-buttons">

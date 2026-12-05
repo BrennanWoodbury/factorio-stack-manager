@@ -1,3 +1,4 @@
+import { lastBookmarksCheck } from '../jobs/bookmarks.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -114,6 +115,10 @@ export function modpacksRouter(ctx: AppContext): Router {
     download(draft.id);
     res.status(201).json(withPresets(draft.id));
   });
+
+  // The Bookmarked Mods template: how its last look at the bookmarks went, and a look now.
+  r.get('/:id/bookmarks', (_req, res) => void res.json({ check: lastBookmarksCheck(ctx.db) }));
+  r.post('/:id/bookmarks/check', asyncHandler(async (_req, res) => res.json({ check: await ctx.bookmarks.run() })));
 
   r.delete('/:id/draft', (req, res) => {
     ctx.drafts.discard(req.params.id);

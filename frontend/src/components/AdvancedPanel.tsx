@@ -43,6 +43,13 @@ const GROUPS: { title: string; note: string; rows: { key: Key; label: string; un
         schedule: true,
         about: 'Asks each running server for its in-game time, which shows on its card. Each read is one quick console command.',
       },
+      {
+        key: 'bookmarksSchedule',
+        label: 'Check your bookmarked mods',
+        unit: '',
+        schedule: true,
+        about: 'Reads the mods bookmarked on your Factorio.com account. When they change, the Bookmarked Mods template gets a draft with them, to test and publish.',
+      },
     ],
   },
   {

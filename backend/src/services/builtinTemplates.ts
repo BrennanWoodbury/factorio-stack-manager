@@ -13,9 +13,16 @@ export const BUILTINS = [
   { key: 'base-experimental', name: 'Base Game (Experimental)', base: 'vanilla', tag: 'latest', was: null, description: `Factorio with no mods. ${EXPERIMENTAL}` },
   { key: 'space-age-stable', name: 'Space Age (Stable)', base: 'space_age', tag: 'stable', was: 'Space Age', description: `${SPACE_AGE} ${STABLE}` },
   { key: 'space-age-experimental', name: 'Space Age (Experimental)', base: 'space_age', tag: 'latest', was: null, description: `${SPACE_AGE} ${EXPERIMENTAL}` },
+  {
+    key: 'bookmarks', name: 'Bookmarked Mods', base: 'space_age', tag: 'stable', was: null,
+    description: `Every mod you bookmarked on the mod portal (mods.factorio.com), and the mods they need. When your bookmarks change, a draft is made for you to test and publish. Players need the Space Age DLC. ${STABLE}`,
+  },
 ] as const;
 
-/** Make sure the four built-in templates exist. The old plain packs become the Stable ones. */
+/** The built-in template whose mods are the account's mod portal bookmarks. */
+export const BOOKMARKS = 'bookmarks';
+
+/** Make sure the built-in templates exist. The old plain packs become the Stable ones. */
 export function ensureBuiltins(packs: ModpacksRepo, _presets: MapGenTemplateService, drafts: TemplateDraftService): void {
   for (const b of BUILTINS) {
     const free = (name: string) => {

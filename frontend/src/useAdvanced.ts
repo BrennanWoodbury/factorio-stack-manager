@@ -7,6 +7,7 @@ const DEFAULTS: AdvancedSettings = {
   updateCheckSchedule: '*/30 * * * *',
   templateUpdateSchedule: '*/30 * * * *',
   playTimeSchedule: '*/10 * * * *',
+  bookmarksSchedule: '15 * * * *',
   restartCountdownMinutes: 5,
   restartDelayMinutes: 15,
   testRunMinutes: 10,

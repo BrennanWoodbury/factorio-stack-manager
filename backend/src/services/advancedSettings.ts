@@ -25,6 +25,7 @@ export const SCHEDULES = {
   updateCheckSchedule: { default: '*/30 * * * *', was: 'updateCheckMinutes' },
   templateUpdateSchedule: { default: '*/30 * * * *', was: 'updateCheckMinutes' },
   playTimeSchedule: { default: '*/10 * * * *', was: 'playTimeMinutes' },
+  bookmarksSchedule: { default: '15 * * * *', was: null },
 } as const;
 
 export type AdvancedKey = keyof typeof ADVANCED;
@@ -67,7 +68,7 @@ export function advanced(from: DB | undefined = db): AdvancedSettings {
   }
   for (const [k, d] of Object.entries(SCHEDULES) as [ScheduleKey, (typeof SCHEDULES)[ScheduleKey]][]) {
     const v = saved[k];
-    const was = saved[d.was];
+    const was = d.was ? saved[d.was] : undefined;
     if (typeof v === 'string' && !scheduleProblem(v)) out[k] = v.trim();
     else if (Number.isInteger(was) && (was as number) > 0) out[k] = scheduleFromSeconds((was as number) * 60);
   }
