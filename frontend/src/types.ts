@@ -36,8 +36,14 @@ export interface Server {
   autoRestartUpdates: boolean;
   /** Its world is made, so map generation settings no longer do anything. */
   hasWorld?: boolean;
-  /** Its last start left out mods its world uses. */
-  worldWarning?: { at: string; missing: string[]; backup: string | null } | null;
+  /** Its last start left out mods its world uses, or started from an older save. */
+  worldWarning?: {
+    at: string;
+    missing: string[];
+    backup: string | null;
+    /** Its world was saved in a newer Factorio than it runs, so it started from an older save. */
+    olderWorld?: { saved: string; runs: string; started: string; kept: string };
+  } | null;
   /** Whether this server gets Cloudflare DNS records at all. */
   dnsEnabled: boolean;
   backupKeepManual: number;

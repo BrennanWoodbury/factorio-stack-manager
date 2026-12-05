@@ -56,6 +56,7 @@ header comment says more.
 | A database change | A new entry at the end of `MIGRATIONS` (`db/migrations.ts`) | Set `backwardCompatible` honestly; add a test in `test/migrations.test.ts`. |
 | Template settings | `templateConfigSchema`, `parseConfig`, `storeConfig` (`services/templateConfig.ts`) | Removed keys go in `REMOVED` so old templates still parse. |
 | Global or server game settings | `serverSettingsSchema` / `settingsProblem` (same file) | Checks the fields FSM knows and lets any other `server-settings.json` field through. |
+| Which Factorio a save needs | `savedIn`, `tooNew`, `newestFitting` (`services/worldVersion.ts`) | Every start checks its world against the version it runs, and every restore its save. Factorio can't open a save from any newer version, patch releases included. |
 | Testing a route | `startApi()` (`test/http.ts`) | The real API (`src/app.ts`) on a free port with an in-memory database: `call`, `upload`, `download`. Docker's async methods and the internet are fenced off; give a test an answer with `ctx.docker.x = async () => …`. Import it before anything from `src`. |
 
 ## Running checks

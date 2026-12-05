@@ -15,6 +15,7 @@ import { RconService } from './rconService.js';
 import { deepMerge, DEFAULT_AUTOSAVE_SLOTS, serverFiles, sanitizeName, replaceSettingFields, type ModEntry } from './serverFiles.js';
 import { SaveHistory } from './saveHistory.js';
 import { getFactorioAccount } from './factorioAccount.js';
+import { newestFitting, savedIn, tooNew, type SaveOption } from './worldVersion.js';
 import {
   readSaveHeader,
   requireFactorioSave,
@@ -192,6 +193,9 @@ interface RestoreTarget {
   preRestoreSave?: SaveReference;
   continueRun?: boolean;
 }
+
+/** A tag that names one exact Factorio version, such as 2.0.76, or null for stable and latest. */
+const exactVersion = (tag: string | null | undefined): string | null => (tag && /^\d+\.\d+\.\d+$/.test(tag) ? tag : null);
 
 const SUBDOMAIN_RE = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 const GAME_MODES = [
@@ -1649,13 +1653,15 @@ export class ServerManager {
   }
 
   /** Keep a copy of the world before a template moves this server to another Factorio version. */
-  private async backupBeforeGameUpdate(id: string): Promise<void> {
+  /** Keep the world before a running server moves to another Factorio. Gives the copy's name. */
+  private async backupBeforeGameUpdate(id: string): Promise<string | null> {
     const next = this.templates?.nextVersion(id);
-    if (!next) return;
+    if (!next) return null;
     const ran = (await this.docker.status(id)).factorioVersion;
-    if (!ran || ran === next || !serverFiles.latestSaveName(id)) return;
+    if (!ran || ran === next || !serverFiles.latestSaveName(id)) return null;
     try {
-      await this.withCurrentWorld(id, (file, source) => ({ name: serverFiles.backupSave(id, source, 'manual', file), source }));
+      const kept = await this.withCurrentWorld(id, (file, source) => ({ name: serverFiles.backupSave(id, source, 'manual', file), source }));
+      return kept.name;
     } catch (err) {
       throw new AppError(
         `The world couldn't be backed up before moving from Factorio ${ran} to ${next}, so the server wasn't started: ${(err as Error).message}`,
@@ -1668,10 +1674,20 @@ export class ServerManager {
     // An image update or restore keeps the version the server already runs.
     let warning: WorldWarning | null = null;
     if (!restore) {
-      await this.backupBeforeGameUpdate(id);
+      const kept = await this.backupBeforeGameUpdate(id);
+      if (await this.startFromOlderWorld(id, kept)) return;
       warning = await this.backupBeforeMissingMods(id);
       this.templates?.useNewest(id);
-    } else if (this.get(id).modpack_mounted === 1) {
+    } else {
+      // Factorio can't open a save from a newer version than the one the server runs. A restore
+      // keeps the version it runs now.
+      const runs = exactVersion(this.get(id).factorio_tag) ?? this.templates?.nextVersion(id) ?? null;
+      const saved = savedIn(serverFiles.savePath(id, restore.saveName));
+      if (tooNew(saved, runs)) {
+        throw new ConflictError(`Factorio ${runs} can't open this save: it was saved in Factorio ${saved}. Pick a save from Factorio ${runs} or older.`);
+      }
+    }
+    if (restore && this.get(id).modpack_mounted === 1) {
       // The save being restored is kept as it is, so there is nothing to copy.
       const missing = this.missingMods(serverFiles.savePath(id, restore.saveName), this.get(id).applied_modpack_id!);
       if (missing.length > 0) warning = { at: new Date().toISOString(), missing, backup: null };
@@ -1681,6 +1697,53 @@ export class ServerManager {
     if (!warning) return;
     this.repo.update(id, { world_warning_json: JSON.stringify(warning) } as never);
     addRestartEvent(this.db, id, 'warning', `Started without mods its world uses: ${warning.missing.join(', ')}.${warning.backup ? ` Backup: ${warning.backup}.` : ''}`, new Date(warning.at));
+  }
+
+  /**
+   * The world was saved in a newer Factorio than the server is about to run (its template went
+   * back a version), so Factorio couldn't open it. Keep it, and start from the newest of the
+   * server's own saves that can be opened. Without one, the server isn't started. Gives
+   * whether it started the server.
+   */
+  private async startFromOlderWorld(id: string, kept: string | null): Promise<boolean> {
+    const runs = this.templates?.nextVersion(id) ?? null;
+    const world = this.worldFile(this.get(id));
+    const saved = world && savedIn(world.file);
+    if (!world || !tooNew(saved, runs)) return false;
+    const options: SaveOption[] = [
+      ...serverFiles.listSaves(id).filter((s) => s.name !== world.name).map((s) => ({
+        file: serverFiles.savePath(id, s.name), label: `save "${s.name}"`, at: Date.parse(s.modifiedAt), serial: null,
+      })),
+      ...serverFiles.listBackups(id).map((b) => ({
+        file: serverFiles.backupPath(id, b.name), label: `backup "${b.name}"`, at: Date.parse(b.createdAt), serial: null,
+      })),
+      ...this.saveHistory.view(id, this.historyKeep(id)).checkpoints.filter((c) => c.available).map((c) => ({
+        file: this.saveHistory.pathFor(id, c.serial), label: `autosave #${c.serial}`, at: Date.parse(c.createdAt), serial: c.serial,
+      })),
+    ];
+    const pick = newestFitting(options, runs!);
+    if (!pick) {
+      throw new ConflictError(
+        `Factorio ${runs} can't open this server's world, which was saved in Factorio ${saved}, and the server has no save from ${runs} or older. ` +
+          `Upload or restore one, or move its Server Template back to Factorio ${saved}.`,
+      );
+    }
+    const copy = kept ?? serverFiles.backupSave(id, world.name, 'manual', world.file);
+    this.templates?.useNewest(id);
+    const startedAt = Date.now();
+    await this.startArchivedWorld(id, pick.file, 'older-world', { source: `${pick.label[0].toUpperCase()}${pick.label.slice(1)}`, sourceSerial: pick.serial });
+    // A missing-mods warning from this same start stays alongside.
+    const before = this.get(id).world_warning_json ? (JSON.parse(this.get(id).world_warning_json!) as WorldWarning) : null;
+    const same = before && Date.parse(before.at) >= startedAt ? before : null;
+    const warning: WorldWarning = {
+      at: new Date().toISOString(), missing: same?.missing ?? [], backup: same?.backup ?? null,
+      olderWorld: { saved: saved!, runs: runs!, started: pick.label, kept: copy },
+    };
+    this.repo.update(id, { world_warning_json: JSON.stringify(warning) } as never);
+    const text = `Factorio ${runs} can't open the world saved in Factorio ${saved}, so the server started from ${pick.label}, saved in Factorio ${pick.version}. The newer world is kept as backup "${copy}".`;
+    this.event(id, 'restore', text);
+    addRestartEvent(this.db, id, 'warning', text);
+    return true;
   }
 
   private async bootServer(row: ServerRow, restore?: RestoreTarget, preRestoreSaveName?: string): Promise<void> {

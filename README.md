@@ -320,6 +320,11 @@ It applies the `unraid` label automatically so reports remain searchable in this
   During a restore you can also retain specific checkpoints beyond that window. Under **Retained
   saves**, each hold names the restore that created it. Releasing the last hold returns a checkpoint
   to normal retention. Expired checkpoints remain visible in their original runs.
+- **Older Factorio:** Factorio can't open a world saved in a newer version, not even a newer
+  patch release. If a server's world was saved in a newer Factorio than it's about to run (its
+  template went back a version), FSM keeps that world as a backup and starts from the newest of
+  the server's own saves, backups and archived autosaves that can be opened, and says so on the
+  server. Without one, the server isn't started. Restoring a save that's too new is refused.
 - **Save library:** **Save now** keeps a copy of the world as it is, and FSM keeps one before
   a Factorio version change or before starting without mods the world uses. Copies stay until you
   delete them. There are no scheduled backups: autosaves and their History are the restore points

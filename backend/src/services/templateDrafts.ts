@@ -73,7 +73,7 @@ export class TemplateDraftService {
     const [from, to] = [this.versionOf(this.row(draft.draft_of)), this.versionOf(draft)];
     const exact = /^\d+\.\d+/;
     return exact.test(from) && exact.test(to) && compareVersions(to, from) < 0
-      ? `This goes back from Factorio ${from} to ${to}. Worlds saved in the newer version may not open.`
+      ? `This goes back from Factorio ${from} to ${to}. Factorio can't open worlds saved in a newer version, so a server whose world was saved in ${from} starts from its newest save from ${to} or older, and keeps the newer world as a backup.`
       : null;
   }
 

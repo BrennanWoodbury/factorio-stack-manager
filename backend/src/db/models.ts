@@ -74,6 +74,8 @@ export interface WorldWarning {
   at: string;
   missing: string[];
   backup: string | null;
+  /** The world was saved in a newer Factorio than the server runs, so it started from an older save. */
+  olderWorld?: { saved: string; runs: string; started: string; kept: string };
 }
 
 /**
