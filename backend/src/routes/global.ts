@@ -1,3 +1,4 @@
+import { settingsProblem } from '../services/templateConfig.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import type { AppContext } from '../context.js';
@@ -142,6 +143,8 @@ export function globalRouter(ctx: AppContext): Router {
     '/advanced-settings',
     asyncHandler(async (req, res) => {
       const body = parse(z.object({ settings: z.record(z.string(), z.unknown()) }), req.body);
+      const problem = settingsProblem(body.settings);
+      if (problem) throw new ValidationError(problem);
       setGlobalAdvancedSettings(ctx.db, body.settings);
       res.json({ settings: getGlobalAdvancedSettings(ctx.db) });
     }),
@@ -153,6 +156,8 @@ export function globalRouter(ctx: AppContext): Router {
         settings: z.record(z.string(), z.unknown()),
         fields: z.array(z.string()),
       }), req.body);
+      const problem = settingsProblem(body.settings, body.fields);
+      if (problem) throw new ValidationError(problem);
       setGlobalAdvancedSettings(ctx.db, body.settings, body.fields);
       res.json({ settings: getGlobalAdvancedSettings(ctx.db) });
     }),

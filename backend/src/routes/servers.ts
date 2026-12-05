@@ -1,3 +1,4 @@
+import { settingsProblem } from '../services/templateConfig.js';
 import path from 'node:path';
 import { getHostServersDir } from '../config.js';
 import { getPlayTime, playTimeFits } from '../jobs/playTime.js';
@@ -477,6 +478,8 @@ export function serversRouter(ctx: AppContext): Router {
     '/:id/settings',
     asyncHandler(async (req, res) => {
       const body = parse(z.object({ settings: z.record(z.string(), z.unknown()) }), req.body);
+      const problem = settingsProblem(body.settings);
+      if (problem) throw new ValidationError(problem);
       res.json(await manager.updateSettings(req.params.id, body.settings));
     }),
   );
@@ -487,6 +490,8 @@ export function serversRouter(ctx: AppContext): Router {
         settings: z.record(z.string(), z.unknown()),
         fields: z.array(z.string()),
       }), req.body);
+      const problem = settingsProblem(body.settings, body.fields);
+      if (problem) throw new ValidationError(problem);
       res.json(await manager.updateSettings(req.params.id, body.settings, body.fields));
     }),
   );

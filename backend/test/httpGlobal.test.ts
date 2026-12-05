@@ -81,3 +81,22 @@ test('DNS settings keep the token to themselves and refuse a broken DDNS schedul
   assert.equal(saved.body.dns.ddnsSchedule, '*/10 * * * *');
   assert.equal((await call('PUT', '/global/dns', { ipCheckUrl: 'not a url' })).status, 400);
 });
+
+test('game settings check the fields FSM knows, and let any other server-settings.json field through', async (t) => {
+  const api = await startApi();
+  t.after(() => api.close());
+  const { call } = api;
+  const bad = await call('PUT', '/global/advanced-settings', { settings: { autosave_interval: 'often' } });
+  assert.equal(bad.status, 400);
+  assert.match(bad.body.error.message, /autosave_interval/);
+  assert.equal((await call('PATCH', '/global/advanced-settings', { settings: { visibility: { public: 'yes' } }, fields: ['visibility'] })).status, 400);
+  assert.equal((await call('PATCH', '/global/advanced-settings', { settings: { allow_commands: 'sometimes' }, fields: ['allow_commands'] })).status, 400);
+  const ok = await call('PATCH', '/global/advanced-settings', {
+    settings: { visibility: { lan: false }, max_upload_in_kilobytes_per_second: 500, autosave_interval: 0 },
+    fields: ['visibility', 'max_upload_in_kilobytes_per_second', 'autosave_interval'],
+  });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.equal(ok.body.settings.max_upload_in_kilobytes_per_second, 500);
+  // Only the fields being saved are checked, so an odd value saved before doesn't block the rest.
+  assert.equal((await call('PATCH', '/global/advanced-settings', { settings: { autosave_interval: 'x', auto_pause: true }, fields: ['auto_pause'] })).status, 200);
+});
