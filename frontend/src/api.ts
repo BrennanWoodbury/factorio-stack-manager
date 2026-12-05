@@ -382,7 +382,7 @@ export const api = {
   applyModpack: (id: string, serverId: string) =>
     req<ApplyResult>('POST', `/modpacks/${id}/apply`, { serverId }),
   applyModpackToAll: (id: string) =>
-    req<{ results: ApplyResult[]; skipped?: { serverId: string; name: string; reason: string }[] }>('POST', `/modpacks/${id}/apply-all`),
+    req<{ results: ApplyResult[] }>('POST', `/modpacks/${id}/apply-all`),
   packWorldGen: (id: string) => req<PackWorldGen>('GET', `/modpacks/${id}/worldgen`),
   previewPack: (
     id: string,

@@ -377,10 +377,10 @@ export class ModpackService {
   }
 
   /** Re-apply a pack to every server currently marked as using it (explicit). */
-  async applyToAllUsing(id: string, skip: ReadonlySet<string> = new Set()): Promise<ApplyResult[]> {
+  async applyToAllUsing(id: string): Promise<ApplyResult[]> {
     if (!this.repo.getById(id)) throw new NotFoundError('Server Template');
     const out: ApplyResult[] = [];
-    for (const s of this.servers.listByModpack(id).filter((x) => x.lifecycle === 'active' && !skip.has(x.id))) {
+    for (const s of this.servers.listByModpack(id).filter((x) => x.lifecycle === 'active')) {
       out.push(await this.apply(id, s.id));
     }
     return out;

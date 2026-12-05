@@ -379,23 +379,14 @@ export function modpacksRouter(ctx: AppContext): Router {
   r.post(
     '/:id/apply-all',
     asyncHandler(async (req, res) => {
-      const using = ctx.repo.listByModpack(req.params.id).filter((x) => x.lifecycle === 'active');
-      const ownCopy = new Set(using.filter((x) => x.modpack_mounted !== 1).map((x) => x.id));
-      // As for one server: a world saved in a newer Factorio than the template runs can't be opened.
-      const skipped: { serverId: string; name: string; reason: string }[] = [];
-      if (modpacks.get(req.params.id).pack.published) {
-        for (const s of using) {
-          const { blocked } = await ctx.templateChange(s.id, req.params.id);
-          if (blocked) skipped.push({ serverId: s.id, name: s.name, reason: blocked });
-        }
-      }
-      const results = await modpacks.applyToAllUsing(req.params.id, new Set(skipped.map((x) => x.serverId)));
+      const ownCopy = new Set(ctx.repo.listByModpack(req.params.id).filter((x) => x.modpack_mounted !== 1).map((x) => x.id));
+      const results = await modpacks.applyToAllUsing(req.params.id);
       const name = ctx.modpacksRepo.getById(req.params.id)?.name ?? 'its Server Template';
       for (const rslt of results) {
         if (ownCopy.has(rslt.serverId)) ctx.manager.event(rslt.serverId, 'template', `Follows ${name} again.`);
         await ctx.manager.maybeAutoRestart(rslt.serverId, true);
       }
-      res.json({ results, skipped });
+      res.json({ results });
     }),
   );
 
