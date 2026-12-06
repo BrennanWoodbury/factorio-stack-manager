@@ -525,6 +525,9 @@ export class DockerService {
           [MANAGED_LABEL]: 'true',
           [SERVER_ID_LABEL]: server.id,
         },
+        // Docker's own stops (host shutdown, daemon restart) wait this long for Factorio to
+        // save, the same as FSM's Stop, instead of Docker's 10 s default.
+        StopTimeout: 30,
         HostConfig: {
           Binds: this.binds(server.id, hostDataDir),
           PortBindings: {

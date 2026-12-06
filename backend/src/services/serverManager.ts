@@ -1604,6 +1604,24 @@ export class ServerManager {
     };
   }
 
+  /** Stop a running server so Factorio saves its world on the way out. Nothing to do when it isn't running. */
+  private async stopGracefully(id: string): Promise<void> {
+    const state = await this.docker.status(id).catch(() => null);
+    if (state?.running) await this.docker.stop(id);
+  }
+
+  /**
+   * A running server writes its progress into the world it plays when it stops, which would
+   * overwrite an upload that replaced that world. Refuse it until the server is stopped.
+   */
+  async requireStoppedToReplace(id: string, requested: string): Promise<void> {
+    const name = persistentSaveName(requested);
+    if (name !== this.activeSaveName(this.get(id))) return;
+    if ((await this.docker.status(id).catch(() => null))?.running) {
+      throw new ConflictError(`"${name}" is the world this server is playing. Stop the server before replacing it.`);
+    }
+  }
+
   uploadSave(id: string, requested: string, bytes: Buffer): void {
     this.requireIdle(id);
     requireFactorioSave(bytes);
@@ -2001,6 +2019,10 @@ export class ServerManager {
       }
       // An archive-copy failure must surface while the outgoing game can still run.
       if (!restore?.selection) this.saveHistory.sync(id, this.historyKeep(id));
+      // Removing a running container kills Factorio, and the world file only gets its
+      // progress when Factorio stops gracefully. Without this a restart came back on the
+      // world as it was at the last Stop. A checkpoint restore has already stopped it.
+      if (!restore?.selection) await this.stopGracefully(id);
       await this.docker.remove(id);
       this.repo.setStatus(id, 'stopped');
       // Attribute any last slot rotation to the outgoing run before a named restore.

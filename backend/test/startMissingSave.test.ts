@@ -210,6 +210,38 @@ test('named and backup restores each start a run and ordinary starts continue it
   assert.equal(manager.history(id).runs.length, 3);
 });
 
+test('a restart stops Factorio gracefully before replacing its container, so it saves its world first', async () => {
+  const { repo, manager, events } = harness(undefined, true);
+  const id = await activeServer(repo, manager);
+  await manager.restart(id);
+  assert.deepEqual(events.slice(0, 3), ['stop', 'remove', 'start']);
+});
+
+test('a named restore of a running server stops it gracefully before replacing its container', async () => {
+  const { repo, manager, events } = harness(undefined, true);
+  const id = await activeServer(repo, manager);
+  serverFiles.writeSave(id, 'other', Buffer.from('another world'));
+  await manager.restoreFromSave(id, 'other');
+  assert.deepEqual(events.slice(0, 3), ['stop', 'remove', 'start']);
+});
+
+test('starting a stopped server has nothing to stop', async () => {
+  const { repo, manager, events } = harness(undefined, false);
+  const id = await activeServer(repo, manager);
+  await manager.start(id);
+  assert.ok(!events.includes('stop'));
+});
+
+test('replacing the world a running server plays is refused, since its shutdown save would overwrite it', async () => {
+  const running = harness(undefined, true);
+  const id = await activeServer(running.repo, running.manager);
+  await assert.rejects(() => running.manager.requireStoppedToReplace(id, 'my-world.zip'), /Stop the server before replacing it/);
+  await running.manager.requireStoppedToReplace(id, 'another-name');
+  const stopped = harness(undefined, false);
+  const other = await activeServer(stopped.repo, stopped.manager, 'stopped-server');
+  await stopped.manager.requireStoppedToReplace(other, 'my-world');
+});
+
 for (const running of [false, true]) {
   test(`immediate archive restore hosts a working copy when running=${running}`, async () => {
     const { repo, manager, events } = harness(undefined, running);

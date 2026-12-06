@@ -684,6 +684,7 @@ export function serversRouter(ctx: AppContext): Router {
       const row = manager.get(req.params.id);
       if (!req.file) throw new ValidationError('Expected a multipart file field named "file"');
       const rawName = (req.body?.name as string) || req.file.originalname;
+      await manager.requireStoppedToReplace(row.id, rawName);
       manager.uploadSave(row.id, rawName, req.file.buffer);
       res.status(201).json(manager.listSaves(row.id));
     }),
