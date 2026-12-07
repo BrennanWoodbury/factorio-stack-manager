@@ -1,9 +1,9 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
-import type { DraftSource, DraftState, DraftTest, MapGenSettings, ModpackMod, NewServerFlow, PackDownloads, Server } from '../types';
+import type { DraftSource, DraftState, DraftTest, MapGenSettings, Modpack, ModpackMod, NewServerFlow, PackDownloads, Server } from '../types';
 import { toastError, toastSuccess, run } from '../ui';
 import { defaultWorld } from '../defaultPreset';
-import { isBuiltin } from '../builtinMods';
+import { builtinStates, builtinTitle, isBuiltin } from '../builtinMods';
 import { DraftTestPanel, newServerTest } from './DraftTestPanel';
 import { ServerWorld } from './ServerWorld';
 import { TemplateSelect } from './TemplateSelect';
@@ -199,7 +199,7 @@ export function CreateServerForm({
   // The chosen template's mods, to show on the template step.
   const templateMods = useLoad(
     () => (step === 'template' && templateId && !choosing
-      ? api.getModpack(templateId).then((d) => ({ id: templateId, mods: d.mods }))
+      ? api.getModpack(templateId).then((d) => ({ id: templateId, mods: d.mods, baseGame: d.pack.baseGame }))
       : Promise.resolve(null)),
     [step, templateId, choosing],
     { onError: 'silent' },
@@ -440,7 +440,15 @@ export function CreateServerForm({
       <Panel title="Template">
         <div className="small muted info-note mb-12">It decides the mods, the Factorio version and the starting settings.</div>
         <TemplatePicker value={templateId} busy={choosing} onChange={(id) => void chooseTemplate(id)} />
-        {templateId && <TemplateMods name={templateOf(templateId)?.name} tag={templateOf(templateId)?.factorioTag} mods={templateMods?.id === templateId && !choosing ? templateMods.mods : null} />}
+        {templateId && (
+          <TemplateMods
+            key={templateId}
+            name={templateOf(templateId)?.name}
+            tag={templateOf(templateId)?.factorioTag}
+            mods={templateMods?.id === templateId && !choosing ? templateMods.mods : null}
+            baseGame={templateMods?.id === templateId ? templateMods.baseGame : null}
+          />
+        )}
       </Panel>
     ),
     world: (
@@ -736,19 +744,53 @@ export function CreateServerForm({
 }
 
 /** A template's mods, with their versions, so it's clear what a server on it gets. */
-function TemplateMods({ name, tag, mods }: { name?: string; tag?: string; mods: ModpackMod[] | null }) {
+/**
+ * A template's mods, to review before making a server with it: those from the mod portal (the
+ * default tab), and the game's own built-in mods, each on or off, as the template's page shows them.
+ */
+function TemplateMods({ name, tag, mods, baseGame }: { name?: string; tag?: string; mods: ModpackMod[] | null; baseGame: Modpack['baseGame'] | null }) {
+  const version = tag || 'stable';
+  const game = useLoad(() => api.builtinMods(version), [version], { onError: 'silent' }).data;
+  const builtins = game?.mods ?? null;
   const shown = mods?.filter((m) => m.enabled && !isBuiltin(m.name)).sort((a, b) => a.name.localeCompare(b.name));
+  const states = builtins && mods && baseGame ? builtinStates(builtins, baseGame, mods) : null;
+  const builtinList = builtins?.filter((m) => m.name !== 'base') ?? [];
+  const on = states ? builtinList.filter((m) => states.get(m.name)).length : null;
+  const [picked, setPicked] = useState<'mods' | 'builtin' | null>(null);
+  // Mods from the portal first, unless the template has none.
+  const tab = picked ?? (shown && shown.length === 0 ? 'builtin' : 'mods');
   return (
     <section className="new-server-template-mods" aria-labelledby="new-template-mods">
       <h3 id="new-template-mods">{name ? `Mods in ${name}` : 'Mods'}</h3>
-      {!shown ? (
-        <div className="small muted">Loading its mods…</div>
-      ) : shown.length === 0 ? (
-        <div className="small muted">Only the game&apos;s own mods.</div>
+      <TabBar
+        sub
+        label="Template mod sections"
+        current={tab}
+        onChange={setPicked}
+        tabs={[
+          ['mods', shown ? `Mods (${shown.length})` : 'Mods'],
+          ['builtin', on !== null ? `Built-in Mods (${on})` : 'Built-in Mods'],
+        ]}
+      />
+      {tab === 'mods' ? (
+        !shown ? (
+          <div className="small muted">Loading its mods…</div>
+        ) : shown.length === 0 ? (
+          <div className="small muted">No mods from the mod portal: only the game&apos;s own (see Built-in Mods).</div>
+        ) : (
+          <ModList label={`Mods in ${name ?? 'the template'}`}>
+            {shown.map((m) => (
+              <ModItem key={m.name} name={m.name} tag={version} version={m.version} />
+            ))}
+          </ModList>
+        )
+      ) : !states ? (
+        <div className="small muted">Loading the built-in mods…</div>
       ) : (
-        <ModList label={`Mods in ${name ?? 'the template'}`}>
-          {shown.map((m) => (
-            <ModItem key={m.name} name={m.name} tag={tag || 'stable'} version={m.version} />
+        <ModList label={`Built-in mods in ${name ?? 'the template'}`}>
+          {builtinList.map((m) => (
+            <ModItem key={m.name} name={m.name} title={builtinTitle(m.name)} tag={version} version={game?.gameVersion ?? null} included
+              after={<span className="small muted">{states.get(m.name) ? 'On' : 'Off'}</span>} />
           ))}
         </ModList>
       )}

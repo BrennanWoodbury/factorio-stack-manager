@@ -2,11 +2,6 @@
 
 Small jobs left for a later session.
 
-## Server wizard
-
-- A Built-in Mods tab in the new-server wizard, to review the template's built-in mod settings.
-  The other Mods tab stays selected by default, unless the template has no mods.
-
 ## Development habits
 
 - Write down the standards this project settled on, as a skill or an AGENTS.md/CLAUDE.md section
