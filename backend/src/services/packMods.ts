@@ -12,7 +12,8 @@ import type { DownloadLog } from '../db/downloadLog.js';
 import { DownloadCancelledError, type DownloadProgress } from './modDownload.js';
 import { runTag } from './factorioVersions.js';
 import type { ModService } from './modService.js';
-import { bundledModsFor, portalModsFor, readSaveHeader, type SaveHeader } from './saveInspect.js';
+import { bundledModsFor, portalModsFor, type SaveHeader } from './saveInspect.js';
+import { openSave, requireHeader } from './saveFile.js';
 import { serverFiles, type ModEntry } from './serverFiles.js';
 
 const log = getLogger('packMods');
@@ -314,7 +315,7 @@ export class PackModsService {
   async modsFromSave(factorioTag: string, savePath: string) {
     let header: SaveHeader;
     try {
-      header = readSaveHeader(savePath);
+      header = requireHeader(openSave(savePath));
     } catch (err) {
       throw new ValidationError(`Not a Factorio save: ${(err as Error).message}`);
     }

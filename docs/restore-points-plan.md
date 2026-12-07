@@ -149,7 +149,7 @@ the name fixer, the 30 s running-only scan.
 
 Each phase is its own PR to scratch-pad, green on all suites, with the version-policy check.
 
-### Phase 1: one save reader (`SaveFile`)
+### Phase 1: one save reader (`SaveFile`) (*done*)
 
 New module `backend/src/services/saveFile.ts` replacing the header and zip code in
 `saveInspect.ts` and `liveCapture.isCompleteZip`.
@@ -170,8 +170,9 @@ New module `backend/src/services/saveFile.ts` replacing the header and zip code 
 - Callers move over: `worldVersion.savedIn`, `requireFactorioSave`, `templateChange` (#64: use
   version only), `importFromSave`, `packMods.modsFromSave`, `modpackService.createFromSave`,
   `serverManager` exchange-string path, `missingMods`, `liveCapture`.
-- **Verify on real saves** whether the header carries the map tick (for decision 21). If it does,
-  expose `ticks`; if not, record that in-game time comes from RCON `/time` at capture instead.
+- **Verified on real saves** (*done*): the header carries the map tick, three times over as u64s
+  after the scenario's victory/defeat messages (2.1.25 freeplay saves at 60 s, 120 s and 139 s
+  read 3601, 7201 and 8350). `ticks` finds it by pattern and is null when it can't.
 - Downloads stream (`res.download`) instead of `readSave` + `res.send` (fixes the rest of #75).
 - Tests: port `saveInspect.test.ts` and `saveReader.test.ts`; add ZIP64, more than 500 mods,
   truncated files, a zip bomb, and a real 2.1 save fixture.

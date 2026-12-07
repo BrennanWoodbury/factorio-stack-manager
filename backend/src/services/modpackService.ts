@@ -8,7 +8,8 @@ import { ServersRepo } from '../db/serversRepo.js';
 import { ModService } from './modService.js';
 import type { PackModsService } from './packMods.js';
 import { runTag } from './factorioVersions.js';
-import { readSaveHeader, type SaveHeader } from './saveInspect.js';
+import type { SaveHeader } from './saveInspect.js';
+import { openSave, requireHeader } from './saveFile.js';
 import { serverFiles, type ModEntry } from './serverFiles.js';
 import { KNOWN_BUNDLED_MODS } from './imageProfile.js';
 import { ConflictError, DuplicateModpackError, NotFoundError, ValidationError } from '../lib/errors.js';
@@ -363,7 +364,7 @@ export class ModpackService {
   createFromSave(savePath: string, name: string, factorioTag = 'stable'): ModpackRow {
     let header: SaveHeader;
     try {
-      header = readSaveHeader(savePath);
+      header = requireHeader(openSave(savePath));
     } catch (err) {
       throw new ValidationError(`Not a Factorio save: ${(err as Error).message}`);
     }

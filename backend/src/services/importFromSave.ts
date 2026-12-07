@@ -4,7 +4,7 @@ import { getLogger } from '../lib/logger.js';
 import type { ModpackService } from './modpackService.js';
 import { compareVersions } from './modCompat.js';
 import type { PackModsService } from './packMods.js';
-import { readSaveHeader } from './saveInspect.js';
+import { openSave } from './saveFile.js';
 
 const log = getLogger('draft');
 
@@ -22,12 +22,8 @@ export interface ImportDeps {
  */
 export async function importTemplateFromSave(deps: ImportDeps, draftId: string, savePath: string, name: string): Promise<{ templateId: string; done: Promise<void> }> {
   const stable = deps.packs.getBuiltin('base-stable')?.resolved_tag ?? null;
-  let saved: string | null = null;
-  try {
-    saved = readSaveHeader(savePath).gameVersion;
-  } catch {
-    /* createFromSave says what's wrong with it */
-  }
+  // An unreadable save is refused by createFromSave, which says what's wrong with it.
+  const saved = openSave(savePath).version;
   const tag = saved && stable && compareVersions(saved, stable) > 0 ? 'latest' : 'stable';
   const pack = deps.modpacks.createFromSave(savePath, name, tag);
   deps.packs.update(pack.id, { published: 1 });

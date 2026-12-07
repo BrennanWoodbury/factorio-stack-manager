@@ -710,11 +710,6 @@ end)
     fs.writeFileSync(this.savePath(serverId, saveName), data);
   }
 
-  readSave(serverId: string, saveName: string): Buffer {
-    const p = this.savePath(serverId, saveName);
-    if (!fs.existsSync(p)) throw new NotFoundError(`Save "${saveName}"`);
-    return fs.readFileSync(p);
-  }
 
   deleteSave(serverId: string, saveName: string): void {
     this.usage.delete(serverId);

@@ -1,4 +1,4 @@
-import { isCompleteZip, withLiveSave } from './liveCapture.js';
+import { withLiveSave } from './liveCapture.js';
 import { knownSaveOrigins, recordSaveOrigin, renameSaveOrigin, saveRevision, type SaveReference } from './saveOrigins.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,15 +17,8 @@ import { deepMerge, DEFAULT_AUTOSAVE_SLOTS, serverFiles, sanitizeName, replaceSe
 import { SaveHistory } from './saveHistory.js';
 import { getFactorioAccount } from './factorioAccount.js';
 import { newestFitting, savedIn, tooNew, type SaveOption } from './worldVersion.js';
-import {
-  readSaveHeader,
-  requireFactorioSave,
-  readSaveHeaderFromZip,
-  portalModsFor,
-  bundledModsFor,
-  gameModeForSave,
-  type SaveHeader,
-} from './saveInspect.js';
+import { portalModsFor, bundledModsFor, gameModeForSave } from './saveInspect.js';
+import { openSave, openSaveBuffer, requireHeader, requireSave } from './saveFile.js';
 import {
   ImageProfileService,
   modEnablementFor,
@@ -654,12 +647,8 @@ export class ServerManager {
 
   /** The mods a world uses that a template doesn't have on. Empty when it can't be read. */
   missingMods(savePath: string, templateId: string): string[] {
-    let header: SaveHeader;
-    try {
-      header = readSaveHeader(savePath);
-    } catch {
-      return [];
-    }
+    const header = openSave(savePath).header;
+    if (!header) return [];
     const on = new Set(serverFiles.readModList(`pack-${templateId}`).filter((m) => m.enabled).map((m) => m.name));
     return header.mods.map((m) => m.name).filter((n) => n !== 'base' && !on.has(n)).sort();
   }
@@ -719,12 +708,8 @@ export class ServerManager {
   ): Promise<TemplateChange> {
     const row = this.get(id);
     const world = this.worldFile(row);
-    let saved: string | null = null;
-    try {
-      saved = world && readSaveHeader(world.file).gameVersion;
-    } catch {
-      /* an unreadable world says nothing about its version */
-    }
+    // An unreadable world says nothing about its version.
+    const saved = world ? openSave(world.file).version : null;
     const ran = (await this.docker.status(id).catch(() => null))?.factorioVersion ?? saved;
     const exact = /^\d+\.\d+/;
     const known = (v: string | null): v is string => !!v && exact.test(v);
@@ -786,7 +771,7 @@ export class ServerManager {
     gameMode?: string;
   }> {
     this.getDraft(id);
-    requireFactorioSave(buffer);
+    requireSave(openSaveBuffer(buffer));
     const name = sanitizeName(filename.replace(/\.zip$/i, '')) || 'save';
     serverFiles.ensureDirs(id);
     serverFiles.writeSave(id, name, buffer);
@@ -797,7 +782,7 @@ export class ServerManager {
     // its mods and Factorio version immediately — no container, no boot.
     const patch: Partial<DraftState> = { saveStaged: true, saveFileName: name };
     try {
-      const header = readSaveHeader(serverFiles.savePath(id, name));
+      const header = requireHeader(openSave(serverFiles.savePath(id, name)));
       patch.saveGameVersion = header.gameVersion;
       patch.saveScenario = header.scenario;
       patch.saveMods = header.mods;
@@ -1700,7 +1685,7 @@ export class ServerManager {
 
   uploadSave(id: string, requested: string, bytes: Buffer): void {
     this.requireIdle(id);
-    requireFactorioSave(bytes);
+    requireSave(openSaveBuffer(bytes));
     const name = persistentSaveName(requested);
     const row = this.get(id);
     const replacesActive = name === this.activeSaveName(row) && (serverFiles.saveExists(id, name) || !!row.container_id);
@@ -2328,12 +2313,10 @@ export class ServerManager {
    */
   async exchangeStringFromSave(id: string, save: Buffer): Promise<string> {
     const row = this.getDraft(id);
-    let version = '';
-    try {
-      version = readSaveHeaderFromZip(save).gameVersion;
-    } catch (err) {
-      throw new ValidationError(`Not a Factorio save: ${(err as Error).message}`);
-    }
+    const read = openSaveBuffer(save);
+    requireSave(read);
+    const version = read.version;
+    if (!version) throw new ValidationError('Not a Factorio save: its header can’t be read.');
     serverFiles.ensureDirs(id);
     const series = version.split('.').slice(0, 2).join('.');
     const reader = serverFiles.writeSaveReader(id, save, series);

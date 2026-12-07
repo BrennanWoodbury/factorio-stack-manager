@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { settingsProblem } from '../services/templateConfig.js';
 import path from 'node:path';
 import { getHostServersDir } from '../config.js';
@@ -717,10 +718,10 @@ export function serversRouter(ctx: AppContext): Router {
     asyncHandler(async (req, res) => {
       const row = manager.get(req.params.id);
       const name = sanitizeName(req.params.name);
-      const buf = serverFiles.readSave(row.id, name);
-      res.setHeader('Content-Type', 'application/zip');
-      res.setHeader('Content-Disposition', `attachment; filename="${name}.zip"`);
-      res.send(buf);
+      const file = serverFiles.savePath(row.id, name);
+      if (!fs.existsSync(file)) throw new NotFoundError(`Save "${name}"`);
+      // Streamed, so a large save isn't read into memory.
+      res.download(file, `${name}.zip`, { headers: { 'Content-Type': 'application/zip' } });
     }),
   );
 
@@ -768,10 +769,9 @@ export function serversRouter(ctx: AppContext): Router {
     asyncHandler(async (req, res) => {
       manager.get(req.params.id);
       const name = sanitizeName(req.params.name);
-      const buf = serverFiles.readBackup(req.params.id, name);
-      res.setHeader('Content-Type', 'application/zip');
-      res.setHeader('Content-Disposition', `attachment; filename="${name}.zip"`);
-      res.send(buf);
+      const file = serverFiles.backupPath(req.params.id, name);
+      if (!fs.existsSync(file)) throw new NotFoundError(`Backup "${name}"`);
+      res.download(file, `${name}.zip`, { headers: { 'Content-Type': 'application/zip' } });
     }),
   );
 

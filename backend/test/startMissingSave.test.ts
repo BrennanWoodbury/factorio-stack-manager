@@ -22,12 +22,15 @@ const { ServerManager } = await import('../src/services/serverManager.js');
 const { serverFiles } = await import('../src/services/serverFiles.js');
 
 /** An upload has to be a Factorio save: a zip with a world. `label` tells them apart. */
+/** A save Factorio 2.1.25 wrote, holding `text` where the map would be, to tell saves apart. */
 function world(text: string): Buffer {
+  const version = Buffer.alloc(8);
+  [2, 1, 25, 0].forEach((n, i) => version.writeUInt16LE(n, i * 2));
   const zip = new AdmZip();
-  zip.addFile('world/level-init.dat', Buffer.from(text));
+  zip.addFile('world/level-init.dat', Buffer.concat([version, Buffer.from(text)]));
   return zip.toBuffer();
 }
-const label = (save: Buffer) => new AdmZip(save).readAsText('world/level-init.dat');
+const label = (save: Buffer) => new AdmZip(save).getEntry('world/level-init.dat')!.getData().subarray(8).toString();
 
 // Satisfies the default 'space_age' game mode's dependency closure so
 // applyGameModeMods/modProblems don't reject it.
@@ -176,7 +179,7 @@ test('a checkpoint restore boots archived bytes exactly once and ordinary starts
   });
   assert.equal(createContainerCalls.length, 1);
   const target = repo.getById(id)!.save_name;
-  assert.equal(serverFiles.readSave(id, target).toString(), 'restore me');
+  assert.equal(fs.readFileSync(serverFiles.savePath(id, target)).toString(), 'restore me');
   assert.equal(after.runs.length, 2);
   assert.equal(after.runs[0].sourceSerial, first.checkpoints[0].serial);
   assert.deepEqual(after.checkpoints[0].holds, [after.runs[0].id]);
@@ -273,8 +276,8 @@ test('saves and backups added by hand get a usable name, keeping their label and
   fs.writeFileSync(path.join(serverFiles.backupsDir(id), 'Café.zip'), 'a backup');
   const renamed = manager.fixSaveNames(id).sort();
   assert.deepEqual(renamed, ['Caf', 'Loud', 'My Base-v2-2']);
-  assert.equal(serverFiles.readSave(id, 'My Base-v2-2').toString(), 'hand placed');
-  assert.equal(serverFiles.readSave(id, 'Loud').toString(), 'upper case');
+  assert.equal(fs.readFileSync(serverFiles.savePath(id, 'My Base-v2-2')).toString(), 'hand placed');
+  assert.equal(fs.readFileSync(serverFiles.savePath(id, 'Loud')).toString(), 'upper case');
   assert.equal(serverFiles.readBackup(id, 'Caf').toString(), 'a backup');
   assert.deepEqual(manager.fixSaveNames(id), [], 'a second pass has nothing to do');
   const { serverEvents } = await import('../src/db/history.js');
@@ -331,7 +334,7 @@ test('backup restore preserves custom names resembling slots by staging an indep
   const backup = serverFiles.backupSave(id, '_AutoSave1');
   serverFiles.deleteSave(id, '_AutoSave1');
   const target = await manager.restoreBackup(id, backup);
-  assert.equal(serverFiles.readSave(id, target).toString(), 'named save');
+  assert.equal(fs.readFileSync(serverFiles.savePath(id, target)).toString(), 'named save');
   assert.equal(manager.listSaves(id).saves.find(s => s.name === target)?.working, true);
   assert.equal(serverFiles.saveExists(id, '_AutoSave1'), false);
 });
@@ -624,7 +627,7 @@ test('restoring a running server keeps the reviewed checkpoint when shutdown wri
   });
 
   assert.deepEqual(events, ['stop', 'remove', 'start']);
-  assert.equal(serverFiles.readSave(id, repo.getById(id)!.save_name).toString(), 'reviewed');
+  assert.equal(fs.readFileSync(serverFiles.savePath(id, repo.getById(id)!.save_name)).toString(), 'reviewed');
   assert.equal(restored.runs.length, 2);
   const [final, reviewed] = restored.checkpoints;
   assert.equal(final.runId, history.runs[0].id);
@@ -761,7 +764,7 @@ test('wizard-generated baselines stay on disk after restoring a manually created
   assert.equal(listing.saves.find(s => s.name === draft.save_name)?.working, true);
   assert.equal(listing.saves.find(s => s.name === 'another-map')?.origin, 'manual');
   await manager.restoreFromSave(id, 'another-map');
-  assert.equal(serverFiles.readSave(id, draft.save_name).toString(), 'generated baseline');
+  assert.equal(fs.readFileSync(serverFiles.savePath(id, draft.save_name)).toString(), 'generated baseline');
   manager.uploadSave(id, draft.save_name, world('player upload'));
   const replacement = manager.listSaves(id).saves.find(s => s.name === draft.save_name)!;
   assert.equal(replacement.working, false);
@@ -822,7 +825,7 @@ test('offline capture and scheduled backups use the active run even with a newer
   fs.utimesSync(serverFiles.savePath(id, '_autosave1'), 110, 110);
   manager.uploadSave(id, 'next-world', world('unrelated'));
   await manager.captureSave(id, 'milestone');
-  assert.equal(serverFiles.readSave(id, 'milestone').toString(), 'active checkpoint');
+  assert.equal(fs.readFileSync(serverFiles.savePath(id, 'milestone')).toString(), 'active checkpoint');
   assert.equal(manager.listSaves(id).saves.find(s => s.name === 'milestone')?.origin, 'manual');
   await assert.rejects(() => manager.captureSave(id, 'milestone'), /already exists/);
   serverFiles.writeSave(id, 'my-world', Buffer.from('clean shutdown'));
@@ -854,7 +857,7 @@ test('live capture publishes a completed save produced by this RCON call and rem
   const capture = manager.captureSave(id, 'live capture');
   await assert.rejects(() => manager.captureSave(id, 'overlap'), /operation is in progress/);
   await capture;
-  assert.deepEqual(serverFiles.readSave(id, 'live capture'), bytes);
+  assert.deepEqual(fs.readFileSync(serverFiles.savePath(id, 'live capture')), bytes);
   fail = true;
   await assert.rejects(() => manager.captureSave(id, 'failed'), /RCON disconnected/);
   assert.deepEqual(fs.readdirSync(serverFiles.savesDir(id)).sort(), ['live capture.zip', 'my-world.zip']);
@@ -874,8 +877,8 @@ test('manual backup retention and restore preserve independently owned files', a
   manager.uploadSave(id, 'player', world('next upload'));
   const working = await manager.restoreBackup(id, old.name);
   assert.notEqual(working, 'player');
-  assert.equal(label(serverFiles.readSave(id, 'player')), 'next upload');
-  assert.equal(label(serverFiles.readSave(id, working)), 'original');
+  assert.equal(label(fs.readFileSync(serverFiles.savePath(id, 'player'))), 'next upload');
+  assert.equal(label(fs.readFileSync(serverFiles.savePath(id, working))), 'original');
   // Scheduled backups from before they were removed stay listed, and nothing prunes them.
   serverFiles.backupSave(id, 'player', 'auto');
   serverFiles.backupSave(id, 'my-world', 'auto');
@@ -892,7 +895,7 @@ test('starting an uploaded world protects its source from Factorio shutdown save
   const loaded = (createContainerCalls[0] as { save_name: string }).save_name;
   assert.notEqual(loaded, 'my-world');
   serverFiles.writeSave(id, loaded, Buffer.from('progress on shutdown'));
-  assert.equal(label(serverFiles.readSave(id, 'my-world')), 'persistent');
+  assert.equal(label(fs.readFileSync(serverFiles.savePath(id, 'my-world'))), 'persistent');
   const automatic = await manager.backupNow(id);
   assert.equal(automatic.source, 'test-server');
   assert.equal(serverFiles.readBackup(id, automatic.name).toString(), 'progress on shutdown');
@@ -917,11 +920,11 @@ test('uploading over the current file never passes unplayed bytes off as saved p
   fs.utimesSync(serverFiles.savePath(id, '_autosave1'), 101, 101);
   manager.uploadSave(id, 'my-world', world('unplayed upload'));
   await manager.captureSave(id, 'before-restart');
-  assert.equal(serverFiles.readSave(id, 'before-restart').toString(), 'played checkpoint');
+  assert.equal(fs.readFileSync(serverFiles.savePath(id, 'before-restart')).toString(), 'played checkpoint');
   serverFiles.writeSave(id, 'my-world', Buffer.from('later shutdown'));
   fs.utimesSync(serverFiles.savePath(id, 'my-world'), Date.now() / 1000 + 1, Date.now() / 1000 + 1);
   await manager.captureSave(id, 'after-stop');
-  assert.equal(serverFiles.readSave(id, 'after-stop').toString(), 'later shutdown');
+  assert.equal(fs.readFileSync(serverFiles.savePath(id, 'after-stop')).toString(), 'later shutdown');
 });
 
 function liveWorld() {
@@ -942,7 +945,7 @@ for (const target of ['named save', 'checkpoint', 'backup']) {
     const { rcon, bytes } = liveWorld();
     const captureName = 'Before expansion';
     const checkPublished = async (id: string) => {
-      assert.deepEqual(serverFiles.readSave(id, captureName), bytes);
+      assert.deepEqual(fs.readFileSync(serverFiles.savePath(id, captureName)), bytes);
     };
     const { db, repo, manager } = harness(undefined, true, { stop: checkPublished, remove: checkPublished }, rcon);
     const id = await activeServer(repo, manager);
@@ -989,7 +992,7 @@ test('an invalid target does not trigger a capture and a later load failure pres
   await assert.rejects(() => manager.restoreFromSave(id, 'absent', 'before'), /missing/);
   assert.equal(serverFiles.saveExists(id, 'before'), false);
   await assert.rejects(() => manager.restoreFromSave(id, 'my-world', 'before'), /before hosting/);
-  assert.deepEqual(serverFiles.readSave(id, 'before'), bytes);
+  assert.deepEqual(fs.readFileSync(serverFiles.savePath(id, 'before')), bytes);
   assert.equal(manager.listSaves(id).saves.find(save => save.name === 'before')?.origin, 'manual');
   assert.equal(manager.history(id).runs.length, 1);
 });
@@ -1026,7 +1029,7 @@ test('capturing under a former working filename gives the new manual save normal
   // A previous working file was removed externally before its cleanup finished.
   db.prepare('INSERT INTO history_working_saves (server_id, save_name) VALUES (?, ?)').run(id, 'former working name');
   await manager.restoreFromSave(id, 'my-world', 'former working name');
-  assert.deepEqual(serverFiles.readSave(id, 'former working name'), bytes);
+  assert.deepEqual(fs.readFileSync(serverFiles.savePath(id, 'former working name')), bytes);
   assert.equal(manager.listSaves(id).saves.find(s => s.name === 'former working name')?.working, false);
   db.close();
 });
@@ -1253,7 +1256,7 @@ test('a new server keeps its world, as it was made, in Manual saves; one from an
   fs.writeFileSync(testedFile, world('tested map'));
   manager.keepTestedWorld(tested.id, testedFile);
   await manager.finalize(tested.id);
-  assert.equal(label(serverFiles.readSave(tested.id, 'starting-world')), 'tested map');
+  assert.equal(label(fs.readFileSync(serverFiles.savePath(tested.id, 'starting-world'))), 'tested map');
   assert.equal(manager.listSaves(tested.id).saves.find((s) => s.name === 'starting-world')?.origin, 'manual');
 
   // A world Factorio makes at the first start: kept at the first check once it's there, once.
@@ -1264,7 +1267,7 @@ test('a new server keeps its world, as it was made, in Manual saves; one from an
   assert.equal(serverFiles.saveExists(made.id, 'starting-world'), false, 'nothing yet');
   serverFiles.writeSave(made.id, repo.getById(made.id)!.save_name, world('fresh map'));
   await manager.scanHistory({ captureAutosaves: false });
-  assert.equal(label(serverFiles.readSave(made.id, 'starting-world')), 'fresh map');
+  assert.equal(label(fs.readFileSync(serverFiles.savePath(made.id, 'starting-world'))), 'fresh map');
   serverFiles.writeSave(made.id, repo.getById(made.id)!.save_name, world('played'));
   await manager.scanHistory({ captureAutosaves: false });
   assert.equal(serverFiles.saveExists(made.id, 'starting-world-2'), false, 'only the first time');
