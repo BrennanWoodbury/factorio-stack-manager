@@ -4,19 +4,13 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import type { DraftDto, Modpack, Server, ServerStatus } from '../types';
 import { run, toastError, toastSuccess } from '../ui';
-import { StatusBadge } from './StatusBadge';
-import { LifecycleControls } from './LifecycleControls';
-import { WorldWarning } from './WorldWarning';
-import { RestartAllButton, RestartStatus } from './RestartStatus';
+import { ServerSummary } from './ServerSummary';
+import { RestartAllButton } from './RestartStatus';
 import { ConfirmDialog } from './ConfirmDialog';
 import { refreshRestarts } from '../useRestarts';
-import { ServerFolder } from './ServerFolder';
-import { CopyValue } from './CopyValue';
-import { formatBytes, playTime, uptime, formatTime } from '../format';
 import { startNewServer } from './NewServerStart';
 import { Button } from './Button';
 import AddIcon from '@mui/icons-material/Add';
-import Group from '@mui/icons-material/Group';
 import { useSystemStatus } from '../useSystemStatus';
 
 const SOURCE_LABEL: Record<string, string> = {
@@ -224,7 +218,7 @@ function TemplateGroup({ group, order, statuses, host, onOpen, onNew, onOpenTemp
         )}
       </div>
       {group.servers.map((s) => (
-        <ServerCard key={s.id} server={s} status={statuses[s.id]} inTemplate={!!template} host={host} onOpen={onOpen} onChanged={onChanged} />
+        <ServerSummary key={s.id} server={s} status={statuses[s.id]} inTemplate={!!template} host={host} onOpen={onOpen} onChanged={onChanged} />
       ))}
       {group.drafts.map((d) => (
         <DraftCard key={d.id} draft={d} onResume={onResume} onChanged={onChanged} />
@@ -241,97 +235,6 @@ function TemplateGroup({ group, order, statuses, host, onOpen, onNew, onOpenTemp
         />
       )}
     </section>
-  );
-}
-
-/** Kept forks, so they aren't forgotten: opens the server's Forks tab. */
-function ForkChip({ server }: { server: Server }) {
-  const navigate = useNavigate();
-  const forks = server.forks;
-  if (!forks || forks.count === 0) return null;
-  return (
-    <Button
-      size="small"
-      variant="ghost"
-      className="badge fork-chip"
-      title={`${formatBytes(forks.bytes)} of autosaves kept by forks. Open them to release what you don't need.`}
-      onClick={(e) => {
-        e.stopPropagation();
-        navigate(`/servers/${server.id}?tab=saves&section=forks`);
-      }}
-    >
-      {forks.count === 1 ? '1 fork' : `${forks.count} forks`}
-    </Button>
-  );
-}
-
-function ServerCard({ server: s, status: st, inTemplate, host, onOpen, onChanged }: {
-  server: Server;
-  /** DNS's host record, without a port. Without DNS, only the port shows. */
-  host: string | null;
-  inTemplate: boolean;
-  status: ServerStatus | undefined;
-  onOpen: (id: string) => void;
-  onChanged: () => void;
-}) {
-  const status = st?.status ?? s.status;
-  const running = st?.running ?? s.status === 'running';
-  // A stopped server is one line: its name and Start. One that needs looking at keeps its card.
-  if (status === 'stopped' && !running && !s.worldWarning) {
-    return (
-      <div className="server-card server-row server-collapsed" onClick={() => onOpen(s.id)}>
-        <strong>{s.name}</strong>
-        <span className="row items-center gap-12">
-          <ForkChip server={s} />
-          <StatusBadge status={status} />
-          <LifecycleControls id={s.id} running={false} onChanged={onChanged} small />
-        </span>
-      </div>
-    );
-  }
-  return (
-    <div className="server-card server-row" onClick={() => onOpen(s.id)}>
-      <div className="spread">
-        <strong style={{ fontSize: 15 }}>{s.name}</strong>
-        <span className="row items-center gap-12">
-          {running && st?.players && (
-            <span className="small muted inline-icon" title="Players online">
-              <Group fontSize="inherit" aria-hidden /> {st.players.count}
-              {s.maxPlayers > 0 ? ` / ${s.maxPlayers}` : ''}
-            </span>
-          )}
-          <ForkChip server={s} />
-          <StatusBadge status={status} />
-        </span>
-      </div>
-      <div className="spread" style={{ alignItems: 'flex-start' }}>
-        <div className="small muted server-addresses">
-          {host && s.connectHost && <CopyValue label="Subdomain" value={s.connectHost} />}
-          <span>Port: <span className="mono">{s.gamePort}</span></span>
-          <ServerFolder folder={s.folder} short />
-        </div>
-        <div className="small muted server-times">
-          {running && uptime(st?.startedAt) && <span title="Time since it started">Up {uptime(st?.startedAt)}</span>}
-          {s.playTime && (
-            <span title={`In-game time, read every 10 minutes while it runs. Last read ${formatTime(s.playTime.at)}.`}>
-              Played {playTime(s.playTime.seconds)}
-            </span>
-          )}
-          {s.diskBytes != null && (
-            <span title="Space this server's own files take: its saves, autosaves and backups. Its template's mods aren't counted.">
-              Disk {formatBytes(s.diskBytes)}
-            </span>
-          )}
-        </div>
-      </div>
-      {/* A template's group already says which Factorio version it runs. */}
-      {!inTemplate && <div className="small muted">Factorio {st?.factorioVersion ?? 'unavailable'}</div>}
-      <WorldWarning server={s} onChanged={onChanged} />
-      <RestartStatus id={s.id} onChanged={onChanged} />
-      <div className="row server-row-actions">
-        <LifecycleControls id={s.id} running={running} onChanged={onChanged} small />
-      </div>
-    </div>
   );
 }
 

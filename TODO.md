@@ -2,11 +2,6 @@
 
 Small jobs left for a later session.
 
-## Dashboard
-
-- The server card on the dashboard looks quite different from the header at the top of a server's
-  page. They should be one shared component.
-
 ## Saves
 
 - Restore points rework: see `docs/restore-points-plan.md` (agreed design, waiting for Brennan's
