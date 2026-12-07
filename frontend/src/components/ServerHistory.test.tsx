@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { ServerDetail } from './ServerDetail';
+import { AUTO_RELOAD_MS } from './ServerHistoryPanel';
 import type { BackupInfo } from '../types';
 import { ConfirmHost } from './ConfirmHost';
 
@@ -408,8 +409,10 @@ describe('server history', () => {
     expect(writes).toEqual([]);
   });
 
-  test('restoring an older checkpoint changes Current Save until a new autosave arrives', async () => {
+  test('restoring an older checkpoint changes Current Save until a new autosave arrives, which the tab picks up itself', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     openTab('saves');
+    expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
     const current = within(await screen.findByRole('region', { name: 'Current world' }));
     expect(current.getByText('Autosave #6')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Restore #2' }));
@@ -417,9 +420,10 @@ describe('server history', () => {
     expect(await current.findByText('Autosave #2')).toBeTruthy();
 
     history.checkpoints.unshift({ serial: 7, runId: 4, createdAt: date(4), available: true, holds: [] });
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    act(() => { vi.advanceTimersByTime(AUTO_RELOAD_MS); });
     expect(await current.findByText('Autosave #7')).toBeTruthy();
     expect(current.queryByText('Resumes on next start.')).toBeNull();
+    vi.useRealTimers();
   });
 
   test('uses the restored checkpoint as the endpoint until the new run produces an autosave', async () => {

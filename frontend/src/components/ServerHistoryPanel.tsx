@@ -51,6 +51,9 @@ function CheckpointList({ serverId, checkpoints, onRestore }: {
 
 type Choice = { review: ServerHistory; checkpoint: Checkpoint; releaseRunId?: number } | { review: ServerHistory; forkRunId: number };
 
+/** How often the Saves tab reloads itself: as often as FSM checks a running server for new autosaves. */
+export const AUTO_RELOAD_MS = 30_000;
+
 export function ServerHistoryPanel({ server, stopped, running, onChanged }: {
   server: Server;
   stopped: boolean;
@@ -79,9 +82,10 @@ export function ServerHistoryPanel({ server, stopped, running, onChanged }: {
   };
   // Following a link, or going back, leaves a restore that wasn't confirmed.
   useEffect(() => () => setChoice(null), [section]);
-  const load = useCallback(async () => {
+  /** `quiet` reloads in the background, without showing it's loading. */
+  const load = useCallback(async (quiet = false) => {
     const request = ++version.current;
-    setLoading(true);
+    if (!quiet) setLoading(true);
     const [timeline, files, archives] = await Promise.allSettled([
       api.getHistory(server.id),
       api.listSaves(server.id),
@@ -108,9 +112,17 @@ export function ServerHistoryPanel({ server, stopped, running, onChanged }: {
     return () => { version.current++; };
   }, [load, server.updatedAt, server.status]);
 
-  const refresh = <Button size="small" disabled={loading || busy} onClick={() => void load()}>
-    {loading ? 'Refreshing…' : 'Refresh'}
-  </Button>;
+  // Keep up with FSM, which picks up a running server's new autosaves every 30 seconds,
+  // and with saves made elsewhere. Not while hidden, or while something here is under way.
+  const quietReload = useRef(() => {});
+  quietReload.current = () => {
+    if (!document.hidden && !busy && !choice) void load(true);
+  };
+  useEffect(() => {
+    const timer = setInterval(() => quietReload.current(), AUTO_RELOAD_MS);
+    return () => clearInterval(timer);
+  }, []);
+
   const restore = (checkpoint: Checkpoint) => history && setChoice({ checkpoint, review: history });
   const cancel = () => setChoice(null);
   const apply = async (mutation: () => Promise<ServerHistory>, success: string, restored = false) => {
@@ -171,7 +183,6 @@ export function ServerHistoryPanel({ server, stopped, running, onChanged }: {
           Factorio saves the game on its own while it runs. FSM keeps a copy of the newest{history ? ` ${history.keep}` : ''},
           so you can roll the world back to any of them. (See <Link to="?tab=config&section=autosaves">Autosaves in Config</Link>.)
         </>}
-        actions={<div className="row checkpoint-actions">{refresh}</div>}
       />
       {loadStatus}
       {history && (available.length
@@ -195,7 +206,6 @@ export function ServerHistoryPanel({ server, stopped, running, onChanged }: {
         title="Forks"
         titleId="forks-title"
         note="Restoring starts the world again from an earlier point. The autosaves you leave behind are kept here as a fork, so you can go back to them, until you release it. Releasing a fork deletes the autosaves nothing else keeps."
-        actions={<div className="row checkpoint-actions">{refresh}</div>}
       />
       {loadStatus}
       {history && (forks.length === 0
