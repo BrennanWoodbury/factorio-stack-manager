@@ -178,7 +178,7 @@ New module `backend/src/services/saveFile.ts` replacing the header and zip code 
   truncated files, a zip bomb, and a real 2.1 save fixture.
 - AGENTS.md building-blocks row: "Reading a save: `openSave` (`services/saveFile.ts`)".
 
-### Phase 2: data model and migration
+### Phase 2: data model and migration (*done*: migration v37)
 
 **Trees.** New table:
 ```sql
@@ -215,6 +215,18 @@ ALTER TABLE save_runs ADD COLUMN note TEXT;
   autosaves; this is a separate, simpler action for one autosave.)
 - `save_checkpoints.revision` and the inode-based slot identity are replaced by a slot key of
   `slot name + size + mtimeNs`, with no `dev`/`ino` (fixes #127 for the archive).
+
+As built (phase 2):
+- Slot keys are `size:mtime-seconds`, not `size + mtimeNs`: copying or restoring the data folder
+  can drop sub-second times, which would archive every slot again.
+- Labels are in `savePoints.ts`; `saveOrigins.ts` keeps its old functions on top of them (and
+  still writes `save-origins:<id>` for older builds). A label carries a `stamp` (size and
+  seconds) used only by the "upload over the current world" check, which phase 3 removes.
+- `SaveHistory` has `currentTree`, `startTree`, `switchTree`, `trees`, and notes/names on trees
+  and runs; its view adds `currentTree` and `trees`, and runs carry `treeId` and `note`.
+- Steps 3-6 of the migration (working copies, starting-world and active-save keys) are left to
+  phase 3, which removes the code that reads them; they need the files, which a migration
+  shouldn't touch.
 
 **Backups folder.** Keep `backups/` readable as points (`backup` / `old-scheduled`, parsed from
 the `__kind-ts` name). New points FSM makes go to `saves/` as named saves with labels. No files

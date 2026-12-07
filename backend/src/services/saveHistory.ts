@@ -11,6 +11,8 @@ const slotPattern = /^_autosave\d+\.zip$/;
 
 interface Run {
   id: number;
+  treeId: number;
+  note: string;
   startedAt: string;
   source: string;
   sourceSerial: number | null;
@@ -26,8 +28,22 @@ interface Checkpoint {
   holds: number[];
 }
 
+export interface Tree {
+  id: number;
+  name: string;
+  origin: TreeOrigin;
+  note: string;
+  createdAt: string;
+}
+
+/** How a tree started: the server's own world, an upload, a new world, or an import. */
+export type TreeOrigin = 'created' | 'uploaded' | 'new-world' | 'imported';
+
 export interface SaveHistoryView {
   keep: number;
+  /** The tree the server plays now. */
+  currentTree: number;
+  trees: Tree[];
   runs: Run[];
   checkpoints: Checkpoint[];
 }
@@ -35,7 +51,13 @@ export interface SaveHistoryView {
 interface Slot {
   name: string;
   file: string;
+  /** Kept for older builds: device, inode, size and time. */
   revision: string;
+  /**
+   * What says a slot holds a new autosave: its size and time to the second. Not its inode, and
+   * not finer than seconds, which copying or restoring the data folder can drop.
+   */
+  key: string;
   modified: bigint;
 }
 
@@ -46,8 +68,15 @@ function slotInfo(dir: string, name: string): Slot | undefined {
   return {
     name, file,
     revision: [stat.dev, stat.ino, stat.size, stat.mtimeNs].join(':'),
+    key: [stat.size, stat.mtimeNs / 1_000_000_000n].join(':'),
     modified: stat.mtimeNs,
   };
+}
+
+/** SQLite's datetime('now') text, or an ISO time, as ISO. */
+function isoTime(at: string): string {
+  const time = new Date(at.includes('T') ? at : at.replace(' ', 'T') + 'Z');
+  return Number.isNaN(time.getTime()) ? new Date().toISOString() : time.toISOString();
 }
 
 function archivePath(id: string, serial: number): string {
@@ -61,23 +90,91 @@ function checkKeep(keep: number): void {
 export class SaveHistory {
   constructor(private readonly db: DB) {}
 
-  private currentRun(id: string): { id: number; sourceSerial: number | null } {
-    const current = this.db.prepare<{ id: number; sourceSerial: number | null }>(
-      'SELECT id, source_serial AS sourceSerial FROM save_runs WHERE server_id = ? ORDER BY id DESC LIMIT 1',
+  /**
+   * The tree the server plays now. A server made before trees, or since, gets its
+   * "Original world" tree the first time it's asked for. Runs an older build added without a
+   * tree are adopted into it.
+   */
+  currentTree(id: string): number {
+    const row = this.db.prepare<{ tree: number | null; createdAt: string }>(
+      'SELECT current_tree_id AS tree, created_at AS createdAt FROM servers WHERE id = ?',
     ).get(id);
+    if (!row) throw new NotFoundError('Server');
+    let tree = row.tree;
+    if (tree === null || !this.db.prepare('SELECT 1 FROM save_trees WHERE server_id = ? AND id = ?').get(id, tree)) {
+      tree = this.addTree(id, 'Original world', 'created', isoTime(row.createdAt));
+      this.db.prepare('UPDATE servers SET current_tree_id = ? WHERE id = ?').run(tree, id);
+    }
+    this.db.prepare('UPDATE save_runs SET tree_id = ? WHERE server_id = ? AND tree_id IS NULL').run(tree, id);
+    return tree;
+  }
+
+  private addTree(id: string, name: string, origin: TreeOrigin, at = new Date().toISOString()): number {
+    return Number(this.db.prepare(
+      'INSERT INTO save_trees (server_id, name, origin, created_at) VALUES (?, ?, ?, ?)',
+    ).run(id, name, origin, at).lastInsertRowid);
+  }
+
+  /**
+   * Start a new tree and play it: an upload or a new world. Its first run starts now, from
+   * nothing in this server's history; the tree it leaves keeps all of its runs.
+   */
+  startTree(id: string, name: string, origin: TreeOrigin, source: string): { tree: number; run: number } {
+    return this.db.transaction(() => {
+      this.currentTree(id);
+      const tree = this.addTree(id, name, origin);
+      this.db.prepare('UPDATE servers SET current_tree_id = ? WHERE id = ?').run(tree, id);
+      const run = Number(this.db.prepare(
+        'INSERT INTO save_runs (server_id, tree_id, started_at, source) VALUES (?, ?, ?, ?)',
+      ).run(id, tree, new Date().toISOString(), source).lastInsertRowid);
+      return { tree, run };
+    })();
+  }
+
+  /** Play another tree that already exists, as when restoring a point in it. */
+  switchTree(id: string, tree: number): void {
+    if (!this.db.prepare('SELECT 1 FROM save_trees WHERE server_id = ? AND id = ?').get(id, tree)) throw new NotFoundError('Tree');
+    this.db.prepare('UPDATE servers SET current_tree_id = ? WHERE id = ?').run(tree, id);
+  }
+
+  trees(id: string): Tree[] {
+    this.currentTree(id);
+    return this.db.prepare<Tree>(
+      'SELECT id, name, origin, note, created_at AS createdAt FROM save_trees WHERE server_id = ? ORDER BY id DESC',
+    ).all(id);
+  }
+
+  setTreeNote(id: string, tree: number, note: string): void {
+    if (!this.db.prepare('UPDATE save_trees SET note = ? WHERE server_id = ? AND id = ?').run(note, id, tree).changes) throw new NotFoundError('Tree');
+  }
+
+  setTreeName(id: string, tree: number, name: string): void {
+    if (!this.db.prepare('UPDATE save_trees SET name = ? WHERE server_id = ? AND id = ?').run(name, id, tree).changes) throw new NotFoundError('Tree');
+  }
+
+  setRunNote(id: string, run: number, note: string): void {
+    if (!this.db.prepare('UPDATE save_runs SET note = ? WHERE server_id = ? AND id = ?').run(note, id, run).changes) throw new NotFoundError('Run');
+  }
+
+  /** The run being played: the newest run of the current tree, made the first time it's needed. */
+  currentRun(id: string): { id: number; sourceSerial: number | null } {
+    const tree = this.currentTree(id);
+    const current = this.db.prepare<{ id: number; sourceSerial: number | null }>(
+      'SELECT id, source_serial AS sourceSerial FROM save_runs WHERE server_id = ? AND tree_id = ? ORDER BY id DESC LIMIT 1',
+    ).get(id, tree);
     if (current) return current;
 
     const result = this.db.prepare(`
-      INSERT INTO save_runs (server_id, started_at, source)
-      SELECT id, strftime('%Y-%m-%dT%H:%M:%fZ', created_at), 'Original run' FROM servers WHERE id = ?
-    `).run(id);
+      INSERT INTO save_runs (server_id, tree_id, started_at, source)
+      SELECT id, ?, strftime('%Y-%m-%dT%H:%M:%fZ', created_at), 'Original run' FROM servers WHERE id = ?
+    `).run(tree, id);
     if (!result.changes) throw new NotFoundError('Server');
     return { id: Number(result.lastInsertRowid), sourceSerial: null };
   }
 
   private lastSlot(id: string, name: string) {
-    return this.db.prepare<{ revision: string; serial: number }>(`
-      SELECT revision, serial FROM save_checkpoints WHERE server_id = ? AND slot = ?
+    return this.db.prepare<{ key: string; serial: number }>(`
+      SELECT COALESCE(slot_key, revision) AS key, serial FROM save_checkpoints WHERE server_id = ? AND slot = ?
       ORDER BY serial DESC LIMIT 1
     `).get(id, name);
   }
@@ -88,7 +185,7 @@ export class SaveHistory {
     const row = this.lastSlot(id, name);
     if (!row) return null;
     const slot = slotInfo(serverFiles.savesDir(id), name);
-    return slot?.revision === row.revision ? row.serial : null;
+    return slot?.key === row.key ? row.serial : null;
   }
 
   sync(id: string, keep: number, { deferPruning = false } = {}): void {
@@ -109,13 +206,13 @@ export class SaveHistory {
 
   private capture(id: string, slot: Slot, keep: number): void {
     this.db.transaction(() => {
-      if (this.lastSlot(id, slot.name)?.revision === slot.revision) return;
+      if (this.lastSlot(id, slot.name)?.key === slot.key) return;
       const run = this.currentRun(id);
       const { serial } = this.db.prepare<{ serial: number }>(`
-        INSERT INTO save_checkpoints(server_id, serial, run_id, created_at, slot, revision, available)
-        SELECT ?, COALESCE(MAX(serial), 0) + 1, ?, ?, ?, ?, ? FROM save_checkpoints WHERE server_id = ?
+        INSERT INTO save_checkpoints(server_id, serial, run_id, created_at, slot, revision, slot_key, available)
+        SELECT ?, COALESCE(MAX(serial), 0) + 1, ?, ?, ?, ?, ?, ? FROM save_checkpoints WHERE server_id = ?
         RETURNING serial
-      `).get(id, run.id, new Date(Number(slot.modified / 1_000_000n)).toISOString(), slot.name, slot.revision, keep > 0 ? 1 : 0, id)!;
+      `).get(id, run.id, new Date(Number(slot.modified / 1_000_000n)).toISOString(), slot.name, slot.revision, slot.key, keep > 0 ? 1 : 0, id)!;
       if (keep === 0) return;
       const target = archivePath(id, serial);
       fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -125,7 +222,7 @@ export class SaveHistory {
       fs.rmSync(target, { force: true });
       try {
         fs.copyFileSync(slot.file, target, fs.constants.COPYFILE_FICLONE | fs.constants.COPYFILE_EXCL);
-        if (slotInfo(path.dirname(slot.file), slot.name)?.revision === slot.revision) return;
+        if (slotInfo(path.dirname(slot.file), slot.name)?.key === slot.key) return;
       } catch (err) {
         fs.rmSync(target, { force: true });
         if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
@@ -140,7 +237,7 @@ export class SaveHistory {
   view(id: string, keep: number, options?: { deferPruning?: boolean }): SaveHistoryView {
     this.sync(id, keep, options);
     const runs = this.db.prepare<Run & { captureName: string | null; captureRevision: string | null }>(`
-      SELECT id, started_at AS startedAt, source, source_serial AS sourceSerial, previous_serial AS previousSerial,
+      SELECT id, tree_id AS treeId, note, started_at AS startedAt, source, source_serial AS sourceSerial, previous_serial AS previousSerial,
              pre_restore_save_name AS captureName, pre_restore_save_revision AS captureRevision
       FROM save_runs WHERE server_id = ? ORDER BY id DESC
     `).all(id);
@@ -158,6 +255,8 @@ export class SaveHistory {
     }
     return {
       keep,
+      currentTree: this.currentTree(id),
+      trees: this.trees(id),
       runs: runs.map(({ captureName, captureRevision, ...run }) => {
         if (captureName !== null) {
           run.preRestoreSave = { name: captureName, available: saveRevision(id, captureName) === captureRevision };
@@ -220,11 +319,11 @@ export class SaveHistory {
         'SELECT MAX(serial) AS serial FROM save_checkpoints WHERE server_id = ? AND run_id = ?',
       ).get(id, current.id)!.serial ?? current.sourceSerial;
       const result = this.db.prepare(`
-        INSERT INTO save_runs(server_id, started_at, source, source_serial, previous_serial,
+        INSERT INTO save_runs(server_id, tree_id, started_at, source, source_serial, previous_serial,
                               pre_restore_save_name, pre_restore_save_revision)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
-        id, new Date().toISOString(), source, sourceSerial, previous,
+        id, this.currentTree(id), new Date().toISOString(), source, sourceSerial, previous,
         preRestoreSave?.name ?? null, preRestoreSave?.revision ?? null,
       );
       const insert = this.db.prepare('INSERT INTO save_holds(server_id, serial, run_id) VALUES (?, ?, ?)');

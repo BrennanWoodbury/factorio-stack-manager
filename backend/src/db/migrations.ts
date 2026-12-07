@@ -30,6 +30,16 @@ interface Migration {
   up: (db: DB) => void;
 }
 
+/** An archived autosave's revision (`dev:ino:size:mtimeNs`) as v37's slot key: `size:seconds`. */
+function slotKey(revision: string): string {
+  const [size, ns] = revision.split(':').slice(-2);
+  try {
+    return `${size}:${BigInt(ns) / 1_000_000_000n}`;
+  } catch {
+    return revision;
+  }
+}
+
 /** kv key holding the oldest schema version still able to open this database. */
 const FLOOR_KEY = 'schema_min_compatible';
 
@@ -655,6 +665,82 @@ const MIGRATIONS: Migration[] = [
       if (!kv) return;
       db.exec(`DELETE FROM kv WHERE key IN ('default_auto_backup', 'default_backup_interval_minutes', 'default_backup_keep')
         OR key LIKE 'backup\\_last\\_%' ESCAPE '\\' OR key LIKE 'backup\\_mark\\_%' ESCAPE '\\'`);
+    },
+  },
+  {
+    version: 37,
+    backwardCompatible: true,
+    // Restore points: every server's saves form trees (its original world, then one per upload
+    // or new world), and runs belong to a tree. Labels move to a name-keyed list, and archived
+    // autosaves get a slot key that doesn't use the file's inode. Purely additive: the old
+    // columns, tables and kv keys stay, so an older build still runs.
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS save_trees (
+          id         INTEGER PRIMARY KEY,
+          server_id  TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+          name       TEXT NOT NULL,
+          origin     TEXT NOT NULL,
+          note       TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_save_trees_server ON save_trees(server_id, id);`);
+      const columns = (table: string) => db.prepare<{ name: string }>(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+      // Tables an old or partial database doesn't have are left to the build that makes them.
+      const add = (table: string, column: string, type: string) => {
+        const have = columns(table);
+        if (have.length && !have.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+      };
+      add('save_runs', 'tree_id', 'INTEGER');
+      add('save_runs', 'note', "TEXT NOT NULL DEFAULT ''");
+      add('servers', 'current_tree_id', 'INTEGER');
+      add('save_checkpoints', 'slot_key', 'TEXT');
+      const serverColumns = columns('servers');
+      if (!serverColumns.includes('current_tree_id')) return;
+      const hasRuns = columns('save_runs').includes('tree_id');
+      const hasCheckpoints = columns('save_checkpoints').includes('slot_key');
+
+      // Every server's history so far is its original world.
+      const servers = db.prepare<{ id: string; created_at: string }>(
+        `SELECT id, ${serverColumns.includes('created_at') ? 'created_at' : "datetime('now') AS created_at"} FROM servers WHERE current_tree_id IS NULL`,
+      ).all();
+      const tree = db.prepare("INSERT INTO save_trees (server_id, name, origin, created_at) VALUES (?, 'Original world', 'created', ?)");
+      for (const server of servers) {
+        const at = new Date(server.created_at.includes('T') ? server.created_at : server.created_at.replace(' ', 'T') + 'Z');
+        const treeId = Number(tree.run(server.id, Number.isNaN(at.getTime()) ? new Date().toISOString() : at.toISOString()).lastInsertRowid);
+        if (hasRuns) db.prepare('UPDATE save_runs SET tree_id = ? WHERE server_id = ? AND tree_id IS NULL').run(treeId, server.id);
+        db.prepare('UPDATE servers SET current_tree_id = ? WHERE id = ?').run(treeId, server.id);
+      }
+
+      // The slot key is the revision's size and time to the second: no device or inode, which
+      // change when the data folder is moved or restored from a backup.
+      for (const row of !hasCheckpoints ? [] : db.prepare<{ server_id: string; serial: number; revision: string }>(
+        'SELECT server_id, serial, revision FROM save_checkpoints WHERE slot_key IS NULL',
+      ).all()) {
+        db.prepare('UPDATE save_checkpoints SET slot_key = ? WHERE server_id = ? AND serial = ?')
+          .run(slotKey(row.revision), row.server_id, row.serial);
+      }
+
+      // Labels by name: save-origins:<id> becomes save-points:<id>. A label whose file has
+      // changed since is still taken; nothing here looks at files.
+      const kinds: Record<string, string> = { uploaded: 'uploaded', manual: 'saved', generated: 'starting' };
+      const kv = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='kv'").get();
+      for (const { key, value } of !kv ? [] : db.prepare<{ key: string; value: string }>("SELECT key, value FROM kv WHERE key LIKE 'save-origins:%'").all()) {
+        const id = key.slice('save-origins:'.length);
+        const treeId = db.prepare<{ current_tree_id: number | null }>('SELECT current_tree_id FROM servers WHERE id = ?').get(id)?.current_tree_id ?? null;
+        let origins: Record<string, { origin?: string }> = {};
+        try {
+          origins = JSON.parse(value) ?? {};
+        } catch {
+          continue;
+        }
+        const points: Record<string, unknown> = {};
+        for (const [name, entry] of Object.entries(origins)) {
+          const kind = kinds[entry?.origin ?? ''] ?? 'saved';
+          points[name] = { kind, tree: treeId, run: null, after: null, note: '', at: null };
+        }
+        db.prepare('INSERT OR REPLACE INTO kv (key, value) VALUES (?, ?)').run('save-points:' + id, JSON.stringify(points));
+      }
     },
   },
 ];

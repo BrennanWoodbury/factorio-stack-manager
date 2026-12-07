@@ -370,3 +370,42 @@ test('v36 forgets the scheduled backup defaults and timers, and nothing else', t
     db.close();
   }
 });
+
+test('v37 puts every server\'s history in an Original world tree, keys labels by name and slots without inodes', t => {
+  const dir = tmpDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'manager.db');
+  const old = openDb(file);
+  old.exec(`
+    DROP TABLE save_trees;
+    ALTER TABLE save_runs DROP COLUMN tree_id;
+    ALTER TABLE save_runs DROP COLUMN note;
+    ALTER TABLE servers DROP COLUMN current_tree_id;
+    ALTER TABLE save_checkpoints DROP COLUMN slot_key;
+    INSERT INTO servers (id, name, subdomain, game_port, rcon_port, rcon_password, save_name, created_at)
+      VALUES ('s1', 'Nauvis', 'nauvis', 34197, 27015, 'pw', 'world', '2026-11-01 10:00:00');
+    INSERT INTO save_runs (id, server_id, started_at, source) VALUES (1, 's1', '2026-11-01T10:00:00Z', 'Original run'), (2, 's1', '2026-11-02T10:00:00Z', 'Autosave #1');
+    INSERT INTO save_checkpoints (server_id, serial, run_id, created_at, slot, revision, available)
+      VALUES ('s1', 1, 1, '2026-11-01T11:00:00Z', '_autosave1.zip', '2049:12345:600:1700000000000000000', 1);
+    INSERT INTO kv (key, value) VALUES ('save-origins:s1', '{"friends":{"origin":"uploaded","revision":"1:2:3:4"},"before-rails":{"origin":"manual","revision":"x"},"fresh":{"origin":"generated","revision":"y"}}');
+    PRAGMA user_version = 36;
+  `);
+  old.close();
+
+  const db = openDb(file);
+  try {
+    const tree = db.prepare<{ id: number; name: string; origin: string; created_at: string }>('SELECT id, name, origin, created_at FROM save_trees WHERE server_id = ?').get('s1')!;
+    assert.deepEqual({ name: tree.name, origin: tree.origin, at: tree.created_at }, { name: 'Original world', origin: 'created', at: '2026-11-01T10:00:00.000Z' });
+    assert.equal(db.prepare<{ t: number }>('SELECT current_tree_id AS t FROM servers WHERE id = ?').get('s1')?.t, tree.id);
+    assert.deepEqual(db.prepare<{ t: number }>('SELECT tree_id AS t FROM save_runs ORDER BY id').all().map((r) => r.t), [tree.id, tree.id]);
+    assert.equal(db.prepare<{ k: string }>('SELECT slot_key AS k FROM save_checkpoints').get()?.k, '600:1700000000');
+    const points = JSON.parse(db.prepare<{ value: string }>("SELECT value FROM kv WHERE key = 'save-points:s1'").get()!.value);
+    assert.deepEqual(Object.fromEntries(Object.entries(points).map(([n, p]) => [n, (p as { kind: string; tree: number }).kind])), {
+      friends: 'uploaded', 'before-rails': 'saved', fresh: 'starting',
+    });
+    assert.equal(points.friends.tree, tree.id);
+    assert.ok(db.prepare("SELECT 1 FROM kv WHERE key = 'save-origins:s1'").get(), 'older builds still read their origins');
+  } finally {
+    db.close();
+  }
+});

@@ -1,5 +1,5 @@
 import { withLiveSave } from './liveCapture.js';
-import { knownSaveOrigins, recordSaveOrigin, renameSaveOrigin, saveRevision, type SaveReference } from './saveOrigins.js';
+import { knownSaveOrigins, recordSaveOrigin, renameSaveOrigin, saveRevision, unchangedSinceLabelled, type SaveReference } from './saveOrigins.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setImmediate } from 'node:timers/promises';
@@ -2424,7 +2424,7 @@ export class ServerManager {
     // Compare it with checkpoints from the same run.
     const latest = this.saveHistory.latestInCurrentRun(id, this.historyKeep(id));
     const replaced = active && kvGet(this.db, 'replaced-active:' + id) === active &&
-      knownSaveOrigins(this.db, id).get(active) === 'uploaded';
+      knownSaveOrigins(this.db, id).get(active) === 'uploaded' && unchangedSinceLabelled(this.db, id, active);
     if (active && !replaced) {
       const file = serverFiles.savePath(id, active);
       const stat = fs.lstatSync(file, { throwIfNoEntry: false });
