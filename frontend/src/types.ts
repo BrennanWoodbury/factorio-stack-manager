@@ -140,6 +140,8 @@ export interface AdvancedSettings {
   autoPreviews: number;
   modDownloadsAtOnce: number;
   modDownloadAttempts: number;
+  /** Archived autosaves kept for each tree of a server's saves; at least 5. */
+  autosavesKeptPerTree: number;
 }
 export type ScheduleKey = 'updateCheckSchedule' | 'templateUpdateSchedule' | 'playTimeSchedule' | 'bookmarksSchedule';
 export type AdvancedLimits = Record<Exclude<keyof AdvancedSettings, ScheduleKey>, { default: number; min: number; max: number }>;
@@ -699,4 +701,92 @@ export interface BookmarksCheck {
   error: string | null;
   /** The note of the draft it made or updated. */
   draft: string | null;
+}
+
+/** What the Saves tab shows about one save file. */
+export interface FileFacts {
+  sizeBytes: number;
+  modifiedAt: string | null;
+  /** The Factorio version that saved it, or null. */
+  version: string | null;
+  /** Map ticks it was saved at (60 a second of play), or null. */
+  ticks: number | null;
+  /** Mods besides the game's own, or null when unknown. */
+  mods: number | null;
+  /** Mods it uses that the server's template doesn't have on. */
+  missingMods: string[];
+  /** Why it can't be restored here, or null. */
+  problem: string | null;
+}
+
+export interface SaveTree {
+  id: number;
+  name: string;
+  origin: 'created' | 'uploaded' | 'new-world' | 'imported';
+  note: string;
+  createdAt: string;
+}
+
+export interface SaveRun {
+  id: number;
+  treeId: number;
+  note: string;
+  startedAt: string;
+  source: string;
+  /** The autosave it was restored from, or null. */
+  sourceSerial: number | null;
+  previousSerial: number | null;
+}
+
+export interface TreeAutosave extends Partial<FileFacts> {
+  serial: number;
+  runId: number;
+  createdAt: string;
+  available: boolean;
+  holds: number[];
+}
+
+export type PointKind =
+  | 'saved' | 'uploaded' | 'starting' | 'before-restore' | 'before-new-world' | 'before-update'
+  | 'too-new' | 'missing-mods' | 'backup' | 'old-scheduled' | 'autosave-kept' | 'added-by-hand';
+
+export interface RestorePoint extends FileFacts {
+  name: string;
+  kind: PointKind;
+  tree: number | null;
+  run: number | null;
+  /** The autosave serial it follows. */
+  after: number | null;
+  note: string;
+  at: string;
+}
+
+export interface OldBackup extends FileFacts {
+  name: string;
+  kind: string;
+  createdAt: string;
+}
+
+export interface RestorePointsView {
+  keep: number;
+  currentTree: number;
+  currentRun: number;
+  world: ({ name: string } & FileFacts) | null;
+  trees: SaveTree[];
+  runs: SaveRun[];
+  autosaves: TreeAutosave[];
+  points: RestorePoint[];
+  backups: OldBackup[];
+  undo: { point: string } | null;
+  diskBytes: number;
+}
+
+/** A restore point to go back to. */
+export type PointRef = { serial: number } | { save: string } | { backup: string };
+
+export interface DeleteSummary {
+  runs: number;
+  autosaves: number;
+  points: string[];
+  bytes: number;
 }

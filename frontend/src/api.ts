@@ -1,4 +1,7 @@
 import type {
+  DeleteSummary,
+  PointRef,
+  RestorePointsView,
   ServerEvent,
   TemplateChange,
   Restarts,
@@ -213,6 +216,40 @@ export const api = {
   releaseHold: (id: string, serial: number, runId: number, reviewed: {
     expectedHolds: number[]; expectedLatest: number | null; expectedKeep: number;
   }) => req<ServerHistory>('DELETE', `/servers/${id}/history/${serial}/holds/${runId}`, reviewed),
+
+  // restore points
+  restorePoints: (id: string) => req<RestorePointsView>('GET', `/servers/${id}/restore-points`),
+  /** `expected` is the tree and run the Saves tab showed as current. */
+  restorePoint: (id: string, point: PointRef, expected?: { tree: number; run: number }) =>
+    req<{ kept: string | null; run: number; view: RestorePointsView }>('POST', `/servers/${id}/restore`, { point, expected }),
+  undoRestore: (id: string) => req<{ kept: string | null; run: number; view: RestorePointsView }>('POST', `/servers/${id}/restore/undo`),
+  /** An upload is a restore point in a tree of its own; `switchTo` plays it at once. */
+  uploadPoint: async (id: string, file: File, name: string, switchTo: boolean) => {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('name', name);
+    form.append('switch', String(switchTo));
+    const res = await fetch(`/api/servers/${id}/restore-points/upload`, { method: 'POST', credentials: 'include', body: form });
+    const json = await res.json().catch(() => null);
+    if (!res.ok) {
+      const err = (json as { error?: { code: string; message: string } })?.error;
+      throw new ApiError(err?.message ?? `HTTP ${res.status}`, err?.code ?? 'ERROR', res.status);
+    }
+    return json as { name: string; tree: number; view: RestorePointsView };
+  },
+  newWorldTree: (id: string, name: string) =>
+    req<{ name: string; tree: number; view: RestorePointsView }>('POST', `/servers/${id}/restore-points/new-world`, { name }),
+  keepAutosave: (id: string, serial: number, name: string) =>
+    req<{ name: string; view: RestorePointsView }>('POST', `/servers/${id}/history/${serial}/keep`, { name }),
+  setPointNote: (id: string, name: string, note: string) =>
+    req<RestorePointsView>('PATCH', `/servers/${id}/restore-points/${encodeURIComponent(name)}`, { note }),
+  setRunNote: (id: string, runId: number, note: string) => req<RestorePointsView>('PATCH', `/servers/${id}/runs/${runId}`, { note }),
+  setTree: (id: string, treeId: number, fields: { name?: string; note?: string }) =>
+    req<RestorePointsView>('PATCH', `/servers/${id}/trees/${treeId}`, fields),
+  branchSummary: (id: string, runId: number) => req<DeleteSummary>('GET', `/servers/${id}/runs/${runId}/delete-summary`),
+  deleteBranch: (id: string, runId: number) => req<{ summary: DeleteSummary; view: RestorePointsView }>('DELETE', `/servers/${id}/runs/${runId}`),
+  treeSummary: (id: string, treeId: number) => req<DeleteSummary>('GET', `/servers/${id}/trees/${treeId}/delete-summary`),
+  deleteTree: (id: string, treeId: number) => req<{ summary: DeleteSummary; view: RestorePointsView }>('DELETE', `/servers/${id}/trees/${treeId}`),
 
   // saves
   listSaves: (id: string) =>

@@ -134,7 +134,7 @@ describe('Advanced', () => {
   test('shows each setting with what it does, saves only changes, and resets to the default', async () => {
     const settings = {
       restartCountdownMinutes: 5, restartDelayMinutes: 15,
-      testRunMinutes: 10, previewIdleMinutes: 10, previewsAtOnce: 3, autoPreviews: 1, modDownloadsAtOnce: 3, modDownloadAttempts: 3,
+      testRunMinutes: 10, previewIdleMinutes: 10, previewsAtOnce: 3, autoPreviews: 1, modDownloadsAtOnce: 3, modDownloadAttempts: 3, autosavesKeptPerTree: 48,
     };
     const limits = Object.fromEntries(Object.entries(settings).map(([k, v]) => [k, { default: v, min: 1, max: 60 }]));
     const scheduleDefaults = { updateCheckSchedule: '*/30 * * * *', templateUpdateSchedule: '*/30 * * * *', playTimeSchedule: '*/10 * * * *', bookmarksSchedule: '15 * * * *' };
@@ -168,7 +168,7 @@ describe('Advanced', () => {
   test('automatic world previews are a checkbox, saved as 0 when turned off', async () => {
     const settings = {
       restartCountdownMinutes: 5, restartDelayMinutes: 15,
-      testRunMinutes: 10, previewIdleMinutes: 10, previewsAtOnce: 3, autoPreviews: 1, modDownloadsAtOnce: 3, modDownloadAttempts: 3,
+      testRunMinutes: 10, previewIdleMinutes: 10, previewsAtOnce: 3, autoPreviews: 1, modDownloadsAtOnce: 3, modDownloadAttempts: 3, autosavesKeptPerTree: 48,
     };
     const limits = Object.fromEntries(Object.entries(settings).map(([k, v]) => [k, { default: v, min: k === 'autoPreviews' ? 0 : 1, max: 60 }]));
     const scheduleDefaults = { updateCheckSchedule: '*/30 * * * *', templateUpdateSchedule: '*/30 * * * *', playTimeSchedule: '*/10 * * * *', bookmarksSchedule: '15 * * * *' };

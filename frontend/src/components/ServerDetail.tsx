@@ -4,7 +4,7 @@ import { api } from '../api';
 import type { Server, ServerStatus } from '../types';
 import { Console } from './Console';
 import { ContainerLogs } from './ContainerLogs';
-import { ServerHistoryPanel } from './ServerHistoryPanel';
+import { RestorePointsPanel } from './RestorePointsPanel';
 import { ModsPanel } from './ModsPanel';
 import { ServerConfigTab } from './ServerConfigTab';
 import { ServerGeneralTab } from './ServerGeneralTab';
@@ -81,7 +81,7 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
         </>
       )}
       {tab === 'saves' && (
-        <ServerHistoryPanel key={id} server={server} running={status?.status === 'running' && status.running} stopped={(status?.status ?? server.status) === 'stopped' && !running} onChanged={load} />
+        <RestorePointsPanel key={id} server={server} running={status?.status === 'running' && !!status.running} onChanged={load} />
       )}
       {tab === 'history' && <ServerEventsPanel id={id} refresh={`${status?.status ?? server.status}|${server.updatedAt ?? ''}`} />}
       {tab === 'mods' && <ModsPanel server={server} onChanged={() => void load()} />}

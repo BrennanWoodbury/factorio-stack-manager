@@ -782,3 +782,8 @@ button.icon-only { display: inline-flex; align-items: center; justify-content: c
   white-space: nowrap;
   user-select: all;
 }
+
+/* The Saves tab's trees: a world's runs nest under the autosave they were restored from. */
+.points-table td { vertical-align: top; }
+.points-table .tree-row td { background: color-mix(in srgb, var(--accent-2) 10%, transparent); }
+.points-table .run-row td { color: var(--muted); }

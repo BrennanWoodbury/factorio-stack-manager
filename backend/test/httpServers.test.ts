@@ -196,3 +196,27 @@ test('a server reports the space its own files take: saves and backups, not its 
   // Two saves, a backup of one, and the small config files a new server has.
   assert.ok(settings >= 4000 && settings < 4000 + 20_000, String(settings));
 });
+
+test('the Saves tab reads trees and points, keeps notes, and refuses deleting the tree being played', async (t) => {
+  const a = await api(t);
+  const id = await newServer(a, 'Gleba', 'gleba');
+  const view = (await a.call('GET', `/servers/${id}/restore-points`)).body;
+  assert.equal(view.trees.length, 1);
+  assert.equal(view.trees[0].name, 'Original world');
+  assert.equal(view.keep, 48);
+  assert.equal(view.undo, null);
+  const tree = view.currentTree;
+
+  const named = await a.call('PATCH', `/servers/${id}/trees/${tree}`, { name: 'Main base', note: 'since launch' });
+  assert.equal(named.status, 200, JSON.stringify(named.body));
+  assert.deepEqual({ name: named.body.trees[0].name, note: named.body.trees[0].note }, { name: 'Main base', note: 'since launch' });
+  assert.equal((await a.call('PATCH', `/servers/${id}/runs/${view.currentRun}`, { note: 'first run' })).body.runs[0].note, 'first run');
+
+  const refused = await a.call('DELETE', `/servers/${id}/trees/${tree}`);
+  assert.equal(refused.status, 400, JSON.stringify(refused.body));
+  assert.match(refused.body.error.message, /plays now/);
+  assert.equal((await a.call('GET', `/servers/${id}/trees/999/delete-summary`)).body.runs, 0);
+  assert.equal((await a.call('POST', `/servers/${id}/restore`, { point: { save: 'nothing-here' } })).status, 404);
+  assert.equal((await a.call('POST', `/servers/${id}/restore`, { point: { nope: 1 } })).status, 400);
+  assert.equal((await a.call('POST', `/servers/${id}/restore/undo`)).status, 409);
+});

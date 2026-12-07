@@ -71,6 +71,18 @@ const GROUPS: { title: string; note: string; rows: { key: Key; label: string; un
     ],
   },
   {
+    title: 'Saves',
+    note: 'The autosaves FSM keeps so a server can go back to them.',
+    rows: [
+      {
+        key: 'autosavesKeptPerTree',
+        label: 'Autosaves kept for each world',
+        unit: '',
+        about: 'FSM archives every autosave Factorio makes. It keeps this many of the newest for each tree of a server\'s saves (its world, and each upload or new world), besides those a fork keeps. At least 5. Lowering it deletes the older autosaves at the next check.',
+      },
+    ],
+  },
+  {
     title: 'Tests and previews',
     note: 'Throwaway Factorio runs that check a template or show a world. They use no ports and nobody can join them.',
     rows: [

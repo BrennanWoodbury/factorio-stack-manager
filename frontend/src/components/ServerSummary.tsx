@@ -1,4 +1,3 @@
-import { useNavigate } from 'react-router-dom';
 import Group from '@mui/icons-material/Group';
 import type { Server, ServerStatus } from '../types';
 import { formatBytes, formatTime, playTime, uptime } from '../format';
@@ -11,28 +10,6 @@ import { ServerFolder } from './ServerFolder';
 import { CopyValue } from './CopyValue';
 import { ServerTemplateName } from './ServerTemplateName';
 import { FollowTemplate } from './ApplyModpack';
-import { Button } from './Button';
-
-/** Kept forks, so they aren't forgotten: opens the server's Forks tab. */
-function ForkChip({ server }: { server: Server }) {
-  const navigate = useNavigate();
-  const forks = server.forks;
-  if (!forks || forks.count === 0) return null;
-  return (
-    <Button
-      size="small"
-      variant="ghost"
-      className="badge fork-chip"
-      title={`${formatBytes(forks.bytes)} of autosaves kept by forks. Open them to release what you don't need.`}
-      onClick={(e) => {
-        e.stopPropagation();
-        navigate(`/servers/${server.id}?tab=saves&section=forks`);
-      }}
-    >
-      {forks.count === 1 ? '1 fork' : `${forks.count} forks`}
-    </Button>
-  );
-}
 
 /**
  * A server at a glance: its name, state, players, address, times, warnings and Start/Stop.
@@ -63,7 +40,6 @@ export function ServerSummary({ server: s, status: st, host, page = false, inTem
       <div className="server-card server-row server-collapsed" onClick={open}>
         <strong>{s.name}</strong>
         <span className="row items-center gap-12">
-          <ForkChip server={s} />
           <StatusBadge status={status} />
           <LifecycleControls id={s.id} running={false} onChanged={onChanged} small />
         </span>
@@ -82,7 +58,6 @@ export function ServerSummary({ server: s, status: st, host, page = false, inTem
               {s.maxPlayers > 0 ? ` / ${s.maxPlayers}` : ''}
             </span>
           )}
-          <ForkChip server={s} />
           <StatusBadge status={status} />
         </span>
       </div>
