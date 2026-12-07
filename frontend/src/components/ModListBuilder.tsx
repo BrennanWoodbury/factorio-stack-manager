@@ -12,9 +12,9 @@ import { TabBar } from './PageHeader';
 import { PanelHead } from './Panel';
 import { Button } from './Button';
 
-/** A sub-tab's text: its name, how many it holds, and how many changes are waiting, as "Mods (12, 2 updates)". */
+/** A sub-tab's text: its name, how many it holds, and how many unsaved changes it has, as "Mods (12, 2 unsaved)". */
 const tabText = (name: string, count?: number, changes = 0) => {
-  const parts = [...(count !== undefined ? [String(count)] : []), ...(changes > 0 ? [`${changes} update${changes === 1 ? '' : 's'}`] : [])];
+  const parts = [...(count !== undefined ? [String(count)] : []), ...(changes > 0 ? [`${changes} unsaved`] : [])];
   return parts.length > 0 ? `${name} (${parts.join(', ')})` : name;
 };
 

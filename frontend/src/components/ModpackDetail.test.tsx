@@ -109,7 +109,7 @@ test('a queued mod survives a new search, can be sent back, and is not saved ear
   expect(queue().getByText('Rail Tools')).toBeTruthy();
   expect(queue().getByText(/Not downloaded yet/)).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Update draft (1 mod change)' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Add Mods (1 update)' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Add Mods (1 unsaved)' })).toBeTruthy();
   fireEvent.click(queue().getByRole('button', { name: /Take Rail Tools/ }));
   expect(queue().queryByText('Rail Tools')).toBeNull();
   expect(screen.getByRole('button', { name: 'Update draft' })).toBeTruthy();
@@ -533,7 +533,7 @@ test('Quality can be turned off in Space Age, and nothing is greyed out', async 
   expect(screen.queryByRole('checkbox', { name: 'Base enabled' })).toBeNull();
   expect(screen.getByText('Needed by Quality, Space Age')).toBeTruthy();
   fireEvent.click(await box('Quality'));
-  expect(screen.getByRole('button', { name: /^Built-in Mods \(\d+, 1 update\)$/ })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^Built-in Mods \(\d+, 1 unsaved\)$/ })).toBeTruthy();
   fireEvent.click(await box('Quality'));
   expect(screen.getByRole('status').textContent).toBe('');
   fireEvent.click(await box('Quality'));
@@ -551,7 +551,7 @@ test('Space Age is a switch like the others, and only it and what it needs chang
   fireEvent.click(await box('Space Age'));
   for (const name of ['Space Age', 'Elevated Rails', 'Recycler']) expect((await box(name)).checked).toBe(true);
   expect((await box('Quality')).checked).toBe(false);
-  expect(screen.getByRole('button', { name: /^Built-in Mods \(\d+, 3 updates\)$/ })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^Built-in Mods \(\d+, 3 unsaved\)$/ })).toBeTruthy();
   save();
   await waitFor(() => expect(api.setModpackMods).toHaveBeenCalledWith('p', [{ name: 'quality', enabled: false, version: null }]));
   expect(api.updateModpack).toHaveBeenCalledWith('p', expect.objectContaining({ baseGame: 'space_age' }));
@@ -563,7 +563,7 @@ test('turning Space Age off leaves the others on, and turning it back on undoes 
   fireEvent.click(await box('Space Age'));
   for (const name of ['Quality', 'Elevated Rails', 'Recycler']) expect((await box(name)).checked).toBe(true);
   expect((await box('Elevated Rails')).disabled).toBe(false);
-  expect(screen.getByRole('button', { name: /^Built-in Mods \(\d+, 1 update\)$/ })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^Built-in Mods \(\d+, 1 unsaved\)$/ })).toBeTruthy();
   fireEvent.click(await box('Space Age'));
   expect(screen.getByRole('button', { name: /^Built-in Mods \(\d+\)$/ })).toBeTruthy();
   expect(screen.getByRole('status').textContent).toBe('');
@@ -598,7 +598,7 @@ test('turning off a mod asks, then turns off everything that needs it', async ()
   expect((await box('alpha')).checked).toBe(false);
   expect((await box('beta')).checked).toBe(false);
   expect((await box('gamma')).checked).toBe(true);
-  expect(screen.getByRole('button', { name: /^Mods \(\d+, 2 updates\)$/ })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^Mods \(\d+, 2 unsaved\)$/ })).toBeTruthy();
 });
 
 test('turning off a current mod asks about the current mods that need it', async () => {
