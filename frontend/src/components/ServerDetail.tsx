@@ -108,7 +108,7 @@ function Overview({ server, status }: { server: Server; status: ServerStatus | n
     ['Container state', status?.status ?? server.status],
     ['Started at', status?.startedAt ? formatTime(status.startedAt) : '—'],
     ['Created', formatTime(server.createdAt)],
-    ...(server.diskBytes != null ? [['Disk use (saves, autosaves, backups)', formatBytes(server.diskBytes)]] as [string, string][] : []),
+    ...(server.diskBytes != null ? [['Disk use (world, saves, autosaves)', formatBytes(server.diskBytes)]] as [string, string][] : []),
   ];
   return (
     <Panel title="Overview" titleId="server-overview-title" note={server.description || undefined}>

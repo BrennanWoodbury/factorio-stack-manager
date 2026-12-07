@@ -12,9 +12,7 @@ import type {
   SaveMods,
   ApiKey,
   ApplyResult,
-  BackupInfo,
   CatalogEntry,
-  CheckpointRestore,
   DependencyResolution,
   DnsReconcileResult,
   DnsSettings,
@@ -49,11 +47,8 @@ import type {
   PackDownloads,
   PackWorldGen,
   TempContainer,
-  SaveInfo,
-  SaveList,
   Server,
   ServerStatus,
-  ServerHistory,
   SystemStatus,
 } from './types';
 
@@ -206,29 +201,20 @@ export const api = {
   status: (id: string) => req<ServerStatus>('GET', `/servers/${id}/status`),
   logs: (id: string, tail = 200) => req<{ logs: string }>('GET', `/servers/${id}/logs?tail=${tail}`),
 
-  getHistory: (id: string) => req<ServerHistory>('GET', `/servers/${id}/history`),
   downloadCheckpointUrl: (id: string, serial: number) => `/api/servers/${id}/history/${serial}/download`,
-  restoreCheckpoint: (id: string, serial: number, selection: CheckpointRestore) =>
-    req<ServerHistory>('POST', `/servers/${id}/history/${serial}/restore`, selection),
-  /** Release a whole fork: every autosave the restore `runId` keeps. */
-  releaseFork: (id: string, runId: number, reviewed: { expectedHolds: number[]; expectedLatest: number | null; expectedKeep: number }) =>
-    req<ServerHistory>('DELETE', `/servers/${id}/history/runs/${runId}/holds`, reviewed),
-  releaseHold: (id: string, serial: number, runId: number, reviewed: {
-    expectedHolds: number[]; expectedLatest: number | null; expectedKeep: number;
-  }) => req<ServerHistory>('DELETE', `/servers/${id}/history/${serial}/holds/${runId}`, reviewed),
-
   // restore points
   restorePoints: (id: string) => req<RestorePointsView>('GET', `/servers/${id}/restore-points`),
-  /** `expected` is the tree and run the Saves tab showed as current. */
-  restorePoint: (id: string, point: PointRef, expected?: { tree: number; run: number }) =>
-    req<{ kept: string | null; run: number; view: RestorePointsView }>('POST', `/servers/${id}/restore`, { point, expected }),
+  /** `reason` becomes the new run's note; `expected` is the tree and run the Saves tab showed as current. */
+  restorePoint: (id: string, point: PointRef, reason: string, expected?: { tree: number; run: number }) =>
+    req<{ kept: string | null; run: number; view: RestorePointsView }>('POST', `/servers/${id}/restore`, { point, reason, expected }),
   undoRestore: (id: string) => req<{ kept: string | null; run: number; view: RestorePointsView }>('POST', `/servers/${id}/restore/undo`),
   /** An upload is a restore point in a tree of its own; `switchTo` plays it at once. */
-  uploadPoint: async (id: string, file: File, name: string, switchTo: boolean) => {
+  uploadPoint: async (id: string, file: File, name: string, switchTo: boolean, reason = '') => {
     const form = new FormData();
     form.append('file', file);
     form.append('name', name);
     form.append('switch', String(switchTo));
+    form.append('reason', reason);
     const res = await fetch(`/api/servers/${id}/restore-points/upload`, { method: 'POST', credentials: 'include', body: form });
     const json = await res.json().catch(() => null);
     if (!res.ok) {
@@ -239,47 +225,27 @@ export const api = {
   },
   newWorldTree: (id: string, name: string) =>
     req<{ name: string; tree: number; view: RestorePointsView }>('POST', `/servers/${id}/restore-points/new-world`, { name }),
-  keepAutosave: (id: string, serial: number, name: string) =>
-    req<{ name: string; view: RestorePointsView }>('POST', `/servers/${id}/history/${serial}/keep`, { name }),
-  setPointNote: (id: string, name: string, note: string) =>
-    req<RestorePointsView>('PATCH', `/servers/${id}/restore-points/${encodeURIComponent(name)}`, { note }),
-  setRunNote: (id: string, runId: number, note: string) => req<RestorePointsView>('PATCH', `/servers/${id}/runs/${runId}`, { note }),
+  /** Pin an autosave so it never ages out, or unpin it. */
+  pinAutosave: (id: string, serial: number, pinned: boolean) => req<RestorePointsView>('PUT', `/servers/${id}/history/${serial}/pinned`, { pinned }),
+  /** Rename a save (its file too) or change its note. */
+  updatePoint: (id: string, name: string, fields: { name?: string; note?: string }) =>
+    req<RestorePointsView>('PATCH', `/servers/${id}/restore-points/${encodeURIComponent(name)}`, fields),
+  /** A branch's name ('' puts back its default) or note. */
+  setRun: (id: string, runId: number, fields: { name?: string; note?: string }) => req<RestorePointsView>('PATCH', `/servers/${id}/runs/${runId}`, fields),
   setTree: (id: string, treeId: number, fields: { name?: string; note?: string }) =>
     req<RestorePointsView>('PATCH', `/servers/${id}/trees/${treeId}`, fields),
+  /** Prune the current world to the branch being played. */
+  keepOnlyThisBranch: (id: string) => req<{ summary: DeleteSummary; view: RestorePointsView }>('POST', `/servers/${id}/keep-only-this-branch`),
   branchSummary: (id: string, runId: number) => req<DeleteSummary>('GET', `/servers/${id}/runs/${runId}/delete-summary`),
   deleteBranch: (id: string, runId: number) => req<{ summary: DeleteSummary; view: RestorePointsView }>('DELETE', `/servers/${id}/runs/${runId}`),
   treeSummary: (id: string, treeId: number) => req<DeleteSummary>('GET', `/servers/${id}/trees/${treeId}/delete-summary`),
   deleteTree: (id: string, treeId: number) => req<{ summary: DeleteSummary; view: RestorePointsView }>('DELETE', `/servers/${id}/trees/${treeId}`),
 
   // saves
-  listSaves: (id: string) =>
-    req<SaveList>('GET', `/servers/${id}/saves`),
-  /** A fresh world from the server's map settings and seed; `start` starts the server on it. */
-  newWorld: (id: string, name: string, start: boolean, keepFork: boolean) =>
-    req<{ name: string }>('POST', `/servers/${id}/saves/new-world`, { name, start, keepFork }),
   captureSave: (id: string, name: string) =>
     req<{ name: string }>('POST', `/servers/${id}/saves/capture`, { name }),
-  /** `keepFork`: keep the autosaves this restore leaves until they're released (the default). */
-  restoreSave: (id: string, name: string, preRestoreSaveName?: string, keepFork = true) =>
-    req<{ server: Server }>('POST', `/servers/${id}/saves/${encodeURIComponent(name)}/restore`, { preRestoreSaveName, keepFork }),
   deleteSave: (id: string, name: string) =>
     req<void>('DELETE', `/servers/${id}/saves/${encodeURIComponent(name)}`),
-  uploadSave: async (id: string, file: File, name?: string) => {
-    const form = new FormData();
-    form.append('file', file);
-    if (name) form.append('name', name);
-    const res = await fetch(`/api/servers/${id}/saves`, {
-      method: 'POST',
-      credentials: 'include',
-      body: form,
-    });
-    const json = await res.json().catch(() => null);
-    if (!res.ok) {
-      const err = (json as { error?: { code: string; message: string } })?.error;
-      throw new ApiError(err?.message ?? `HTTP ${res.status}`, err?.code ?? 'ERROR', res.status);
-    }
-    return json as { saves: SaveInfo[] };
-  },
   downloadSaveUrl: (id: string, name: string) =>
     `/api/servers/${id}/saves/${encodeURIComponent(name)}/download`,
 
@@ -332,11 +298,6 @@ export const api = {
   exportMapGenTemplateUrl: (id: string) => `/api/mapgen-templates/${id}/export`,
 
   // backups
-  listBackups: (id: string) => req<{ backups: BackupInfo[] }>('GET', `/servers/${id}/backups`),
-  restoreBackup: (id: string, name: string, preRestoreSaveName?: string, keepFork = true) =>
-    req<{ restoredTo: string }>('POST', `/servers/${id}/backups/${encodeURIComponent(name)}/restore`, { preRestoreSaveName, keepFork }),
-  deleteBackup: (id: string, name: string) =>
-    req<void>('DELETE', `/servers/${id}/backups/${encodeURIComponent(name)}`),
   downloadBackupUrl: (id: string, name: string) =>
     `/api/servers/${id}/backups/${encodeURIComponent(name)}/download`,
 

@@ -3,7 +3,7 @@ import { api } from '../api';
 import type { DebugDurationUnit, ManagerDebugChange, ManagerLogRetention, ManagerLogStatus } from '../types';
 import { Collapsible } from './Collapsible';
 import { formatBytes, formatTime } from '../format';
-import { Button } from './Button';
+import { Button, ButtonLink } from './Button';
 import { usePoll } from '../usePoll';
 
 const base = '/api/system/manager-logs';
@@ -154,7 +154,7 @@ function LogViewer({ refresh }: { refresh: () => void }) {
           <label><input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} /> Follow</label>
           <Button variant="ghost" size="small" onClick={() => setLines([])}>Clear</Button>
           <a href={base + '/active'} target="_blank" rel="noopener noreferrer">View full log</a>
-          <a href={base + '/download/active'} download>Download active log</a>
+          <ButtonLink size="small" variant="ghost" href={base + '/download/active'} download>Download active log</ButtonLink>
         </div>
       </div>
       <div className="console manager-log-output" ref={box} tabIndex={0} role="region" aria-label="Active log output">
@@ -246,10 +246,10 @@ export function ManagerLogsPanel() {
                   <div>
                     <span>{range}</span> <span className="small muted">· {size(file.bytes)}</span>
                   </div>
-                  <a href={base + '/download/' + encodeURIComponent(file.name)}
+                  <ButtonLink size="small" variant="ghost" href={base + '/download/' + encodeURIComponent(file.name)}
                     download={file.name} aria-label={`Download ZIP for ${range}`}>
                     Download ZIP
-                  </a>
+                  </ButtonLink>
                 </li>
               );
             })}

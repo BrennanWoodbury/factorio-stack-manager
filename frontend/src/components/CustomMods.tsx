@@ -94,7 +94,7 @@ export function CustomMods({ id, mods, downloads, tag, readOnly, blocked, hasMod
                 <>
                   {state?.state === 'failed'
                     ? <span className="small mod-failed">{state.error}</span>
-                    : <Button size="small" aria-label={`Download ${m.name}`} onClick={() => window.location.assign(api.uploadedModUrl(id!, m.name))}>Download</Button>}
+                    : <Button size="small" variant="ghost" aria-label={`Download ${m.name}`} onClick={() => window.location.assign(api.uploadedModUrl(id!, m.name))}>Download</Button>}
                   {!readOnly && (
                     <Button
                       size="small"

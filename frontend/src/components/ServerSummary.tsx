@@ -75,7 +75,7 @@ export function ServerSummary({ server: s, status: st, host, page = false, inTem
             </span>
           )}
           {s.diskBytes != null && (
-            <span title="Space this server's own files take: its saves, autosaves and backups. Its template's mods aren't counted.">
+            <span title="Space this server's own files take: its world, saves and autosaves. Its template's mods aren't counted.">
               Disk {formatBytes(s.diskBytes)}
             </span>
           )}
@@ -90,6 +90,11 @@ export function ServerSummary({ server: s, status: st, host, page = false, inTem
               <FollowTemplate variant="ghost" serverId={s.id} templateId={s.appliedModpackId} templateName={s.templateName} onApplied={onChanged} />
             </>
           )}
+        </div>
+      )}
+      {s.playing?.timeline && (
+        <div className="small muted" title="The timeline (and branch) on the Saves tab this server plays">
+          Timeline: {s.playing.timeline}{s.playing.branch ? ` · ${s.playing.branch}` : ''}
         </div>
       )}
       {/* A template's group already says which Factorio version it runs. */}

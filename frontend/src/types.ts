@@ -36,8 +36,8 @@ export interface Server {
   autoRestartUpdates: boolean;
   /** Its world is made, so map generation settings no longer do anything. */
   hasWorld?: boolean;
-  /** Restores whose left-behind autosaves are still kept (forks), and the space they take. */
-  forks?: { count: number; bytes: number };
+  /** The timeline being played, and its branch when it has more than one. */
+  playing?: { timeline: string; branch: string | null } | null;
   /** Bytes its own files take on disk: saves, autosaves and backups (not its template's mods). */
   diskBytes?: number;
   /** Its last start left out mods its world uses, or started from an older save. */
@@ -193,13 +193,6 @@ export interface MapGenTemplate {
 }
 export type MapGenTemplateDetail = MapGenTemplate;
 
-export interface BackupInfo {
-  name: string;
-  source: string;
-  kind: 'manual' | 'auto';
-  sizeBytes: number;
-  createdAt: string;
-}
 
 export interface ServerStatus {
   id: string;
@@ -229,53 +222,11 @@ export interface FactorioImageInfo {
   modeIssues?: Record<string, string>;
 }
 
-export interface HistoryRun {
-  preRestoreSave?: { name: string; available: boolean };
-  id: number;
-  startedAt: string;
-  source: string;
-  sourceSerial: number | null;
-  previousSerial: number | null;
-}
 
-export interface Checkpoint {
-  serial: number;
-  runId: number;
-  createdAt: string;
-  available: boolean;
-  holds: number[];
-}
 
-export interface CheckpointRestore {
-  preRestoreSaveName?: string;
-  retain: number[];
-  expectedRunId: number;
-  expectedLatest: number | null;
-  expectedKeep: number;
-  expectedEndpointHolds: { serial: number; holds: number[] }[];
-}
 
-export interface ServerHistory {
-  keep: number;
-  runs: HistoryRun[];
-  checkpoints: Checkpoint[];
-}
 
-export interface SaveInfo {
-  working?: boolean;
-  origin?: 'uploaded' | 'manual' | null;
-  /** The world the server plays, or loads when it next starts. It can't be deleted. */
-  current?: boolean;
-  name: string;
-  sizeBytes: number;
-  modifiedAt: string;
-}
 
-export interface SaveList {
-  selected: string;
-  selectedCheckpointSerial: number | null;
-  saves: SaveInfo[];
-}
 
 export interface ModEntry {
   name: string;
@@ -730,6 +681,8 @@ export interface SaveTree {
 export interface SaveRun {
   id: number;
   treeId: number;
+  /** A name given on the Saves tab, or '' to show where it started. */
+  name: string;
   note: string;
   startedAt: string;
   source: string;
@@ -744,6 +697,8 @@ export interface TreeAutosave extends Partial<FileFacts> {
   createdAt: string;
   available: boolean;
   holds: number[];
+  /** Pinned: it never ages out. */
+  pinned: boolean;
 }
 
 export type PointKind =
@@ -778,6 +733,8 @@ export interface RestorePointsView {
   points: RestorePoint[];
   backups: OldBackup[];
   undo: { point: string } | null;
+  /** What Keep only this branch would delete, and how many earlier branches it merges in; all zero when there's nothing to do. */
+  prune: DeleteSummary & { merges: number };
   diskBytes: number;
 }
 

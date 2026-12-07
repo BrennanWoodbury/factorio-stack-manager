@@ -1,13 +1,16 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import Download from '@mui/icons-material/Download';
 import Undo from '@mui/icons-material/Undo';
 import UploadFile from '@mui/icons-material/UploadFile';
 import Public from '@mui/icons-material/Public';
 import Save from '@mui/icons-material/Save';
-import ExpandMore from '@mui/icons-material/ExpandMore';
+import Storage from '@mui/icons-material/Storage';
+import Settings from '@mui/icons-material/Settings';
+import PushPin from '@mui/icons-material/PushPin';
 import ChevronRight from '@mui/icons-material/ChevronRight';
 import { api } from '../api';
-import type { FileFacts, PointKind, PointRef, RestorePoint, RestorePointsView, SaveRun, SaveTree, Server, TreeAutosave } from '../types';
+import type { FileFacts, OldBackup, PointKind, PointRef, RestorePoint, RestorePointsView, SaveRun, SaveTree, Server, TreeAutosave } from '../types';
 import { formatBytes, formatTime, playTime } from '../format';
 import { run } from '../ui';
 import { useLoad } from '../useLoad';
@@ -19,6 +22,9 @@ import { Panel } from './Panel';
 
 /** How often the tab reloads itself: as often as FSM checks a running server for new autosaves. */
 export const AUTO_RELOAD_MS = 30_000;
+
+/** Autosaves a branch shows before "N older autosaves". */
+const RECENT_AUTOSAVES = 5;
 
 const KIND: Record<PointKind, string> = {
   saved: 'Saved',
@@ -35,37 +41,120 @@ const KIND: Record<PointKind, string> = {
   'added-by-hand': 'Added by hand',
 };
 
+/**
+ * The tag on a save in the list: Saved (someone made it), Automatic (FSM made it before something
+ * risky), or Left off here (the world as it was when a restore or new world left this branch). The
+ * finer kind is in its details.
+ */
+const tagFor = (kind: PointKind): string =>
+  kind === 'before-restore' || kind === 'before-new-world' ? 'Left off here'
+    : kind === 'saved' || kind === 'uploaded' || kind === 'autosave-kept' || kind === 'added-by-hand' ? 'Saved' : 'Automatic';
+
 const ORIGIN: Record<SaveTree['origin'], string> = {
-  created: 'The server\'s own world',
+  created: 'Made with the server',
   uploaded: 'Uploaded',
   'new-world': 'New world',
-  imported: 'Started from a save',
+  imported: 'Added from a file',
 };
 
-/** One line of the trees table. */
-type Row =
-  | { type: 'tree'; key: string; depth: number; tree: SaveTree; current: boolean }
-  | { type: 'run'; key: string; depth: number; run: SaveRun; current: boolean; onPath: boolean }
-  | { type: 'autosave'; key: string; depth: number; autosave: TreeAutosave }
-  | { type: 'point'; key: string; depth: number; point: RestorePoint };
+/** What the right pane shows: a branch, or the saves not in a timeline yet. */
+type Selection = { type: 'run'; id: number } | { type: 'tree'; id: number } | { type: 'loose' };
+
+/** A save whose details are open. */
+type Item = { type: 'autosave'; autosave: TreeAutosave } | { type: 'point'; point: RestorePoint } | { type: 'backup'; backup: OldBackup };
 
 const playedFor = (facts: Partial<FileFacts>) => (facts.ticks != null ? playTime(facts.ticks / 60) : '');
 
 /**
- * A server's Saves: the world it plays, and every point it can go back to, as trees. A tree is a
- * world's history: its runs (each restore starts one), nested under the autosave they were
- * restored from, with the autosaves and restore points made in each. Uploads and new worlds are
- * trees of their own. Restoring anything keeps the world it replaces, and Undo puts it back.
+ * What a restore does to the branches, in words, by the same rules the server uses: a save from
+ * the branch being played starts a branch after it, leaving that branch its later autosaves; one
+ * from another branch of the timeline starts a branch from it; one in another timeline switches
+ * to that timeline. Nothing is deleted either way.
+ */
+function restoreOutcome(view: RestorePointsView, ref: PointRef): string {
+  const run = (id: number | null | undefined) => view.runs.find((r) => r.id === id);
+  const tree = (id: number | null | undefined) => view.trees.find((t) => t.id === id);
+  const playing = run(view.currentRun);
+  const here = tree(view.currentTree);
+  const leaving = playing ? `"${branchLabel(playing)}"` : 'the branch being played';
+  let treeId: number | null | undefined;
+  let runId: number | null | undefined;
+  let after: number | null | undefined;
+  if ('serial' in ref) {
+    const a = view.autosaves.find((x) => x.serial === ref.serial);
+    runId = a?.runId;
+    treeId = run(runId)?.treeId;
+    after = ref.serial;
+  } else if ('save' in ref) {
+    const p = view.points.find((x) => x.name === ref.save);
+    treeId = p?.tree;
+    runId = p?.run;
+    after = p?.after;
+  } else {
+    treeId = view.currentTree;
+  }
+  if (treeId != null && treeId !== view.currentTree) {
+    const target = tree(treeId);
+    return `Switches to the timeline ${target ? `"${target.name}"` : 'it belongs to'}. ${here ? `"${here.name}"` : 'The timeline being played'} stays as it is, and you can come back to it.`;
+  }
+  if (runId === view.currentRun && after != null) {
+    const later = view.autosaves.filter((a) => a.runId === view.currentRun && a.available && a.serial > after!).length;
+    return later
+      ? `Starts a new branch from it. The ${later} autosave${later === 1 ? '' : 's'} after it stay with ${leaving}.`
+      : `Starts a new branch from it. Nothing has been autosaved since, so nothing stays behind.`;
+  }
+  return `Starts a new branch from it. ${leaving[0].toUpperCase()}${leaving.slice(1)} stays as it is, with all its autosaves.`;
+}
+
+/** What a branch shows until it's named: where it started. */
+const branchOrigin = (r: SaveRun) => (r.sourceSerial === null ? (r.source === 'Original run' ? 'Start' : r.source) : `Restored from ${r.source}`);
+const branchLabel = (r: SaveRun) => r.name || branchOrigin(r);
+
+/**
+ * A server's Saves: the world it plays, and everything it can go back to. On the left, each
+ * timeline (the server's own world, each upload, each new world) and its branches (each restore
+ * starts one); on the right, the saves of the branch picked there. Rows have no buttons: a save's
+ * details, and what can be done with it, open when it's clicked.
  */
 export function RestorePointsPanel({ server, running, onChanged }: { server: Server; running: boolean; onChanged: () => void }) {
   const { data, error, setData } = useLoad(() => api.restorePoints(server.id), [server.id, server.updatedAt, server.status], { every: AUTO_RELOAD_MS });
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [open, setOpen] = useState<Record<string, boolean>>({});
+  // The branch the right pane shows (the one being played until another is picked), the save whose details
+  // are open, and whether the branch's settings are.
+  const [selected, setSelected] = useState<Selection | null>(null);
+  const [item, setItem] = useState<Item | null>(null);
+  const [settings, setSettings] = useState(false);
+  // A link from History (`?open=autosave:12` or `?open=save:name`) opens that save, in its branch.
+  const [params, setParams] = useSearchParams();
+  const wanted = params.get('open');
+  useEffect(() => {
+    if (!wanted || !data) return;
+    const [type, value] = [wanted.slice(0, wanted.indexOf(':')), wanted.slice(wanted.indexOf(':') + 1)];
+    if (type === 'autosave') {
+      const a = data.autosaves.find((x) => x.serial === Number(value));
+      if (a) {
+        setSelected({ type: 'run', id: a.runId });
+        if (a.available) setItem({ type: 'autosave', autosave: a });
+      }
+    } else if (type === 'save') {
+      const p = data.points.find((x) => x.name === value);
+      if (p) {
+        setSelected(p.run !== null ? { type: 'run', id: p.run } : p.tree !== null ? { type: 'tree', id: p.tree } : { type: 'loose' });
+        setItem({ type: 'point', point: p });
+      }
+    }
+    const next = new URLSearchParams(params);
+    next.delete('open');
+    setParams(next, { replace: true });
+  }, [wanted, data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (error && !data) return <ErrorLine message={error} />;
   if (!data) return <Loading />;
   const view = data;
+  const shown: Selection = selected && (selected.type === 'loose'
+    || (selected.type === 'run' && view.runs.some((r) => r.id === selected.id))
+    || (selected.type === 'tree' && view.trees.some((t) => t.id === selected.id))) ? selected : { type: 'run', id: view.currentRun };
 
   /** Run a change, show what came back, and tell the page. */
   const act = async (fn: () => Promise<RestorePointsView | { view: RestorePointsView }>, done?: string) => {
@@ -79,12 +168,21 @@ export function RestorePointsPanel({ server, running, onChanged }: { server: Ser
   };
 
   const restore = async (ref: PointRef, what: string) => {
-    const yes = await askConfirm({
+    const reason = await askText({
       title: `Restore ${what}?`,
-      body: `${running ? 'The server stops, saving its world, then starts' : 'The server starts'} on ${what}. The world it plays now is kept as a Before restore point, and Undo puts it back.`,
+      body: <>
+        <p className="m-0 mb-8">{restoreOutcome(view, ref)}</p>
+        <p className="m-0 mb-8">
+          {running ? 'The server stops, saving its world, then starts on it. ' : 'The server starts on it. '}
+          The world it plays now is kept as "Left off here", and Undo puts it back.
+        </p>
+        <p className="m-0">Say why: it becomes the note on the new branch, and History records it.</p>
+      </>,
+      label: 'Why go back?',
       confirmLabel: 'Restore',
+      validate: (v) => (v.trim() ? null : 'Say why you are restoring.'),
     });
-    if (yes) await act(() => api.restorePoint(server.id, ref, { tree: view.currentTree, run: view.currentRun }), `Restored ${what}`);
+    if (reason) await act(() => api.restorePoint(server.id, ref, reason.trim(), { tree: view.currentTree, run: view.currentRun }), `Restored ${what}`);
   };
 
   const name = (title: string, initial: string, confirmLabel: string, body?: string) =>
@@ -97,7 +195,7 @@ export function RestorePointsPanel({ server, running, onChanged }: { server: Ser
 
   const newWorld = async () => {
     const n = await name('Make a new world', 'new-world', 'Make and play it',
-      `A fresh map from this server's map settings, in a tree of its own. ${running ? 'The server stops, then starts on it. ' : 'The server starts on it. '}The world it plays now is kept as a Before new world point.`);
+      `A fresh map from this server's map settings, as a timeline of its own. ${running ? 'The server stops, then starts on it. ' : 'The server starts on it. '}The world it plays now is kept as a Before new world point.`);
     if (n) await act(() => api.newWorldTree(server.id, n.trim()), `Playing the new world ${n.trim()}`);
   };
 
@@ -107,9 +205,15 @@ export function RestorePointsPanel({ server, running, onChanged }: { server: Ser
     if (yes) await act(() => api.undoRestore(server.id), 'Restore undone');
   };
 
-  const note = async (what: string, initial: string, save: (n: string) => Promise<RestorePointsView>) => {
-    const n = await askText({ title: `Note on ${what}`, label: 'Note', initial, confirmLabel: 'Save note' });
-    if (n !== null) await act(() => save(n.trim()));
+  const keepOnlyThisBranch = async () => {
+    const p = view.prune;
+    const yes = await askConfirm({
+      title: 'Keep only this branch?',
+      body: <DeleteList lead={`First the world is saved as it is now (kept-${new Date().toISOString().slice(0, 10)}), in this branch. Then everything in this timeline that isn't on the path to it is deleted:`} summary={p}
+        after={p.merges ? `${p.merges === 1 ? 'The earlier branch on the path merges' : `The ${p.merges} earlier branches on the path merge`} into this one, so the timeline has one branch.` : undefined} />,
+      confirmLabel: 'Keep only this branch',
+    });
+    if (yes) await act(() => api.keepOnlyThisBranch(server.id), 'Kept only this branch');
   };
 
   const deleteWith = async (what: string, summary: () => Promise<{ runs: number; autosaves: number; points: string[]; bytes: number }>, del: () => Promise<{ view: RestorePointsView }>) => {
@@ -122,7 +226,7 @@ export function RestorePointsPanel({ server, running, onChanged }: { server: Ser
     }
     const yes = await askConfirm({
       title: `Delete ${what}?`,
-      body: `This deletes ${s.runs} run${s.runs === 1 ? '' : 's'}, ${s.autosaves} autosave${s.autosaves === 1 ? '' : 's'} and ${s.points.length} restore point${s.points.length === 1 ? '' : 's'}${s.points.length ? ` (${s.points.join(', ')})` : ''}, freeing ${formatBytes(s.bytes)}. It can't be undone.`,
+      body: <DeleteList lead="This deletes:" summary={s} />,
       confirmLabel: 'Delete',
     });
     if (yes) await act(del, `Deleted ${what}`);
@@ -130,53 +234,95 @@ export function RestorePointsPanel({ server, running, onChanged }: { server: Ser
 
   return (
     <>
-      <CurrentWorldCard view={view} running={running} busy={busy} serverId={server.id} onSave={saveNow} onUndo={undo} />
-      <Panel
-        title="Restore points"
-        titleId="restore-points-title"
-        note={<>
-          Each world is a tree: its runs nest under the autosave they were restored from. FSM keeps the newest {view.keep} autosaves of
-          each tree, besides those a fork keeps; restore points stay until you delete them. Disk use: {formatBytes(view.diskBytes)}.
-        </>}
-        actions={<>
-          <Button size="small" icon={<UploadFile fontSize="inherit" />} disabled={busy} onClick={() => setUploading(true)}>Upload</Button>
-          <Button size="small" icon={<Public fontSize="inherit" />} disabled={busy} onClick={() => void newWorld()}>New world</Button>
-        </>}
-      >
-        <TreesTable
+      <CurrentWorldCard view={view} running={running} busy={busy} serverId={server.id} onSave={saveNow} onUndo={undo} onPrune={keepOnlyThisBranch} />
+      <div className="saves-panes">
+        <Panel
+          title="Branches"
+          titleId="branches-title"
+          className="branches-pane"
+          actions={<>
+            <Button size="small" variant="ghost" icon={<UploadFile fontSize="inherit" />} disabled={busy} onClick={() => setUploading(true)}>Upload</Button>
+            <Button size="small" variant="ghost" icon={<Public fontSize="inherit" />} disabled={busy} onClick={() => void newWorld()}>New world</Button>
+          </>}
+        >
+          <BranchList view={view} selected={shown} onSelect={setSelected} />
+          <div className="small muted mt-12">
+            <span className="disk-use" title="Everything this server keeps: its world, saves and autosaves.">
+              <Storage fontSize="inherit" aria-hidden /> <span className="muted">Disk use</span> <strong>{formatBytes(view.diskBytes)}</strong>
+            </span>
+          </div>
+        </Panel>
+        <BranchView
+          view={view}
+          selected={shown}
+          busy={busy}
+          onOpen={setItem}
+          onSettings={() => setSettings(true)}
+          onSelect={setSelected}
+        />
+      </div>
+      {item && (
+        <ItemDialog
+          item={item}
           view={view}
           serverId={server.id}
           busy={busy}
-          open={open}
-          onToggle={(key, value) => setOpen({ ...open, [key]: value })}
-          onRestore={(ref, what) => void restore(ref, what)}
-          onKeep={async (a) => {
-            const n = await name(`Keep autosave #${a.serial}`, `autosave-${a.serial}`, 'Keep it', 'Kept as a restore point, it never ages out.');
-            if (n) await act(() => api.keepAutosave(server.id, a.serial, n.trim()), `Kept as ${n.trim()}`);
+          onClose={() => setItem(null)}
+          onRestore={(ref, what) => { setItem(null); void restore(ref, what); }}
+          onPin={(a) => {
+            setItem(null);
+            void act(() => api.pinAutosave(server.id, a.serial, !a.pinned), a.pinned ? `Unpinned autosave #${a.serial}` : `Pinned autosave #${a.serial}: it won't age out`);
           }}
-          onPointNote={(p) => void note(p.name, p.note, (n) => api.setPointNote(server.id, p.name, n))}
-          onRunNote={(r) => void note('this run', r.note, (n) => api.setRunNote(server.id, r.id, n))}
-          onTreeNote={(t) => void note(t.name, t.note, (n) => api.setTree(server.id, t.id, { note: n }))}
-          onRenameTree={async (t) => {
-            const n = await name('Rename the tree', t.name, 'Rename');
-            if (n) await act(() => api.setTree(server.id, t.id, { name: n.trim() }));
+          onRename={async (p) => {
+            setItem(null);
+            const n = await name(`Rename ${p.name}`, p.name, 'Rename');
+            if (n && n.trim() !== p.name) await act(() => api.updatePoint(server.id, p.name, { name: n.trim() }), `Renamed to ${n.trim()}`);
           }}
-          onDeletePoint={async (p) => {
-            if (await askConfirm({ title: `Delete ${p.name}?`, body: 'The restore point is deleted for good.', confirmLabel: 'Delete' })) {
+          onNote={async (p) => {
+            setItem(null);
+            const n = await askText({ title: `Note on ${p.name}`, body: 'Leave it empty to clear it.', label: 'Note', initial: p.note, confirmLabel: 'Save', validate: () => null });
+            if (n !== null && n.trim() !== p.note) await act(() => api.updatePoint(server.id, p.name, { note: n.trim() }));
+          }}
+          onDelete={async (p) => {
+            setItem(null);
+            if (await askConfirm({ title: `Delete ${p.name}?`, body: 'The save is deleted for good.', confirmLabel: 'Delete' })) {
               await act(async () => { await api.deleteSave(server.id, p.name); return api.restorePoints(server.id); }, `Deleted ${p.name}`);
             }
           }}
-          onDeleteBranch={(r) => void deleteWith('this branch', () => api.branchSummary(server.id, r.id), () => api.deleteBranch(server.id, r.id))}
-          onDeleteTree={(t) => void deleteWith(t.name, () => api.treeSummary(server.id, t.id), () => api.deleteTree(server.id, t.id))}
         />
-      </Panel>
+      )}
+      {settings && shown.type !== 'loose' && (
+        <BranchDialog
+          view={view}
+          runId={shown.type === 'run' && view.runs.filter((x) => x.treeId === view.runs.find((y) => y.id === shown.id)!.treeId).length > 1 ? shown.id : null}
+          treeId={shown.type === 'run' ? view.runs.find((x) => x.id === shown.id)!.treeId : shown.id}
+          busy={busy}
+          onClose={() => setSettings(false)}
+          onSave={async (run, tree) => {
+            setSettings(false);
+            const r = shown.type === 'run' ? view.runs.find((x) => x.id === shown.id) : undefined;
+            const t = view.trees.find((x) => x.id === (r ? r.treeId : shown.id))!;
+            if (r && run && (run.name !== r.name || run.note !== r.note)) await act(() => api.setRun(server.id, r.id, run));
+            if (tree.name !== t.name || tree.note !== t.note) await act(() => api.setTree(server.id, t.id, tree));
+          }}
+          onDeleteBranch={() => {
+            if (shown.type !== 'run') return;
+            setSettings(false);
+            void deleteWith('this branch', () => api.branchSummary(server.id, shown.id), () => api.deleteBranch(server.id, shown.id));
+          }}
+          onDeleteTimeline={(t) => {
+            setSettings(false);
+            void deleteWith(`the timeline ${t.name}`, () => api.treeSummary(server.id, t.id), () => api.deleteTree(server.id, t.id));
+          }}
+        />
+      )}
       {uploading && (
         <UploadDialog
           running={running}
           onCancel={() => setUploading(false)}
-          onUpload={async (file, n, switchTo) => {
+          onUpload={async (file, n, switchTo, reason) => {
             setUploading(false);
-            await act(() => api.uploadPoint(server.id, file, n, switchTo), switchTo ? `Playing ${n}` : `Uploaded ${n} as a tree of its own`);
+            await act(() => api.uploadPoint(server.id, file, n, switchTo, reason), switchTo ? `Playing ${n}` : `Uploaded ${n} as a timeline of its own`);
           }}
         />
       )}
@@ -184,9 +330,11 @@ export function RestorePointsPanel({ server, running, onChanged }: { server: Ser
   );
 }
 
-function CurrentWorldCard({ view, running, busy, serverId, onSave, onUndo }: {
-  view: RestorePointsView; running: boolean; busy: boolean; serverId: string; onSave: () => void; onUndo: () => void;
+function CurrentWorldCard({ view, running, busy, serverId, onSave, onUndo, onPrune }: {
+  view: RestorePointsView; running: boolean; busy: boolean; serverId: string; onSave: () => void; onUndo: () => void; onPrune: () => void;
 }) {
+  // Only on a branch: when the world being played has other runs, or a future it went back from.
+  const prunable = view.prune.runs + view.prune.autosaves + view.prune.points.length + view.prune.merges > 0;
   const w = view.world;
   const tree = view.trees.find((t) => t.id === view.currentTree);
   return (
@@ -195,16 +343,18 @@ function CurrentWorldCard({ view, running, busy, serverId, onSave, onUndo }: {
       titleId="current-world-title"
       note={w ? [
         w.name,
-        tree && `tree ${tree.name}`,
+        tree && tree.name !== w.name && `in ${tree.name}`,
         w.modifiedAt && `saved ${formatTime(w.modifiedAt)}`,
         w.version && `Factorio ${w.version}`,
         playedFor(w) && `${playedFor(w)} played`,
         formatBytes(w.sizeBytes),
       ].filter(Boolean).join(' · ') : 'No world yet: the server makes one when it first starts.'}
       actions={<>
+        {/* One copper button at a time: Undo while it's offered, otherwise Save now. */}
         {view.undo && <Button size="small" variant="primary" icon={<Undo fontSize="inherit" />} disabled={busy} onClick={onUndo}>Undo restore</Button>}
-        <Button size="small" icon={<Save fontSize="inherit" />} disabled={busy || !w} onClick={onSave}>Save now</Button>
+        <Button size="small" variant={view.undo ? 'ghost' : 'primary'} icon={<Save fontSize="inherit" />} disabled={busy || !w} onClick={onSave}>Save now</Button>
         {w && <ButtonLink size="small" variant="ghost" icon={<Download fontSize="inherit" />} href={api.downloadSaveUrl(serverId, w.name)}>Download</ButtonLink>}
+        {prunable && <Button size="small" variant="danger-ghost" disabled={busy} title="Delete every other branch of this timeline, keeping just the path to now." onClick={onPrune}>Keep only this branch</Button>}
       </>}
     >
       {running && <div className="small muted">Being played now. Autosaves show up below as Factorio makes them.</div>}
@@ -213,202 +363,386 @@ function CurrentWorldCard({ view, running, busy, serverId, onSave, onUndo }: {
   );
 }
 
-/** The trees, flattened into indented rows; collapsed parts are left out. */
-function useRows(view: RestorePointsView, open: Record<string, boolean>): Row[] {
-  return useMemo(() => {
-    const rows: Row[] = [];
-    const serialRun = new Map(view.autosaves.map((a) => [a.serial, a.runId]));
-    // The runs from the current one back to its tree's first, which start open.
-    const path = new Set<number>();
-    for (let r: number | undefined = view.currentRun; r !== undefined && !path.has(r);) {
-      path.add(r);
-      const source = view.runs.find((x) => x.id === r)?.sourceSerial;
-      r = source != null ? serialRun.get(source) : undefined;
-    }
-    const isOpen = (key: string, byDefault: boolean) => open[key] ?? byDefault;
 
-    const trees = [...view.trees].sort((a, b) => (a.id === view.currentTree ? -1 : b.id === view.currentTree ? 1 : b.id - a.id));
-    for (const tree of trees) {
-      const current = tree.id === view.currentTree;
-      const treeKey = `tree-${tree.id}`;
-      rows.push({ type: 'tree', key: treeKey, depth: 0, tree, current });
-      if (!isOpen(treeKey, current)) continue;
-      const runs = view.runs.filter((r) => r.treeId === tree.id);
-      const inTree = new Set(runs.map((r) => r.id));
-      // Points of the tree that no run made, such as the upload or new map it started from.
-      for (const point of view.points.filter((p) => p.tree === tree.id && (p.run === null || !inTree.has(p.run)))) {
-        rows.push({ type: 'point', key: `point-${point.name}`, depth: 1, point });
-      }
-      const childrenOf = (serial: number) => runs.filter((r) => r.sourceSerial === serial && serialRun.get(serial) !== r.id);
-      const roots = runs.filter((r) => r.sourceSerial === null || !inTree.has(serialRun.get(r.sourceSerial) ?? -1));
-      const addRun = (r: SaveRun, depth: number) => {
-        const key = `run-${r.id}`;
-        rows.push({ type: 'run', key, depth, run: r, current: r.id === view.currentRun, onPath: path.has(r.id) });
-        if (!isOpen(key, path.has(r.id))) return;
-        const items = [
-          ...view.autosaves.filter((a) => a.runId === r.id).map((a) => ({ at: a.createdAt, row: { type: 'autosave' as const, key: `autosave-${a.serial}`, depth: depth + 1, autosave: a } })),
-          ...view.points.filter((p) => p.run === r.id).map((p) => ({ at: p.at, row: { type: 'point' as const, key: `point-${p.name}`, depth: depth + 1, point: p } })),
-        ].sort((a, b) => b.at.localeCompare(a.at));
-        for (const item of items) {
-          rows.push(item.row);
-          if (item.row.type === 'autosave') for (const child of childrenOf(item.row.autosave.serial)) addRun(child, depth + 2);
-        }
-      };
-      for (const root of roots.sort((a, b) => a.id - b.id)) addRun(root, 1);
-    }
-    return rows;
-  }, [view, open]);
+/** The parent branch of each branch: the branch of the autosave it was restored from. */
+function parents(view: RestorePointsView): Map<number, number | null> {
+  const runOf = new Map(view.autosaves.map((a) => [a.serial, a.runId]));
+  return new Map(view.runs.map((r) => [r.id, r.sourceSerial === null ? null : runOf.get(r.sourceSerial) ?? null]));
 }
 
-function TreesTable(props: {
-  view: RestorePointsView;
-  serverId: string;
-  busy: boolean;
-  open: Record<string, boolean>;
-  onToggle: (key: string, open: boolean) => void;
-  onRestore: (ref: PointRef, what: string) => void;
-  onKeep: (a: TreeAutosave) => void;
-  onPointNote: (p: RestorePoint) => void;
-  onRunNote: (r: SaveRun) => void;
-  onTreeNote: (t: SaveTree) => void;
-  onRenameTree: (t: SaveTree) => void;
-  onDeletePoint: (p: RestorePoint) => void;
-  onDeleteBranch: (r: SaveRun) => void;
-  onDeleteTree: (t: SaveTree) => void;
+/** The timelines, each with its branches nested under the branch they came from. */
+function BranchList({ view, selected, onSelect }: { view: RestorePointsView; selected: Selection; onSelect: (s: Selection) => void }) {
+  const parent = parents(view);
+  const trees = [...view.trees].sort((a, b) => (a.id === view.currentTree ? -1 : b.id === view.currentTree ? 1 : b.id - a.id));
+  const loose = view.points.filter((p) => p.tree === null).length + view.backups.length;
+  const item = (r: SaveRun, depth: number): ReactNode[] => {
+    const isSelected = selected.type === 'run' && selected.id === r.id;
+    const playing = r.id === view.currentRun;
+    const children = view.runs.filter((c) => c.treeId === r.treeId && parent.get(c.id) === r.id && c.id !== r.id).sort((a, b) => a.id - b.id);
+    return [
+      <li key={r.id}>
+        <Button
+          variant="ghost"
+          className={`branch-item${isSelected ? ' selected' : ''}`}
+          style={{ paddingLeft: 8 + depth * 14 }}
+          aria-current={isSelected ? 'true' : undefined}
+          onClick={() => onSelect({ type: 'run', id: r.id })}
+        >
+          <span className="branch-item-label">{branchLabel(r)}</span>
+          {playing && <span className="badge running">Playing</span>}
+          <ChevronRight className="branch-item-arrow" fontSize="inherit" aria-hidden />
+        </Button>
+      </li>,
+      ...children.flatMap((c) => item(c, depth + 1)),
+    ];
+  };
+  return (
+    <nav aria-label="Timelines and branches" className="branch-list">
+      {trees.map((t) => {
+        const runs = view.runs.filter((r) => r.treeId === t.id);
+        const roots = runs.filter((r) => { const p = parent.get(r.id); return p === null || p === undefined || !runs.some((x) => x.id === p); }).sort((a, b) => a.id - b.id);
+        // An upload or new world kept for later has nothing played yet: the timeline itself is the one thing to open.
+        if (roots.length === 0) {
+          const isSelected = selected.type === 'tree' && selected.id === t.id;
+          return (
+            <section key={t.id} className="branch-timeline" aria-label={`Timeline ${t.name}`}>
+              <ul>
+                <li>
+                  <Button variant="ghost" className={`branch-item two-line${isSelected ? ' selected' : ''}`} aria-current={isSelected ? 'true' : undefined}
+                    onClick={() => onSelect({ type: 'tree', id: t.id })}>
+                    <span className="branch-item-label"><strong>{t.name}</strong><span className="small muted">{ORIGIN[t.origin]} · not played yet</span></span>
+                    <ChevronRight className="branch-item-arrow" fontSize="inherit" aria-hidden />
+                  </Button>
+                </li>
+              </ul>
+            </section>
+          );
+        }
+        // One branch: the timeline is the branch, so it shows as one entry.
+        if (runs.length === 1) {
+          const only = runs[0];
+          const isSelected = selected.type === 'run' && selected.id === only.id;
+          return (
+            <section key={t.id} className="branch-timeline" aria-label={`Timeline ${t.name}`}>
+              <ul>
+                <li>
+                  <Button variant="ghost" className={`branch-item two-line${isSelected ? ' selected' : ''}`} aria-current={isSelected ? 'true' : undefined}
+                    onClick={() => onSelect({ type: 'run', id: only.id })}>
+                    <span className="branch-item-label"><strong>{t.name}</strong><span className="small muted">{ORIGIN[t.origin]} · since {formatTime(only.startedAt)}</span></span>
+                    {only.id === view.currentRun && <span className="badge running">Playing</span>}
+                    <ChevronRight className="branch-item-arrow" fontSize="inherit" aria-hidden />
+                  </Button>
+                </li>
+              </ul>
+            </section>
+          );
+        }
+        const isSelected = selected.type === 'tree' && selected.id === t.id;
+        return (
+          <section key={t.id} className="branch-timeline" aria-label={`Timeline ${t.name}`}>
+            <ul>
+              <li>
+                <Button variant="ghost" className={`branch-item two-line${isSelected ? ' selected' : ''}`} aria-current={isSelected ? 'true' : undefined}
+                  onClick={() => onSelect({ type: 'tree', id: t.id })}>
+                  <span className="branch-item-label"><strong>{t.name}</strong><span className="small muted">{ORIGIN[t.origin]} · {runs.length} branches</span></span>
+                  <ChevronRight className="branch-item-arrow" fontSize="inherit" aria-hidden />
+                </Button>
+              </li>
+              {roots.flatMap((r) => item(r, 1))}
+            </ul>
+          </section>
+        );
+      })}
+      {loose > 0 && (
+        <section className="branch-timeline" aria-label="Not in a timeline yet">
+          <ul>
+            <li>
+              <Button variant="ghost" className={`branch-item${selected.type === 'loose' ? ' selected' : ''}`} onClick={() => onSelect({ type: 'loose' })}>
+                <span className="branch-item-label">Not in a timeline yet <span className="small muted">({loose})</span></span>
+                <ChevronRight className="branch-item-arrow" fontSize="inherit" aria-hidden />
+              </Button>
+            </li>
+          </ul>
+        </section>
+      )}
+    </nav>
+  );
+}
+
+/** The saves of the picked branch, newest first, each a row that opens its details. */
+function BranchView({ view, selected, busy, onOpen, onSettings, onSelect }: {
+  view: RestorePointsView; selected: Selection; busy: boolean; onOpen: (item: Item) => void; onSettings: () => void; onSelect: (s: Selection) => void;
 }) {
-  const { view, serverId, busy } = props;
-  const rows = useRows(view, props.open);
-  const loose = view.points.filter((p) => p.tree === null);
-  const toggle = (key: string, isOpen: boolean) => (
-    <Button size="small" variant="ghost" iconOnly aria-label={isOpen ? 'Close' : 'Open'} aria-expanded={isOpen}
-      icon={isOpen ? <ExpandMore fontSize="inherit" /> : <ChevronRight fontSize="inherit" />} onClick={() => props.onToggle(key, !isOpen)} />
+  const [showAll, setShowAll] = useState<number | null>(null);
+  if (selected.type === 'loose') {
+    const loose = view.points.filter((p) => p.tree === null);
+    return (
+      <Panel title="Not in a timeline yet" titleId="branch-title" className="branch-pane" note="Saves added by hand and old backups. Restoring one starts a timeline of its own.">
+        <ul className="save-list" aria-label="Saves">
+          {loose.map((p) => <SaveRow key={p.name} title={p.name} kind={tagFor(p.kind)} at={p.at} facts={p} onOpen={() => onOpen({ type: 'point', point: p })} />)}
+          {view.backups.map((b) => <SaveRow key={b.name} title={b.name} kind={b.kind === 'scheduled' ? 'Old scheduled backup' : 'Backup'} at={b.createdAt} facts={b} onOpen={() => onOpen({ type: 'backup', backup: b })} />)}
+        </ul>
+      </Panel>
+    );
+  }
+  if (selected.type === 'tree') {
+    const t = view.trees.find((x) => x.id === selected.id)!;
+    const runs = view.runs.filter((r) => r.treeId === t.id).sort((a, b) => a.id - b.id);
+    // The saves it started from (an upload, a new map), and any not made in one of its branches.
+    const points = view.points.filter((p) => p.tree === t.id && (p.run === null || !runs.some((r) => r.id === p.run)));
+    const note = runs.length ? [ORIGIN[t.origin], `since ${formatTime(t.createdAt)}`, t.note] : [ORIGIN[t.origin], 'not played yet. Restore its save to play it', t.note];
+    return (
+      <Panel title={t.name} titleId="branch-title" className="branch-pane" note={note.filter(Boolean).join(' · ')}
+        actions={<Button size="small" variant="ghost" icon={<Settings fontSize="inherit" />} disabled={busy} onClick={onSettings}>Timeline settings</Button>}>
+        {runs.length > 0 && (
+          <>
+            <h3 className="m-0 mb-8">Branches</h3>
+            <ul className="save-list mb-16" aria-label="Branches">
+              {runs.map((r) => (
+                <li key={r.id}>
+                  <Button variant="ghost" className="save-row" onClick={() => onSelect({ type: 'run', id: r.id })}>
+                    <span className="save-row-name">{branchLabel(r)} {r.id === view.currentRun && <span className="badge running">Playing</span>}</span>
+                    <span className="save-row-extra small muted">{r.note}</span>
+                    <span className="small muted nowrap">{formatTime(r.startedAt)}</span>
+                    <span />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        {points.length > 0 && <h3 className="m-0 mb-8">Saves</h3>}
+        <ul className="save-list" aria-label="Saves">
+          {points.map((p) => <SaveRow key={p.name} title={p.name} kind={tagFor(p.kind)} at={p.at} facts={p} extra={p.note || undefined} onOpen={() => onOpen({ type: 'point', point: p })} />)}
+        </ul>
+      </Panel>
+    );
+  }
+  const r = view.runs.find((x) => x.id === selected.id)!;
+  const tree = view.trees.find((t) => t.id === r.treeId);
+  const children = view.runs.filter((c) => c.sourceSerial !== null && c.id !== r.id);
+  const branchesFrom = (serial: number) => children.filter((c) => c.sourceSerial === serial);
+  const autosaves = view.autosaves.filter((a) => a.runId === r.id && a.available);
+  const all = showAll === r.id;
+  const shownAutosaves = all ? autosaves : autosaves.filter((a, i) => i < RECENT_AUTOSAVES || a.pinned || branchesFrom(a.serial).length > 0);
+  const hidden = autosaves.length - shownAutosaves.length;
+  // The first branch of a timeline also shows the saves the timeline started from (an upload, a new map).
+  const first = r.sourceSerial === null && view.runs.filter((x) => x.treeId === r.treeId).every((x) => x.id >= r.id);
+  const points = view.points.filter((p) => p.run === r.id || (first && p.tree === r.treeId && (p.run === null || !view.runs.some((x) => x.id === p.run))));
+  const items = [
+    ...shownAutosaves.map((a) => ({ at: a.createdAt, node: (
+      <SaveRow key={`a${a.serial}`} title={`Autosave #${a.serial}`} pinned={a.pinned} at={a.createdAt} facts={a}
+        extra={branchesFrom(a.serial).map((c) => `branch ${branchLabel(c)} starts here`).join(' · ') || undefined}
+        onOpen={() => onOpen({ type: 'autosave', autosave: a })} />
+    ) })),
+    ...points.map((p) => ({ at: p.at, node: (
+      <SaveRow key={`p${p.name}`} title={p.name} kind={tagFor(p.kind)} at={p.at} facts={p} extra={p.note || undefined}
+        onOpen={() => onOpen({ type: 'point', point: p })} />
+    ) })),
+  ].sort((a, b) => b.at.localeCompare(a.at));
+  const playing = r.id === view.currentRun;
+  const alone = view.runs.filter((x) => x.treeId === r.treeId).length === 1;
+  return (
+    <Panel
+      title={alone && tree ? tree.name : branchLabel(r)}
+      titleId="branch-title"
+      className="branch-pane"
+      note={(alone && tree
+        ? [ORIGIN[tree.origin], `since ${formatTime(r.startedAt)}`, playing && 'being played', tree.note]
+        : [r.name && branchOrigin(r), tree && `in ${tree.name}`, `started ${formatTime(r.startedAt)}`, playing && 'being played', r.note]
+      ).filter(Boolean).join(' · ')}
+      actions={<Button size="small" variant="ghost" icon={<Settings fontSize="inherit" />} disabled={busy} onClick={onSettings}>{alone ? 'Timeline settings' : 'Branch settings'}</Button>}
+    >
+      {items.length === 0 ? (
+        <div className="small muted">
+          {playing ? 'No autosaves yet. Factorio makes one every few minutes while the game runs; Save now keeps the world as it is.' : 'Nothing kept from this branch.'}
+        </div>
+      ) : (
+        <ul className="save-list" aria-label="Saves">{items.map((i) => i.node)}</ul>
+      )}
+      <AgingNote view={view} treeId={r.treeId} />
+      {(hidden > 0 || all) && autosaves.length > RECENT_AUTOSAVES && (
+        <Button size="small" variant="ghost" className="mt-8" onClick={() => setShowAll(all ? null : r.id)}>
+          {all ? 'Show only the newest autosaves' : `Show ${hidden} older autosave${hidden === 1 ? '' : 's'}`}
+        </Button>
+      )}
+    </Panel>
   );
-  const restoreButton = (ref: PointRef, what: string, facts: Partial<FileFacts>) => (
-    <Button size="small" disabled={busy || !!facts.problem} title={facts.problem ?? (facts.missingMods?.length ? `Uses mods the template doesn't have on: ${facts.missingMods.join(', ')}` : undefined)}
-      onClick={() => props.onRestore(ref, what)}>Restore</Button>
-  );
-  const facts = (f: Partial<FileFacts>) => <>
-    <td className="small muted nowrap">{f.version ?? ''}</td>
-    <td className="small muted nowrap">{playedFor(f)}</td>
-    <td className="small muted nowrap">{f.sizeBytes ? formatBytes(f.sizeBytes) : ''}</td>
-  </>;
-  const pointRow = (p: RestorePoint, depth: number, key: string) => (
-    <tr key={key}>
-      <td style={{ paddingLeft: depth * 20 }}>
-        <span className="badge">{KIND[p.kind] ?? p.kind}</span> {p.name}
-        {p.note && <div className="small muted">{p.note}</div>}
-        {p.problem && <div className="small text-warn">{p.problem}</div>}
-      </td>
-      <td className="small muted nowrap">{formatTime(p.at)}</td>
-      {facts(p)}
-      <td className="row gap-8 nowrap">
-        {restoreButton({ save: p.name }, p.name, p)}
-        <ButtonLink size="small" variant="ghost" href={api.downloadSaveUrl(serverId, p.name)}>Download</ButtonLink>
-        <Button size="small" variant="ghost" disabled={busy} onClick={() => props.onPointNote(p)}>Note</Button>
-        <Button size="small" variant="danger-ghost" disabled={busy} onClick={() => props.onDeletePoint(p)}>Delete</Button>
-      </td>
-    </tr>
-  );
+}
 
-  const body: ReactNode[] = rows.map((row) => {
-    const isOpen = props.open[row.key];
-    if (row.type === 'tree') {
-      const t = row.tree;
-      const shown = isOpen ?? row.current;
-      return (
-        <tr key={row.key} className="tree-row">
-          <td colSpan={5}>
-            {toggle(row.key, shown)} <strong>{t.name}</strong>
-            <span className="small muted"> · {ORIGIN[t.origin]} · {formatTime(t.createdAt)}{row.current ? ' · being played' : ''}</span>
-            {t.note && <div className="small muted">{t.note}</div>}
-          </td>
-          <td className="row gap-8 nowrap">
-            <Button size="small" variant="ghost" disabled={busy} onClick={() => props.onRenameTree(t)}>Rename</Button>
-            <Button size="small" variant="ghost" disabled={busy} onClick={() => props.onTreeNote(t)}>Note</Button>
-            {!row.current && <Button size="small" variant="danger-ghost" disabled={busy} onClick={() => props.onDeleteTree(t)}>Delete tree</Button>}
-          </td>
-        </tr>
-      );
-    }
-    if (row.type === 'run') {
-      const r = row.run;
-      const shown = isOpen ?? row.onPath;
-      return (
-        <tr key={row.key} className="run-row">
-          <td colSpan={5} style={{ paddingLeft: row.depth * 20 }}>
-            {toggle(row.key, shown)} {r.sourceSerial === null ? r.source : `Restored from ${r.source}`}
-            <span className="small muted"> · {formatTime(r.startedAt)}{row.current ? ' · being played' : ''}</span>
-            {r.note && <div className="small muted">{r.note}</div>}
-          </td>
-          <td className="row gap-8 nowrap">
-            <Button size="small" variant="ghost" disabled={busy} onClick={() => props.onRunNote(r)}>Note</Button>
-            {!row.onPath && <Button size="small" variant="danger-ghost" disabled={busy} onClick={() => props.onDeleteBranch(r)}>Delete branch</Button>}
-          </td>
-        </tr>
-      );
-    }
-    if (row.type === 'autosave') {
-      const a = row.autosave;
-      return (
-        <tr key={row.key}>
-          <td style={{ paddingLeft: row.depth * 20 }}>
-            Autosave #{a.serial}
-            {a.holds.length > 0 && <span className="small muted"> · kept by a fork</span>}
-            {a.problem && <div className="small text-warn">{a.problem}</div>}
-          </td>
-          <td className="small muted nowrap">{formatTime(a.createdAt)}</td>
-          {facts(a)}
-          <td className="row gap-8 nowrap">
-            {a.available ? <>
-              {restoreButton({ serial: a.serial }, `autosave #${a.serial}`, a)}
-              <Button size="small" variant="ghost" disabled={busy} onClick={() => props.onKeep(a)}>Keep</Button>
-              <ButtonLink size="small" variant="ghost" href={api.downloadCheckpointUrl(serverId, a.serial)}>Download</ButtonLink>
-            </> : <span className="small muted">Aged out</span>}
-          </td>
-        </tr>
-      );
-    }
-    return pointRow(row.point, row.depth, row.key);
-  });
+/**
+ * When this timeline's autosaves start ageing out. Each timeline keeps its newest `keep`; pinned
+ * ones and those of branches you left (kept by the branch you went to) don't count and stay.
+ */
+function AgingNote({ view, treeId }: { view: RestorePointsView; treeId: number }) {
+  const runs = new Set(view.runs.filter((r) => r.treeId === treeId).map((r) => r.id));
+  const counted = view.autosaves.filter((a) => a.available && runs.has(a.runId) && !a.pinned && !a.holds.length).sort((a, b) => b.serial - a.serial);
+  if (!counted.length) return null;
+  const room = view.keep - counted.length;
+  const oldest = counted[counted.length - 1];
+  return (
+    <div className="small muted mt-12">
+      {room > 0
+        ? `This timeline keeps its newest ${view.keep} autosaves; it has ${counted.length}, so none age out yet.`
+        : `This timeline keeps its newest ${view.keep} autosaves. The oldest, #${oldest.serial}, goes at the next autosave: pin it to keep it.`}
+    </div>
+  );
+}
 
+/** Marks a pinned autosave; the tooltip says what that means. */
+function PinIcon() {
+  return (
+    <span className="inline-icon pin-mark" title="Pinned: it never ages out">
+      <PushPin fontSize="inherit" aria-label="Pinned" />
+    </span>
+  );
+}
+
+/** One save in the list: what it is, when, and how far in. Clicking opens its details. */
+function SaveRow({ title, kind, pinned, at, facts, extra, onOpen }: {
+  title: string; kind?: string; pinned?: boolean; at: string; facts: Partial<FileFacts>; extra?: string; onOpen: () => void;
+}) {
+  return (
+    <li>
+      <Button variant="ghost" className={`save-row${facts.problem ? ' unusable' : ''}`} onClick={onOpen}>
+        <span className="save-row-name">
+          {kind && <span className="badge">{kind}</span>} {title}
+          {pinned && <PinIcon />}
+        </span>
+        <span className="save-row-extra small muted">{extra}</span>
+        <span className="small muted nowrap">{formatTime(at)}</span>
+        <span className="small muted nowrap save-row-played">{playedFor(facts)}</span>
+      </Button>
+    </li>
+  );
+}
+
+/** A save's details and what can be done with it. Delete stands apart, on the left. */
+function ItemDialog({ item, view, serverId, busy, onClose, onRestore, onPin, onRename, onNote, onDelete }: {
+  item: Item; view: RestorePointsView; serverId: string; busy: boolean; onClose: () => void;
+  onRestore: (ref: PointRef, what: string) => void; onPin: (a: TreeAutosave) => void;
+  onRename: (p: RestorePoint) => void; onNote: (p: RestorePoint) => void; onDelete: (p: RestorePoint) => void;
+}) {
+  const facts: Partial<FileFacts> = item.type === 'autosave' ? item.autosave : item.type === 'point' ? item.point : item.backup;
+  const title = item.type === 'autosave' ? `Autosave #${item.autosave.serial}` : item.type === 'point' ? item.point.name : item.backup.name;
+  const ref: PointRef = item.type === 'autosave' ? { serial: item.autosave.serial } : item.type === 'point' ? { save: item.point.name } : { backup: item.backup.name };
+  const what = item.type === 'autosave' ? `autosave #${item.autosave.serial}` : item.type === 'point' ? item.point.name : `backup ${item.backup.name}`;
+  const download = item.type === 'autosave' ? api.downloadCheckpointUrl(serverId, item.autosave.serial)
+    : item.type === 'point' ? api.downloadSaveUrl(serverId, item.point.name) : api.downloadBackupUrl(serverId, item.backup.name);
+  const at = item.type === 'autosave' ? item.autosave.createdAt : item.type === 'point' ? item.point.at : item.backup.createdAt;
+  const branch = item.type === 'autosave' ? view.runs.find((r) => r.id === item.autosave.runId) : item.type === 'point' && item.point.run !== null ? view.runs.find((r) => r.id === item.point.run) : undefined;
+  const rows: [string, ReactNode][] = [
+    ['Kind', item.type === 'autosave' ? <>Autosave{item.autosave.pinned && <PinIcon />}</> : item.type === 'point' ? KIND[item.point.kind] ?? item.point.kind : 'Old backup'],
+    ['When', formatTime(at)],
+    ...(branch ? [['Branch', branchLabel(branch)] as [string, ReactNode]] : []),
+    ['Factorio', facts.version ?? 'unknown'],
+    ['Played', playedFor(facts) || 'unknown'],
+    ['Size', facts.sizeBytes ? formatBytes(facts.sizeBytes) : 'unknown'],
+    ...(item.type === 'point' ? [['Note', item.point.note || <span className="muted">none</span>] as [string, ReactNode]] : []),
+  ];
+  return (
+    <Modal
+      title={title}
+      size="medium"
+      onClose={onClose}
+      actions={<>
+        {item.type === 'point' && <Button variant="danger-ghost" disabled={busy} className="mr-auto" onClick={() => onDelete(item.point)}>Delete</Button>}
+        <Button variant="ghost" onClick={onClose}>Close</Button>
+        <ButtonLink variant="ghost" icon={<Download fontSize="inherit" />} href={download}>Download</ButtonLink>
+        {item.type === 'autosave' && <Button disabled={busy} title={item.autosave.pinned ? 'Let it age out like other autosaves' : 'Keep it: it never ages out'}
+          icon={<PushPin fontSize="inherit" />} onClick={() => onPin(item.autosave)}>{item.autosave.pinned ? 'Unpin' : 'Pin'}</Button>}
+        <Button variant="primary" disabled={busy || !!facts.problem} title={facts.problem ?? undefined} onClick={() => onRestore(ref, what)}>Restore…</Button>
+      </>}
+    >
+      {facts.problem && <div className="small text-warn mb-12" role="alert">Can't be restored here: {facts.problem}</div>}
+      {!!facts.missingMods?.length && <div className="small text-warn mb-12">Restoring it starts the server without mods this save uses, so they're dropped from the world: {facts.missingMods.join(', ')}.</div>}
+      <table className="details-table">
+        <tbody>{rows.map(([k, v]) => <tr key={k}><th>{k}</th><td>{v}</td></tr>)}</tbody>
+      </table>
+      {item.type === 'point' && (
+        <div className="row gap-8 mt-12">
+          <Button size="small" disabled={busy} onClick={() => onRename(item.point)}>Rename</Button>
+          <Button size="small" disabled={busy} onClick={() => onNote(item.point)}>{item.point.note ? 'Change note' : 'Add a note'}</Button>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+/**
+ * A branch's name and note, its timeline's, and deleting them. Without a branch (a timeline not
+ * played yet), just the timeline's.
+ */
+function BranchDialog({ view, runId, treeId, busy, onClose, onSave, onDeleteBranch, onDeleteTimeline }: {
+  view: RestorePointsView; runId: number | null; treeId: number; busy: boolean; onClose: () => void;
+  onSave: (run: { name: string; note: string } | null, tree: { name: string; note: string }) => void;
+  onDeleteBranch: () => void; onDeleteTimeline: (t: SaveTree) => void;
+}) {
+  const r = runId === null ? undefined : view.runs.find((x) => x.id === runId);
+  const t = view.trees.find((x) => x.id === treeId)!;
+  const [runName, setRunName] = useState(r?.name ?? '');
+  const [runNote, setRunNote] = useState(r?.note ?? '');
+  const [treeName, setTreeName] = useState(t.name);
+  const [treeNote, setTreeNote] = useState(t.note);
+  // A branch the one being played came from can't go: it holds the way back to now.
+  const parent = parents(view);
+  let onPath = !r;
+  for (let x: number | null | undefined = view.currentRun; r && x != null; x = parent.get(x)) if (x === r.id) { onPath = true; break; }
+  const deletable = t.id !== view.currentTree;
+  return (
+    <Modal
+      title={r ? 'Branch settings' : 'Timeline settings'}
+      size="medium"
+      onClose={onClose}
+      actions={<>
+        <Button variant="ghost" onClick={onClose}>Cancel</Button>
+        <Button variant="primary" disabled={busy || !treeName.trim()} onClick={() => onSave(r ? { name: runName.trim(), note: runNote.trim() } : null, { name: treeName.trim(), note: treeNote.trim() })}>Save</Button>
+      </>}
+    >
+      {r && <>
+        <label htmlFor="branch-name">Branch name</label>
+        <input id="branch-name" value={runName} maxLength={100} placeholder={branchOrigin(r)} onChange={(e) => setRunName(e.target.value)} />
+        <div className="small muted mt-4">Empty shows where it started: {branchOrigin(r)}.</div>
+        <label htmlFor="branch-note" className="mt-12">Branch note</label>
+        <input id="branch-note" value={runNote} maxLength={1000} onChange={(e) => setRunNote(e.target.value)} />
+      </>}
+      <label htmlFor="timeline-name" className={r ? 'mt-16' : undefined}>Timeline name</label>
+      <input id="timeline-name" value={treeName} maxLength={100} onChange={(e) => setTreeName(e.target.value)} />
+      <label htmlFor="timeline-note" className="mt-12">Timeline note</label>
+      <input id="timeline-note" value={treeNote} maxLength={1000} onChange={(e) => setTreeNote(e.target.value)} />
+      {(!onPath || deletable) && (
+        <div className="danger-zone-inline mt-16">
+          {!onPath && <Button size="small" variant="danger-ghost" disabled={busy} onClick={onDeleteBranch}>Delete this branch…</Button>}
+          {deletable && <Button size="small" variant="danger-ghost" disabled={busy} onClick={() => onDeleteTimeline(t)}>Delete the timeline {t.name}…</Button>}
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : one.endsWith('ch') ? 'es' : 's'}`;
+
+/** What a delete removes, one kind per line, then the space it frees. */
+function DeleteList({ lead, summary, after }: { lead: string; summary: { runs: number; autosaves: number; points: string[]; bytes: number }; after?: string }) {
   return (
     <>
-      <table className="points-table" aria-label="Restore points">
-        <thead>
-          <tr><th>Point</th><th>When</th><th>Factorio</th><th>Played</th><th>Size</th><th /></tr>
-        </thead>
-        <tbody>{body}</tbody>
-      </table>
-      {(loose.length > 0 || view.backups.length > 0) && (
-        <>
-          <h3 className="mt-16">Not in a tree</h3>
-          <div className="small muted mb-8">Saves added by hand and old backups. Restoring one starts a tree of its own.</div>
-          <table className="points-table" aria-label="Saves not in a tree">
-            <tbody>
-              {loose.map((p) => pointRow(p, 0, `loose-${p.name}`))}
-              {view.backups.map((b) => (
-                <tr key={`backup-${b.name}`}>
-                  <td><span className="badge">{b.kind === 'scheduled' ? 'Old scheduled backup' : 'Backup'}</span> {b.name}{b.problem && <div className="small text-warn">{b.problem}</div>}</td>
-                  <td className="small muted nowrap">{formatTime(b.createdAt)}</td>
-                  {facts(b)}
-                  <td className="row gap-8 nowrap">
-                    {restoreButton({ backup: b.name }, `backup ${b.name}`, b)}
-                    <ButtonLink size="small" variant="ghost" href={api.downloadBackupUrl(serverId, b.name)}>Download</ButtonLink>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </>
-      )}
+      <p className="m-0">{lead}</p>
+      {summary.runs + summary.autosaves + summary.points.length === 0 ? <p className="m-0 mb-8 muted">Nothing.</p> : <ul className="delete-list">
+        {summary.runs > 0 && <li>{plural(summary.runs, 'branch')}</li>}
+        {summary.autosaves > 0 && <li>{plural(summary.autosaves, 'autosave')}</li>}
+        {summary.points.length > 0 && <li>{plural(summary.points.length, 'restore point')}: {summary.points.join(', ')}</li>}
+      </ul>}
+      {after && <p className="m-0 mb-8">{after}</p>}
+      <p className="m-0">{formatBytes(summary.bytes)} freed. Other timelines aren't affected. This can't be undone.</p>
     </>
   );
 }
 
-/** Upload a save: keep it as a tree of its own, or switch the server to it now. */
-function UploadDialog({ running, onCancel, onUpload }: { running: boolean; onCancel: () => void; onUpload: (file: File, name: string, switchTo: boolean) => void }) {
+/** Upload a save: keep it as a timeline of its own, or switch the server to it now. */
+function UploadDialog({ running, onCancel, onUpload }: { running: boolean; onCancel: () => void; onUpload: (file: File, name: string, switchTo: boolean, reason?: string) => void }) {
   const [file, setFile] = useState<File | null>(null);
   const [name, setName] = useState('');
+  const [reason, setReason] = useState('');
   const input = useRef<HTMLInputElement>(null);
   const ready = !!file && !!name.trim();
   return (
@@ -419,11 +753,12 @@ function UploadDialog({ running, onCancel, onUpload }: { running: boolean; onCan
       actions={<>
         <Button variant="ghost" onClick={onCancel}>Cancel</Button>
         <Button disabled={!ready} onClick={() => file && onUpload(file, name.trim(), false)}>Keep it</Button>
-        <Button variant="primary" disabled={!ready} onClick={() => file && onUpload(file, name.trim(), true)}>Switch to it now</Button>
+        <Button variant="primary" disabled={!ready || !reason.trim()} title={ready && !reason.trim() ? 'Say why you are switching to it first.' : undefined}
+          onClick={() => file && onUpload(file, name.trim(), true, reason.trim())}>Switch to it now</Button>
       </>}
     >
       <div className="small muted mb-12">
-        An upload is a tree of its own. Keep it to restore later, or switch to it now: {running ? 'the server stops, then starts on it' : 'the server starts on it'}, and the world it plays now is kept as a Before restore point.
+        An upload is a timeline of its own. Keep it to restore later, or switch to it now: {running ? 'the server stops, then starts on it' : 'the server starts on it'}, and the world it plays now is kept as a Before restore point.
       </div>
       <label htmlFor="upload-point-file">Save file (.zip)</label>
       <input
@@ -440,6 +775,8 @@ function UploadDialog({ running, onCancel, onUpload }: { running: boolean; onCan
       />
       <label htmlFor="upload-point-name" className="mt-12">Name</label>
       <input id="upload-point-name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
+      <label htmlFor="upload-point-reason" className="mt-12">Why switch to it? (needed to switch now)</label>
+      <input id="upload-point-reason" value={reason} maxLength={1000} onChange={(e) => setReason(e.target.value)} />
     </Modal>
   );
 }
