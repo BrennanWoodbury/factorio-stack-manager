@@ -1,8 +1,9 @@
 # Restore points rework: implementation plan
 
-Status: **phases 1-5 built on branch `feat/restore-points` (2026-12-07)**; Brennan (who designed the
-original runs/forks history) still to review. Left: the cleanup PR, History links (decision 17) and
-phase 6. Items marked *done* are built.
+Status: **phases 1-5 and the cleanup built on branch `feat/restore-points` (2026-12-07)**, with History
+links (decision 17). Left: phase 6 (export/import), and Brennan's review. Since this plan was written
+the UI calls trees *timelines* and runs *branches*, holds are *pinned* autosaves or the autosaves of
+branches left, and the old restore routes remain as thin aliases (see README). Items marked *done* are built.
 
 The goal is a Saves area that is simple to understand and hard to lose a world with. Every server
 has one **current world** and a **tree** of points it can go back to. Uploads and new worlds start

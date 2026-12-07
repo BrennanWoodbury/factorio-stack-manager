@@ -306,27 +306,29 @@ It applies the `unraid` label automatically so reports remain searchable in this
   restores and restart countdowns. It keeps the last 500 entries per server, and a filter shows one kind.
 - **Saves:** a server plays one world file, shown in the **Current world** card with its Factorio
   version, in-game time and size, and **Save now** and **Download**. Everything it can go back to
-  is a **restore point**, shown as **trees**:
-  - A tree is one world's history. The server's own world is its first tree; every **Upload** and
-    **New world** starts a tree of its own. Each **restore** starts a **run**, nested under the
+  is a **restore point**, shown as **timelines**:
+  - A timeline is one world's history. The server's own world is its first timeline; every **Upload**
+    and **New world** starts a timeline of its own. Each **restore** starts a **branch**, nested under the
     autosave it was restored from, so the table shows where every branch left off.
   - **Autosaves:** FSM archives each numbered Factorio autosave it sees (every 30 seconds on a
-    running server, and on every start and stop) and keeps the newest 48 of each tree (FSM
+    running server, and on every start and stop) and keeps the newest 48 of each timeline (FSM
     Settings → Advanced, at least 5). **Keep** turns one into a restore point.
   - **Restore points** stay until you delete them: Save now, uploads, a new world as it was made,
     kept autosaves, and the copies FSM makes before a restore, a new world, a Factorio version
-    change or starting without mods the world uses. Points, runs and trees take notes; trees take
-    names.
+    change or starting without mods the world uses. Points, branches and timelines take notes; timelines
+    take names.
   - **Restore** works the same on any of them: the server stops (Factorio saves its world), the
     world it was playing is kept as a **Before restore** point, the point is copied into place,
     and the server starts on it. Nothing ever plays a point directly, so playing never changes
     one. **Undo restore** puts the old world back while nothing has been played since. A point
     from a newer Factorio than the server runs can't be restored, and says so.
-  - Leaving a branch keeps its autosaves; **Delete branch** (a run and everything restored from
-    it) or **Delete tree** removes them, after saying how many and the space they free.
-  - An **upload** can wait as a tree of its own or be switched to straight away. Saves dropped
+  - Leaving a branch keeps its autosaves; **Delete branch** (a branch and everything restored from
+    it) or **Delete timeline** removes them, after saying how many and the space they free.
+    **Keep only this branch**, on the Current world card, deletes everything in the current
+    timeline that isn't on the path to the branch being played.
+  - An **upload** can wait as a timeline of its own or be switched to straight away. Saves dropped
     into the server's `saves` folder by hand are renamed if FSM can't use their names, and show
-    under **Not in a tree** with old backups; restoring one starts a tree.
+    under **Not in a timeline yet** with old backups; restoring one starts a timeline.
   - If a server crashed, its next start picks up the newest autosave instead of the world as of
     the last stop, and History says so.
 - **Older Factorio:** Factorio can't open a world saved in a newer version, not even a newer
@@ -794,16 +796,17 @@ operations listed above.
 | GET | `/global/images` | Factorio images nothing uses |
 | POST | `/global/images/clean-up` | remove every unused Factorio image now; returns how many and the space freed |
 | GET/PUT | `/global/dns` · POST `/global/dns/test` | Cloudflare settings / test connection |
-| GET | `/servers/:id/restore-points` | the Saves tab: current world, trees, runs, autosaves, points, backups, Undo, disk use |
+| GET | `/servers/:id/restore-points` | the Saves tab: current world, timelines (trees), runs, autosaves, points, backups, Undo, disk use |
 | POST | `/servers/:id/restore` · `/restore/undo` | restore `{ point: {serial}\|{save}\|{backup}, expected? }`; undo the last restore |
 | POST | `/servers/:id/restore-points/{upload,new-world}` | upload a save as a tree (`switch` plays it now); make and play a new world |
-| POST | `/servers/:id/history/:serial/keep` | keep an archived autosave as a restore point |
+| PUT | `/servers/:id/history/:serial/pinned` | pin an archived autosave so it never ages out (`{ pinned: true }`), or unpin it |
 | PATCH | `/servers/:id/{restore-points/:name,runs/:runId,trees/:treeId}` | notes on points and runs; tree name and note |
 | GET/DELETE | `/servers/:id/{runs/:runId,trees/:treeId}[/delete-summary]` | what deleting a branch or tree frees; delete it |
-| GET/POST/DELETE | `/servers/:id/saves[...]` | list / create / download / delete saves (older restore routes remain for API clients) |
+| POST | `/servers/:id/keep-only-this-branch` | delete everything in the current timeline off the path to the branch being played |
+| GET/POST/DELETE | `/servers/:id/saves[...]` | list / upload / create / download / delete saves. The older restore routes (`/saves/:name/restore`, `/history/:serial/restore`, `/backups/:name/restore`) still work and restore the new way, taking an optional `reason`; the hold-release routes answer 410 (delete the branch instead) |
 | POST | `/servers/:id/saves/capture` | Save now: capture the current world as a restore point |
 | GET | `/servers/:id/events` | the server's History, newest first, with who did each |
-| GET/POST/DELETE | `/servers/:id/backups[...]` | list / create / download / restore / delete |
+| GET/POST/DELETE | `/servers/:id/backups[...]` | old backups: list / download / restore / delete (FSM moves them into saves, each a timeline of its own) |
 | GET/PUT | `/servers/:id/mods` | get / apply mod list |
 | POST | `/servers/:id/mods/{upload,update,deleteAll}` · GET `/mods/export` | mod ops |
 | GET | `/mods/search?q=` | search the mod portal catalog |

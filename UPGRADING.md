@@ -85,8 +85,8 @@ after FSM started. An interval that doesn't divide the hour, such as 7 minutes, 
 one interval, now have a schedule each. The old intervals stay stored, so rolling back keeps
 them.
 
-**Saves become restore points in trees.** A database migration (additive: an older build still
-runs) puts each server's history so far in one "Original world" tree and keeps every save's
+**Saves become restore points in timelines.** A database migration (additive: an older build still
+runs) puts each server's history so far in one timeline named after the server and keeps every save's
 label by name, so moving or restoring the data folder no longer drops labels or archives the
 same autosaves twice. Nothing on disk moves. After the upgrade:
 - Archived autosaves follow a new setting, **FSM Settings → Advanced → Saves → Autosaves kept for
