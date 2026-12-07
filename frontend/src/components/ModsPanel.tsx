@@ -30,12 +30,12 @@ export function ModsPanel({ server }: { server: Server; onChanged?: () => void }
   return (
     <>
     <TabBar sub label="Mod sections" current={tab} onChange={setTab} tabs={[
-      ['builtin', `Built-in (${builtin.length})`],
       ['mods', `Mods (${portal.length})`],
+      ['builtin', `Built-in Mods (${builtin.filter((m) => m.enabled).length})`],
     ]} />
     <div className="panel">
       <PanelHead
-        title={tab === 'builtin' ? 'Built-in mods' : 'Mods'}
+        title={tab === 'builtin' ? 'Built-in Mods' : 'Mods'}
         note={<>
           {tab === 'builtin'
             ? 'The official mods that ship with Factorio, such as Space Age and Quality, on or off for this server. They are never downloaded.'

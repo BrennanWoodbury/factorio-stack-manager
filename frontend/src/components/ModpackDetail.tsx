@@ -30,6 +30,8 @@ import { Loading } from './Loading';
 import { Checkbox } from './Checkbox';
 
 /** Create (no id) or edit a shared modpack: name, description, mod list, re-apply to servers, export. */
+export type TemplateTab = 'mods' | 'templates' | 'config' | 'history';
+
 export function ModpackDetail({
   id,
   onBack,
@@ -39,6 +41,8 @@ export function ModpackDetail({
   onDirty,
   onOpenTemplatePage,
   startOnTemplates = false,
+  tab: askedTab,
+  onTab,
   refreshKey,
 }: {
   id?: string;
@@ -52,10 +56,15 @@ export function ModpackDetail({
   /** Go to another template's page, such as this one's draft. */
   onOpenTemplatePage?: (id: string) => void;
   startOnTemplates?: boolean;
+  /** The open tab, when the page keeps it in its address. Without onTab the page keeps its own. */
+  tab?: string | null;
+  onTab?: (tab: TemplateTab) => void;
   /** Changing this reloads the template list, keeping unsaved changes. */
   refreshKey?: string;
 }) {
-  const [tab, setTab] = useState<'mods' | 'templates' | 'config' | 'history'>(startOnTemplates ? 'templates' : 'mods');
+  const [ownTab, setOwnTab] = useState<TemplateTab>(startOnTemplates ? 'templates' : 'mods');
+  const requestedTab = onTab ? (startOnTemplates ? 'templates' : askedTab) : ownTab;
+  const setTab = onTab ?? setOwnTab;
   const [modTab, setModTab] = useState<ModTab | null>(null);
   const addMod = useRef<((name: string) => Promise<void>) | null>(null);
   const [turnOff, setTurnOff] = useState<{ name: string; also: string[] } | null>(null);
@@ -167,6 +176,9 @@ export function ModpackDetail({
   const builtin = !!detail?.pack.builtin;
   // Its mods come from the account's bookmarks, through drafts the bookmarks check makes.
   const bookmarks = !!detail?.pack.followsBookmarks;
+  // A tab the address names but this template doesn't have opens Mods.
+  const tabs: TemplateTab[] = ['mods', ...(id ? ['templates', 'config'] as const : []), ...(id && !detail?.pack.draftOf ? ['history'] as const : [])];
+  const tab: TemplateTab = (tabs as (string | null | undefined)[]).includes(requestedTab) ? requestedTab as TemplateTab : 'mods';
   const shownTab = tab;
   const openDraft = async () => {
     if (!id) return;
@@ -526,6 +538,7 @@ export function ModpackDetail({
           tab={modTab}
           changed={changedMods}
           builtinChanged={builtinChanged}
+          builtinCount={builtins ? [...builtinStates(builtins, baseGame, mods).values()].filter(Boolean).length : undefined}
           builtin={
             <BuiltinMods
               all={builtins}

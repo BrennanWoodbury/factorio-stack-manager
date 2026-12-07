@@ -140,6 +140,7 @@ function PresetRoute() {
 function ModpackRoute() {
   const { id, templateId } = useParams();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [dirty, setDirty] = useState(false);
   if (!id) return <Navigate to="/modpacks" replace />;
   if (id === 'new' && templateId) return <Navigate to="/modpacks/new" replace />;
@@ -150,6 +151,8 @@ function ModpackRoute() {
           key={id}
           id={id === 'new' ? undefined : id}
           startOnTemplates={!!templateId}
+          tab={searchParams.get('tab')}
+          onTab={(t) => setSearchParams(t === 'mods' ? {} : { tab: t })}
           refreshKey={templateId ? 'template' : 'list'}
           onDirty={setDirty}
           onOpenTemplatePage={(next) => navigate(`/modpacks/${next}`)}
@@ -166,7 +169,7 @@ function ModpackRoute() {
           id={templateId === 'new' ? undefined : templateId}
           unsavedPack={dirty}
           onOpenPreset={(pack, preset) => navigate(pack ? `/modpacks/${pack}/templates/${preset}` : `/presets/${preset}`)}
-          onBack={() => navigate(`/modpacks/${id}`)}
+          onBack={() => navigate(`/modpacks/${id}?tab=templates`)}
         />
       )}
     </>

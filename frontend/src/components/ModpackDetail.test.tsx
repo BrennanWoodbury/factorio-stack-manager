@@ -148,7 +148,7 @@ test('discard drops every queued change', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Queue removal (1)' }));
   fireEvent.click(screen.getByRole('button', { name: 'Undo unsaved changes' }));
   expect(screen.getByText('Queued to remove (0)')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Current Mods' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Mods (3)' })).toBeTruthy();
   expect(screen.getByRole('status').textContent).toBe('');
 });
 
@@ -456,7 +456,7 @@ test('several mods can be opened at once, in every list', async () => {
   await queue().findByText('Rail Tools');
   const region = (name: string) => within(screen.getByRole('region', { name }));
   for (const name of ['Search results', 'Queued to add', 'In this template', 'Queued to remove']) {
-    modTab(name.startsWith('In') || name.endsWith('remove') ? /^Current Mods/ : /^Add Mods/);
+    modTab(name.startsWith('In') || name.endsWith('remove') ? /^Mods \(/ : /^Add Mods/);
     fireEvent.click(region(name).getAllByRole('button', { name: /^Show details for/ })[0]);
     await region(name).findByText('flib >= 1');
   }
@@ -497,7 +497,7 @@ test('missing mods open the add tab and can be queued from the message', async (
   }));
   await open();
   expect(await screen.findByRole('region', { name: 'Queued to add' })).toBeTruthy();
-  modTab(/^Current Mods/);
+  modTab(/^Mods \(/);
   fireEvent.click(screen.getByRole('button', { name: 'Queue one, needed by alpha' }));
   expect(await queue().findByText('one')).toBeTruthy();
   expect((screen.getByRole('button', { name: 'one is queued' }) as HTMLButtonElement).disabled).toBe(true);
@@ -533,7 +533,7 @@ test('Quality can be turned off in Space Age, and nothing is greyed out', async 
   expect(screen.queryByRole('checkbox', { name: 'Base enabled' })).toBeNull();
   expect(screen.getByText('Needed by Quality, Space Age')).toBeTruthy();
   fireEvent.click(await box('Quality'));
-  expect(screen.getByRole('button', { name: 'Built-in Mods (1 update)' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^Built-in Mods \(\d+, 1 update\)$/ })).toBeTruthy();
   fireEvent.click(await box('Quality'));
   expect(screen.getByRole('status').textContent).toBe('');
   fireEvent.click(await box('Quality'));
@@ -551,11 +551,11 @@ test('Space Age is a switch like the others, and only it and what it needs chang
   fireEvent.click(await box('Space Age'));
   for (const name of ['Space Age', 'Elevated Rails', 'Recycler']) expect((await box(name)).checked).toBe(true);
   expect((await box('Quality')).checked).toBe(false);
-  expect(screen.getByRole('button', { name: 'Built-in Mods (3 updates)' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^Built-in Mods \(\d+, 3 updates\)$/ })).toBeTruthy();
   save();
   await waitFor(() => expect(api.setModpackMods).toHaveBeenCalledWith('p', [{ name: 'quality', enabled: false, version: null }]));
   expect(api.updateModpack).toHaveBeenCalledWith('p', expect.objectContaining({ baseGame: 'space_age' }));
-  await screen.findByText('Built-in Mods');
+  await screen.findByRole('button', { name: /^Built-in Mods \(/ });
 });
 
 test('turning Space Age off leaves the others on, and turning it back on undoes it', async () => {
@@ -563,15 +563,15 @@ test('turning Space Age off leaves the others on, and turning it back on undoes 
   fireEvent.click(await box('Space Age'));
   for (const name of ['Quality', 'Elevated Rails', 'Recycler']) expect((await box(name)).checked).toBe(true);
   expect((await box('Elevated Rails')).disabled).toBe(false);
-  expect(screen.getByRole('button', { name: 'Built-in Mods (1 update)' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^Built-in Mods \(\d+, 1 update\)$/ })).toBeTruthy();
   fireEvent.click(await box('Space Age'));
-  expect(screen.getByRole('button', { name: 'Built-in Mods' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^Built-in Mods \(\d+\)$/ })).toBeTruthy();
   expect(screen.getByRole('status').textContent).toBe('');
 });
 
 test('built-in mods are not listed with the downloaded ones', async () => {
   await openBuiltin('space_age', [{ name: 'alpha', enabled: true, version: '1.0.0' }, { name: 'quality', enabled: false, version: null }]);
-  modTab(/^Current Mods/);
+  modTab(/^Mods \(/);
   expect(document.querySelectorAll('[aria-label="In this template"] [data-mod]')).toHaveLength(1);
 });
 
@@ -594,11 +594,11 @@ test('turning off a mod asks, then turns off everything that needs it', async ()
   fireEvent.click(screen.getByRole('button', { name: 'Turn off 5 mods' }));
   for (const name of ['Recycler', 'Quality', 'Space Age']) expect((await box(name)).checked).toBe(false);
   expect((await box('Elevated Rails')).checked).toBe(true);
-  modTab(/^Current Mods/);
+  modTab(/^Mods \(/);
   expect((await box('alpha')).checked).toBe(false);
   expect((await box('beta')).checked).toBe(false);
   expect((await box('gamma')).checked).toBe(true);
-  expect(screen.getByRole('button', { name: 'Current Mods (2 updates)' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^Mods \(\d+, 2 updates\)$/ })).toBeTruthy();
 });
 
 test('turning off a current mod asks about the current mods that need it', async () => {
@@ -863,4 +863,19 @@ test('with Ignore mod updates on, the Bookmarked Mods template says its check is
   expect(panel.getByText(/Paused: Ignore mod updates is on/)).toBeTruthy();
   expect((panel.getByRole('button', { name: 'Check bookmarks now' }) as HTMLButtonElement).disabled).toBe(true);
   expect(screen.getByText(/stops your bookmarks being checked/)).toBeTruthy();
+});
+
+test('the open tab can come from the page address, and a tab it lacks opens Mods', async () => {
+  const onTab = vi.fn();
+  const view = render(<ModpackDetail id="p" tab="config" onTab={onTab} onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
+  const tabs = within(await screen.findByRole('navigation', { name: 'Template sections' }));
+  expect(tabs.getByRole('button', { name: 'Config', current: 'page' })).toBeTruthy();
+  fireEvent.click(tabs.getByRole('button', { name: 'History' }));
+  expect(onTab).toHaveBeenCalledWith('history');
+  view.unmount();
+
+  render(<ModpackDetail id="p" tab="nonsense" onTab={onTab} onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
+  const again = within(await screen.findByRole('navigation', { name: 'Template sections' }));
+  expect(again.getByRole('button', { name: 'Mods', current: 'page' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Mods' })).toBeTruthy();
 });
