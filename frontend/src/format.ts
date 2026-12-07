@@ -19,6 +19,11 @@ export function formatTime(at: string | number | Date): string {
   return new Date(at).toLocaleString();
 }
 
+/** A moment in a table, shorter: "Dec 7, 2026, 6:39 PM". */
+export function formatShortTime(at: string | number | Date): string {
+  return new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
 /** The time of day, without the date. */
 export function formatClock(at: string | number | Date): string {
   return new Date(at).toLocaleTimeString();

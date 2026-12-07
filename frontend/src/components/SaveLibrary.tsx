@@ -6,7 +6,7 @@ import { ForkChoice, forkSince, SaveRestoreDialog } from './CheckpointDialog';
 import { run, toastSuccess } from '../ui';
 import { askConfirm, askText } from './ConfirmHost';
 import { Button, ButtonLink } from './Button';
-import { formatBytes, formatTime } from '../format';
+import { formatBytes, formatTime, formatShortTime } from '../format';
 import { PanelHead } from './Panel';
 import { NewWorldDialog } from './NewWorldDialog';
 
@@ -183,7 +183,7 @@ export function SaveLibrary({ server, catalog, backups, history, stopped, runnin
 >
                   <td><strong>{entry.label}</strong></td>
                   <td>{entry.type}</td>
-                  <td className="small muted"><time dateTime={entry.date} title={formatTime(entry.date)}>{new Date(entry.date).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</time></td>
+                  <td className="small muted"><time dateTime={entry.date} title={formatTime(entry.date)}>{formatShortTime(entry.date)}</time></td>
                   <td>{formatBytes(entry.bytes)}</td>
                   <td>
                     <div className="row checkpoint-actions">

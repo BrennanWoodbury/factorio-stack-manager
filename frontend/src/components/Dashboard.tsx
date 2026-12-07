@@ -1,5 +1,5 @@
 import { minutes, useAdvanced } from '../useAdvanced';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import type { DraftDto, Modpack, Server, ServerStatus } from '../types';
@@ -11,7 +11,8 @@ import { refreshRestarts } from '../useRestarts';
 import { startNewServer } from './NewServerStart';
 import { Button } from './Button';
 import AddIcon from '@mui/icons-material/Add';
-import { useSystemStatus } from '../useSystemStatus';
+import { useDnsHost } from '../useDnsActive';
+import { usePoll } from '../usePoll';
 
 const SOURCE_LABEL: Record<string, string> = {
   generate: 'New world',
@@ -48,7 +49,7 @@ export function Dashboard({ onOpen }: { onOpen: (id: string) => void }) {
   const navigate = useNavigate();
   const [servers, setServers] = useState<Server[]>([]);
   const [statuses, setStatuses] = useState<Record<string, ServerStatus>>({});
-  const system = useSystemStatus();
+  const dnsHost = useDnsHost();
   const [drafts, setDrafts] = useState<DraftDto[]>([]);
   const [templates, setTemplates] = useState<Modpack[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -71,11 +72,7 @@ export function Dashboard({ onOpen }: { onOpen: (id: string) => void }) {
     setStatuses(map);
   }, []);
 
-  useEffect(() => {
-    void refresh();
-    const t = setInterval(() => void refresh(), 5000);
-    return () => clearInterval(t);
-  }, [refresh]);
+  usePoll(refresh, 5000, [refresh]);
 
   const groups = groupByTemplate(servers, drafts, templates);
   return (
@@ -107,7 +104,7 @@ export function Dashboard({ onOpen }: { onOpen: (id: string) => void }) {
             order={i}
             group={g}
             statuses={statuses}
-            host={system?.dns.enabled && system.dns.hostRecord ? system.dns.hostRecord : null}
+            host={dnsHost}
             onOpen={onOpen}
             onNew={(id) => {
               // A template's own New server goes straight to a custom server on that template.
@@ -265,12 +262,10 @@ function DraftCard({ draft: d, onResume, onChanged }: {
             onCancel={() => setDiscarding(false)}
             onConfirm={async () => {
               setDiscarding(false);
-              try {
+              await run(async () => {
                 await api.discardDraft(d.id);
                 onChanged();
-              } catch (err) {
-                toastError((err as Error).message);
-              }
+              });
             }}
           />
         </div>

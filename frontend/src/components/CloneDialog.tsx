@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Modpack } from '../types';
 import { api } from '../api';
-import { toastError, toastSuccess } from '../ui';
+import { toastSuccess, run } from '../ui';
 import { ConfirmDialog } from './ConfirmDialog';
 
 /** Copy a World Gen Preset into a Server Template: this one by default, or another. */
@@ -84,13 +84,10 @@ function Dialog({ name, note, extra, onCancel, onClone }: {
   const clone = async () => {
     if (busy.current || !wanted.trim()) return;
     busy.current = true;
-    try {
+    await run(async () => {
       await onClone(wanted.trim());
-    } catch (err) {
-      toastError((err as Error).message);
-    } finally {
-      busy.current = false;
-    }
+    });
+    busy.current = false;
   };
   return (
     <ConfirmDialog

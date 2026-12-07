@@ -10,10 +10,10 @@ import { ServerConfigTab } from './ServerConfigTab';
 import { ServerGeneralTab } from './ServerGeneralTab';
 import { serverTemplateText } from './ServerTemplateName';
 import { ServerSummary } from './ServerSummary';
-import { useSystemStatus } from '../useSystemStatus';
 import { ServerEventsPanel } from './ServerEventsPanel';
 import { toastError } from '../ui';
-import { useDnsActive } from '../useDnsActive';
+import { useDnsActive, useDnsHost } from '../useDnsActive';
+import { usePoll } from '../usePoll';
 import { Panel } from './Panel';
 import { BackButton } from './Button';
 import { TabBar } from './PageHeader';
@@ -35,8 +35,7 @@ const TAB_LABELS: Record<Tab, string> = {
 const MOVED: Record<string, Tab> = { settings: 'config', logs: 'console' };
 
 export function ServerDetail({ id, onBack }: { id: string; onBack: () => void }) {
-  const system = useSystemStatus();
-  const dnsHost = system?.dns?.enabled && system.dns.hostRecord ? system.dns.hostRecord : null;
+  const dnsHost = useDnsHost();
   const [server, setServer] = useState<Server | null>(null);
   const [status, setStatus] = useState<ServerStatus | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -58,9 +57,8 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
 
   useEffect(() => {
     void load();
-    const t = setInterval(() => void api.status(id).then(setStatus).catch(() => {}), 4000);
-    return () => clearInterval(t);
-  }, [id, load]);
+  }, [load]);
+  usePoll(() => api.status(id).then(setStatus).catch(() => {}), 4000, [id], { now: false });
 
   if (!server) return <Loading />;
   const running = status?.running ?? server.status === 'running';

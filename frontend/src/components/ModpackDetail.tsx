@@ -28,6 +28,7 @@ import { TabBar } from './PageHeader';
 import { useLoad } from '../useLoad';
 import { Loading } from './Loading';
 import { Checkbox } from './Checkbox';
+import { Panel } from './Panel';
 
 /** Create (no id) or edit a shared modpack: name, description, mod list, re-apply to servers, export. */
 export type TemplateTab = 'mods' | 'templates' | 'config' | 'history';
@@ -113,7 +114,7 @@ export function ModpackDetail({
 
   const load = useCallback(async () => {
     if (!id) return;
-    try {
+    await run(async () => {
       const d = await api.getModpack(id);
       setDetail(d);
       show(d);
@@ -122,9 +123,7 @@ export function ModpackDetail({
       setConfig(c.config);
       const live = d.pack.draftOf ? (await api.getModpack(d.pack.draftOf)).usedBy : d.usedBy;
       setLiveServers(live.filter((s) => s.mounted).map((s) => s.name));
-    } catch (err) {
-      toastError((err as Error).message);
-    }
+    });
   }, [id, show]);
 
   useEffect(() => {
@@ -134,12 +133,10 @@ export function ModpackDetail({
   // Templates can change while the pack has unsaved edits, so leave those alone.
   const reloadTemplates = useCallback(async () => {
     if (!id) return;
-    try {
+    await run(async () => {
       const { templates } = await api.getModpack(id);
       setDetail((d) => d && { ...d, templates });
-    } catch (err) {
-      toastError((err as Error).message);
-    }
+    });
   }, [id]);
 
   const firstKey = useRef(refreshKey);
@@ -182,17 +179,15 @@ export function ModpackDetail({
   const shownTab = tab;
   const openDraft = async () => {
     if (!id) return;
-    try {
+    await run(async () => {
       onOpenTemplatePage?.((await api.openDraft(id)).pack.id);
-    } catch (err) {
-      toastError((err as Error).message);
-    }
+    });
   };
 
   const updateInDraft = async (names: string[]) => {
     if (!id) return;
     let draftId: string | null = null;
-    try {
+    await run(async () => {
       const draft = await api.openDraft(id);
       draftId = draft.pack.id;
       // An open draft may already have some of these, so look at what it needs.
@@ -204,9 +199,7 @@ export function ModpackDetail({
         toastSuccess(`${to.size} mod${to.size === 1 ? '' : 's'} updated in the draft`);
       } else if (missed.length === 0) toastSuccess('The draft already has these updates');
       if (missed.length > 0) toastError(`Couldn't update: ${missed.join(', ')}`);
-    } catch (err) {
-      toastError((err as Error).message);
-    }
+    });
     if (draftId) onOpenTemplatePage?.(draftId);
   };
 
@@ -264,7 +257,7 @@ export function ModpackDetail({
 
   const save = async () => {
     setSaving(true);
-    try {
+    await run(async () => {
       const trimmed = name.trim();
       const newVersion = !!detail && (factorioTag !== detail.pack.factorioTag || baseGame !== detail.pack.baseGame);
       if (id) {
@@ -286,24 +279,19 @@ export function ModpackDetail({
       toastSuccess(id ? 'Draft updated' : 'Draft created');
       if (id && newVersion) toast('The mods are downloading again in the releases that fit this Factorio version. The mod test opens once they are all here.');
       afterSave.current?.();
-    } catch (err) {
-      toastError((err as Error).message);
-    } finally {
-      setSaving(false);
-    }
+    });
+    setSaving(false);
   };
 
   const reapplyAll = async () => {
     if (!id) return;
-    try {
+    await run(async () => {
       const r = await api.applyModpackToAll(id);
       const errs = r.results.flatMap((x) => x.errors);
       if (errs.length) toastError(`Re-applied with some errors (${errs.length})`);
       else toastSuccess(`${r.results.length} server(s) now share this template's mods`);
       await load();
-    } catch (err) {
-      toastError((err as Error).message);
-    }
+    });
   };
 
   const history = id && <DownloadHistory packId={id} working={!!downloads?.working} />;
@@ -450,13 +438,11 @@ export function ModpackDetail({
           draftExists={!!detail.pack.draftId}
           onMake={async () => {
             if (!id) return;
-            try {
+            await run(async () => {
               const draft = await api.openModUpdateDraft(id);
               toastSuccess('Update draft made. Test it, then publish.');
               onOpenTemplatePage?.(draft.pack.id);
-            } catch (err) {
-              toastError((err as Error).message);
-            }
+            });
           }}
         />
       )}
@@ -467,8 +453,7 @@ export function ModpackDetail({
         </div>
       )}
 
-      <div className="panel">
-        <h2>{id ? 'Details' : 'New Server Template'}</h2>
+      <Panel title={id ? 'Details' : 'New Server Template'}>
         <fieldset className="plain" disabled={live}>
         <div className="pack-fields">
           <div>
@@ -506,7 +491,7 @@ export function ModpackDetail({
             </Button>
           </div>
         )}
-      </div>
+      </Panel>
 
       <TabBar
         label="Template sections"
@@ -701,13 +686,11 @@ export function ModpackDetail({
           onConfirm={async () => {
             const live = detail.pack.draftOf!;
             setDiscarding(false);
-            try {
+            await run(async () => {
               await api.discardTemplateDraft(live);
               toastSuccess('Draft discarded');
               onOpenTemplatePage?.(live);
-            } catch (err) {
-              toastError((err as Error).message);
-            }
+            });
           }}
         />
       )}

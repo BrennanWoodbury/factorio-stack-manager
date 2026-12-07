@@ -371,11 +371,10 @@ It applies the `unraid` label automatically so reports remain searchable in this
   > The modded map-gen paths (dynamic sliders, modded previews) are marked **Experimental** in the
   > UI: they depend on each mod set exposing sane map-gen controls, and are not guaranteed to work
   > with every mod set.
-- **Map exchange strings:** paste a `>>>…<<<` string from Factorio's in-game map generator to
-  **import** it — decoded to JSON by Factorio's own parser in a one-shot (needs the same version +
-  mods), which populates the sliders and attaches version-correct map settings — or **export** the
-  current settings and use **Copy exchange string** to share the full export. An **Advanced** section edits the raw
-  map-gen-settings JSON directly.
+- **Map exchange strings:** when creating a server, paste a `>>>…<<<` string from Factorio's in-game
+  map generator to **import** it — decoded to JSON by Factorio's own parser in a one-shot (needs the
+  same version + mods), which populates the sliders and attaches version-correct map settings — or
+  pull one from a save.
 - **World Gen Presets:** each Server Template has its own named, reusable world settings (e.g.
   "all ores at 300%") on its **World Gen Presets** tab, next to Factorio's built-in presets, which
   are locked and can be cloned. The editor asks Factorio which planets and sliders the template's

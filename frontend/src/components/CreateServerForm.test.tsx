@@ -39,7 +39,13 @@ vi.mock('./ServerWorld', () => ({
 }));
 
 const toasts = vi.hoisted(() => ({ toastError: vi.fn(), toastSuccess: vi.fn() }));
-vi.mock('../ui', () => ({ ...toasts, run: vi.fn() }));
+// The real run(), reporting to the mocked toasts.
+vi.mock('../ui', () => ({
+  ...toasts,
+  run: async (fn: () => Promise<unknown>, ok?: string) => {
+    try { await fn(); if (ok) toasts.toastSuccess(ok); return true; } catch (e) { toasts.toastError((e as Error).message); return false; }
+  },
+}));
 
 const draftState = {
   source: 'generate' as 'generate' | 'save' | 'import',

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ResultMessage, type ResultMessageValue } from './ResultMessage';
 import { api } from '../api';
 import type { FactorioAccount } from '../types';
-import { run, toastError } from '../ui';
+import { run } from '../ui';
 import { askConfirm } from './ConfirmHost';
 import { Button } from './Button';
 
@@ -20,14 +20,12 @@ export function FactorioAccountPanel() {
   const busy = action !== null;
 
   const load = useCallback(async () => {
-    try {
+    await run(async () => {
       const { factorio } = await api.getFactorioAccount();
       setAccount(factorio);
       setUsername(factorio.username);
       setToken('');
-    } catch (err) {
-      toastError((err as Error).message);
-    }
+    });
   }, []);
 
   useEffect(() => {

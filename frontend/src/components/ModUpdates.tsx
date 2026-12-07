@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import UpdateIcon from '@mui/icons-material/Update';
 import { api } from '../api';
-import { toastError } from '../ui';
+import { run } from '../ui';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Button } from './Button';
 
@@ -23,15 +23,12 @@ export function ModUpdates({ id, disabled, prompt, onPick, children }: {
 
   const check = async () => {
     setBusy(true);
-    try {
+    await run(async () => {
       const r = await api.modUpdates(id);
       setFound(r);
       setPicked(new Set(r.updates.map((u) => u.name)));
-    } catch (err) {
-      toastError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    });
+    setBusy(false);
   };
   const toggle = (name: string) => {
     const next = new Set(picked);

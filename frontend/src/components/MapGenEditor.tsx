@@ -4,7 +4,7 @@ import { api } from '../api';
 import type { MapGenSettings, MapGenTemplate } from '../types';
 import { EnemySettings } from './EnemySettings';
 import { PresetOptions } from './PresetOptions';
-import { toastError } from '../ui';
+import { toastError, run } from '../ui';
 import { Collapsible } from './Collapsible';
 import { ExperimentalNote } from './ExperimentalNote';
 import { Button } from './Button';
@@ -295,11 +295,9 @@ export function MapGenEditor({
 
   const loadTemplates = useCallback(async () => {
     if (!showTemplates) return;
-    try {
+    await run(async () => {
       setTemplates((await api.listMapGenTemplates()).templates);
-    } catch (err) {
-      toastError((err as Error).message);
-    }
+    });
   }, [showTemplates]);
 
   useEffect(() => {

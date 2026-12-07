@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useLoad } from '../useLoad';
 import Flag from '@mui/icons-material/Flag';
 import { api } from '../api';
 import type { TempContainer } from '../types';
@@ -11,23 +12,11 @@ import { formatDuration } from '../format';
 
 /** Shown only while short-lived containers are running; opens a list to stop them. */
 export function TempContainersFlag() {
-  const [items, setItems] = useState<TempContainer[]>([]);
   const [open, setOpen] = useState(false);
   const [asking, setAsking] = useState<TempContainer | null>(null);
-
-  const load = useCallback(async () => {
-    try {
-      setItems((await api.tempContainers()).containers);
-    } catch {
-      /* the next check will tell */
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-    const timer = setInterval(() => void load(), open ? 1500 : 4000);
-    return () => clearInterval(timer);
-  }, [load, open]);
+  // Checked often while the list is open; a failed check waits for the next one.
+  const { data, reload: load } = useLoad(() => api.tempContainers(), [], { every: open ? 1500 : 4000, onError: 'silent' });
+  const items: TempContainer[] = data?.containers ?? [];
 
   const stop = (c: TempContainer) => void run(() => api.stopTempContainer(c.id), 'Stopped').then(load);
 

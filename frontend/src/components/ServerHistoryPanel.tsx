@@ -6,10 +6,12 @@ import { manualSaveNames } from '../manualSaveName';
 import { toastError, toastSuccess } from '../ui';
 import { CurrentWorld } from './CurrentWorld';
 import { SaveLibrary } from './SaveLibrary';
-import { localDate, ReleaseDialog, ReleaseForkDialog, RestoreDialog } from './CheckpointDialog';
+import { ReleaseDialog, ReleaseForkDialog, RestoreDialog } from './CheckpointDialog';
 import { Button, ButtonLink } from './Button';
 import { PanelHead } from './Panel';
 import { TabBar } from './PageHeader';
+import { formatTime } from '../format';
+import { usePoll } from '../usePoll';
 
 type SavesTab = 'autosaves' | 'manual' | 'forks';
 /** The sub-tab a `section` link opens. Links from before the sub-tabs open Forks. */
@@ -39,7 +41,7 @@ function CheckpointList({ serverId, checkpoints, onRestore }: {
     <ul className="history-list">
       {checkpoints.slice(0, limit).map(c => (
         <li key={c.serial}>
-          <div><strong>Autosave #{c.serial}</strong> <time className="muted small" dateTime={c.createdAt}>{localDate(c.createdAt)}</time></div>
+          <div><strong>Autosave #{c.serial}</strong> <time className="muted small" dateTime={c.createdAt}>{formatTime(c.createdAt)}</time></div>
           <CheckpointActions serverId={serverId} checkpoint={c} onRestore={onRestore} />
         </li>
       ))}
@@ -116,12 +118,9 @@ export function ServerHistoryPanel({ server, stopped, running, onChanged }: {
   // and with saves made elsewhere. Not while hidden, or while something here is under way.
   const quietReload = useRef(() => {});
   quietReload.current = () => {
-    if (!document.hidden && !busy && !choice) void load(true);
+    if (!busy && !choice) void load(true);
   };
-  useEffect(() => {
-    const timer = setInterval(() => quietReload.current(), AUTO_RELOAD_MS);
-    return () => clearInterval(timer);
-  }, []);
+  usePoll(() => quietReload.current(), AUTO_RELOAD_MS, [], { now: false });
 
   const restore = (checkpoint: Checkpoint) => history && setChoice({ checkpoint, review: history });
   const cancel = () => setChoice(null);
@@ -217,21 +216,21 @@ export function ServerHistoryPanel({ server, stopped, running, onChanged }: {
             return (
               <li key={run.id}>
                 <div>
-                  <strong>Left {localDate(run.startedAt)}</strong>
+                  <strong>Left {formatTime(run.startedAt)}</strong>
                   <div className="small muted">
                     {run.sourceSerial == null ? `When ${run.source.toLowerCase().startsWith('new world') ? 'a new world was started' : `${run.source} was restored`}` : `When autosave #${run.sourceSerial} was restored`}
                     {` · ${kept.length} autosave${kept.length === 1 ? '' : 's'} (${kept.map(c => '#' + c.serial).join(', ')})`}
                   </div>
                 </div>
                 <div className="row checkpoint-actions">
-                  <Button size="small" aria-expanded={open} aria-label={`Open the fork left ${localDate(run.startedAt)}`}
+                  <Button size="small" aria-expanded={open} aria-label={`Open the fork left ${formatTime(run.startedAt)}`}
                     onClick={() => setManaged(open ? null : run.id)}>{open ? 'Close' : 'Open'}</Button>
                   <Button size="small" variant="danger" disabled={loading}
                     onClick={() => setChoice({ forkRunId: run.id, review: history })}>Release fork</Button>
                 </div>
                 {open && <ul className="history-holds">
                   {kept.map(c => <li key={c.serial}>
-                    <span>Autosave #{c.serial} · {localDate(c.createdAt)}{c.holds.length > 1 ? ' · also in another fork' : ''}</span>
+                    <span>Autosave #{c.serial} · {formatTime(c.createdAt)}{c.holds.length > 1 ? ' · also in another fork' : ''}</span>
                     <div className="row checkpoint-actions">
                       <CheckpointActions serverId={server.id} checkpoint={c} onRestore={restore} />
                       <Button size="small" disabled={loading} aria-label={`Release #${c.serial} hold for run ${run.id}`}

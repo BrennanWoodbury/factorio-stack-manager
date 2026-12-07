@@ -7,11 +7,10 @@ import { Modal } from './Modal';
 import { Button } from './Button';
 import { formatTime } from '../format';
 
-export const localDate = (date: string) => formatTime(date);
 
 function restoreName(history: ServerHistory, id: number) {
   const run = history.runs.find(r => r.id === id)!;
-  return `restore on ${localDate(run.startedAt)} (run ${run.id})`;
+  return `restore on ${formatTime(run.startedAt)} (run ${run.id})`;
 }
 
 function expiry(history: ServerHistory, checkpoint: Checkpoint, releasing?: number) {

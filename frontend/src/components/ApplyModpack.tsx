@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import type { Modpack, TemplateChange } from '../types';
-import { toastError, toastSuccess } from '../ui';
+import { toastError, toastSuccess, run } from '../ui';
 import { ConfirmDialog } from './ConfirmDialog';
 import { TemplateOptions } from './TemplateOptions';
 import { Button, type ButtonVariant } from './Button';
@@ -13,13 +13,10 @@ function useTemplateMove(serverId: string, onApplied: () => void) {
 
   const work = async (fn: () => Promise<void>) => {
     setBusy(true);
-    try {
+    await run(async () => {
       await fn();
-    } catch (err) {
-      toastError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    });
+    setBusy(false);
   };
   const look = (templateId: string) =>
     work(async () => setChange({ ...(await api.templateChange(serverId, templateId)), templateId }));

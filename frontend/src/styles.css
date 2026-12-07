@@ -637,6 +637,7 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-a
 .server-row .restart-status { margin: 6px 0 0; flex: none; }
 .server-row-actions { margin-top: 8px; justify-content: flex-end; }
 .server-card.server-draft { border-style: dashed; background: transparent; }
+.panel.danger-zone { border-color: var(--red); }
 /* The same card at the top of a server's page: not a link, so no pointer or hover. */
 .server-card.server-summary-page { cursor: default; margin-bottom: 16px; padding: 16px 20px; }
 .server-card.server-summary-page:hover { border-color: var(--border); }

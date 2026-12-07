@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
 import type { MapGenSettings, Modpack, PackWorldGen } from '../types';
-import { toastError, toastSuccess } from '../ui';
+import { toastError, toastSuccess, run } from '../ui';
 import { ClonePresetDialog } from './CloneDialog';
 import { ConfirmDialog } from './ConfirmDialog';
 import { MapGenEditor, prettify, sameSettings, type Planet } from './MapGenEditor';
@@ -152,18 +152,15 @@ export function TemplateDetail({ packId: own = null, id, onBack, onOpenPreset, u
 
   const save = async (acceptChanges = false) => {
     setSaving(true);
-    try {
+    await run(async () => {
       const { seedLocked: lockSeed, ...rest } = form;
       const body = { ...rest, name: form.name.trim(), lockSeed };
       if (id) await api.updateMapGenTemplate(id, { ...body, acceptChanges });
       else await api.createMapGenTemplate({ ...body, modpackId: own ?? undefined });
       toastSuccess('World Gen Preset saved');
       onBack();
-    } catch (err) {
-      toastError((err as Error).message);
-    } finally {
-      setSaving(false);
-    }
+    });
+    setSaving(false);
   };
 
   return (

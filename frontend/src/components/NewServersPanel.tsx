@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
 import type { GlobalDefaults, Modpack } from '../types';
-import { run, toastError } from '../ui';
+import { run } from '../ui';
 import { SaveButtons } from './ConfigEditor';
 import { PanelHead } from './Panel';
 import { Loading } from './Loading';
@@ -16,15 +16,13 @@ export function NewServersPanel() {
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
-    try {
+    await run(async () => {
       const [{ defaults: d }, mp] = await Promise.all([api.getGlobalDefaults(), api.listModpacks()]);
       const now = { modpackId: d.modpackId };
       setSaved(now);
       setNewServers(now);
       setModpacks(mp.modpacks.filter((p) => p.published !== false));
-    } catch (err) {
-      toastError((err as Error).message);
-    }
+    });
   }, []);
   useEffect(() => {
     void load();

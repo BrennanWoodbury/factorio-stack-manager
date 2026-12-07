@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import type { DraftTest, PackDownloads, TemplateEvent } from '../types';
-import { toastError, toastSuccess } from '../ui';
+import { toastSuccess, run } from '../ui';
 import { DraftTestPanel } from './DraftTestPanel';
 import { HistoryList, type HistoryEntry } from './HistoryList';
 import { Panel } from './Panel';
@@ -45,13 +45,10 @@ export function DraftBar({ id, draftOf, builtin = false, unsaved, downloads, ser
 
   const act = async (work: () => Promise<void>) => {
     setBusy(true);
-    try {
+    await run(async () => {
       await work();
-    } catch (err) {
-      toastError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    });
+    setBusy(false);
   };
 
   const note = typed ?? summary?.suggestedNote ?? '';
