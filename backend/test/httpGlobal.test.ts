@@ -100,3 +100,13 @@ test('game settings check the fields FSM knows, and let any other server-setting
   // Only the fields being saved are checked, so an odd value saved before doesn't block the rest.
   assert.equal((await call('PATCH', '/global/advanced-settings', { settings: { autosave_interval: 'x', auto_pause: true }, fields: ['auto_pause'] })).status, 200);
 });
+
+test('date and time display is a global setting, checked, with defaults until set', async (t) => {
+  const a = await startApi();
+  t.after(() => a.close());
+  assert.deepEqual((await a.call('GET', '/global/display')).body.prefs, { clock: 'auto', date: 'auto', relative: true });
+  const set = await a.call('PUT', '/global/display', { clock: '24', date: 'iso', relative: true });
+  assert.equal(set.status, 200, JSON.stringify(set.body));
+  assert.deepEqual((await a.call('GET', '/global/display')).body.prefs, { clock: '24', date: 'iso', relative: true });
+  assert.equal((await a.call('PUT', '/global/display', { clock: '25', date: 'iso', relative: true })).status, 400);
+});

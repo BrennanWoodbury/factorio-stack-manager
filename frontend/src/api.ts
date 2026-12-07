@@ -51,6 +51,7 @@ import type {
   ServerStatus,
   SystemStatus,
 } from './types';
+import type { DisplayPrefs } from './format';
 
 export interface AdvancedSettingsResult {
   settings: Record<string, unknown>;
@@ -202,6 +203,10 @@ export const api = {
   logs: (id: string, tail = 200) => req<{ logs: string }>('GET', `/servers/${id}/logs?tail=${tail}`),
 
   downloadCheckpointUrl: (id: string, serial: number) => `/api/servers/${id}/history/${serial}/download`,
+  // how dates and times are shown, for everyone
+  displayPrefs: () => req<{ prefs: DisplayPrefs }>('GET', '/global/display'),
+  saveDisplayPrefs: (prefs: DisplayPrefs) => req<{ prefs: DisplayPrefs }>('PUT', '/global/display', prefs),
+
   // restore points
   restorePoints: (id: string) => req<RestorePointsView>('GET', `/servers/${id}/restore-points`),
   /** `reason` becomes the new run's note; `expected` is the tree and run the Saves tab showed as current. */

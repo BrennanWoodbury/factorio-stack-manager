@@ -8,6 +8,7 @@ import { ManagerLogsPanel } from './ManagerLogsPanel';
 import { FactorioAccountPanel } from './FactorioAccountPanel';
 import { DnsSettingsPanel } from './DnsSettingsPanel';
 import { AdvancedPanel } from './AdvancedPanel';
+import { DatesTimesPanel } from './DatesTimesPanel';
 import { NewServersPanel } from './NewServersPanel';
 import { FsmVersion } from './SystemChips';
 
@@ -18,6 +19,7 @@ const TABS: { key: string; label: string; render: () => ReactNode }[] = [
   { key: 'dns', label: 'DNS / Cloudflare', render: () => <DnsSettingsPanel /> },
   { key: 'api-keys', label: 'API keys', render: () => <ApiKeysPanel /> },
   { key: 'logs', label: 'Logs', render: () => <ManagerLogsPanel /> },
+  { key: 'dates', label: 'Dates and times', render: () => <DatesTimesPanel /> },
   { key: 'advanced', label: 'Advanced', render: () => <AdvancedPanel /> },
 ];
 

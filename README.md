@@ -277,6 +277,9 @@ It applies the `unraid` label automatically so reports remain searchable in this
   Template for new servers, the Factorio.com account, DNS / Cloudflare,
   API keys, logs and advanced timings, each with a direct link:
   `/settings#settings/<defaults|account|dns|api-keys|logs|advanced>`.
+- **Dates and times:** FSM Settings → Dates and times sets how every date and time in FSM is shown,
+  for everyone: a 12- or 24-hour clock, the date order (2026-12-07, day first, month first, or
+  "Dec 7, 2026"), and recent times as "10 min ago" (on by default). Browser default follows each browser's language.
 - **Advanced:** FSM Settings → Advanced holds FSM's timings and limits, each with what it does,
   its limits and a reset to its default. **Schedules** sets when the background jobs run, as cron
   schedules in the server's time: checking templates for updates, checking for a new FSM
@@ -792,6 +795,7 @@ operations listed above.
 | GET/PUT | `/servers/:id/{whitelist,adminlist}` · `/global/{whitelist,adminlist}` | per-server / global whitelist + admin list |
 | GET/PUT | `/global/factorio` | the global Factorio.com account (mods + public listing) |
 | GET/PUT | `/global/defaults` | read or update cascading server defaults |
+| GET/PUT | `/global/display` | how dates and times are shown: `{ clock: auto\|12\|24, date: auto\|iso\|dmy\|mdy\|long, relative }` |
 | GET/PUT/PATCH | `/global/advanced-settings` | read global Factorio settings, replace overrides, or update selected fields |
 | GET | `/global/images` | Factorio images nothing uses |
 | POST | `/global/images/clean-up` | remove every unused Factorio image now; returns how many and the space freed |

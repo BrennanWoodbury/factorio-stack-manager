@@ -825,3 +825,4 @@ button.save-row.unusable .save-row-name { opacity: 0.6; }
 .mr-auto { margin-right: auto; }
 .danger-zone-inline { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
 .pin-mark { margin-left: 6px; color: var(--accent-2); }
+.settings-table th { width: 150px; vertical-align: middle; }

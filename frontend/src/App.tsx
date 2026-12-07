@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
   BrowserRouter,
   Navigate,
@@ -11,6 +11,7 @@ import {
 } from 'react-router-dom';
 import { api } from './api';
 import type { SystemStatus } from './types';
+import { onDisplayPrefs, setDisplayPrefs } from './format';
 import { Login } from './components/Login';
 import { Dashboard } from './components/Dashboard';
 import { CreateServerForm } from './components/CreateServerForm';
@@ -31,6 +32,21 @@ import { Toaster } from './ui';
 import { ConfirmHost } from './components/ConfirmHost';
 import { RestartWatcher } from './useRestarts';
 import { Button } from './components/Button';
+
+/**
+ * Loads how dates and times are shown (FSM Settings → Dates and times), and draws the app again
+ * when that changes so every time follows it.
+ */
+function DisplayPrefsShell({ children }: { children: ReactNode }) {
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    const stop = onDisplayPrefs(() => setVersion((v) => v + 1));
+    // Until they load, or if they can't, the browser's own formats are used.
+    Promise.resolve().then(() => api.displayPrefs()).then((r) => setDisplayPrefs(r.prefs), () => {});
+    return stop;
+  }, []);
+  return <Fragment key={version}>{children}</Fragment>;
+}
 
 export function App() {
   const [session, setSession] = useState<{ authenticated: boolean; version?: string } | null>(null);
@@ -61,7 +77,9 @@ export function App() {
 
   return (
     <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-      <Shell version={session.version} onLoggedOut={() => setSession({ authenticated: false })} />
+      <DisplayPrefsShell>
+        <Shell version={session.version} onLoggedOut={() => setSession({ authenticated: false })} />
+      </DisplayPrefsShell>
     </BrowserRouter>
   );
 }
