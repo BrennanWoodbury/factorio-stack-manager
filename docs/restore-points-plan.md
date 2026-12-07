@@ -1,7 +1,8 @@
 # Restore points rework: implementation plan
 
-Status: **design agreed with Weston on 2026-12-07; waiting for Brennan's review** (he designed the
-original runs/forks history). Nothing in this plan is built yet, except the items marked *done*.
+Status: **phases 1-5 built on branch `feat/restore-points` (2026-12-07)**; Brennan (who designed the
+original runs/forks history) still to review. Left: the cleanup PR, History links (decision 17) and
+phase 6. Items marked *done* are built.
 
 The goal is a Saves area that is simple to understand and hard to lose a world with. Every server
 has one **current world** and a **tree** of points it can go back to. Uploads and new worlds start
@@ -362,7 +363,7 @@ new restore intent doesn't cover it.
 - Open questions settled: 48 per tree with a floor of 5; the Before restore copy is skipped when
   nothing was played.
 
-### Phase 5: UI
+### Phase 5: UI (*done*: `RestorePointsPanel.tsx`; History links not yet)
 
 Saves tab:
 ```

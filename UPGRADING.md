@@ -85,6 +85,22 @@ after FSM started. An interval that doesn't divide the hour, such as 7 minutes, 
 one interval, now have a schedule each. The old intervals stay stored, so rolling back keeps
 them.
 
+**Saves become restore points in trees.** A database migration (additive: an older build still
+runs) puts each server's history so far in one "Original world" tree and keeps every save's
+label by name, so moving or restoring the data folder no longer drops labels or archives the
+same autosaves twice. Nothing on disk moves. After the upgrade:
+- Archived autosaves follow a new setting, **FSM Settings → Advanced → Saves → Autosaves kept for
+  each world** (48 per tree, at least 5), instead of each server's `autosave_slots`. A server
+  that kept fewer keeps more from now on; one that kept more than 48 drops the oldest at its
+  next check. Raise the setting first if you want them.
+- **Non-blocking saving** now defaults to off, since Factorio calls it experimental with a risk of
+  losing saves. Servers and templates that set it keep their value.
+- A restore copies the point over the world file instead of playing a hidden working copy. A
+  server whose world is one of its labelled saves keeps that save as `<name>-point` the first
+  time a restore replaces its world.
+- Rolling back keeps working: the older build still reads its old tables and labels, but
+  restores, uploads and new worlds made since are plain saves to it.
+
 ## Rolling back
 
 If you roll back to a manager with per-server image updates and one is under way when

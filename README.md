@@ -304,27 +304,31 @@ It applies the `unraid` label automatically so reports remain searchable in this
   (Admin, an API key by name, or FSM itself): starts, stops, restarts, updates, failed starts,
   changes to its settings, whitelist, admins, mods and Server Template, new saves, manual backups,
   restores and restart countdowns. It keeps the last 500 entries per server, and a filter shows one kind.
-- **Saves:** the **Current world** card shows what the server is playing or will load next.
-  Below it are three tabs (`?tab=saves&section=autosaves|manual|forks`):
-  - **Autosaves:** FSM archives each numbered Factorio autosave it sees and gives it a
-    server-wide number. The newest **Autosave slots** worth stay available to restore or
-    download.
-  - **Manual saves:** worlds kept on purpose: **Save now**, **Upload .zip**, **New world…**, and
-    the copies FSM makes before a Factorio version change or before starting without mods the
-    world uses. Old scheduled backups from earlier versions are listed here too. They stay until
-    you delete them. The world the server plays is marked **Current world** and can't be deleted. **New world…** makes a fresh world from the server's map settings and seed,
-    as if never played, and can start the server on it. A new server's world is kept here as
-    `starting-world`, as it was made and before anyone played; a server made from an uploaded
-    save keeps that upload here instead.
-  - **Forks (n):** restoring starts the world again from an earlier point. Every restore asks
-    whether to keep the autosaves it leaves behind (those newer than the point restored) as a
-    fork until you release it, which is the default. Each fork names the restore that made it;
-    open it to restore or release single autosaves, or **Release fork** to release them all.
-    Releasing deletes the autosaves nothing else keeps.
-    A server keeping forks shows a chip on its dashboard card.
-
-  **Restore** on any of them starts a stopped server with that world, or restarts a running one.
-  To keep the running world first, check **Save before restore**; that copy goes to Manual saves.
+- **Saves:** a server plays one world file, shown in the **Current world** card with its Factorio
+  version, in-game time and size, and **Save now** and **Download**. Everything it can go back to
+  is a **restore point**, shown as **trees**:
+  - A tree is one world's history. The server's own world is its first tree; every **Upload** and
+    **New world** starts a tree of its own. Each **restore** starts a **run**, nested under the
+    autosave it was restored from, so the table shows where every branch left off.
+  - **Autosaves:** FSM archives each numbered Factorio autosave it sees (every 30 seconds on a
+    running server, and on every start and stop) and keeps the newest 48 of each tree (FSM
+    Settings → Advanced, at least 5). **Keep** turns one into a restore point.
+  - **Restore points** stay until you delete them: Save now, uploads, a new world as it was made,
+    kept autosaves, and the copies FSM makes before a restore, a new world, a Factorio version
+    change or starting without mods the world uses. Points, runs and trees take notes; trees take
+    names.
+  - **Restore** works the same on any of them: the server stops (Factorio saves its world), the
+    world it was playing is kept as a **Before restore** point, the point is copied into place,
+    and the server starts on it. Nothing ever plays a point directly, so playing never changes
+    one. **Undo restore** puts the old world back while nothing has been played since. A point
+    from a newer Factorio than the server runs can't be restored, and says so.
+  - Leaving a branch keeps its autosaves; **Delete branch** (a run and everything restored from
+    it) or **Delete tree** removes them, after saying how many and the space they free.
+  - An **upload** can wait as a tree of its own or be switched to straight away. Saves dropped
+    into the server's `saves` folder by hand are renamed if FSM can't use their names, and show
+    under **Not in a tree** with old backups; restoring one starts a tree.
+  - If a server crashed, its next start picks up the newest autosave instead of the world as of
+    the last stop, and History says so.
 - **Older Factorio:** Factorio can't open a world saved in a newer version, not even a newer
   patch release. If a server's world was saved in a newer Factorio than it's about to run (its
   template went back a version), FSM keeps that world as a backup and starts from the newest of
@@ -790,8 +794,14 @@ operations listed above.
 | GET | `/global/images` | Factorio images nothing uses |
 | POST | `/global/images/clean-up` | remove every unused Factorio image now; returns how many and the space freed |
 | GET/PUT | `/global/dns` · POST `/global/dns/test` | Cloudflare settings / test connection |
-| GET/POST/DELETE | `/servers/:id/saves[...]` | list / upload / create / select / restore / download / delete |
-| POST | `/servers/:id/saves/capture` | capture the current world as a named manual save |
+| GET | `/servers/:id/restore-points` | the Saves tab: current world, trees, runs, autosaves, points, backups, Undo, disk use |
+| POST | `/servers/:id/restore` · `/restore/undo` | restore `{ point: {serial}\|{save}\|{backup}, expected? }`; undo the last restore |
+| POST | `/servers/:id/restore-points/{upload,new-world}` | upload a save as a tree (`switch` plays it now); make and play a new world |
+| POST | `/servers/:id/history/:serial/keep` | keep an archived autosave as a restore point |
+| PATCH | `/servers/:id/{restore-points/:name,runs/:runId,trees/:treeId}` | notes on points and runs; tree name and note |
+| GET/DELETE | `/servers/:id/{runs/:runId,trees/:treeId}[/delete-summary]` | what deleting a branch or tree frees; delete it |
+| GET/POST/DELETE | `/servers/:id/saves[...]` | list / create / download / delete saves (older restore routes remain for API clients) |
+| POST | `/servers/:id/saves/capture` | Save now: capture the current world as a restore point |
 | GET | `/servers/:id/events` | the server's History, newest first, with who did each |
 | GET/POST/DELETE | `/servers/:id/backups[...]` | list / create / download / restore / delete |
 | GET/PUT | `/servers/:id/mods` | get / apply mod list |
