@@ -673,6 +673,7 @@ export function serversRouter(ctx: AppContext): Router {
   r.get(
     '/:id/saves',
     asyncHandler(async (req, res) => {
+      manager.fixSaveNamesIfIdle(req.params.id);
       res.json(manager.listSaves(req.params.id));
     }),
   );
@@ -755,6 +756,7 @@ export function serversRouter(ctx: AppContext): Router {
   r.get(
     '/:id/backups',
     asyncHandler(async (req, res) => {
+      manager.fixSaveNamesIfIdle(req.params.id);
       res.json({ backups: manager.listBackups(req.params.id) });
     }),
   );

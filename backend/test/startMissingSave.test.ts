@@ -263,6 +263,36 @@ test('a server set to make a new world still protects the world it made', async 
   assert.throws(() => manager.deleteSave(id, 'my-world'), /the world this server plays/);
 });
 
+test('saves and backups added by hand get a usable name, keeping their label and History records it', async () => {
+  const { repo, manager, db } = harness();
+  const id = await activeServer(repo, manager);
+  fs.writeFileSync(path.join(serverFiles.savesDir(id), 'My Base (v2)!.zip'), 'hand placed');
+  fs.writeFileSync(path.join(serverFiles.savesDir(id), 'Loud.ZIP'), 'upper case');
+  fs.writeFileSync(path.join(serverFiles.savesDir(id), 'My Base-v2.zip'), 'already taken');
+  fs.mkdirSync(serverFiles.backupsDir(id), { recursive: true });
+  fs.writeFileSync(path.join(serverFiles.backupsDir(id), 'Café.zip'), 'a backup');
+  const renamed = manager.fixSaveNames(id).sort();
+  assert.deepEqual(renamed, ['Caf', 'Loud', 'My Base-v2-2']);
+  assert.equal(serverFiles.readSave(id, 'My Base-v2-2').toString(), 'hand placed');
+  assert.equal(serverFiles.readSave(id, 'Loud').toString(), 'upper case');
+  assert.equal(serverFiles.readBackup(id, 'Caf').toString(), 'a backup');
+  assert.deepEqual(manager.fixSaveNames(id), [], 'a second pass has nothing to do');
+  const { serverEvents } = await import('../src/db/history.js');
+  assert.ok(serverEvents(db, id).some((e) => e.message === 'Renamed save My Base (v2)!.zip to My Base-v2-2, a name FSM can use.'));
+});
+
+test('the world a running server plays keeps its name until it stops, then follows the rename', async () => {
+  const { repo, manager } = harness();
+  const id = await activeServer(repo, manager);
+  fs.renameSync(serverFiles.savePath(id, 'my-world'), path.join(serverFiles.savesDir(id), 'World #1.zip'));
+  repo.update(id, { save_name: 'World #1' } as never);
+  repo.setStatus(id, 'running', 'c');
+  assert.deepEqual(manager.fixSaveNames(id), []);
+  repo.setStatus(id, 'stopped');
+  assert.deepEqual(manager.fixSaveNames(id), ['World-1']);
+  assert.equal(repo.getById(id)!.save_name, 'World-1');
+});
+
 for (const running of [false, true]) {
   test(`immediate archive restore hosts a working copy when running=${running}`, async () => {
     const { repo, manager, events } = harness(undefined, running);
@@ -383,6 +413,7 @@ test('healthy servers keep capturing on later ticks while the recovery pool is b
     pending.push(id);
   }
   const healthy = await activeServer(repo, manager, 'healthy');
+  repo.setStatus(healthy, 'running', 'fake-container-id');
   const counts = db.prepare<{ n: number }>('SELECT COUNT(*) AS n FROM save_checkpoints WHERE server_id = ?');
   const startup = manager.scanHistory({ captureAutosaves: false });
   assert.equal(calls.length, 4);
@@ -413,6 +444,7 @@ test('periodic capture yields between servers and rechecks restore intents befor
   const ids: string[] = [];
   for (let n = 0; n < 3; n++) {
     const id = await activeServer(repo, manager, 'capture-' + n);
+    repo.setStatus(id, 'running', 'fake-container-id');
     ids.push(id);
     serverFiles.writeSave(id, '_autosave1', Buffer.from('slot'));
   }
@@ -1227,6 +1259,7 @@ test('a new server keeps its world, as it was made, in Manual saves; one from an
   // A world Factorio makes at the first start: kept at the first check once it's there, once.
   const made = await manager.createDraft({ source: 'generate', name: 'Made' });
   await manager.finalize(made.id);
+  repo.setStatus(made.id, 'running', 'fake-container-id');
   await manager.scanHistory({ captureAutosaves: false });
   assert.equal(serverFiles.saveExists(made.id, 'starting-world'), false, 'nothing yet');
   serverFiles.writeSave(made.id, repo.getById(made.id)!.save_name, world('fresh map'));

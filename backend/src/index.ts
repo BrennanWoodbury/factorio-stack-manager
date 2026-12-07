@@ -176,7 +176,7 @@ async function main() {
   } else ctx.ddns.start();
   const historyTimer = setInterval(() => {
     void ctx.manager.scanHistory().catch(err => serverLog.warn('history capture failed', { error: err }));
-  }, 10_000);
+  }, 30_000); // Running servers only; slots are reused far less often than this.
   ctx.playTime.start();
   ctx.templateUpdates.start();
   ctx.bookmarks.start();
