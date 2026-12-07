@@ -12,7 +12,7 @@ import type { AppContext } from '../context.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
 import { mountTestRoutes } from './testRoutes.js';
 import { ConflictError, NotFoundError, ValidationError } from '../lib/errors.js';
-import { nameSchema, descriptionSchema } from '../lib/schemas.js';
+import { nameSchema, descriptionSchema, parse } from '../lib/schemas.js';
 
 const modSchema = z.object({
   name: z.string().min(1),
@@ -26,11 +26,6 @@ const baseFields = {
   factorioTag: z.string().regex(/^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$/, 'Invalid Factorio version').optional(),
 };
 
-function parse<T>(schema: z.ZodType<T>, body: unknown): T {
-  const r = schema.safeParse(body);
-  if (!r.success) throw new ValidationError(r.error.issues.map((i) => i.message).join('; '));
-  return r.data;
-}
 
 export function modpacksRouter(ctx: AppContext): Router {
   /** A template with its World Gen Presets: its own, then the built-in ones every template has. */

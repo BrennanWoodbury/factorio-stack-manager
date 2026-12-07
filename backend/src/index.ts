@@ -14,6 +14,10 @@ import { defaultManagerLogRetention, ManagerLogSettings } from './services/manag
 import { ManagerLogStore } from './services/managerLogStore.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { attachManagerLog, describeError, getLogger, setManagerDebug } from './lib/logger.js';
+import { Scheduled } from './lib/schedule.js';
+
+/** How often FSM looks for new autosaves on running servers: every 30 seconds. */
+const HISTORY_SCAN = '*/30 * * * * *';
 
 const startupLog = getLogger('startup');
 const serverLog = getLogger('server');
@@ -174,9 +178,9 @@ async function main() {
       .catch((err) => startupLog.warn('DNS reconciliation failed', { error: err }))
       .finally(() => ctx.ddns.start());
   } else ctx.ddns.start();
-  const historyTimer = setInterval(() => {
-    void ctx.manager.scanHistory().catch(err => serverLog.warn('history capture failed', { error: err }));
-  }, 30_000); // Running servers only; slots are reused far less often than this.
+  // Running servers only; autosave slots are reused far less often than this.
+  const historyScan = new Scheduled('history capture', () => HISTORY_SCAN, () => ctx.manager.scanHistory(), { fallback: HISTORY_SCAN, runNow: false });
+  historyScan.start();
   ctx.playTime.start();
   ctx.templateUpdates.start();
   ctx.bookmarks.start();
@@ -217,7 +221,7 @@ async function main() {
     if (shuttingDown) return; // ignore repeated signals while stopping
     shuttingDown = true;
     shutdownLog.info('shutting down');
-    clearInterval(historyTimer);
+    historyScan.stop();
     ctx.manager.stopHistoryScans();
     await ctx.previews.stopAll().catch(() => {});
     ctx.ddns.stop();

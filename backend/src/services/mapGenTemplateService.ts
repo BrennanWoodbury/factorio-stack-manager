@@ -5,6 +5,7 @@ import { ServersRepo } from '../db/serversRepo.js';
 import { GAME_PRESETS, presetMapSettings } from './gamePresets.js';
 import { deepMerge, serverFiles } from './serverFiles.js';
 import { ConflictError, DuplicateMapGenTemplateError, NotFoundError, ValidationError } from '../lib/errors.js';
+import { isPlainObject } from '../lib/objects.js';
 
 type Settings = Record<string, unknown>;
 
@@ -35,10 +36,6 @@ export interface MapGenTemplateManifest {
   description?: string;
   settings: Settings;
   mapSettings?: Settings | null;
-}
-
-function isPlainObject(v: unknown): v is Settings {
-  return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
 /**
