@@ -7,7 +7,6 @@ import { Console } from './Console';
 import { ContainerLogs } from './ContainerLogs';
 import { ServerHistoryPanel } from './ServerHistoryPanel';
 import { ModsPanel } from './ModsPanel';
-import { MapGenPanel } from './MapGenPanel';
 import { ServerConfigTab } from './ServerConfigTab';
 import { ServerGeneralTab } from './ServerGeneralTab';
 import { LifecycleControls } from './LifecycleControls';
@@ -27,14 +26,13 @@ import { Loading } from './Loading';
 import { formatBytes, formatTime } from '../format';
 import Group from '@mui/icons-material/Group';
 
-type Tab = 'overview' | 'general' | 'config' | 'mods' | 'mapgen' | 'saves' | 'console' | 'history';
-const TABS: Tab[] = ['overview', 'general', 'config', 'mods', 'mapgen', 'saves', 'console', 'history'];
+type Tab = 'overview' | 'general' | 'config' | 'mods' | 'saves' | 'console' | 'history';
+const TABS: Tab[] = ['overview', 'general', 'config', 'mods', 'saves', 'console', 'history'];
 const TAB_LABELS: Record<Tab, string> = {
   overview: 'Overview',
   general: 'General',
   config: 'Config',
   mods: 'Mods',
-  mapgen: 'Map gen',
   saves: 'Saves',
   console: 'Console',
   history: 'History',
@@ -49,7 +47,7 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
   const [searchParams, setSearchParams] = useSearchParams();
   const asked = searchParams.get('tab') ?? '';
   const requested = MOVED[asked] ?? asked;
-  const tabs = TABS.filter((t) => t !== 'mapgen' || !server?.hasWorld);
+  const tabs = TABS;
   const tab: Tab = (tabs as string[]).includes(requested ?? '') ? (requested as Tab) : 'overview';
   const setTab = (t: Tab) => setSearchParams(t === 'overview' ? {} : { tab: t });
 
@@ -141,7 +139,6 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
       {tab === 'saves' && (
         <ServerHistoryPanel key={id} server={server} running={status?.status === 'running' && status.running} stopped={(status?.status ?? server.status) === 'stopped' && !running} onChanged={load} />
       )}
-      {tab === 'mapgen' && <MapGenPanel key={server.id} server={server} />}
       {tab === 'history' && <ServerEventsPanel id={id} refresh={`${status?.status ?? server.status}|${server.updatedAt ?? ''}`} />}
       {tab === 'mods' && <ModsPanel server={server} onChanged={() => void load()} />}
       {tab === 'config' && <ServerConfigTab key={id} tabs server={server} focus={searchParams.get('section')} onChanged={() => void load()} />}

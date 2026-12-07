@@ -104,17 +104,11 @@ test('the General tab shows the Server Template, its Factorio version, and how t
   expect(section.getByText(/has no Server Template/)).toBeTruthy();
 });
 
-test('the Map gen tab is only there until the server has a world', async () => {
-  const tabs = async (hasWorld: boolean) => {
-    apiMocks.getServer.mockResolvedValue({ server: { ...server('container'), hasWorld } });
-    render(<ServerDetail id="srv1" onBack={vi.fn()} />);
-    await screen.findByRole('button', { name: 'Overview' });
-    const there = screen.queryByRole('button', { name: 'Map gen' }) !== null;
-    cleanup();
-    return there;
-  };
-  expect(await tabs(false)).toBe(true);
-  expect(await tabs(true)).toBe(false);
+test('a server has no Map gen tab: its world settings are chosen when it is created', async () => {
+  apiMocks.getServer.mockResolvedValue({ server: { ...server('container'), hasWorld: false } });
+  render(<ServerDetail id="srv1" onBack={vi.fn()} />);
+  await screen.findByRole('button', { name: 'Overview' });
+  expect(screen.queryByRole('button', { name: 'Map gen' })).toBeNull();
 });
 
 test('a running server can start the 5-minute restart countdown from its page', async () => {

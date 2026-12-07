@@ -332,15 +332,14 @@ It applies the `unraid` label automatically so reports remain searchable in this
   server. Without one, the server isn't started. Restoring a save that's too new is refused.
 - **Map generation:** the in-game map-generation sliders — resource frequency/size/richness (iron,
   copper, coal, stone, uranium, oil), water, trees, enemy bases, cliffs, starting-area size,
-  peaceful mode and map seed — available when creating a server and on a server's **Map gen**
-  tab, which shows only until the server has a world. Written to `config/map-gen-settings.json` only when you customize it, and applied to the
+  peaceful mode and map seed — set when creating a server (from its template's World Gen Preset or
+  by hand); a server's page has no map settings, since they only matter for its first world. Written to `config/map-gen-settings.json` only when you customize it, and applied to the
   **next new map generated** (for example, on first start with no save); doesn't
   alter an existing world. `map-settings.json` (pollution/evolution/expansion) is left to the image's
   version-matched example — Factorio validates it strictly against the exact binary version, so a
   hand-written one isn't safe.
 - **Game modes:** each server is **Vanilla**, **Space Age**, **Space Age — without Quality**,
-  **Vanilla + modded** or **Space Age + modded** (chosen when creating a server, editable on the Map
-  gen tab). The mode drives which map-gen sliders show — Vanilla is Nauvis-only; the Space Age
+  **Vanilla + modded** or **Space Age + modded** (chosen when creating a server). The mode drives which map-gen sliders show — Vanilla is Nauvis-only; the Space Age
   modes show curated **per-planet** resource sliders (Nauvis, Vulcanus, Gleba, Fulgora, Aquilo) —
   and sets which bundled expansion mods are enabled on next start. The two **+ modded** modes name
   which base a custom mod set sits on while leaving the mod list itself to whatever owns it (a
@@ -364,7 +363,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
   the container die on `Missing required dependency quality >= 2.0.0`. The mode picker greys the mode out
   when the selected Factorio version can't run it. A future release that splits out another mod
   needs no code change here.
-- **Map preview:** on the Map gen tab (and when creating a server), a **Preview map** button renders a PNG of
+- **Map preview:** when creating a server, and on a World Gen Preset, a **Preview map** button renders a PNG of
   your current (unsaved) settings via a throwaway Factorio one-shot (`--generate-map-preview`, using
   the server's mods) — click the thumbnail to expand it full-res, or reroll the seed. On Space Age
   modes you get a preview **per planet**, each rendered with that planet's own surface settings.
