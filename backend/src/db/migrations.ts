@@ -743,6 +743,38 @@ const MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    version: 38,
+    backwardCompatible: true,
+    // Branches (runs) can be named on the Saves tab. Additive: an older build ignores it.
+    up: (db) => {
+      const have = db.prepare<{ name: string }>('PRAGMA table_info(save_runs)').all().map((c) => c.name);
+      if (have.length && !have.includes('name')) db.exec("ALTER TABLE save_runs ADD COLUMN name TEXT NOT NULL DEFAULT ''");
+    },
+  },
+  {
+    version: 39,
+    backwardCompatible: true,
+    // A server's first timeline is named after the server rather than "Original world". Only
+    // ones still called that are renamed; a timeline someone renamed keeps its name.
+    up: (db) => {
+      const trees = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='save_trees'").get();
+      const named = db.prepare<{ name: string }>('PRAGMA table_info(servers)').all().some((c) => c.name === 'name');
+      if (!trees || !named) return;
+      db.exec(`UPDATE save_trees SET name = (SELECT s.name FROM servers s WHERE s.id = save_trees.server_id)
+        WHERE name = 'Original world' AND origin = 'created'
+          AND EXISTS (SELECT 1 FROM servers s WHERE s.id = save_trees.server_id AND s.name <> '')`);
+    },
+  },
+  {
+    version: 40,
+    backwardCompatible: true,
+    // A pinned autosave never ages out. Additive: an older build ignores it.
+    up: (db) => {
+      const have = db.prepare<{ name: string }>('PRAGMA table_info(save_checkpoints)').all().map((c) => c.name);
+      if (have.length && !have.includes('pinned')) db.exec('ALTER TABLE save_checkpoints ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0');
+    },
+  },
 ];
 
 /** Highest migration this build knows how to apply. */

@@ -31,11 +31,11 @@ function moveFile(file: string) {
   fs.utimesSync(file, stat.atime, stat.mtime);
 }
 
-test('a server\'s history starts in an Original world tree, and every run belongs to it', () => {
+test('a server\'s history starts in a tree named after the server, and every run belongs to it', () => {
   const { db, id, history } = server();
   const view = history.view(id, 5);
   assert.equal(view.trees.length, 1);
-  assert.deepEqual({ name: view.trees[0].name, origin: view.trees[0].origin }, { name: 'Original world', origin: 'created' });
+  assert.deepEqual({ name: view.trees[0].name, origin: view.trees[0].origin }, { name: 'T', origin: 'created' });
   assert.equal(view.currentTree, view.trees[0].id);
   assert.deepEqual(view.runs.map((r) => r.treeId), [view.currentTree]);
   db.close();

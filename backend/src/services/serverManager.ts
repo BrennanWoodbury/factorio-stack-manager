@@ -6,7 +6,7 @@ import { setImmediate } from 'node:timers/promises';
 import { createHash, randomUUID, randomBytes } from 'node:crypto';
 import type { AppConfig } from '../config.js';
 import { kvGet, kvJson, kvSet, setKvJson, type DB } from '../db/index.js';
-import { fileStamp, notePoint, recordPoint, renamePoint, savePoints, type Point } from './savePoints.js';
+import { fileStamp, notePoint, recordPoint, renamePoint, savePoints, type Point, type PointKind } from './savePoints.js';
 import type { WorldWarning, ServerRow, DraftState } from '../db/models.js';
 import { ServersRepo } from '../db/serversRepo.js';
 import { PortAllocator } from './portAllocator.js';
@@ -186,43 +186,6 @@ export interface UpdateServerInput {
 
 class RestoreLoadFailed extends DockerError {}
 
-interface RestoreSelection {
-  retain: number[];
-  expectedRunId: number;
-  expectedLatest: number | null;
-  expectedKeep?: number;
-  expectedEndpointHolds?: { serial: number; holds: number[] }[];
-}
-
-function sameHolds(actual: number[], expected: number[]): boolean {
-  return actual.length === expected.length && actual.every(owner => expected.includes(owner));
-}
-
-interface RestoreTarget {
-  saveName: string;
-  source: string;
-  sourceSerial: number | null;
-  selection?: RestoreSelection;
-  preRestoreSave?: SaveReference;
-  continueRun?: boolean;
-  /**
-   * Keep the autosaves this restore leaves as a fork: those of the current run newer than
-   * `after` (ms), or all of it when null. Worked out once the old server has stopped, so its
-   * last autosaves count. An autosave restore lists its own in `selection` instead.
-   */
-  keepFork?: { after: number | null };
-}
-
-/** A tag that names one exact Factorio version, such as 2.0.76, or null for stable and latest. */
-/** When a save file was last written, in ms; null when it can't be read, which keeps the whole run. */
-const savedAt = (file: string): number | null => {
-  try {
-    return fs.statSync(file).mtimeMs;
-  } catch {
-    return null;
-  }
-};
-
 /** kv key prefix: a new server whose unplayed world hasn't been copied to Manual saves yet. */
 const STARTING_WORLD = 'starting-world:';
 /** kv key prefixes for restore points: a restore under way, the world file as restored, and what Undo puts back. */
@@ -241,6 +204,9 @@ function worldMark(file: string): string | undefined {
   if (ticks !== null) return `tick:${ticks}`;
   return 'sha1:' + createHash('sha1').update(fs.readFileSync(file)).digest('hex');
 }
+
+/** Factorio's rotating autosave files, `_autosave1` and so on. */
+const AUTOSAVE_SLOT = /^_autosave\d+$/i;
 
 /** A restore point to go back to: an archived autosave, a save, or an old backup. */
 export type PointRef = { serial: number } | { save: string } | { backup: string };
@@ -281,10 +247,12 @@ export interface RestorePointsView {
   world: ({ name: string } & FileFacts) | null;
   trees: ReturnType<SaveHistory['trees']>;
   runs: ReturnType<SaveHistory['view']>['runs'];
-  autosaves: ({ serial: number; runId: number; createdAt: string; available: boolean; holds: number[] } & Partial<FileFacts>)[];
+  autosaves: ({ serial: number; runId: number; createdAt: string; available: boolean; holds: number[]; pinned: boolean } & Partial<FileFacts>)[];
   points: ({ name: string; kind: string; tree: number | null; run: number | null; after: number | null; note: string; at: string } & FileFacts)[];
   backups: ({ name: string; kind: string; createdAt: string } & FileFacts)[];
   undo: { point: string } | null;
+  /** What Keep only this branch would delete, and how many earlier branches it merges in; all zero when there's nothing to do. */
+  prune: DeleteSummary & { merges: number };
   diskBytes: number;
 }
 
@@ -296,8 +264,11 @@ interface RestoreIntent {
   /** The point's file as copied, to tell whether it reached the world file. */
   stamp: string;
   kept: string | null;
+  /** Why it was restored: the new run's note. */
+  note?: string;
 }
 
+/** A tag that names one exact Factorio version, such as 2.0.76, or null for stable and latest. */
 const exactVersion = (tag: string | null | undefined): string | null => (tag && /^\d+\.\d+\.\d+$/.test(tag) ? tag : null);
 
 const SUBDOMAIN_RE = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -318,8 +289,6 @@ const cleanGameMode = (m: string | undefined): string =>
  * user should hear about rather than have papered over.
  */
 const MAX_PORT_ATTEMPTS = 5;
-const MAX_HISTORY_RECOVERIES = 4;
-const SHUTDOWN_RECOVERY_WAIT_MS = 5_000;
 
 // Valid Docker image tag (also allow empty to mean "use the global default").
 const TAG_RE = /^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$/;
@@ -335,10 +304,7 @@ export class ServerManager {
 
   private readonly saveHistory: SaveHistory;
   private readonly lifecycleBusy = new Set<string>();
-  private readonly pendingHistoryRecoveries = new Set<string>();
-  private historyWorkers = 0;
   private historyStopping = false;
-  private readonly recoveryStarts = new Set<Promise<void>>();
   private backgroundHistoryCapture?: Promise<void>;
 
   /** Shared modpack folders. Set at startup. */
@@ -758,13 +724,13 @@ export class ServerManager {
     await this.packMods?.ensure(next.template);
     const missing = this.missingMods(world.file, next.template);
     if (missing.length === 0) return null;
-    const keep = (file: string, source: string) => serverFiles.backupSave(id, source, 'manual', file);
+    const keep = (file: string) => this.keepWorldAs(id, file, 'missing-mods');
     try {
       const running = (await this.docker.status(id)).running;
       const backup = running
         ? await this.withCurrentWorld(id, keep)
         // Never started, or stopped: the file is the world.
-        : await this.withCurrentWorld(id, keep).catch(() => keep(world.file, world.name));
+        : await this.withCurrentWorld(id, keep).catch(() => keep(world.file));
       return { at: new Date().toISOString(), missing, backup };
     } catch (err) {
       throw new AppError(
@@ -1354,10 +1320,6 @@ export class ServerManager {
     return this.saveHistory.pathFor(id, serial);
   }
 
-  private interruptedServers(): Set<string> {
-    const intents = this.db.prepare<{ server_id: string }>('SELECT server_id FROM history_boot_intents').all();
-    return new Set(intents.map(row => row.server_id));
-  }
 
   async scanHistory({ captureAutosaves = true } = {}): Promise<void> {
     if (this.historyStopping) return;
@@ -1367,14 +1329,7 @@ export class ServerManager {
       this.keepStartingWorld(s.id);
       this.fixSaveNamesIfIdle(s.id);
     }
-    for (const id of this.interruptedServers()) {
-      if (!this.lifecycleBusy.has(id)) this.pendingHistoryRecoveries.add(id);
-    }
-
     const workers: Promise<void>[] = [];
-    while (this.pendingHistoryRecoveries.size && this.historyWorkers < MAX_HISTORY_RECOVERIES) {
-      workers.push(this.drainHistoryRecoveries(captureAutosaves));
-    }
     if (captureAutosaves) {
       this.backgroundHistoryCapture ??= this.captureHistory({ background: true }).finally(() => {
         this.backgroundHistoryCapture = undefined;
@@ -1404,7 +1359,8 @@ export class ServerManager {
       let name = 'starting-world';
       for (let n = 2; serverFiles.saveExists(id, name); n++) name = `starting-world-${n}`;
       fs.copyFileSync(world.file, serverFiles.savePath(id, name));
-      recordSaveOrigin(this.db, id, name, 'manual');
+      // The timeline's starting point: where its first branch began, before anyone played.
+      recordPoint(this.db, id, name, { kind: 'starting', tree: this.saveHistory.currentTree(id), run: null, after: null, stamp: fileStamp(serverFiles.savePath(id, name)) });
       this.db.prepare('DELETE FROM kv WHERE key = ?').run(STARTING_WORLD + id);
       this.event(id, 'save', `Kept the world as it was made, before anyone played, as ${name}.`);
     } catch (err) {
@@ -1414,133 +1370,14 @@ export class ServerManager {
 
   stopHistoryScans(): void {
     this.historyStopping = true;
-    this.pendingHistoryRecoveries.clear();
-  }
-
-  private async startTracked(id: string, containerId?: string): Promise<void> {
-    const starting = this.docker.start(id, containerId);
-    this.recoveryStarts.add(starting);
-    try {
-      await starting;
-    } finally {
-      this.recoveryStarts.delete(starting);
-    }
   }
 
   async stopManagedOnShutdown(timeoutSecs: number): Promise<number> {
-    const starting = [...this.recoveryStarts];
-    const deadline = performance.now() + SHUTDOWN_RECOVERY_WAIT_MS;
-    const stopped = await this.docker.stopAllManaged(timeoutSecs).catch(err => {
-      if (!starting.length) throw err;
-      managerLog.warn('Initial stop sweep failed; will retry after checking recovery starts', { error: err });
-      return 0;
-    });
-    if (!starting.length) return stopped;
-
-    // Archive the saves written by the first sweep while they are still on disk.
-    // A missing Docker start response must leave time for the final sweep and capture.
-    await this.captureHistory();
-    let timer: NodeJS.Timeout | undefined;
-    const timeout = new Promise<void>(resolve => {
-      timer = setTimeout(() => {
-        managerLog.warn('Recovery start still pending at shutdown; continuing with the final stop sweep');
-        resolve();
-      }, Math.max(0, deadline - performance.now()));
-    });
-    try {
-      await Promise.race([Promise.allSettled(starting), timeout]);
-    } finally {
-      clearTimeout(timer);
-    }
-    return stopped + await this.docker.stopAllManaged(timeoutSecs);
+    return this.docker.stopAllManaged(timeoutSecs);
   }
 
-  private async drainHistoryRecoveries(captureAutosaves: boolean): Promise<void> {
-    this.historyWorkers++;
-    try {
-      for (const id of this.pendingHistoryRecoveries) {
-        this.pendingHistoryRecoveries.delete(id);
-        if (this.lifecycleBusy.has(id)) continue;
-        this.lifecycleBusy.add(id);
-        try {
-          await this.recoverHistoryBoot(id);
-          if (captureAutosaves && !this.historyStopping &&
-              !this.hasBootIntent(id)) {
-            this.captureServerHistory(id);
-          }
-        } catch (err) {
-          managerLog.warn(`Could not reconcile interrupted restore on ${id}`, { error: err });
-        } finally {
-          this.lifecycleBusy.delete(id);
-        }
-      }
-    } finally {
-      this.historyWorkers--;
-    }
-  }
 
-  private async recoverHistoryBoot(id: string): Promise<void> {
-    const intent = this.db.prepare<{ container_id: string; target_json: string }>(
-      'SELECT container_id, target_json FROM history_boot_intents WHERE server_id = ?',
-    );
-    const boot = intent.get(id);
-    if (!boot) return;
-    // Docker may reply after shutdown begins or after this attempt was replaced.
-    const stillCurrent = () => {
-      if (this.historyStopping) return false;
-      const current = intent.get(id);
-      return current?.container_id === boot.container_id && current.target_json === boot.target_json;
-    };
 
-    const state = await this.docker.status(id);
-    if (!stillCurrent()) return;
-    if (state.containerId !== boot.container_id) {
-      this.clearBootIntent(id);
-      this.cleanWorkingSaves(id);
-      return;
-    }
-    if (state.state === 'created') {
-      let error: unknown = state.startError;
-      if (!error) {
-        try {
-          await this.startTracked(id);
-          return;
-        } catch (err) {
-          if (!conflictingHostPorts(err).length) throw err;
-          if (!stillCurrent()) return;
-          error = err;
-        }
-      }
-      managerLog.warn(`Restore container for ${id} failed to start`, { error });
-    } else {
-      const logs = await this.docker.logs(id);
-      if (!stillCurrent()) return;
-      let hosted = hostingPatterns.some(pattern => pattern.test(logs));
-      if (!hosted && state.running && !state.restartCount) {
-        // A long-running game may have rotated its original startup logs.
-        hosted = await this.rcon.players(this.get(id)).then(() => true, () => false);
-        if (!hosted || !stillCurrent()) return;
-      }
-      if (hosted) {
-        this.finishStart(id, boot.container_id, JSON.parse(boot.target_json) as RestoreTarget, state.running);
-        this.cleanWorkingSaves(id);
-        return;
-      }
-    }
-    if (await this.discardFailedRestore(id, stillCurrent) && !this.historyStopping) this.cleanWorkingSaves(id);
-  }
-
-  private async discardFailedRestore(id: string, stillCurrent = () => true): Promise<boolean> {
-    await this.docker.remove(id);
-    if (!stillCurrent()) return false;
-    this.clearBootIntent(id);
-    this.repo.setStatus(id, 'stopped');
-    return true;
-  }
-
-  private clearBootIntent(id: string): void {
-    this.db.prepare('DELETE FROM history_boot_intents WHERE server_id = ?').run(id);
-  }
 
   async captureHistory({ background = false } = {}): Promise<void> {
     for (const { id, status } of this.repo.list()) {
@@ -1562,111 +1399,35 @@ export class ServerManager {
     }
   }
 
-  releaseHistoryHold(id: string, serial: number, runId: number, review: {
-    expectedHolds: number[]; expectedLatest: number | null; expectedKeep: number;
-  }) {
-    const view = this.history(id);
-    const checkpoint = view.checkpoints.find(c => c.serial === serial);
-    if (!checkpoint) throw new NotFoundError(`Checkpoint #${serial}`);
-    if (view.keep !== review.expectedKeep || (view.checkpoints[0]?.serial ?? null) !== review.expectedLatest ||
-        !sameHolds(checkpoint.holds, review.expectedHolds)) {
-      throw new AppError('Save history changed. Review the current holds before releasing one.', 409, 'HISTORY_CHANGED');
-    }
-    this.saveHistory.release(id, serial, runId, view.keep);
-    return this.history(id);
-  }
 
-  /** How many forks a server keeps, and their size. */
-  forkSummary(id: string): { count: number; bytes: number } {
-    return this.saveHistory.forkSummary(id);
-  }
-
-  /** Release a whole fork: every autosave the restore `runId` keeps, as they were reviewed. */
-  releaseFork(id: string, runId: number, review: { expectedHolds: number[]; expectedLatest: number | null; expectedKeep: number }) {
-    const view = this.history(id);
-    const held = view.checkpoints.filter((c) => c.holds.includes(runId)).map((c) => c.serial);
-    if (view.keep !== review.expectedKeep || (view.checkpoints[0]?.serial ?? null) !== review.expectedLatest ||
-        !sameHolds(held, review.expectedHolds)) {
-      throw new AppError('Save history changed. Review the fork again before releasing it.', 409, 'HISTORY_CHANGED');
-    }
-    this.saveHistory.releaseRun(id, runId, view.keep);
-    return this.history(id);
-  }
-
-  private validateRestore(
-    id: string, serial: number, selection: RestoreSelection, phase: 'review' | 'after-stop' | 'retry' = 'review',
-  ): number | null {
-    // Each final save stays in the outgoing history even if review fails. Keep
-    // reviewed ZIPs available until a successful restore records its holds.
-    const view = this.saveHistory.view(id, this.historyKeep(id), { deferPruning: phase !== 'review' });
-    const holdsChanged = selection.expectedEndpointHolds?.some(expected => {
-      const checkpoint = view.checkpoints.find(c => c.serial === expected.serial);
-      return !checkpoint || !sameHolds(checkpoint.holds, expected.holds);
-    });
-    const latest = view.checkpoints[0]?.serial ?? null;
-    if (view.runs[0]?.id !== selection.expectedRunId || holdsChanged ||
-        (selection.expectedKeep !== undefined && view.keep !== selection.expectedKeep) ||
-        (phase !== 'after-stop' && latest !== selection.expectedLatest)) {
-      throw new AppError('Save history changed. Review the current checkpoints before restoring.', 409, 'HISTORY_CHANGED');
-    }
-    this.saveHistory.pathFor(id, serial);
-    for (const retained of selection.retain) this.saveHistory.pathFor(id, retained);
-    return latest;
-  }
-
-  private async stopForCheckpointRestore(id: string, serial: number, selection: RestoreSelection): Promise<RestoreSelection> {
-    const previous = await this.docker.status(id);
-    this.validateRestore(id, serial, selection);
-    if (!previous.running) return selection;
-
-    await this.docker.stop(id);
+  /**
+   * The timeline being played, and its branch when it has more than one: for the server's card.
+   * A branch shows its name, or where it started.
+   */
+  playing(id: string): { timeline: string; branch: string | null } | null {
     try {
-      // A final autosave advances the snapshot used for any port retries.
-      const latest = this.validateRestore(id, serial, selection, 'after-stop');
-      return { ...selection, expectedLatest: latest };
-    } catch (err) {
-      this.repo.setStatus(id, 'stopped');
-      await this.docker.start(id);
-      this.repo.setStatus(id, 'running', previous.containerId);
-      throw err;
+      const tree = this.saveHistory.currentTree(id);
+      const trees = this.saveHistory.trees(id);
+      const runs = this.saveHistory.view(id, this.historyKeep(id), { deferPruning: true }).runs;
+      const run = runs.find((r) => r.id === this.saveHistory.currentRun(id).id);
+      const timeline = trees.find((t) => t.id === tree)?.name ?? '';
+      const alone = runs.filter((r) => r.treeId === tree).length <= 1;
+      const branch = !run || alone ? null : run.name || (run.sourceSerial === null ? 'Start' : `Restored from ${run.source}`);
+      return { timeline, branch };
+    } catch {
+      return null;
     }
   }
 
-  private copyWorkingSave(id: string, source: string, prefix: string): string {
-    serverFiles.ensureDirs(id);
-    const name = `${prefix}-${randomUUID().slice(0, 8)}`;
-    const destination = serverFiles.savePath(id, name);
-    const fd = fs.openSync(destination, 'wx');
-    fs.closeSync(fd);
-    try {
-      this.db.prepare('INSERT INTO history_working_saves (server_id, save_name) VALUES (?, ?)').run(id, name);
-      fs.copyFileSync(source, destination);
-    } catch (err) {
-      fs.rmSync(destination, { force: true });
-      this.forgetWorkingSave(id, name);
-      throw err;
-    }
-    return name;
-  }
+
+
+
+
 
   private forgetWorkingSave(id: string, name: string): void {
     this.db.prepare('DELETE FROM history_working_saves WHERE server_id = ? AND save_name = ?').run(id, name);
   }
 
-  private cleanWorkingSaves(id: string): void {
-    const selected = this.get(id).save_name;
-    const stale = this.db.prepare<{ save_name: string }>(
-      'SELECT save_name FROM history_working_saves WHERE server_id = ? AND save_name <> ?',
-    ).all(id, selected);
-    for (const { save_name } of stale) {
-      try {
-        serverFiles.deleteSave(id, save_name);
-        this.forgetWorkingSave(id, save_name);
-      } catch (err) {
-        managerLog.warn(`Could not remove superseded working save ${id}/${save_name}`, { error: err });
-      }
-    }
-  }
 
   /**
    * Give saves and backups added by hand a name FSM can use: special characters become a dash.
@@ -1711,6 +1472,7 @@ export class ServerManager {
     if (this.lifecycleBusy.has(id) || this.hasBootIntent(id)) return;
     try {
       this.fixSaveNames(id);
+      this.adoptLooseSaves(id);
     } catch (err) {
       managerLog.warn(`could not fix save names for ${id}`, { error: err });
     }
@@ -1745,31 +1507,7 @@ export class ServerManager {
     if (state?.running) await this.docker.stop(id);
   }
 
-  /**
-   * A running server writes its progress into the world it plays when it stops, which would
-   * overwrite an upload that replaced that world. Refuse it until the server is stopped.
-   */
-  async requireStoppedToReplace(id: string, requested: string): Promise<void> {
-    const name = persistentSaveName(requested);
-    if (name !== this.activeSaveName(this.get(id))) return;
-    if ((await this.docker.status(id).catch(() => null))?.running) {
-      throw new ConflictError(`"${name}" is the world this server is playing. Stop the server before replacing it.`);
-    }
-  }
 
-  uploadSave(id: string, requested: string, bytes: Buffer): void {
-    this.requireIdle(id);
-    requireSave(openSaveBuffer(bytes));
-    const name = persistentSaveName(requested);
-    const row = this.get(id);
-    const replacesActive = name === this.activeSaveName(row) && (serverFiles.saveExists(id, name) || !!row.container_id);
-    this.saveHistory.sync(id, this.historyKeep(id));
-    // An upload makes this name user-owned even if it replaces a working copy.
-    this.forgetWorkingSave(id, name);
-    serverFiles.writeSave(id, name, bytes);
-    recordSaveOrigin(this.db, id, name, 'uploaded');
-    if (replacesActive) kvSet(this.db, 'replaced-active:' + id, name);
-  }
 
   deleteSave(id: string, name: string): void {
     this.requireIdle(id);
@@ -1785,33 +1523,7 @@ export class ServerManager {
     if (existed) this.event(id, 'save', `Deleted save ${name}.`);
   }
 
-  private async startArchivedWorld(
-    id: string, file: string, prefix: string, target: Omit<RestoreTarget, 'saveName'>, preRestoreSaveName?: string,
-  ): Promise<string> {
-    const saveName = this.copyWorkingSave(id, file, prefix);
-    try {
-      await this.startServer(id, { ...target, saveName }, preRestoreSaveName);
-    } catch (err) {
-      // A lost start response leaves a boot intent for recovery. Keep its input.
-      if (this.get(id).save_name !== saveName &&
-          !this.hasBootIntent(id)) {
-        serverFiles.deleteSave(id, saveName);
-        this.forgetWorkingSave(id, saveName);
-      }
-      throw err;
-    }
-    return saveName;
-  }
 
-  async restoreCheckpoint(id: string, serial: number, selection: RestoreSelection, preRestoreSaveName?: string) {
-    return this.withLifecycle(id, async () => {
-      this.validateRestore(id, serial, selection);
-      await this.restoring(id, `autosave #${serial}`, () => this.startArchivedWorld(id, this.saveHistory.pathFor(id, serial), `checkpoint-${serial}`, {
-        source: `Autosave #${serial}`, sourceSerial: serial, selection,
-      }, preRestoreSaveName));
-      return this.saveHistory.view(id, this.historyKeep(id));
-    });
-  }
 
   private activeSaveName(row: ServerRow): string | undefined {
     const remembered = kvGet(this.db, 'active-save:' + row.id);
@@ -1886,8 +1598,7 @@ export class ServerManager {
     const ran = (await this.docker.status(id)).factorioVersion;
     if (!ran || ran === next || !serverFiles.latestSaveName(id)) return null;
     try {
-      const kept = await this.withCurrentWorld(id, (file, source) => ({ name: serverFiles.backupSave(id, source, 'manual', file), source }));
-      return kept.name;
+      return await this.withCurrentWorld(id, (file) => this.keepWorldAs(id, file, 'before-update'));
     } catch (err) {
       throw new AppError(
         `The world couldn't be backed up before moving from Factorio ${ran} to ${next}, so the server wasn't started: ${(err as Error).message}`,
@@ -1896,34 +1607,20 @@ export class ServerManager {
     }
   }
 
-  private async startServer(id: string, restore?: RestoreTarget, preRestoreSaveName?: string): Promise<void> {
-    // An image update or restore keeps the version the server already runs.
-    let warning: WorldWarning | null = null;
-    if (!restore) {
-      await this.resumeAfterCrash(id);
-      const kept = await this.backupBeforeGameUpdate(id);
-      if (await this.startFromOlderWorld(id, kept)) return;
-      warning = await this.backupBeforeMissingMods(id);
-      this.templates?.useNewest(id);
-    } else {
-      // Factorio can't open a save from a newer version than the one the server runs. A restore
-      // keeps the version it runs now.
-      const runs = exactVersion(this.get(id).factorio_tag) ?? this.templates?.nextVersion(id) ?? null;
-      const saved = savedIn(serverFiles.savePath(id, restore.saveName));
-      if (tooNew(saved, runs)) {
-        throw new ConflictError(`Factorio ${runs} can't open this save: it was saved in Factorio ${saved}. Pick a save from Factorio ${runs} or older.`);
-      }
-    }
-    if (restore && this.get(id).modpack_mounted === 1) {
-      // The save being restored is kept as it is, so there is nothing to copy.
-      const missing = this.missingMods(serverFiles.savePath(id, restore.saveName), this.get(id).applied_modpack_id!);
-      if (missing.length > 0) warning = { at: new Date().toISOString(), missing, backup: null };
-    }
+  private async startServer(id: string): Promise<void> {
+    await this.resumeAfterCrash(id);
+    const kept = await this.backupBeforeGameUpdate(id);
+    const older = await this.startFromOlderWorld(id, kept);
+    let warning = await this.backupBeforeMissingMods(id);
+    if (older) warning = { at: new Date().toISOString(), missing: warning?.missing ?? [], backup: warning?.backup ?? null, olderWorld: older };
+    this.templates?.useNewest(id);
     const row = this.get(id);
-    await logStage(managerLog, row.id, 'server start', () => this.bootServer(row, restore, preRestoreSaveName));
+    await logStage(managerLog, row.id, 'server start', () => this.bootServer(row));
     if (!warning) return;
     this.repo.update(id, { world_warning_json: JSON.stringify(warning) } as never);
-    addRestartEvent(this.db, id, 'warning', `Started without mods its world uses: ${warning.missing.join(', ')}.${warning.backup ? ` Backup: ${warning.backup}.` : ''}`, new Date(warning.at));
+    if (warning.missing.length) {
+      addRestartEvent(this.db, id, 'warning', `Started without mods its world uses: ${warning.missing.join(', ')}.${warning.backup ? ` Kept the world first as ${warning.backup}.` : ''}`, new Date(warning.at));
+    }
   }
 
   /**
@@ -1947,25 +1644,22 @@ export class ServerManager {
 
   /**
    * The world was saved in a newer Factorio than the server is about to run (its template went
-   * back a version), so Factorio couldn't open it. Keep it, and start from the newest of the
-   * server's own saves that can be opened. Without one, the server isn't started. Gives
-   * whether it started the server.
+   * back a version), so Factorio couldn't open it. Keep it as a save, and put in its place the
+   * newest save of the same timeline that can be opened, as a restore does. Without one, the
+   * server isn't started. Gives what it did, for the server's warning.
    */
-  private async startFromOlderWorld(id: string, kept: string | null): Promise<boolean> {
+  private async startFromOlderWorld(id: string, kept: string | null): Promise<WorldWarning['olderWorld'] | null> {
     const runs = this.templates?.nextVersion(id) ?? null;
     const world = this.worldFile(this.get(id));
     const saved = world && savedIn(world.file);
-    if (!world || !tooNew(saved, runs)) return false;
-    // Only this world's own tree: an upload or another world is never started in its place.
+    if (!world || !tooNew(saved, runs)) return null;
+    // Only this world's own timeline: an upload or another world is never started in its place.
     const view = this.saveHistory.view(id, this.historyKeep(id));
     const treeRuns = new Set(view.runs.filter((r) => r.treeId === view.currentTree).map((r) => r.id));
     const points = savePoints(this.db, id);
     const options: SaveOption[] = [
       ...serverFiles.listSaves(id).filter((s) => s.name !== world.name && points.get(s.name)?.tree === view.currentTree).map((s) => ({
         file: serverFiles.savePath(id, s.name), label: `save "${s.name}"`, at: Date.parse(points.get(s.name)?.at ?? s.modifiedAt), serial: null,
-      })),
-      ...serverFiles.listBackups(id).map((b) => ({
-        file: serverFiles.backupPath(id, b.name), label: `backup "${b.name}"`, at: Date.parse(b.createdAt), serial: null,
       })),
       ...view.checkpoints.filter((c) => c.available && treeRuns.has(c.runId)).map((c) => ({
         file: this.saveHistory.pathFor(id, c.serial), label: `autosave #${c.serial}`, at: Date.parse(c.createdAt), serial: c.serial,
@@ -1978,48 +1672,44 @@ export class ServerManager {
           `Upload or restore one, make a new world on the Saves tab, or move its Server Template back to Factorio ${saved}.`,
       );
     }
-    const copy = kept ?? serverFiles.backupSave(id, world.name, 'manual', world.file);
-    this.templates?.useNewest(id);
-    const startedAt = Date.now();
-    // Nothing can ask here, so the newer world's autosaves are always kept as a fork.
-    await this.startArchivedWorld(id, pick.file, 'older-world', {
-      source: `${pick.label[0].toUpperCase()}${pick.label.slice(1)}`, sourceSerial: pick.serial, keepFork: { after: null },
-    });
-    // A missing-mods warning from this same start stays alongside.
-    const before = this.get(id).world_warning_json ? (JSON.parse(this.get(id).world_warning_json!) as WorldWarning) : null;
-    const same = before && Date.parse(before.at) >= startedAt ? before : null;
-    const warning: WorldWarning = {
-      at: new Date().toISOString(), missing: same?.missing ?? [], backup: same?.backup ?? null,
-      olderWorld: { saved: saved!, runs: runs!, started: pick.label, kept: copy },
-    };
-    this.repo.update(id, { world_warning_json: JSON.stringify(warning) } as never);
-    const text = `Factorio ${runs} can't open the world saved in Factorio ${saved}, so the server started from ${pick.label}, saved in Factorio ${pick.version}. The newer world is kept as backup "${copy}".`;
+    this.saveHistory.sync(id, this.historyKeep(id), { deferPruning: true });
+    const copy = kept ?? this.keepWorldAs(id, world.file, 'too-new');
+    const leaving = this.saveHistory.currentRun(id);
+    const staging = world.file + '.older';
+    fs.copyFileSync(pick.file, staging);
+    fs.renameSync(staging, world.file);
+    this.saveHistory.recordPointRestore(id, {
+      tree: view.currentTree, source: `${pick.label[0].toUpperCase()}${pick.label.slice(1)}`, after: pick.serial,
+      hold: this.saveHistory.runAutosaves(id, leaving.id), note: `Factorio ${runs} can't open the world saved in ${saved}`,
+    }, this.historyKeep(id));
+    this.repo.update(id, { generate_new_save: 0 } as never);
+    const text = `Factorio ${runs} can't open the world saved in Factorio ${saved}, so the server started from ${pick.label}, saved in Factorio ${pick.version}. The newer world is kept as ${copy}.`;
     this.event(id, 'restore', text);
     addRestartEvent(this.db, id, 'warning', text);
-    return true;
+    return { saved: saved!, runs: runs!, started: pick.label, kept: copy };
   }
 
-  private async bootServer(row: ServerRow, restore?: RestoreTarget, preRestoreSaveName?: string): Promise<void> {
+  /**
+   * Keep the world (or another file) as an Automatic save in the branch being played, such as
+   * before a Factorio version change. Gives its name.
+   */
+  private keepWorldAs(id: string, file: string, kind: 'before-update' | 'too-new' | 'missing-mods'): string {
+    const day = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, (c) => (c === ':' ? '' : '-'));
+    const name = this.freeName(id, `${kind}-${day}`);
+    fs.copyFileSync(file, serverFiles.savePath(id, name), fs.constants.COPYFILE_EXCL | fs.constants.COPYFILE_FICLONE);
+    recordPoint(this.db, id, name, { kind, ...this.provenance(id), stamp: fileStamp(serverFiles.savePath(id, name)) });
+    return name;
+  }
+
+  private async bootServer(row: ServerRow): Promise<void> {
     const id = row.id;
-    if (restore && !serverFiles.saveExists(id, restore.saveName)) {
-      throw new ValidationError(`Selected restore save "${restore.saveName}" is missing`);
-    }
-    if (restore && preRestoreSaveName !== undefined) {
-      try {
-        restore.preRestoreSave = await this.captureLibrarySave(id, preRestoreSaveName, true);
-      } catch (err) {
-        if (err instanceof ValidationError) throw new AppError(err.message, 400, 'PRE_RESTORE_SAVE_NAME');
-        throw err;
-      }
-    }
     await logStage(managerLog, id, 'start network', () => this.docker.ensureNetwork());
-    // The recorded save can go missing (deleted by hand, a botched restore, a
-    // wizard step that pinned generate_new_save=0 before the upload landed) —
-    // without this, the container starts looking for a file that isn't there and
-    // dies with a raw Factorio-image error instead of a clear one. Fall back to
-    // the newest save on disk: autosaves land in the same directory, so this is
-    // usually the last autosave.
-    if (!restore && row.generate_new_save === 0 && !serverFiles.saveExists(id, row.save_name)) {
+    // The recorded save can go missing (deleted by hand, or a wizard step that pinned
+    // generate_new_save=0 before the upload landed). Without this, the container starts
+    // looking for a file that isn't there and dies with a raw Factorio-image error instead of
+    // a clear one. Fall back to the newest save on disk: autosaves land in the same directory,
+    // so this is usually the last autosave.
+    if (row.generate_new_save === 0 && !serverFiles.saveExists(id, row.save_name)) {
       const fallback = serverFiles.latestSaveName(id);
       if (!fallback) {
         throw new ValidationError(
@@ -2029,40 +1719,18 @@ export class ServerManager {
       managerLog.warn(`${id}: save "${row.save_name}" missing; falling back to latest save "${fallback}"`);
       this.repo.update(id, { save_name: fallback } as never);
     }
-    // Saves added by hand while it was stopped get names FSM can use before anything reads them.
+    // Saves added by hand while it was stopped get names FSM can use, and a timeline, before anything reads them.
     this.fixSaveNames(id);
+    this.adoptLooseSaves(id);
+    // The world file is never a restore point: a label on it moves to a copy, so the save it
+    // came from is never written over by Factorio's shutdown save.
+    this.freeWorldFile(id, this.get(id).save_name);
     await logStage(managerLog, id, 'start preparation', async () => {
       const profile = await this.imageProfiles.forServer(row);
       await this.prepareServer(row, profile);
     });
-    // A graceful shutdown writes progress back to the loaded ZIP. Keep a
-    // user-owned source intact by letting the game write to an independent copy.
-    const target = restore?.saveName ?? this.get(id).save_name;
-    const origin = knownSaveOrigins(this.db, id).get(target);
-    let staged: string | undefined;
-    if ((restore || !row.generate_new_save) && (origin === 'manual' || origin === 'uploaded')) {
-      staged = this.copyWorkingSave(id, serverFiles.savePath(id, target), 'world');
-      restore = restore ? { ...restore, saveName: staged }
-        : { saveName: staged, source: 'Save ' + target, sourceSerial: null, continueRun: true };
-    }
-    try {
-      const containerId = await logStage(managerLog, id, 'start container', () => this.startWithFreePorts(id, restore));
-      try {
-        if (restore) await this.waitForRestore(id);
-        this.finishStart(id, containerId, restore, true);
-      } catch (err) {
-        if (err instanceof RestoreLoadFailed) await this.discardFailedRestore(id);
-        throw err;
-      }
-    } catch (err) {
-      if (staged && this.get(id).save_name !== staged &&
-          !this.hasBootIntent(id)) {
-        serverFiles.deleteSave(id, staged);
-        this.forgetWorkingSave(id, staged);
-      }
-      throw err;
-    }
-    this.cleanWorkingSaves(id);
+    const containerId = await logStage(managerLog, id, 'start container', () => this.startWithFreePorts(id));
+    this.finishStart(id, containerId, true);
   }
 
   private async prepareServer(row: ServerRow, profile: ImageProfile): Promise<void> {
@@ -2118,19 +1786,8 @@ export class ServerManager {
     });
   }
 
-  private finishStart(id: string, containerId: string, restore: RestoreTarget | undefined, running: boolean): void {
+  private finishStart(id: string, containerId: string, running: boolean): void {
     this.db.transaction(() => {
-      if (restore) {
-        this.repo.update(id, { save_name: restore.saveName, generate_new_save: 0 });
-        if (!restore.continueRun) {
-          this.saveHistory.recordRestore(
-            id, restore.source, restore.sourceSerial,
-            restore.selection?.retain ?? (restore.keepFork ? this.saveHistory.forkOf(id, restore.keepFork.after) : []),
-            this.historyKeep(id), restore.preRestoreSave,
-          );
-        }
-        this.clearBootIntent(id);
-      }
       kvSet(this.db, 'active-save:' + id, this.get(id).save_name);
       this.db.prepare('DELETE FROM kv WHERE key = ?').run('replaced-active:' + id);
       this.repo.setStatus(id, running ? 'running' : 'stopped', containerId);
@@ -2162,9 +1819,8 @@ export class ServerManager {
    * at this point (removed further down, in this same loop), so without the
    * exclusion its own ports would look "taken" and get moved on every restart.
    */
-  private async startWithFreePorts(id: string, restore?: RestoreTarget): Promise<string> {
+  private async startWithFreePorts(id: string): Promise<string> {
     const blocked = new Set(await this.docker.hostPortsInUse(id));
-    let retrySelection: RestoreSelection | undefined;
     for (let attempt = 1; ; attempt++) {
       let row = this.get(id);
       // Ports another container already publishes are known-bad before we try.
@@ -2175,45 +1831,23 @@ export class ServerManager {
         if (blocked.has(port)) await this.movePort(row, kind, blocked);
       }
       row = this.get(id);
-
-      if (restore?.selection) {
-        const serial = restore.sourceSerial!;
-        if (retrySelection) {
-          this.validateRestore(id, serial, retrySelection, 'retry');
-        } else {
-          retrySelection = await this.stopForCheckpointRestore(id, serial, restore.selection);
-        }
-      }
       // An archive-copy failure must surface while the outgoing game can still run.
-      if (!restore?.selection) this.saveHistory.sync(id, this.historyKeep(id));
+      this.saveHistory.sync(id, this.historyKeep(id));
       // Removing a running container kills Factorio, and the world file only gets its
       // progress when Factorio stops gracefully. Without this a restart came back on the
-      // world as it was at the last Stop. A checkpoint restore has already stopped it.
-      if (!restore?.selection) await this.stopGracefully(id);
+      // world as it was at the last Stop.
+      await this.stopGracefully(id);
       await this.docker.remove(id);
       this.repo.setStatus(id, 'stopped');
-      // Attribute any last slot rotation to the outgoing run before a named restore.
-      if (restore) {
-        if (!restore.selection) {
-          this.saveHistory.sync(id, this.historyKeep(id));
-          restore.sourceSerial = this.saveHistory.serialForSlot(id, restore.saveName);
-        }
-        row = { ...row, save_name: restore.saveName, generate_new_save: 0 };
-      }
+      // The shutdown's last autosave belongs to the run being left.
+      this.saveHistory.sync(id, this.historyKeep(id));
       const containerId = await this.docker.createContainer(row, serverFiles.hostDir(id));
-      if (restore) {
-        this.db.prepare('INSERT INTO history_boot_intents (server_id, container_id, target_json) VALUES (?, ?, ?)')
-          .run(id, containerId, JSON.stringify(restore));
-      }
       try {
         await this.docker.start(id);
         return containerId;
       } catch (err) {
         const conflicts = conflictingHostPorts(err);
-        // A lost response may mean Docker started the game. Recovery inspects
-        // that container before deciding whether to commit or discard the restore.
         if (conflicts.length === 0) throw err;
-        if (restore) await this.discardFailedRestore(id);
         if (attempt >= MAX_PORT_ATTEMPTS) throw err;
         for (const port of conflicts) blocked.add(port);
         managerLog.warn(
@@ -2259,23 +1893,6 @@ export class ServerManager {
     });
   }
 
-  /**
-   * A fresh world from the server's map settings and seed, as if never played. With `start`,
-   * the server starts on it like a restore, keeping the run it leaves as a fork if `keepFork`.
-   */
-  async newWorld(id: string, saveName: string, opts: { start: boolean; keepFork: boolean }): Promise<{ name: string }> {
-    return this.withLifecycle(id, async () => {
-      const out = await this.generateSave(id, persistentSaveName(saveName));
-      this.event(id, 'save', `Made a new world, ${out.name}.`);
-      if (opts.start) {
-        // The new world shares no history with the old one, so the whole run is what's left.
-        await this.restoring(id, `new world ${out.name}`, () => this.startServer(id, {
-          saveName: out.name, source: `New world ${out.name}`, sourceSerial: null, keepFork: opts.keepFork ? { after: null } : undefined,
-        }));
-      }
-      return out;
-    });
-  }
 
   private async generateSave(id: string, name: string): Promise<{ name: string }> {
     const row = this.get(id);
@@ -2311,21 +1928,6 @@ export class ServerManager {
     return { name };
   }
 
-  /**
-   * Restore the server onto a given save: select it (don't generate a new one) and
-   * (re)start so it loads immediately. Starts the server if it was stopped, restarts
-   * it if running. Optionally capture live progress before replacing the game.
-   */
-  async restoreFromSave(id: string, saveName: string, preRestoreSaveName?: string, keepFork = true): Promise<ServerRow> {
-    return this.withLifecycle(id, async () => {
-      this.get(id);
-      const name = sanitizeName(saveName);
-      // The autosaves made since this save are the branch being left.
-      const after = keepFork ? { after: savedAt(serverFiles.savePath(id, name)) } : undefined;
-      await this.restoring(id, `save ${name}`, () => this.startServer(id, { saveName: name, source: `Save ${name}`, sourceSerial: null, keepFork: after }, preRestoreSaveName));
-      return this.get(id);
-    });
-  }
 
   /* ------------------------------------------------------------------ *
    * Restore points
@@ -2425,11 +2027,12 @@ export class ServerManager {
    * same tree starts a run under it, keeping the whole run left; a point in another tree
    * switches to that tree. A save with no tree (added by hand) starts a tree of its own.
    */
-  async restorePoint(id: string, ref: PointRef, opts: { expected?: { tree: number; run: number }; kind?: 'before-restore' | 'before-new-world' } = {}): Promise<RestoreResult> {
+  async restorePoint(id: string, ref: PointRef, opts: { expected?: { tree: number; run: number }; kind?: 'before-restore' | 'before-new-world'; reason?: string } = {}): Promise<RestoreResult> {
     return this.withLifecycle(id, () => this.restorePointLocked(id, ref, opts));
   }
 
-  private async restorePointLocked(id: string, ref: PointRef, opts: { expected?: { tree: number; run: number }; kind?: 'before-restore' | 'before-new-world'; what?: string } = {}): Promise<RestoreResult> {
+  /** `reason` says why, in the new run's note and History. */
+  private async restorePointLocked(id: string, ref: PointRef, opts: { expected?: { tree: number; run: number }; kind?: 'before-restore' | 'before-new-world'; what?: string; reason?: string } = {}): Promise<RestoreResult> {
     const info = this.pointInfo(id, ref);
     if (opts.expected) {
       const run = this.saveHistory.currentRun(id);
@@ -2439,7 +2042,8 @@ export class ServerManager {
     }
     const problem = this.restoreProblem(id, info.file);
     if (problem) throw new ConflictError(`This can't be restored: ${problem}`);
-    const what = opts.what ?? info.label;
+    const reason = opts.reason?.trim() ?? '';
+    const what = (opts.what ?? info.label) + (reason ? `: ${reason}` : '');
     return this.restoring(id, what, async () => {
       const wasRunning = (await this.docker.status(id).catch(() => null))?.running ?? false;
       await this.stopGracefully(id);
@@ -2466,7 +2070,7 @@ export class ServerManager {
       // The intent says what to record if FSM stops between the rename and the record.
       const staging = path.join(serverFiles.savesDir(id), `.restoring-${randomUUID().slice(0, 8)}.zip`);
       fs.copyFileSync(info.file, staging);
-      const intent: RestoreIntent = { tree, source: info.source, after: info.after, hold, stamp: fileStamp(staging)!, kept };
+      const intent: RestoreIntent = { tree, source: info.source, after: info.after, hold, stamp: fileStamp(staging)!, kept, note: reason };
       setKvJson(this.db, RESTORE_INTENT + id, intent);
       try {
         fs.renameSync(staging, serverFiles.savePath(id, world));
@@ -2493,7 +2097,7 @@ export class ServerManager {
   /** Record a restore whose file is in place: the run, its fork, and what Undo goes back to. */
   private finishRestoreRecord(id: string, intent: RestoreIntent): void {
     this.db.transaction(() => {
-      this.saveHistory.recordPointRestore(id, { tree: intent.tree, source: intent.source, after: intent.after, hold: intent.hold }, this.historyKeep(id));
+      this.saveHistory.recordPointRestore(id, { tree: intent.tree, source: intent.source, after: intent.after, hold: intent.hold, note: intent.note ?? '' }, this.historyKeep(id));
       this.repo.update(id, { generate_new_save: 0 } as never);
       kvSet(this.db, RESTORE_STAMP + id, worldMark(serverFiles.savePath(id, this.get(id).save_name)) ?? intent.stamp);
       if (intent.kept) kvSet(this.db, RESTORE_UNDO + id, intent.kept);
@@ -2539,6 +2143,9 @@ export class ServerManager {
     const point = kvGet(this.db, RESTORE_UNDO + id);
     const world = serverFiles.savePath(id, this.get(id).save_name);
     if (!point || !serverFiles.saveExists(id, point)) return null;
+    // Only right after a restore: once the run it started has an autosave, the game has moved
+    // on, and going back is an ordinary restore of the Before restore point.
+    if (this.saveHistory.latestSerial(id, this.saveHistory.currentRun(id).id) !== null) return null;
     return kvGet(this.db, RESTORE_STAMP + id) === worldMark(world) ? { point } : null;
   }
 
@@ -2554,16 +2161,16 @@ export class ServerManager {
    * An upload is a restore point in a tree of its own. With `switchTo`, the server switches to
    * it straight away (a restore); otherwise it waits in Saves.
    */
-  async uploadPoint(id: string, requested: string, bytes: Buffer, switchTo: boolean): Promise<{ name: string; tree: number }> {
+  async uploadPoint(id: string, requested: string, bytes: Buffer, switchTo: boolean, reason?: string): Promise<{ name: string; tree: number }> {
     return this.withLifecycle(id, async () => {
       requireSave(openSaveBuffer(bytes));
       const name = persistentSaveName(requested);
       if (serverFiles.saveExists(id, name)) throw new ValidationError(`A save named "${name}" already exists. Rename the file or delete that save first.`);
       serverFiles.writeSave(id, name, bytes);
-      const tree = this.saveHistory.createTree(id, `Uploaded ${name}`, 'uploaded');
+      const tree = this.saveHistory.createTree(id, name, 'uploaded');
       recordPoint(this.db, id, name, { kind: 'uploaded', tree, run: null, after: null, stamp: fileStamp(serverFiles.savePath(id, name)) });
-      this.event(id, 'save', `Uploaded ${name}, as a tree of its own.`);
-      if (switchTo) await this.restorePointLocked(id, { save: name });
+      this.event(id, 'save', `Uploaded ${name}, as a timeline of its own.`);
+      if (switchTo) await this.restorePointLocked(id, { save: name }, { reason });
       return { name, tree };
     });
   }
@@ -2581,7 +2188,7 @@ export class ServerManager {
       await this.stopGracefully(id);
       if (wasRunning) this.repo.setStatus(id, 'stopped');
       await this.generateSave(id, name);
-      const tree = this.saveHistory.createTree(id, `New world ${name}`, 'new-world');
+      const tree = this.saveHistory.createTree(id, name, 'new-world');
       recordPoint(this.db, id, name, { kind: 'starting', tree, run: null, after: null, stamp: fileStamp(serverFiles.savePath(id, name)) });
       this.event(id, 'save', `Made a new world, ${name}.`);
       await this.restorePointLocked(id, { save: name }, { kind: 'before-new-world', what: `new world ${name}` });
@@ -2589,17 +2196,36 @@ export class ServerManager {
     });
   }
 
-  /** Keep an archived autosave as a restore point, so it never ages out. */
-  keepAutosave(id: string, serial: number, requested: string): { name: string } {
+  /** Pin an autosave so it never ages out (or unpin it). */
+  pinAutosave(id: string, serial: number, pinned: boolean): void {
     this.requireIdle(id);
-    const name = persistentSaveName(requested);
-    if (serverFiles.saveExists(id, name)) throw new ValidationError(`A save named "${name}" already exists`);
-    const c = this.saveHistory.checkpoint(id, serial);
-    fs.copyFileSync(this.saveHistory.pathFor(id, serial), serverFiles.savePath(id, name), fs.constants.COPYFILE_EXCL | fs.constants.COPYFILE_FICLONE);
-    recordPoint(this.db, id, name, { kind: 'autosave-kept', tree: c.treeId, run: c.runId, after: serial, stamp: fileStamp(serverFiles.savePath(id, name)) });
-    this.event(id, 'save', `Kept autosave #${serial} as ${name}.`);
-    return { name };
+    this.saveHistory.setPinned(id, serial, pinned, this.historyKeep(id));
+    this.event(id, 'save', pinned ? `Pinned autosave #${serial}: it won't age out.` : `Unpinned autosave #${serial}.`);
   }
+
+  /**
+   * Saves with no timeline become timelines of their own, like uploads: a save added to the
+   * folder by hand, and the old backups, which move from backups/ into saves/. So every save
+   * belongs to a timeline. Skipped for the world being played.
+   */
+  adoptLooseSaves(id: string): void {
+    const row = this.get(id);
+    const points = savePoints(this.db, id);
+    const adopt = (name: string, kind: PointKind, at: string) => {
+      const tree = this.saveHistory.createTree(id, name, 'imported');
+      recordPoint(this.db, id, name, { kind, tree, run: null, after: null, at, stamp: fileStamp(serverFiles.savePath(id, name)) });
+    };
+    for (const f of serverFiles.listSaves(id)) {
+      if (f.name === row.save_name || AUTOSAVE_SLOT.test(f.name) || points.has(f.name)) continue;
+      adopt(f.name, 'added-by-hand', f.modifiedAt);
+    }
+    for (const b of serverFiles.listBackups(id)) {
+      const name = this.freeName(id, sanitizeName(b.name) || 'backup');
+      fs.renameSync(serverFiles.backupPath(id, b.name), serverFiles.savePath(id, name));
+      adopt(name, b.kind === 'auto' ? 'old-scheduled' : 'backup', b.createdAt);
+    }
+  }
+
 
   /** What deleting a branch (a run and every run restored from it) would delete. */
   branchSummary(id: string, runId: number): DeleteSummary {
@@ -2622,13 +2248,89 @@ export class ServerManager {
     return { runs: runs.length, autosaves: autosaves.length, points, bytes };
   }
 
+  /**
+   * Keep only the branch being played: what pruning the current world down to the line from its
+   * start to now would delete. Every run off that line goes, and on it, each earlier run's
+   * autosaves and points from after the autosave the next run went back to. Null when there's
+   * nothing to prune.
+   */
+  pruneSummary(id: string): (DeleteSummary & { merges: number; autosaveSerials: number[]; offPath: number[] }) | null {
+    const tree = this.saveHistory.currentTree(id);
+    const path = this.saveHistory.pathToCurrent(id);
+    const onPath = new Set(path.map((p) => p.run));
+    const offPath = this.saveHistory.treeRuns(id, tree).filter((r) => !onPath.has(r));
+    const future = path.filter((p) => p.cut !== null).flatMap((p) => this.saveHistory.runAutosaves(id, p.run, p.cut));
+    const offAutosaves = this.saveHistory.branchAutosaves(id, offPath).map((a) => a.serial);
+    const autosaveSerials = [...new Set([...future, ...offAutosaves])];
+    const cutOf = new Map(path.map((p) => [p.run, p.cut]));
+    const world = this.get(id).save_name;
+    const points = [...savePoints(this.db, id)].filter(([name, p]) => {
+      if (name === world || p.tree !== tree || p.run === null || !serverFiles.saveExists(id, name)) return false;
+      if (!onPath.has(p.run)) return true;
+      const cut = cutOf.get(p.run);
+      return cut !== null && cut !== undefined && (p.after ?? 0) > cut;
+    }).map(([name]) => name);
+    // A line of several branches is pruned too: it folds into one.
+    if (!offPath.length && !autosaveSerials.length && !points.length && path.length < 2) return null;
+    const size = (file: string) => fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0;
+    const bytes = autosaveSerials.reduce((n, serial) => n + size(this.saveHistory.pathFor(id, serial)), 0) +
+      points.reduce((n, name) => n + size(serverFiles.savePath(id, name)), 0);
+    return { runs: offPath.length, autosaves: autosaveSerials.length, points, bytes, merges: path.length - 1, autosaveSerials, offPath };
+  }
+
+  /** Prune the current world to the branch being played (see pruneSummary). */
+  async keepOnlyThisBranch(id: string): Promise<DeleteSummary & { merges: number; saved: string }> {
+    return this.withLifecycle(id, async () => {
+      if (!this.pruneSummary(id)) throw new ConflictError('There is nothing besides this branch to delete.');
+      // This is where the player wants to be: keep the world as it is now (Factorio saves it if
+      // running) as a save in the branch being kept, before anything is deleted.
+      const day = new Date().toISOString().slice(0, 10);
+      const { name: saved } = await this.captureLibrarySave(id, this.freeName(id, `kept-${day}`));
+      return { ...this.pruneToBranch(id), saved };
+    });
+  }
+
+  /** The pruning itself, under the lifecycle lock (see pruneSummary). */
+  private pruneToBranch(id: string): DeleteSummary & { merges: number } {
+    const plan = this.pruneSummary(id);
+    if (!plan) throw new ConflictError('There is nothing besides this branch to delete.');
+    const { autosaveSerials, offPath, ...summary } = plan;
+    if (offPath.length) this.saveHistory.deleteRuns(id, offPath);
+    this.saveHistory.deleteAutosaves(id, autosaveSerials.filter((serial) => {
+      try {
+        return !!this.saveHistory.checkpoint(id, serial);
+      } catch {
+        return false; // went with its run
+      }
+    }));
+    for (const name of summary.points) this.deletePointFile(id, name);
+    // What's left is one line: it becomes one branch, with the saves made along it. The
+    // timeline is then that branch, so a name given to the branch becomes the timeline's.
+    const folded = this.saveHistory.foldPathIntoCurrent(id);
+    const kept = this.saveHistory.view(id, this.historyKeep(id), { deferPruning: true }).runs.find((r) => r.id === this.saveHistory.currentRun(id).id);
+    if (kept?.name) {
+      this.saveHistory.setTreeName(id, kept.treeId, kept.name);
+      this.saveHistory.setRunName(id, kept.id, '');
+    }
+    if (folded.length) {
+      const current = this.saveHistory.currentRun(id).id;
+      for (const [name, point] of savePoints(this.db, id)) {
+        if (point.run !== null && folded.includes(point.run)) recordPoint(this.db, id, name, { ...point, run: current });
+      }
+    }
+    this.db.prepare('DELETE FROM kv WHERE key = ?').run(RESTORE_UNDO + id);
+    this.event(id, 'save', `Kept only this branch: deleted ${summary.runs} other branch${summary.runs === 1 ? '' : 'es'}, ${summary.autosaves} autosave${summary.autosaves === 1 ? '' : 's'} and ${summary.points.length} restore point${summary.points.length === 1 ? '' : 's'}` +
+      (summary.merges ? `, and merged ${summary.merges} earlier branch${summary.merges === 1 ? '' : 'es'} into it.` : '.'));
+    return summary;
+  }
+
   /** Delete a branch: its runs, the autosaves only it keeps, and the restore points made in it. */
   deleteBranch(id: string, runId: number): DeleteSummary {
     this.requireIdle(id);
     const summary = this.branchSummary(id, runId);
     this.saveHistory.deleteRuns(id, this.saveHistory.branch(id, runId));
     for (const name of summary.points) this.deletePointFile(id, name);
-    this.event(id, 'save', `Deleted a branch: ${summary.runs} run${summary.runs === 1 ? '' : 's'}, ${summary.autosaves} autosave${summary.autosaves === 1 ? '' : 's'} and ${summary.points.length} restore point${summary.points.length === 1 ? '' : 's'}.`);
+    this.event(id, 'save', `Deleted a branch: ${summary.runs} branch${summary.runs === 1 ? '' : 'es'}, ${summary.autosaves} autosave${summary.autosaves === 1 ? '' : 's'} and ${summary.points.length} restore point${summary.points.length === 1 ? '' : 's'}.`);
     return summary;
   }
 
@@ -2639,7 +2341,7 @@ export class ServerManager {
     const summary = this.treeSummary(id, tree);
     this.saveHistory.deleteTree(id, tree);
     for (const point of summary.points) this.deletePointFile(id, point);
-    this.event(id, 'save', `Deleted the tree ${name ?? tree}, with ${summary.autosaves} autosave${summary.autosaves === 1 ? '' : 's'} and ${summary.points.length} restore point${summary.points.length === 1 ? '' : 's'}.`);
+    this.event(id, 'save', `Deleted the timeline ${name ?? tree}, with ${summary.autosaves} autosave${summary.autosaves === 1 ? '' : 's'} and ${summary.points.length} restore point${summary.points.length === 1 ? '' : 's'}.`);
     return summary;
   }
 
@@ -2658,8 +2360,24 @@ export class ServerManager {
     notePoint(this.db, id, name, note);
   }
 
-  setRunNote(id: string, runId: number, note: string): void {
-    this.saveHistory.setRunNote(id, runId, note);
+  setRun(id: string, runId: number, fields: { name?: string; note?: string }): void {
+    if (fields.name !== undefined) this.saveHistory.setRunName(id, runId, fields.name.trim());
+    if (fields.note !== undefined) this.saveHistory.setRunNote(id, runId, fields.note.trim());
+  }
+
+  /** Rename a save: its file and its label. Not the world being played, which Factorio writes to. */
+  renameSave(id: string, from: string, requested: string): { name: string } {
+    this.requireIdle(id);
+    const to = persistentSaveName(requested);
+    if (to === from) return { name: to };
+    if (from === this.get(id).save_name) throw new ValidationError('The world being played keeps its name.');
+    if (!serverFiles.saveExists(id, from)) throw new NotFoundError(`Save "${from}"`);
+    if (serverFiles.saveExists(id, to) || to === this.get(id).save_name) throw new ValidationError(`A save named "${to}" already exists`);
+    fs.renameSync(serverFiles.savePath(id, from), serverFiles.savePath(id, to));
+    renameSaveOrigin(this.db, id, from, to);
+    if (kvGet(this.db, RESTORE_UNDO + id) === from) kvSet(this.db, RESTORE_UNDO + id, to);
+    this.event(id, 'save', `Renamed save ${from} to ${to}.`);
+    return { name: to };
   }
 
   setTree(id: string, tree: number, fields: { name?: string; note?: string }): void {
@@ -2700,10 +2418,11 @@ export class ServerManager {
       trees: view.trees,
       runs: view.runs,
       autosaves: view.checkpoints.map((c) => ({
-        serial: c.serial, runId: c.runId, createdAt: c.createdAt, available: c.available, holds: c.holds,
+        serial: c.serial, runId: c.runId, createdAt: c.createdAt, available: c.available, holds: c.holds, pinned: c.pinned,
         ...(c.available ? describe(this.saveHistory.pathFor(id, c.serial)) : null),
       })),
-      points: serverFiles.listSaves(id).filter((f) => f.name !== row.save_name).map((f) => {
+      // Factorio's own autosave slots show as the archived autosaves they become, in the tree.
+      points: serverFiles.listSaves(id).filter((f) => f.name !== row.save_name && !AUTOSAVE_SLOT.test(f.name)).map((f) => {
         const p = points.get(f.name);
         return {
           name: f.name, kind: p?.kind ?? 'added-by-hand', tree: p?.tree ?? null, run: p?.run ?? null, after: p?.after ?? null,
@@ -2712,6 +2431,7 @@ export class ServerManager {
       }),
       backups: serverFiles.listBackups(id).map((b) => ({ name: b.name, kind: b.kind, createdAt: b.createdAt, ...describe(serverFiles.backupPath(id, b.name)) })),
       undo: this.undoInfo(id),
+      prune: (({ autosaveSerials: _a, offPath: _o, ...rest }) => rest)(this.pruneSummary(id) ?? { autosaveSerials: [], offPath: [], runs: 0, autosaves: 0, points: [], bytes: 0, merges: 0 }),
       diskBytes: serverFiles.diskUsage(id),
     };
   }
@@ -2989,16 +2709,6 @@ export class ServerManager {
     this.event(id, 'backup', `Deleted backup ${name}.`);
   }
 
-  async restoreBackup(id: string, name: string, preRestoreSaveName?: string, keepFork = true): Promise<string> {
-    return this.withLifecycle(id, async () => {
-      this.get(id);
-      this.saveHistory.sync(id, this.historyKeep(id));
-      const backup = serverFiles.backupPath(id, name);
-      if (!fs.existsSync(backup)) throw new NotFoundError(`Backup "${name}"`);
-      const after = keepFork ? { after: savedAt(backup) } : undefined;
-      return this.restoring(id, `backup ${name}`, () => this.startArchivedWorld(id, backup, 'backup-restore', { source: `Backup ${name}`, sourceSerial: null, keepFork: after }, preRestoreSaveName));
-    });
-  }
 
   async stop(id: string): Promise<void> {
     return this.withLifecycle(id, async () => {
@@ -3015,16 +2725,11 @@ export class ServerManager {
   /** Ordinary servers can resume while interrupted restores are being reconciled. */
   async reconcileStartupServers(resume: boolean): Promise<void> {
     this.recoverRestores();
-    const pending = this.interruptedServers();
-    const servers = this.repo.list();
-    const recovery = this.scanHistory({ captureAutosaves: false });
+    // Restores an older build left half-done: their containers are reconciled like any other.
+    this.db.prepare('DELETE FROM history_boot_intents').run();
     await Promise.all([
-      this.reconcileServerStatuses(servers.filter(row => !pending.has(row.id)), resume),
-      recovery.then(() => {
-        if (pending.size && !this.historyStopping) {
-          return this.reconcileServerStatuses(this.repo.list().filter(row => pending.has(row.id)), resume);
-        }
-      }),
+      this.reconcileServerStatuses(this.repo.list(), resume),
+      this.scanHistory({ captureAutosaves: false }),
     ]);
   }
 

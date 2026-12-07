@@ -130,7 +130,7 @@ test('restoring an autosave of the run being played keeps the world it leaves an
   h.game.playing = 'day 2 and a bit';
   const leaving = h.manager.history(id).runs[0].id;
 
-  const result = await h.manager.restorePoint(id, { serial: a1 });
+  const result = await h.manager.restorePoint(id, { serial: a1 }, { reason: 'biters wrecked the north wall' });
   assert.equal(worldOf(h, id), 'day 1', 'the world file is the autosave');
   assert.equal(h.game.running, true, 'and the server plays it');
   assert.ok(result.kept?.startsWith('before-restore-'));
@@ -138,9 +138,13 @@ test('restoring an autosave of the run being played keeps the world it leaves an
   const point = savePoints(h.db, id).get(result.kept!)!;
   assert.deepEqual({ kind: point.kind, run: point.run, after: point.after }, { kind: 'before-restore', run: leaving, after: a2 });
 
+  assert.ok(!h.manager.restorePointsView(id).points.some((p) => p.name.startsWith('_autosave')), 'autosave slots show only as archived autosaves');
   const history = h.manager.history(id);
   const run = history.runs[0];
   assert.equal(run.sourceSerial, a1);
+  assert.equal(run.note, 'biters wrecked the north wall', 'the reason is the new run\'s note');
+  const said = h.db.prepare<{ message: string }>("SELECT message FROM server_events WHERE server_id = ? AND kind = 'restore' ORDER BY id DESC").get(id)?.message;
+  assert.equal(said, `Restored autosave #${a1}: biters wrecked the north wall.`);
   assert.equal(run.treeId, history.currentTree);
   const held = history.checkpoints.filter((c) => c.holds.includes(run.id)).map((c) => c.serial);
   assert.ok(held.includes(a2) && !held.includes(a1), 'the autosaves after it are its fork');
@@ -158,7 +162,9 @@ test('Undo puts back the world a restore replaced, until anything is played', as
   assert.equal(h.manager.restorePointsView(id).points.filter((p) => p.kind === 'before-restore').length, 1, 'undo keeps no second copy of an unplayed world');
 
   await h.manager.restorePoint(id, { serial: a1 });
+  assert.ok(h.manager.undoInfo(id));
   autosave(h, id, 'played on');
+  assert.equal(h.manager.undoInfo(id), null, 'the first autosave of the restored run ends Undo, even while running');
   await h.manager.stop(id);
   assert.equal(h.manager.undoInfo(id), null);
   await assert.rejects(h.manager.undoRestore(id), /no restore to undo/);
@@ -182,6 +188,7 @@ test('a point from another run keeps the whole run left; an upload switches tree
   const originalTree = after.currentTree;
   const up = await h.manager.uploadPoint(id, 'friends', world('friends base'), false);
   assert.equal(h.manager.history(id).currentTree, originalTree, 'an upload waits as its own tree');
+  assert.equal(h.manager.history(id).trees.find((t) => t.id === up.tree)?.name, 'friends', 'named just as it was uploaded');
   assert.equal(savePoints(h.db, id).get('friends')?.tree, up.tree);
   await h.manager.restorePoint(id, { save: 'friends' });
   const switched = h.manager.history(id);
@@ -222,7 +229,7 @@ test('New world plays a fresh map in a tree of its own and keeps the world it le
   assert.equal(h.game.running, true);
 });
 
-test('Save now and kept autosaves record where they came from', async () => {
+test('Save now records where it came from', async () => {
   const h = harness();
   const id = await server(h);
   const a1 = autosave(h, id, 'day 1');
@@ -232,11 +239,6 @@ test('Save now and kept autosaves record where they came from', async () => {
   const saved = savePoints(h.db, id).get('before-rails')!;
   assert.deepEqual({ kind: saved.kind, run: saved.run, after: saved.after }, { kind: 'saved', run, after: a1 });
 
-  h.manager.keepAutosave(id, a1, 'keep-day-1');
-  assert.equal(label(serverFiles.savePath(id, 'keep-day-1')), 'day 1');
-  assert.deepEqual({ ...savePoints(h.db, id).get('keep-day-1'), at: null, stamp: null, note: null },
-    { kind: 'autosave-kept', tree: h.manager.history(id).currentTree, run, after: a1, at: null, stamp: null, note: null });
-  assert.throws(() => h.manager.keepAutosave(id, a1, 'keep-day-1'), /already exists/);
 });
 
 test('deleting a branch frees what only it keeps; the run being played and the current tree can\'t be deleted', async () => {
@@ -272,6 +274,88 @@ test('deleting a branch frees what only it keeps; the run being played and the c
   assert.equal(h.manager.history(id).trees.some((t) => t.id === up.tree), false);
 });
 
+test('Keep only this branch prunes the world to the line from its start to the run being played', async () => {
+  const h = harness();
+  const id = await server(h);
+  const a1 = autosave(h, id, 'day 1');
+  const a2 = autosave(h, id, 'day 2');
+  const a3 = autosave(h, id, 'day 3');
+  // A branch from #2 that's left again, then the branch from #1 that is kept.
+  await h.manager.restorePoint(id, { serial: a2 }, { reason: 'try east' });
+  const east = h.manager.history(id).runs[0].id;
+  autosave(h, id, 'east day 3');
+  await h.manager.stop(id);
+  await h.manager.captureSave(id, 'east-save');
+  await h.manager.restorePoint(id, { serial: a1 }, { reason: 'go west' });
+  const west = h.manager.history(id).runs[0].id;
+  const w1 = autosave(h, id, 'west day 2');
+  const up = await h.manager.uploadPoint(id, 'other', world('other'), false);
+
+  const plan = h.manager.restorePointsView(id).prune;
+  assert.equal(plan.runs, 1, 'the east branch');
+  assert.deepEqual(plan.points.map((p) => p.replace(/-\d{4}-\d\d-\d\d-\d{4}(-\d+)?$/, '')).sort(), ['before-restore', 'before-restore', 'east-save']);
+  const result = await h.manager.keepOnlyThisBranch(id);
+  assert.match(result.saved, /^kept-\d{4}-\d\d-\d\d$/);
+  assert.equal(label(serverFiles.savePath(id, result.saved)), 'west day 2', 'the world as it was is kept first');
+
+  const after = h.manager.history(id);
+  const inTree = after.runs.filter((r) => r.treeId === after.currentTree);
+  assert.deepEqual(inTree.map((r) => r.id), [west], 'one branch is left: the one being played, with the line before it merged in');
+  assert.deepEqual({ source: inTree[0].source, from: inTree[0].sourceSerial, note: inTree[0].note }, { source: 'Start', from: null, note: 'go west' });
+  const kept = after.checkpoints.filter((c) => c.runId === west).map((c) => c.serial).sort((x, y) => x - y);
+  assert.deepEqual(kept, [a1, w1], 'up to #1 from before, where it went back to, then its own');
+  assert.ok(!after.checkpoints.some((c) => c.serial === a2 || c.serial === a3));
+  assert.equal(serverFiles.saveExists(id, 'east-save'), false);
+  assert.equal(serverFiles.saveExists(id, 'other'), true, 'other worlds are untouched');
+  assert.ok(after.trees.some((t) => t.id === up.tree));
+  assert.equal(h.manager.restorePointsView(id).prune.runs + h.manager.restorePointsView(id).prune.autosaves, 0, 'nothing left to prune');
+  await assert.rejects(h.manager.keepOnlyThisBranch(id), /nothing besides this branch/);
+});
+
+test('Keep only this branch on a straight line of restores merges it into one branch, saves made along it included', async () => {
+  const h = harness();
+  const id = await server(h);
+  autosave(h, id, 'day 1');
+  const a2 = autosave(h, id, 'day 2');
+  await h.manager.restorePoint(id, { serial: a2 }, { reason: 'again' });
+  const b1 = autosave(h, id, 'again day 3');
+  await h.manager.stop(id);
+  await h.manager.captureSave(id, 'mid-line');
+  await h.manager.restorePoint(id, { serial: b1 }, { reason: 'once more' });
+  const playing = h.manager.history(id).runs[0].id;
+  assert.equal(h.manager.restorePointsView(id).prune.merges, 2);
+  h.manager.setRun(id, playing, { name: 'Megabase' });
+  const { saved } = await h.manager.keepOnlyThisBranch(id);
+  assert.equal(savePoints(h.db, id).get(saved)?.run, playing, 'the save it makes sits in the branch kept');
+  const tree = h.manager.history(id).trees.find((t) => t.id === h.manager.history(id).currentTree)!;
+  assert.equal(tree.name, 'Megabase', 'the branch kept names the timeline');
+  const after = h.manager.history(id);
+  assert.deepEqual(after.runs.filter((r) => r.treeId === after.currentTree).map((r) => r.id), [playing]);
+  assert.equal(savePoints(h.db, id).get('mid-line')?.run, playing, 'a save made along the line moves with it');
+  assert.equal(h.manager.restorePointsView(id).prune.merges, 0, 'nothing left to merge');
+});
+
+test('a save is renamed with its label and Undo; the world being played and taken names are refused; branches take names', async () => {
+  const h = harness();
+  const id = await server(h);
+  const a1 = autosave(h, id, 'day 1');
+  const { kept } = await h.manager.restorePoint(id, { serial: a1 }, { reason: 'oops' });
+  h.manager.renameSave(id, kept!, 'before-the-oops');
+  assert.equal(serverFiles.saveExists(id, 'before-the-oops'), true);
+  assert.equal(serverFiles.saveExists(id, kept!), false);
+  assert.equal(savePoints(h.db, id).get('before-the-oops')?.kind, 'before-restore');
+  assert.deepEqual(h.manager.undoInfo(id), { point: 'before-the-oops' }, 'Undo follows the rename');
+  await h.manager.uploadPoint(id, 'taken', world('x'), false);
+  assert.throws(() => h.manager.renameSave(id, 'before-the-oops', 'taken'), /already exists/);
+  assert.throws(() => h.manager.renameSave(id, 'world', 'other'), /keeps its name/);
+
+  const run = h.manager.history(id).runs[0].id;
+  h.manager.setRun(id, run, { name: ' West expansion ', note: 'more iron' });
+  assert.deepEqual({ name: h.manager.history(id).runs[0].name, note: h.manager.history(id).runs[0].note }, { name: 'West expansion', note: 'more iron' });
+  h.manager.setRun(id, run, { name: '' });
+  assert.equal(h.manager.history(id).runs[0].name, '', 'an empty name puts back the default');
+});
+
 test('retention keeps the newest autosaves of each tree, and never fewer than five', async () => {
   const h = harness();
   const id = await server(h);
@@ -285,6 +369,40 @@ test('retention keeps the newest autosaves of each tree, and never fewer than fi
   const old = view.trees.find((t) => t.id !== view.currentTree)!.id;
   const oldAll = view.checkpoints.filter((c) => c.available && view.runs.find((r) => r.id === c.runId)?.treeId === old).length;
   assert.equal(oldAll, 5, 'the tree left keeps what it had: a switch holds its run whole');
+});
+
+test('a pinned autosave never ages out; unpinned, it ages out like the rest', async () => {
+  const h = harness();
+  const id = await server(h);
+  setAdvanced(h.db, { autosavesKeptPerTree: 5 });
+  const first = autosave(h, id, 'day 1');
+  h.manager.pinAutosave(id, first, true);
+  for (let i = 2; i <= 9; i++) autosave(h, id, `day ${i}`);
+  const view = h.manager.history(id);
+  assert.equal(view.checkpoints.find((c) => c.serial === first)?.available, true);
+  assert.equal(view.checkpoints.find((c) => c.serial === first)?.pinned, true);
+  h.manager.pinAutosave(id, first, false);
+  assert.equal(h.manager.history(id).checkpoints.find((c) => c.serial === first)?.available, false);
+});
+
+test('a save added by hand, and an old backup, each become a timeline of their own', async () => {
+  const h = harness();
+  const id = await server(h);
+  fs.writeFileSync(serverFiles.savePath(id, 'by-hand'), world('by hand'));
+  fs.mkdirSync(path.join(serverFiles.localDir(id), 'backups'), { recursive: true });
+  fs.writeFileSync(serverFiles.backupPath(id, 'world__manual-2026-01-01T00-00-00Z'), world('old backup'));
+  h.manager.adoptLooseSaves(id);
+  const view = h.manager.restorePointsView(id);
+  assert.equal(view.backups.length, 0, 'old backups move into the saves');
+  const byHand = view.points.find((p) => p.name === 'by-hand')!;
+  const backup = view.points.find((p) => p.kind === 'backup')!;
+  assert.equal(byHand.kind, 'added-by-hand');
+  assert.notEqual(byHand.tree, null);
+  assert.notEqual(backup.tree, null);
+  assert.notEqual(byHand.tree, backup.tree, 'each its own timeline');
+  assert.equal(label(serverFiles.savePath(id, backup.name)), 'old backup');
+  h.manager.adoptLooseSaves(id);
+  assert.equal(h.manager.restorePointsView(id).trees.length, view.trees.length, 'adopted once');
 });
 
 test('after a crash, a start picks up the newest autosave rather than the world as of the last stop', async () => {
@@ -369,7 +487,7 @@ for (const seed of [1, 7, 42]) {
     let n = 0;
     for (let step = 0; step < 60; step++) {
       const view = h.manager.restorePointsView(id);
-      const op = pick(['autosave', 'autosave', 'autosave', 'restore-autosave', 'restore-point', 'save', 'upload', 'new-world', 'delete-branch', 'delete-tree', 'undo', 'crash', 'stop', 'start', 'keep']);
+      const op = pick(['autosave', 'autosave', 'autosave', 'restore-autosave', 'restore-point', 'save', 'upload', 'new-world', 'delete-branch', 'delete-tree', 'undo', 'crash', 'stop', 'start', 'pin']);
       if (process.env.FUZZ_LOG) console.log(`step ${step}: ${op}`);
       try {
         if (op === 'autosave') {
@@ -409,9 +527,9 @@ for (const seed of [1, 7, 42]) {
           await h.manager.stop(id);
         } else if (op === 'start') {
           await h.manager.start(id);
-        } else if (op === 'keep') {
+        } else if (op === 'pin') {
           const a = view.autosaves.filter((x) => x.available);
-          if (a.length) h.manager.keepAutosave(id, pick(a).serial, `k${++n}`);
+          if (a.length) h.manager.pinAutosave(id, pick(a).serial, true);
         }
       } catch (err) {
         throw new Error(`seed ${seed}, step ${step} (${op}): ${(err as Error).message}`, { cause: err });
@@ -436,7 +554,11 @@ for (const seed of [1, 7, 42]) {
       }
       for (const p of after.points.filter((x) => x.tree !== null)) assert.ok(trees.has(p.tree!), `step ${step}: point ${p.name} is in a tree`);
       const perTree = new Map<number, number>();
-      for (const a of after.autosaves.filter((x) => x.available && !x.holds.length)) {
+      for (const a of view.autosaves.filter((x) => x.pinned)) {
+        const now = after.autosaves.find((x) => x.serial === a.serial);
+        if (now && op !== 'delete-branch' && op !== 'delete-tree') assert.ok(now.available, `step ${step}: pinned autosave #${a.serial} never ages out`);
+      }
+      for (const a of after.autosaves.filter((x) => x.available && !x.holds.length && !x.pinned)) {
         const tree = after.runs.find((r) => r.id === a.runId)!.treeId;
         perTree.set(tree, (perTree.get(tree) ?? 0) + 1);
       }

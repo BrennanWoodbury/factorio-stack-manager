@@ -19,7 +19,8 @@ export type PointKind =
   | 'missing-mods'
   | 'backup'
   | 'old-scheduled'
-  | 'autosave-kept';
+  | 'autosave-kept'
+  | 'added-by-hand';
 
 export interface Point {
   kind: PointKind;

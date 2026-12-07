@@ -10,7 +10,7 @@ import { z } from 'zod';
 import type { AppContext } from '../context.js';
 import { toDto, toDraftDto, type DraftState, type ServerRow } from '../db/models.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
-import { NotFoundError, ValidationError } from '../lib/errors.js';
+import { AppError, NotFoundError, ValidationError } from '../lib/errors.js';
 import { sanitizeName } from '../services/serverFiles.js';
 import { serverFiles } from '../services/serverFiles.js';
 import { getFactorioAccount, factorioAccountConfigured } from '../services/factorioAccount.js';
@@ -152,7 +152,7 @@ export function serversRouter(ctx: AppContext): Router {
       templateName: row.applied_modpack_id ? (ctx.modpacksRepo.getById(row.applied_modpack_id)?.name ?? null) : null,
       folder: path.join(getHostServersDir(), row.id),
       playTime: currentPlayTime(row.id),
-      forks: manager.forkSummary(row.id),
+      playing: manager.playing(row.id),
       diskBytes: serverFiles.diskUsage(row.id),
     });
 
@@ -603,8 +603,12 @@ export function serversRouter(ctx: AppContext): Router {
     }),
   );
 
-  // keepFork: keep the autosaves this restore leaves until they're released (the default).
-  const restoreOptions = z.object({ preRestoreSaveName: z.string().optional(), keepFork: z.boolean().optional() });
+  // The older restore routes stay for API clients, done the new way (see POST /:id/restore).
+  // `reason` becomes the new branch's note; their other fields (keepFork, preRestoreSaveName,
+  // the review fields) no longer change anything: the world left is always kept, and forks follow
+  // the timeline's rules.
+  const legacyRestore = z.object({ reason: z.string().trim().max(1000).optional() }).passthrough();
+  const legacyReason = (body: { reason?: string }) => body.reason || 'Restored through the API';
   const historyId = z.number().int().positive().safe();
   const historyRouteId = (value: string) => parse(historyId, Number(value));
 
@@ -626,41 +630,18 @@ export function serversRouter(ctx: AppContext): Router {
   r.post(
     '/:id/history/:serial/restore',
     asyncHandler(async (req, res) => {
-      const { preRestoreSaveName, ...selection } = parse(restoreOptions.extend({
-        retain: z.array(historyId),
-        expectedRunId: historyId,
-        expectedLatest: historyId.nullable(),
-        expectedKeep: z.number().int().nonnegative().safe().optional(),
-        expectedEndpointHolds: z.array(z.object({ serial: historyId, holds: z.array(historyId) })).optional(),
-      }), req.body);
-      res.json(await manager.restoreCheckpoint(req.params.id, historyRouteId(req.params.serial), selection, preRestoreSaveName));
+      const body = parse(legacyRestore, req.body ?? {});
+      await manager.restorePoint(req.params.id, { serial: historyRouteId(req.params.serial) }, { reason: legacyReason(body) });
+      res.json(manager.history(req.params.id));
     }),
   );
 
-  r.delete(
-    '/:id/history/:serial/holds/:runId',
-    asyncHandler(async (req, res) => {
-      const review = parse(z.object({
-        expectedHolds: z.array(historyId),
-        expectedLatest: historyId.nullable(),
-        expectedKeep: z.number().int().nonnegative().safe(),
-      }), req.body);
-      res.json(manager.releaseHistoryHold(req.params.id, historyRouteId(req.params.serial), historyRouteId(req.params.runId), review));
-    }),
-  );
-
-  // A whole fork: every autosave one restore keeps.
-  r.delete(
-    '/:id/history/runs/:runId/holds',
-    asyncHandler(async (req, res) => {
-      const review = parse(z.object({
-        expectedHolds: z.array(historyId),
-        expectedLatest: historyId.nullable(),
-        expectedKeep: z.number().int().nonnegative().safe(),
-      }), req.body);
-      res.json(manager.releaseFork(req.params.id, historyRouteId(req.params.runId), review));
-    }),
-  );
+  // Holds were released one by one when restores asked about forks. Branches are deleted whole now.
+  const holdsGone = asyncHandler(async () => {
+    throw new AppError('Holds are no longer released one by one: delete the branch instead (DELETE /servers/:id/runs/:runId).', 410, 'GONE');
+  });
+  r.delete('/:id/history/:serial/holds/:runId', holdsGone);
+  r.delete('/:id/history/runs/:runId/holds', holdsGone);
 
   // ---- Restore points ----
 
@@ -683,8 +664,13 @@ export function serversRouter(ctx: AppContext): Router {
   r.post(
     '/:id/restore',
     asyncHandler(async (req, res) => {
-      const body = parse(z.object({ point: pointRef, expected: z.object({ tree: z.number().int(), run: z.number().int() }).optional() }), req.body);
-      const result = await manager.restorePoint(req.params.id, body.point, { expected: body.expected });
+      const body = parse(z.object({
+        point: pointRef,
+        // Why: it becomes the new run's note, and History says it.
+        reason: z.string().trim().min(1, 'Say why you are restoring.').max(1000),
+        expected: z.object({ tree: z.number().int(), run: z.number().int() }).optional(),
+      }), req.body);
+      const result = await manager.restorePoint(req.params.id, body.point, { expected: body.expected, reason: body.reason });
       res.json({ ...result, view: manager.restorePointsView(req.params.id) });
     }),
   );
@@ -705,7 +691,10 @@ export function serversRouter(ctx: AppContext): Router {
       const row = manager.get(req.params.id);
       if (!req.file) throw new ValidationError('Expected a multipart file field named "file"');
       const rawName = (req.body?.name as string) || req.file.originalname;
-      const result = await manager.uploadPoint(row.id, rawName, req.file.buffer, req.body?.switch === 'true');
+      const switchTo = req.body?.switch === 'true';
+      const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+      if (switchTo && !reason) throw new ValidationError('Say why you are switching to it.');
+      const result = await manager.uploadPoint(row.id, rawName, req.file.buffer, switchTo, reason);
       res.status(201).json({ ...result, view: manager.restorePointsView(row.id) });
     }),
   );
@@ -719,21 +708,23 @@ export function serversRouter(ctx: AppContext): Router {
     }),
   );
 
-  // Keep an archived autosave as a restore point, so it never ages out.
-  r.post(
-    '/:id/history/:serial/keep',
+  // Pin an autosave so it never ages out, or unpin it.
+  r.put(
+    '/:id/history/:serial/pinned',
     asyncHandler(async (req, res) => {
-      const body = parse(z.object({ name: nameSchema }), req.body);
-      const result = manager.keepAutosave(req.params.id, Number(req.params.serial), body.name);
-      res.status(201).json({ ...result, view: manager.restorePointsView(req.params.id) });
+      const body = parse(z.object({ pinned: z.boolean() }), req.body);
+      manager.pinAutosave(req.params.id, Number(req.params.serial), body.pinned);
+      res.json(manager.restorePointsView(req.params.id));
     }),
   );
 
   r.patch(
     '/:id/restore-points/:name',
     asyncHandler(async (req, res) => {
-      const body = parse(z.object({ note: descriptionSchema }), req.body);
-      manager.setPointNote(req.params.id, sanitizeName(req.params.name), body.note);
+      const body = parse(z.object({ note: descriptionSchema.optional(), name: saveNameSchema.optional() }), req.body);
+      let name = sanitizeName(req.params.name);
+      if (body.note !== undefined) manager.setPointNote(req.params.id, name, body.note.trim());
+      if (body.name !== undefined) name = manager.renameSave(req.params.id, name, body.name).name;
       res.json(manager.restorePointsView(req.params.id));
     }),
   );
@@ -741,8 +732,9 @@ export function serversRouter(ctx: AppContext): Router {
   r.patch(
     '/:id/runs/:runId',
     asyncHandler(async (req, res) => {
-      const body = parse(z.object({ note: descriptionSchema }), req.body);
-      manager.setRunNote(req.params.id, Number(req.params.runId), body.note);
+      // An empty name puts back what it shows by default ("Start", "Restored from …").
+      const body = parse(z.object({ note: descriptionSchema.optional(), name: z.string().max(100).optional() }), req.body);
+      manager.setRun(req.params.id, Number(req.params.runId), body);
       res.json(manager.restorePointsView(req.params.id));
     }),
   );
@@ -758,6 +750,16 @@ export function serversRouter(ctx: AppContext): Router {
     '/:id/runs/:runId',
     asyncHandler(async (req, res) => {
       const summary = manager.deleteBranch(req.params.id, Number(req.params.runId));
+      res.json({ summary, view: manager.restorePointsView(req.params.id) });
+    }),
+  );
+
+  // Prune the current world to the branch being played: every other run, and the autosaves
+  // and points each earlier run made after the point the next one went back to.
+  r.post(
+    '/:id/keep-only-this-branch',
+    asyncHandler(async (req, res) => {
+      const summary = await manager.keepOnlyThisBranch(req.params.id);
       res.json({ summary, view: manager.restorePointsView(req.params.id) });
     }),
   );
@@ -803,8 +805,8 @@ export function serversRouter(ctx: AppContext): Router {
       const row = manager.get(req.params.id);
       if (!req.file) throw new ValidationError('Expected a multipart file field named "file"');
       const rawName = (req.body?.name as string) || req.file.originalname;
-      await manager.requireStoppedToReplace(row.id, rawName);
-      manager.uploadSave(row.id, rawName, req.file.buffer);
+      // As POST /:id/restore-points/upload, kept for later: a timeline of its own.
+      await manager.uploadPoint(row.id, rawName, req.file.buffer, false);
       res.status(201).json(manager.listSaves(row.id));
     }),
   );
@@ -822,8 +824,9 @@ export function serversRouter(ctx: AppContext): Router {
   r.post(
     '/:id/saves/new-world',
     asyncHandler(async (req, res) => {
-      const body = parse(z.object({ name: nameSchema, start: z.boolean().optional(), keepFork: z.boolean().optional() }), req.body);
-      const result = await manager.newWorld(req.params.id, body.name, { start: body.start ?? false, keepFork: body.keepFork ?? true });
+      // As POST /:id/restore-points/new-world: the server always plays it, as a timeline of its own.
+      const body = parse(z.object({ name: nameSchema }).passthrough(), req.body);
+      const result = await manager.newWorldTree(req.params.id, body.name);
       res.status(201).json({ ...result, ...manager.listSaves(req.params.id) });
     }),
   );
@@ -853,9 +856,9 @@ export function serversRouter(ctx: AppContext): Router {
     '/:id/saves/:name/restore',
     asyncHandler(async (req, res) => {
       const name = sanitizeName(req.params.name);
-      const body = parse(restoreOptions, req.body ?? {});
-      const row = await manager.restoreFromSave(req.params.id, name, body.preRestoreSaveName, body.keepFork ?? true);
-      res.json({ server: dtoOf(row) });
+      const body = parse(legacyRestore, req.body ?? {});
+      await manager.restorePoint(req.params.id, { save: name }, { reason: legacyReason(body) });
+      res.json({ server: dtoOf(manager.get(req.params.id)) });
     }),
   );
 
@@ -902,11 +905,12 @@ export function serversRouter(ctx: AppContext): Router {
   r.post(
     '/:id/backups/:name/restore',
     asyncHandler(async (req, res) => {
-      const body = parse(restoreOptions.extend({
-        startNow: z.literal(true, { errorMap: () => ({ message: 'Backup restores start the server immediately.' }) }).optional(),
-      }), req.body ?? {});
-      const source = await manager.restoreBackup(req.params.id, sanitizeName(req.params.name), body.preRestoreSaveName, body.keepFork ?? true);
-      res.json({ restoredTo: source });
+      const body = parse(legacyRestore, req.body ?? {});
+      const name = sanitizeName(req.params.name);
+      // Old backups become saves of their own timelines; one already moved is restored as that save.
+      const ref = fs.existsSync(serverFiles.backupPath(req.params.id, name)) ? { backup: name } : { save: name };
+      await manager.restorePoint(req.params.id, ref, { reason: legacyReason(body) });
+      res.json({ restoredTo: manager.get(req.params.id).save_name });
     }),
   );
 

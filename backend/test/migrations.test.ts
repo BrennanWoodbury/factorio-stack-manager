@@ -395,7 +395,8 @@ test('v37 puts every server\'s history in an Original world tree, keys labels by
   const db = openDb(file);
   try {
     const tree = db.prepare<{ id: number; name: string; origin: string; created_at: string }>('SELECT id, name, origin, created_at FROM save_trees WHERE server_id = ?').get('s1')!;
-    assert.deepEqual({ name: tree.name, origin: tree.origin, at: tree.created_at }, { name: 'Original world', origin: 'created', at: '2026-11-01T10:00:00.000Z' });
+    // v37 names it "Original world"; v39 then names it after the server.
+    assert.deepEqual({ name: tree.name, origin: tree.origin, at: tree.created_at }, { name: 'Nauvis', origin: 'created', at: '2026-11-01T10:00:00.000Z' });
     assert.equal(db.prepare<{ t: number }>('SELECT current_tree_id AS t FROM servers WHERE id = ?').get('s1')?.t, tree.id);
     assert.deepEqual(db.prepare<{ t: number }>('SELECT tree_id AS t FROM save_runs ORDER BY id').all().map((r) => r.t), [tree.id, tree.id]);
     assert.equal(db.prepare<{ k: string }>('SELECT slot_key AS k FROM save_checkpoints').get()?.k, '600:1700000000');
@@ -405,6 +406,45 @@ test('v37 puts every server\'s history in an Original world tree, keys labels by
     });
     assert.equal(points.friends.tree, tree.id);
     assert.ok(db.prepare("SELECT 1 FROM kv WHERE key = 'save-origins:s1'").get(), 'older builds still read their origins');
+  } finally {
+    db.close();
+  }
+});
+
+test('v38 lets branches take a name, empty for every branch so far', t => {
+  const dir = tmpDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'manager.db');
+  const old = openDb(file);
+  old.exec(`
+    ALTER TABLE save_runs DROP COLUMN name;
+    INSERT INTO servers (id, name, subdomain, game_port, rcon_port, rcon_password) VALUES ('s1', 'N', 'n', 1, 2, 'pw');
+    INSERT INTO save_runs (id, server_id, started_at, source) VALUES (1, 's1', '2026-11-01T10:00:00Z', 'Start');
+    PRAGMA user_version = 37;
+  `);
+  old.close();
+  const db = openDb(file);
+  try {
+    assert.equal(db.prepare<{ name: string }>('SELECT name FROM save_runs WHERE id = 1').get()?.name, '');
+  } finally {
+    db.close();
+  }
+});
+
+test('v39 names each server\'s first timeline after the server, unless it was renamed', t => {
+  const dir = tmpDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'manager.db');
+  const old = openDb(file);
+  old.exec(`
+    INSERT INTO servers (id, name, subdomain, game_port, rcon_port, rcon_password) VALUES ('s1', 'Nauvis', 'n', 1, 2, 'pw'), ('s2', 'Gleba', 'g', 3, 4, 'pw');
+    INSERT INTO save_trees (server_id, name, origin, created_at) VALUES ('s1', 'Original world', 'created', 'x'), ('s2', 'Main base', 'created', 'x'), ('s2', 'Original world', 'uploaded', 'x');
+    PRAGMA user_version = 38;
+  `);
+  old.close();
+  const db = openDb(file);
+  try {
+    assert.deepEqual(db.prepare<{ name: string }>('SELECT name FROM save_trees ORDER BY id').all().map((r) => r.name), ['Nauvis', 'Main base', 'Original world']);
   } finally {
     db.close();
   }
