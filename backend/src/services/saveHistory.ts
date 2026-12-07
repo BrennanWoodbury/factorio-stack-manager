@@ -79,6 +79,14 @@ function isoTime(at: string): string {
   return Number.isNaN(time.getTime()) ? new Date().toISOString() : time.toISOString();
 }
 
+function fileSize(file: string): number {
+  try {
+    return fs.statSync(file).size;
+  } catch {
+    return 0;
+  }
+}
+
 function archivePath(id: string, serial: number): string {
   return path.join(serverFiles.localDir(id), 'checkpoints', `${serial}.zip`);
 }
@@ -129,6 +137,119 @@ export class SaveHistory {
       ).run(id, tree, new Date().toISOString(), source).lastInsertRowid);
       return { tree, run };
     })();
+  }
+
+  /** A new tree the server doesn't play yet, such as an upload kept for later. */
+  createTree(id: string, name: string, origin: TreeOrigin): number {
+    this.currentTree(id);
+    return this.addTree(id, name, origin);
+  }
+
+  /** One archived autosave, with the tree its run belongs to. */
+  checkpoint(id: string, serial: number): { serial: number; runId: number; treeId: number; available: boolean } {
+    this.currentTree(id);
+    const row = this.db.prepare<{ serial: number; runId: number; treeId: number; available: number }>(`
+      SELECT c.serial, c.run_id AS runId, r.tree_id AS treeId, c.available
+      FROM save_checkpoints c JOIN save_runs r ON r.server_id = c.server_id AND r.id = c.run_id
+      WHERE c.server_id = ? AND c.serial = ?
+    `).get(id, serial);
+    if (!row) throw new NotFoundError(`Autosave #${serial}`);
+    return { ...row, available: !!row.available && fs.existsSync(archivePath(id, serial)) };
+  }
+
+  /** The newest autosave of a run, or null. */
+  latestSerial(id: string, runId: number): number | null {
+    return this.db.prepare<{ serial: number | null }>(
+      'SELECT MAX(serial) AS serial FROM save_checkpoints WHERE server_id = ? AND run_id = ?',
+    ).get(id, runId)?.serial ?? null;
+  }
+
+  /** The tree a run belongs to. */
+  treeOf(id: string, runId: number): number {
+    this.currentTree(id);
+    const row = this.db.prepare<{ tree: number }>('SELECT tree_id AS tree FROM save_runs WHERE server_id = ? AND id = ?').get(id, runId);
+    if (!row) throw new NotFoundError('Run');
+    return row.tree;
+  }
+
+  /**
+   * Record a restore of a restore point or autosave: play `tree` (switching to it if it's
+   * another), in a new run that follows autosave `after` when that's known, and keep `hold`
+   * (the leaving run's autosaves the restore leaves behind) as that run's fork.
+   */
+  recordPointRestore(id: string, opts: { tree: number; source: string; after: number | null; hold: number[] }, keep: number): number {
+    checkKeep(keep);
+    const run = this.db.transaction(() => {
+      const leaving = this.currentRun(id);
+      const previous = this.latestSerial(id, leaving.id) ?? leaving.sourceSerial;
+      if (opts.tree !== this.currentTree(id)) this.switchTree(id, opts.tree);
+      const result = this.db.prepare(`
+        INSERT INTO save_runs(server_id, tree_id, started_at, source, source_serial, previous_serial)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `).run(id, opts.tree, new Date().toISOString(), opts.source, opts.after, previous);
+      const insert = this.db.prepare('INSERT OR IGNORE INTO save_holds(server_id, serial, run_id) VALUES (?, ?, ?)');
+      for (const serial of new Set(opts.hold)) insert.run(id, serial, result.lastInsertRowid);
+      return Number(result.lastInsertRowid);
+    })();
+    this.prune(id, keep);
+    return run;
+  }
+
+  /** A run's available autosaves, oldest first, optionally only those after a serial. */
+  runAutosaves(id: string, runId: number, after: number | null = null): number[] {
+    return this.db.prepare<{ serial: number }>(
+      'SELECT serial FROM save_checkpoints WHERE server_id = ? AND run_id = ? AND available = 1 AND serial > ? ORDER BY serial',
+    ).all(id, runId, after ?? 0).map((r) => r.serial).filter((serial) => fs.existsSync(archivePath(id, serial)));
+  }
+
+  /**
+   * A run and every run restored from its autosaves, at any depth: a branch. Refused when the
+   * branch holds the run being played.
+   */
+  branch(id: string, runId: number): number[] {
+    this.treeOf(id, runId);
+    const runs = [runId];
+    for (let i = 0; i < runs.length; i++) {
+      for (const child of this.db.prepare<{ id: number }>(`
+        SELECT r.id FROM save_runs r JOIN save_checkpoints c ON c.server_id = r.server_id AND c.serial = r.source_serial
+        WHERE r.server_id = ? AND c.run_id = ? AND r.id <> ?
+      `).all(id, runs[i], runs[i])) if (!runs.includes(child.id)) runs.push(child.id);
+    }
+    return runs;
+  }
+
+  /**
+   * What deleting a branch frees: every autosave its runs made. Holds on them are only the forks
+   * kept when the branch was left, so they go with it.
+   */
+  branchAutosaves(id: string, runs: number[]): { serial: number; bytes: number }[] {
+    return runs.flatMap((runId) => this.runAutosaves(id, runId)).map((serial) => ({ serial, bytes: fileSize(archivePath(id, serial)) }));
+  }
+
+  /** Delete runs (a branch or a whole tree): their autosaves, the holds on them, and the rows. */
+  deleteRuns(id: string, runs: number[]): void {
+    if (runs.includes(this.currentRun(id).id)) throw new ValidationError('That holds the world the server plays now.');
+    const freed = this.branchAutosaves(id, runs).map((a) => a.serial);
+    this.db.transaction(() => {
+      const placeholders = runs.map(() => '?').join(',');
+      // Rows cascade: the runs' autosaves, and every hold on them or by them.
+      this.db.prepare(`DELETE FROM save_runs WHERE server_id = ? AND id IN (${placeholders})`).run(id, ...runs);
+    })();
+    for (const serial of freed) fs.rmSync(archivePath(id, serial), { force: true });
+  }
+
+  /** The runs of a tree. */
+  treeRuns(id: string, tree: number): number[] {
+    return this.db.prepare<{ id: number }>('SELECT id FROM save_runs WHERE server_id = ? AND tree_id = ? ORDER BY id').all(id, tree).map((r) => r.id);
+  }
+
+  /** Delete a tree the server doesn't play: its runs and autosaves. Its saves are the caller's. */
+  deleteTree(id: string, tree: number): void {
+    if (tree === this.currentTree(id)) throw new ValidationError('That is the tree the server plays now.');
+    if (!this.db.prepare('SELECT 1 FROM save_trees WHERE server_id = ? AND id = ?').get(id, tree)) throw new NotFoundError('Tree');
+    const runs = this.treeRuns(id, tree);
+    if (runs.length) this.deleteRuns(id, runs);
+    this.db.prepare('DELETE FROM save_trees WHERE server_id = ? AND id = ?').run(id, tree);
   }
 
   /** Play another tree that already exists, as when restoring a point in it. */
@@ -381,13 +502,19 @@ export class SaveHistory {
     this.db.transaction(() => {
       // Take the SQLite write lock before deleting any files so a concurrent
       // restore cannot create a new hold between checking and unlinking.
+      // Each tree keeps its own newest `keep`; autosaves a fork keeps don't count and stay.
       const stale = this.db.prepare<{ serial: number }>(`
-        UPDATE save_checkpoints AS c SET available = 0
-        WHERE server_id = ? AND available = 1
-          AND serial <= (SELECT MAX(serial) - ? FROM save_checkpoints WHERE server_id = ?)
-          AND NOT EXISTS (SELECT 1 FROM save_holds h WHERE h.server_id = c.server_id AND h.serial = c.serial)
+        WITH free AS (
+          SELECT c.serial, r.tree_id AS tree,
+                 ROW_NUMBER() OVER (PARTITION BY r.tree_id ORDER BY c.serial DESC) AS newest
+          FROM save_checkpoints c JOIN save_runs r ON r.server_id = c.server_id AND r.id = c.run_id
+          WHERE c.server_id = ? AND c.available = 1
+            AND NOT EXISTS (SELECT 1 FROM save_holds h WHERE h.server_id = c.server_id AND h.serial = c.serial)
+        )
+        UPDATE save_checkpoints SET available = 0
+        WHERE server_id = ? AND serial IN (SELECT serial FROM free WHERE newest > ?)
         RETURNING serial
-      `).all(id, keep, id);
+      `).all(id, id, keep);
       for (const { serial } of stale) {
         try {
           fs.rmSync(archivePath(id, serial), { force: true });

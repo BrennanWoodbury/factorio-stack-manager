@@ -662,6 +662,130 @@ export function serversRouter(ctx: AppContext): Router {
     }),
   );
 
+  // ---- Restore points ----
+
+  r.get(
+    '/:id/restore-points',
+    asyncHandler(async (req, res) => {
+      manager.fixSaveNamesIfIdle(req.params.id);
+      res.json(manager.restorePointsView(req.params.id));
+    }),
+  );
+
+  const pointRef = z.union([
+    z.object({ serial: z.number().int().positive() }),
+    z.object({ save: saveNameSchema }),
+    z.object({ backup: saveNameSchema }),
+  ]);
+
+  // Restore any point: an autosave, a save or an old backup. `expected` is the tree and run
+  // the Saves tab showed as current, so a restore based on an old view is refused.
+  r.post(
+    '/:id/restore',
+    asyncHandler(async (req, res) => {
+      const body = parse(z.object({ point: pointRef, expected: z.object({ tree: z.number().int(), run: z.number().int() }).optional() }), req.body);
+      const result = await manager.restorePoint(req.params.id, body.point, { expected: body.expected });
+      res.json({ ...result, view: manager.restorePointsView(req.params.id) });
+    }),
+  );
+
+  r.post(
+    '/:id/restore/undo',
+    asyncHandler(async (req, res) => {
+      const result = await manager.undoRestore(req.params.id);
+      res.json({ ...result, view: manager.restorePointsView(req.params.id) });
+    }),
+  );
+
+  // An upload becomes a restore point in a tree of its own; `switch` plays it straight away.
+  r.post(
+    '/:id/restore-points/upload',
+    upload.single('file'),
+    asyncHandler(async (req, res) => {
+      const row = manager.get(req.params.id);
+      if (!req.file) throw new ValidationError('Expected a multipart file field named "file"');
+      const rawName = (req.body?.name as string) || req.file.originalname;
+      const result = await manager.uploadPoint(row.id, rawName, req.file.buffer, req.body?.switch === 'true');
+      res.status(201).json({ ...result, view: manager.restorePointsView(row.id) });
+    }),
+  );
+
+  r.post(
+    '/:id/restore-points/new-world',
+    asyncHandler(async (req, res) => {
+      const body = parse(z.object({ name: nameSchema }), req.body);
+      const result = await manager.newWorldTree(req.params.id, body.name);
+      res.status(201).json({ ...result, view: manager.restorePointsView(req.params.id) });
+    }),
+  );
+
+  // Keep an archived autosave as a restore point, so it never ages out.
+  r.post(
+    '/:id/history/:serial/keep',
+    asyncHandler(async (req, res) => {
+      const body = parse(z.object({ name: nameSchema }), req.body);
+      const result = manager.keepAutosave(req.params.id, Number(req.params.serial), body.name);
+      res.status(201).json({ ...result, view: manager.restorePointsView(req.params.id) });
+    }),
+  );
+
+  r.patch(
+    '/:id/restore-points/:name',
+    asyncHandler(async (req, res) => {
+      const body = parse(z.object({ note: descriptionSchema }), req.body);
+      manager.setPointNote(req.params.id, sanitizeName(req.params.name), body.note);
+      res.json(manager.restorePointsView(req.params.id));
+    }),
+  );
+
+  r.patch(
+    '/:id/runs/:runId',
+    asyncHandler(async (req, res) => {
+      const body = parse(z.object({ note: descriptionSchema }), req.body);
+      manager.setRunNote(req.params.id, Number(req.params.runId), body.note);
+      res.json(manager.restorePointsView(req.params.id));
+    }),
+  );
+
+  r.get(
+    '/:id/runs/:runId/delete-summary',
+    asyncHandler(async (req, res) => {
+      res.json(manager.branchSummary(req.params.id, Number(req.params.runId)));
+    }),
+  );
+
+  r.delete(
+    '/:id/runs/:runId',
+    asyncHandler(async (req, res) => {
+      const summary = manager.deleteBranch(req.params.id, Number(req.params.runId));
+      res.json({ summary, view: manager.restorePointsView(req.params.id) });
+    }),
+  );
+
+  r.patch(
+    '/:id/trees/:treeId',
+    asyncHandler(async (req, res) => {
+      const body = parse(z.object({ name: nameSchema.optional(), note: descriptionSchema.optional() }), req.body);
+      manager.setTree(req.params.id, Number(req.params.treeId), body);
+      res.json(manager.restorePointsView(req.params.id));
+    }),
+  );
+
+  r.get(
+    '/:id/trees/:treeId/delete-summary',
+    asyncHandler(async (req, res) => {
+      res.json(manager.treeSummary(req.params.id, Number(req.params.treeId)));
+    }),
+  );
+
+  r.delete(
+    '/:id/trees/:treeId',
+    asyncHandler(async (req, res) => {
+      const summary = manager.deleteTree(req.params.id, Number(req.params.treeId));
+      res.json({ summary, view: manager.restorePointsView(req.params.id) });
+    }),
+  );
+
   // ---- Saves ----
 
   r.get(

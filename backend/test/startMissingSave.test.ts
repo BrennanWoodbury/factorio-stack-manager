@@ -20,6 +20,7 @@ const { openDb } = await import('../src/db/index.js');
 const { ServersRepo } = await import('../src/db/serversRepo.js');
 const { ServerManager } = await import('../src/services/serverManager.js');
 const { serverFiles } = await import('../src/services/serverFiles.js');
+const { setAdvanced } = await import('../src/services/advancedSettings.js');
 
 /** An upload has to be a Factorio save: a zip with a world. `label` tells them apart. */
 /** A save Factorio 2.1.25 wrote, holding `text` where the map would be, to tell saves apart. */
@@ -614,16 +615,16 @@ for (const firstSweepFails of [false, true]) {
 }
 
 test('restoring a running server keeps the reviewed checkpoint when shutdown writes a final autosave', async () => {
-  const { repo, manager, events } = harness(undefined, true);
+  const { db, repo, manager, events } = harness(undefined, true);
   const id = await activeServer(repo, manager);
-  repo.setSettingsJson(id, JSON.stringify({ autosave_slots: 1 }));
+  setAdvanced(db, { autosavesKeptPerTree: 5 });
   serverFiles.writeSave(id, '_autosave1', Buffer.from('reviewed'));
   const history = manager.history(id);
   const serial = history.checkpoints[0].serial;
 
   const restored = await manager.restoreCheckpoint(id, serial, {
     expectedRunId: history.runs[0].id, expectedLatest: serial, retain: [serial],
-    expectedKeep: 1, expectedEndpointHolds: [{ serial, holds: [] }],
+    expectedKeep: 5, expectedEndpointHolds: [{ serial, holds: [] }],
   });
 
   assert.deepEqual(events, ['stop', 'remove', 'start']);
@@ -639,11 +640,11 @@ test('restoring a running server keeps the reviewed checkpoint when shutdown wri
 });
 
 test('changing retention during shutdown rejects restore and resumes the outgoing server', async () => {
-  const { repo, manager, events } = harness(undefined, true, {
+  const { db, repo, manager, events } = harness(undefined, true, {
     stop: async (id: string) => {
       events.push('stop');
       serverFiles.writeSave(id, '_autosave1', Buffer.from('final outgoing save'));
-      await manager.updateSettings(id, { autosave_slots: 3 });
+      setAdvanced(db, { autosavesKeptPerTree: 6 });
     },
   });
   const id = await activeServer(repo, manager);
@@ -666,21 +667,21 @@ test('changing retention during shutdown rejects restore and resumes the outgoin
 for (const changeRetention of [false, true]) {
   test(`checkpoint restore port retry ${changeRetention ? 'rejects changed retention' : 'keeps the reviewed checkpoint'}`, async () => {
     let starts = 0;
-    const { repo, manager, createContainerCalls } = harness(undefined, true, {
+    const { db, repo, manager, createContainerCalls } = harness(undefined, true, {
       start: async (id: string) => {
         if (++starts === 1) {
-          if (changeRetention) await manager.updateSettings(id, { autosave_slots: 0 });
+          if (changeRetention) setAdvanced(db, { autosavesKeptPerTree: 6 });
           throw new Error('Bind for 0.0.0.0:27015 failed: port is already allocated');
         }
       },
     });
     const id = await activeServer(repo, manager);
-    await manager.updateSettings(id, { autosave_slots: 1 });
+    setAdvanced(db, { autosavesKeptPerTree: 5 });
     serverFiles.writeSave(id, '_autosave1', Buffer.from('selected'));
     const { runs, checkpoints } = manager.history(id);
     const serial = checkpoints[0].serial;
     const restore = manager.restoreCheckpoint(id, serial, {
-      expectedRunId: runs[0].id, expectedLatest: serial, expectedKeep: 1, retain: [serial],
+      expectedRunId: runs[0].id, expectedLatest: serial, expectedKeep: 5, retain: [serial],
     });
     if (changeRetention) {
       await assert.rejects(restore, { code: 'HISTORY_CHANGED' });
@@ -705,17 +706,16 @@ test('losing Docker connectivity while the new world boots preserves its restore
   await assert.rejects(() => manager.backupNow(id), /operation is in progress/i);
 });
 
-test('checkpoint retention follows effective autosave slots, including zero', async () => {
-  const { repo, manager } = harness();
+test('archived autosaves follow FSM\'s own per-tree setting, not Factorio\'s autosave slots', async () => {
+  const { db, repo, manager } = harness();
   const id = await activeServer(repo, manager);
-  assert.equal(manager.history(id).keep, 25);
-  repo.setSettingsJson(id, JSON.stringify({ autosave_slots: 'invalid' }));
-  assert.equal(manager.history(id).keep, 25);
+  assert.equal(manager.history(id).keep, 48);
   repo.setSettingsJson(id, JSON.stringify({ autosave_slots: 0 }));
-  serverFiles.writeSave(id, '_autosave1', Buffer.from('record only'));
-  const history = manager.history(id);
-  assert.equal(history.keep, 0);
-  assert.equal(history.checkpoints[0].available, false);
+  serverFiles.writeSave(id, '_autosave1', Buffer.from('still archived'));
+  assert.equal(manager.history(id).checkpoints[0].available, true);
+  setAdvanced(db, { autosavesKeptPerTree: 5 });
+  assert.equal(manager.history(id).keep, 5);
+  assert.throws(() => setAdvanced(db, { autosavesKeptPerTree: 4 }), /from 5/);
 });
 
 test('save inventory identifies only the selected slot revision and explicitly owned files', async () => {
@@ -783,9 +783,9 @@ test('archive failure leaves the current game running when a restart is requeste
   assert.deepEqual(events, []);
   assert.equal(repo.getById(id)!.status, 'running');
 
-  repo.setSettingsJson(id, JSON.stringify({ autosave_slots: 0 }));
+  fs.rmSync(path.join(serverFiles.localDir(id), 'checkpoints'));
   await manager.restart(id);
-  assert.equal(manager.history(id).checkpoints[0].available, false);
+  assert.equal(manager.history(id).checkpoints[0].available, true);
 });
 
 test('a confirmed Docker start failure releases an interrupted restore for retry', async () => {

@@ -250,7 +250,7 @@ old tables untouched so a rollback keeps working):
 8. Tests in `test/migrations.test.ts`: a main-shaped DB (schema 22 data) and a scratch-shaped DB
    both migrate; rollback to the previous build still starts.
 
-### Phase 3: behaviour
+### Phase 3: behaviour (*done*, alongside the old paths)
 
 **Restore** (any point, autosave or named), all on `withLifecycle`:
 1. Check the point: `openSave` version vs the version the server runs (refuse "Saved in X, this
@@ -320,7 +320,7 @@ override it keep their value; note it in UPGRADING).
 `keepStartingWorld`, `pending_history_restores` if unused. Keep `history_boot_intents` only if the
 new restore intent doesn't cover it.
 
-### Phase 4: API
+### Phase 4: API (*done*: new routes; the old ones go in the cleanup PR)
 
 - `GET /servers/:id/saves` → `{ current, trees: [{ id, name, origin, current, runs: [{ id, note,
   source, parent: { run, serial } | null, startedAt, autosaves: [...], points: [...] }] }],
@@ -333,6 +333,34 @@ new restore intent doesn't cover it.
 - `POST /servers/:id/saves` (upload) `{ switch: boolean }`; `POST /servers/:id/saves/new-world`.
 - Keep downloads; drop the holds routes and the per-kind restore routes once the UI moves.
 - Update `scripts/api-routes.test.mjs` expectations and the README API table (#108).
+
+### As built (phases 3 and 4)
+
+- New operations sit beside the old ones (`restoreCheckpoint`, `restoreFromSave`,
+  `restoreBackup`, `newWorld`, holds review), which keep working until the UI moves; the cleanup
+  PR removes them with their tests. `ServerManager`: `restorePoint`, `undoRestore`/`undoInfo`,
+  `uploadPoint`, `newWorldTree`, `keepAutosave`, `branchSummary`/`deleteBranch`,
+  `treeSummary`/`deleteTree`, notes, `restorePointsView`, `recoverRestores` (called at startup).
+- A restore no longer uses working copies or boot intents: it stops gracefully, keeps the world
+  left, renames the point into place, records the run, then starts the server normally and waits
+  for it to host. A failed load says Undo puts the old world back.
+- "Nothing played since the restore" is judged by the map tick in the save header (a hash of the
+  file when the tick can't be read): Factorio rewrites the world on every stop, so file times
+  can't tell. This decides both skipping a second Before restore copy and offering Undo.
+- A label on the world file (a save picked as the world by hand, or played directly before
+  restore points) moves to a `<name>-point` copy before a restore replaces the world.
+- Retention: `autosavesKeptPerTree` in FSM Settings → Advanced, default 48, minimum 5 (the
+  floor). Factorio's `autosave_slots` no longer affects it.
+- Deleting a branch deletes its runs, all their autosaves (the holds on them were only its
+  forks), and the points made in it; it's refused if the branch holds the run being played.
+- Crash safety acts only when Docker says the last run exited non-zero or was OOM-killed.
+- Routes: `GET /:id/restore-points`, `POST /:id/restore` (`{ point: {serial}|{save}|{backup},
+  expected? }`), `POST /:id/restore/undo`, `POST /:id/restore-points/upload` (`switch`),
+  `POST /:id/restore-points/new-world`, `POST /:id/history/:serial/keep`,
+  `PATCH /:id/restore-points/:name`, `PATCH /:id/runs/:runId`, `GET|DELETE /:id/runs/:runId`
+  (`/delete-summary`), `PATCH|DELETE /:id/trees/:treeId` (`/delete-summary`).
+- Open questions settled: 48 per tree with a floor of 5; the Before restore copy is skipped when
+  nothing was played.
 
 ### Phase 5: UI
 

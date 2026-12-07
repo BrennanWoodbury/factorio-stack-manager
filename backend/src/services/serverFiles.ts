@@ -191,9 +191,9 @@ export class ServerFilesService {
       auto_pause: true,
       only_admins_can_pause_the_game: true,
       autosave_only_on_server: true,
-      // Default on: on Linux the server forks to autosave, so the game doesn't freeze
-      // during a save. Factorio flags it "experimental"; toggle off in Advanced settings.
-      non_blocking_saving: true,
+      // Off: Factorio calls forking to autosave experimental, with a risk of losing saves.
+      // The game pauses for a moment during each autosave instead.
+      non_blocking_saving: false,
     };
   }
 
@@ -682,7 +682,8 @@ end)
     if (!fs.existsSync(dir)) return [];
     return fs
       .readdirSync(dir)
-      .filter((f) => f.endsWith('.zip'))
+      // Dot files are FSM's own, such as a restore being copied into place.
+      .filter((f) => f.endsWith('.zip') && !f.startsWith('.'))
       .map((f) => {
         const stat = fs.statSync(path.join(dir, f));
         return {
