@@ -1590,6 +1590,7 @@ export class ServerManager {
       'SELECT save_name FROM history_working_saves WHERE server_id = ?',
     ).all(id).map(row => row.save_name));
     const origins = knownSaveOrigins(this.db, id);
+    const current = this.worldFile(row)?.name;
     return {
       selected: row.save_name,
       selectedCheckpointSerial: row.generate_new_save ? null : this.saveHistory.serialForSlot(id, row.save_name),
@@ -1599,6 +1600,8 @@ export class ServerManager {
           ...save,
           working: working.has(save.name) || origin === 'generated',
           origin: origin === 'generated' ? null : origin ?? null,
+          // The world the server plays, or loads when it next starts.
+          current: save.name === current,
         };
       }),
     };
@@ -1638,10 +1641,16 @@ export class ServerManager {
 
   deleteSave(id: string, name: string): void {
     this.requireIdle(id);
+    // Without it the next start makes a new map, or falls back to an older save.
+    if (name === this.worldFile(this.get(id))?.name) {
+      throw new ConflictError(`"${name}" is the world this server plays. Start it on another world before deleting this one.`);
+    }
     this.saveHistory.sync(id, this.historyKeep(id));
+    const existed = serverFiles.saveExists(id, name);
     serverFiles.deleteSave(id, name);
     recordSaveOrigin(this.db, id, name, null);
     this.forgetWorkingSave(id, name);
+    if (existed) this.event(id, 'save', `Deleted save ${name}.`);
   }
 
   private async startArchivedWorld(

@@ -93,7 +93,7 @@ beforeEach(() => {
     else if (method === 'DELETE' && url.includes('/backups/')) {
       archives = archives.filter(b => !url.endsWith('/' + encodeURIComponent(b.name)));
       result = {};
-    } else if (url.endsWith('/saves')) result = { selected, selectedCheckpointSerial, saves: saveNames.map(name => ({ name, working: name === 'world', origin: origins[name] ?? null, sizeBytes: 42, modifiedAt: date(name === '_AutoSave1' ? 3 : 1) })) };
+    } else if (url.endsWith('/saves')) result = { selected, selectedCheckpointSerial, saves: saveNames.map(name => ({ name, working: name === 'world', current: name === 'live-world', origin: origins[name] ?? null, sizeBytes: 42, modifiedAt: date(name === '_AutoSave1' ? 3 : 1) })) };
     else if (url.endsWith('/backups')) result = { backups: archives };
     else if (url.endsWith('/defaults')) result = { defaults: null };
     else if (url.endsWith('/servers/nauvis')) result = { server: { id: 'nauvis', name: 'Nauvis', saveName: 'world', status: 'stopped' } };
@@ -169,6 +169,18 @@ describe('server history', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Release fork' }));
     await waitFor(() => expect(writes).toEqual([{ method: 'DELETE', url: '/api/servers/nauvis/history/runs/2/holds',
       body: { expectedHolds: [2], expectedLatest: 6, expectedKeep: 4 } }]));
+  });
+
+  test('the world the server plays is marked Current world and has no Delete', async () => {
+    saveNames.push('live-world', 'spare');
+    openTab('saves&section=manual');
+    const library = within(await screen.findByRole('region', { name: 'Manual saves' }));
+    const live = within(library.getByText('live-world').closest('tr')!);
+    expect(live.getByText('Current world')).toBeTruthy();
+    expect(live.queryByRole('button', { name: 'Delete' })).toBeNull();
+    expect(live.getByRole('button', { name: 'Restore' })).toBeTruthy();
+    const spare = within(library.getByText('spare').closest('tr')!);
+    expect(spare.getByRole('button', { name: 'Delete' })).toBeTruthy();
   });
 
   test('orders files and archives together and routes same-name actions to the right item', async () => {

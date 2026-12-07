@@ -17,18 +17,21 @@ interface LibraryEntry {
   type: string;
   date: string;
   bytes: number;
+  /** The world the server plays: it can't be deleted. */
+  current?: boolean;
 }
 
 function entriesFor(server: Server, catalog: SaveList, backups: BackupInfo[], showRawSlots: boolean): LibraryEntry[] {
-  const entries = catalog.saves
+  const entries: LibraryEntry[] = catalog.saves
     .filter(save => !save.working && (showRawSlots || !/^_autosave\d+$/.test(save.name)))
     .map(save => ({
       archive: false,
       name: save.name,
       label: save.name,
-      type: save.origin === 'manual' ? 'Manual save' : save.origin === 'uploaded' ? 'Uploaded save' : 'World file',
+      type: save.current ? 'Current world' : save.origin === 'manual' ? 'Manual save' : save.origin === 'uploaded' ? 'Uploaded save' : 'World file',
       date: save.modifiedAt,
       bytes: save.sizeBytes,
+      current: !!save.current,
     }));
   for (const backup of backups) {
     const internal = /^_autosave\d+$/.test(backup.source) || catalog.saves.some(s => s.working && s.name === backup.source);
@@ -188,7 +191,7 @@ export function SaveLibrary({ server, catalog, backups, history, stopped, runnin
                         ? api.downloadBackupUrl(server.id, entry.name)
                         : api.downloadSaveUrl(server.id, entry.name)}>Download</ButtonLink>
                       <Button size="small" disabled={busy} onClick={() => { setKeepFork(true); setChoice(entry); }}>Restore</Button>
-                      <Button variant="danger" size="small" disabled={busy} onClick={() => void remove(entry)}>Delete</Button>
+                      {!entry.current && <Button variant="danger" size="small" disabled={busy} onClick={() => void remove(entry)}>Delete</Button>}
                     </div>
                   </td>
                 </tr>

@@ -312,7 +312,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
   - **Manual saves:** worlds kept on purpose: **Save now**, **Upload .zip**, **New world…**, and
     the copies FSM makes before a Factorio version change or before starting without mods the
     world uses. Old scheduled backups from earlier versions are listed here too. They stay until
-    you delete them. **New world…** makes a fresh world from the server's map settings and seed,
+    you delete them. The world the server plays is marked **Current world** and can't be deleted. **New world…** makes a fresh world from the server's map settings and seed,
     as if never played, and can start the server on it. A new server's world is kept here as
     `starting-world`, as it was made and before anyone played; a server made from an uploaded
     save keeps that upload here instead.

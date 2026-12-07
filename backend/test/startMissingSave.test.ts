@@ -242,6 +242,27 @@ test('replacing the world a running server plays is refused, since its shutdown 
   await stopped.manager.requireStoppedToReplace(other, 'my-world');
 });
 
+test('the world the server plays is marked current and cannot be deleted; other deletes are written to History', async () => {
+  const { repo, manager, db } = harness();
+  const id = await activeServer(repo, manager);
+  serverFiles.writeSave(id, 'spare', Buffer.from('a spare world'));
+  const saves = manager.listSaves(id).saves;
+  assert.equal(saves.find((s) => s.name === 'my-world')?.current, true);
+  assert.equal(saves.find((s) => s.name === 'spare')?.current, false);
+  assert.throws(() => manager.deleteSave(id, 'my-world'), /the world this server plays/);
+  assert.ok(serverFiles.saveExists(id, 'my-world'));
+  manager.deleteSave(id, 'spare');
+  const { serverEvents } = await import('../src/db/history.js');
+  assert.equal(serverEvents(db, id)[0].message, 'Deleted save spare.');
+});
+
+test('a server set to make a new world still protects the world it made', async () => {
+  const { repo, manager } = harness();
+  const id = await activeServer(repo, manager);
+  repo.update(id, { generate_new_save: 1, save_name: 'my-world' } as never);
+  assert.throws(() => manager.deleteSave(id, 'my-world'), /the world this server plays/);
+});
+
 for (const running of [false, true]) {
   test(`immediate archive restore hosts a working copy when running=${running}`, async () => {
     const { repo, manager, events } = harness(undefined, running);
