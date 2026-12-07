@@ -17,7 +17,7 @@ function useDns(): Dns {
     let stopped = false;
     // Async from the start, so a failure of any kind just means "off".
     cached ??= Promise.resolve().then(() => api.systemStatus()).then(
-      (s) => ({ enabled: !!s.dns?.enabled, hostRecord: s.dns?.hostRecord ?? null }),
+      (s) => ({ enabled: !!s?.dns?.enabled, hostRecord: s?.dns?.hostRecord ?? null }),
       () => {
         cached = null;
         return OFF;
