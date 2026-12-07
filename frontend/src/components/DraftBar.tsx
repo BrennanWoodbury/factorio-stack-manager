@@ -3,8 +3,8 @@ import { api } from '../api';
 import type { DraftTest, PackDownloads, TemplateEvent } from '../types';
 import { toastError, toastSuccess } from '../ui';
 import { DraftTestPanel } from './DraftTestPanel';
-import { HistoryList } from './HistoryList';
-import { TabHead } from './PageHeader';
+import { HistoryList, type HistoryEntry } from './HistoryList';
+import { Panel } from './Panel';
 import { Button } from './Button';
 import { useLoad } from '../useLoad';
 
@@ -127,21 +127,35 @@ export function DraftBar({ id, draftOf, builtin = false, unsaved, downloads, ser
   );
 }
 
-/** What each published version changed, in the publisher's words. */
+/** The tag for a template history line: who made the version, and how. */
+function templateTag(e: TemplateEvent): Pick<HistoryEntry, 'label' | 'tone'> {
+  if (e.by === 'FSM') return { label: 'Update', tone: 'change' };
+  if (e.note.startsWith('Reset to the built-in version')) return { label: 'Reset', tone: 'change' };
+  return { label: 'Published', tone: 'good' };
+}
+
+/** What each published version changed, in the publisher's words. Laid out like a server's History. */
 export function TemplateHistory({ id }: { id: string }) {
   const { data, error } = useLoad(() => api.templateHistory(id), [id]);
   const events: TemplateEvent[] | null = data?.events ?? null;
   return (
-    <>
-      <TabHead description="Each published version of this template, newest first, with its note and any update FSM made to it." />
-      <section className="panel" aria-label="History">
-        <HistoryList
-          error={error}
-          entries={events && events.map((e) => ({ id: e.id, at: e.at, message: e.note || 'No note', by: e.by || undefined }))}
-          label="Published versions"
-          empty="Nothing published yet."
-        />
-      </section>
-    </>
+    <Panel
+      title="History"
+      titleId="template-history-title"
+      note="Each published version of this template, newest first: its note, any update FSM made to it, and who did each."
+    >
+      <HistoryList
+        error={error}
+        entries={events && events.map((e) => ({
+          id: e.id,
+          at: e.at,
+          ...templateTag(e),
+          message: e.note || 'No note',
+          by: e.by || 'Unknown',
+        }))}
+        label="Published versions"
+        empty="Nothing published yet."
+      />
+    </Panel>
   );
 }
