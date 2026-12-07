@@ -28,12 +28,10 @@ export function ModpacksView({
   const fileRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
-    try {
+    await run(async () => {
       const r = await api.listModpacks();
       setPacks(r.modpacks);
-    } catch (err) {
-      toastError((err as Error).message);
-    }
+    });
   }, []);
 
   useEffect(() => {

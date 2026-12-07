@@ -4,6 +4,7 @@ import type { DebugDurationUnit, ManagerDebugChange, ManagerLogRetention, Manage
 import { Collapsible } from './Collapsible';
 import { formatBytes, formatTime } from '../format';
 import { Button } from './Button';
+import { usePoll } from '../usePoll';
 
 const base = '/api/system/manager-logs';
 
@@ -186,19 +187,8 @@ export function ManagerLogsPanel() {
       if (pendingRead.current === read) pendingRead.current = null;
     }
   }, []);
-  useEffect(() => {
-    void refresh();
-    const visibleRefresh = () => { if (!document.hidden) void refresh(); };
-    const timer = setInterval(visibleRefresh, 30_000);
-    document.addEventListener('visibilitychange', visibleRefresh);
-    window.addEventListener('focus', visibleRefresh);
-    return () => {
-      pendingRead.current = null;
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', visibleRefresh);
-      window.removeEventListener('focus', visibleRefresh);
-    };
-  }, [refresh]);
+  usePoll(refresh, 30_000, [refresh]);
+  useEffect(() => () => { pendingRead.current = null; }, [refresh]);
   useEffect(() => {
     const expiry = status?.debug.expiresAt;
     if (expiry == null) return;

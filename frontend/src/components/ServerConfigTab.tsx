@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import type { CascadeKey, Server, ServerConfig } from '../types';
-import { toastError, toastSuccess } from '../ui';
+import { toastSuccess, run } from '../ui';
 import { ConfigEditor, configKey, configPart, configProblem, SaveButtons, tidyConfig, type ConfigBase, type ConfigPart } from './ConfigEditor';
 import { TabBar } from './PageHeader';
 
@@ -87,13 +87,11 @@ export function ServerConfigTab({ server, focus, autoSave = false, tabs = false,
   }, [focus]);
 
   const load = useCallback(async () => {
-    try {
+    await run(async () => {
       const l = await loadServerConfig(id);
       setLoaded(l);
       setConfig(l.own);
-    } catch (err) {
-      toastError((err as Error).message);
-    }
+    });
   }, [id]);
   useEffect(() => {
     void load();
@@ -105,7 +103,7 @@ export function ServerConfigTab({ server, focus, autoSave = false, tabs = false,
   const save = async (next: ServerConfig, quiet = false) => {
     if (!loaded) return;
     setSaving(true);
-    try {
+    await run(async () => {
       await saveServerConfig(id, loaded.own, next);
       if (!quiet) toastSuccess('Config saved');
       const l = await loadServerConfig(id);
@@ -113,11 +111,8 @@ export function ServerConfigTab({ server, focus, autoSave = false, tabs = false,
       // Keep anything typed while it saved.
       setConfig((cur) => (cur && configKey(cur) !== configKey(next) ? cur : l.own));
       onChanged();
-    } catch (err) {
-      toastError((err as Error).message);
-    } finally {
-      setSaving(false);
-    }
+    });
+    setSaving(false);
   };
 
   // A new server saves each change after a moment.

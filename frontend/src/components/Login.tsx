@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { api } from '../api';
-import { toastError } from '../ui';
+import { run } from '../ui';
 import { Button } from './Button';
 
 export function Login({ onLoggedIn }: { onLoggedIn: (version?: string) => void }) {
@@ -10,14 +10,11 @@ export function Login({ onLoggedIn }: { onLoggedIn: (version?: string) => void }
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
-    try {
+    await run(async () => {
       const { version } = await api.login(password);
       onLoggedIn(version);
-    } catch (err) {
-      toastError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    });
+    setBusy(false);
   };
 
   return (

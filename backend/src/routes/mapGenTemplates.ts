@@ -2,14 +2,8 @@ import { Router } from 'express';
 import { z } from 'zod';
 import type { AppContext } from '../context.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
-import { ValidationError } from '../lib/errors.js';
-import { nameSchema, descriptionSchema } from '../lib/schemas.js';
+import { nameSchema, descriptionSchema, parse } from '../lib/schemas.js';
 
-function parse<T>(schema: z.ZodType<T>, body: unknown): T {
-  const r = schema.safeParse(body);
-  if (!r.success) throw new ValidationError(r.error.issues.map((i) => i.message).join('; '));
-  return r.data;
-}
 
 const settingsSchema = z.record(z.string(), z.unknown());
 

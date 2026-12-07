@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { api } from '../api';
 import { isBuiltin } from '../builtinMods';
 import type { ModpackMod, PackDownloads } from '../types';
-import { toastError, toastSuccess } from '../ui';
+import { toastSuccess, run } from '../ui';
 import { ModItem } from './ModItem';
 import { Button } from './Button';
 
@@ -43,16 +43,13 @@ export function CustomMods({ id, mods, downloads, tag, readOnly, blocked, hasMod
       }
     }
     setErrors(failed);
-    try {
+    await run(async () => {
       if (done > 0) {
         await onUploaded();
         toastSuccess(`${done} mod${done === 1 ? '' : 's'} uploaded`);
       }
-    } catch (err) {
-      toastError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    });
+    setBusy(false);
   };
 
   return (

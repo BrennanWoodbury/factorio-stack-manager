@@ -42,7 +42,7 @@ export function DnsSettingsPanel() {
     ]);
 
   const load = useCallback(async () => {
-    try {
+    await run(async () => {
       const { dns, reconciliation } = await api.getDns();
       setDns(dns);
       setBaseDomain(dns.baseDomain);
@@ -64,9 +64,7 @@ export function DnsSettingsPanel() {
             ])
           : null,
       );
-    } catch (err) {
-      toastError((err as Error).message);
-    }
+    });
   }, []);
 
   useEffect(() => {

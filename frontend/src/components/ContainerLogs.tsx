@@ -3,6 +3,7 @@ import { copyText } from '../clipboard';
 import { run } from '../ui';
 import { Button, ButtonLink } from './Button';
 import { Checkbox } from './Checkbox';
+import { Panel } from './Panel';
 
 /** Classify a log line for coloring (Factorio prefixes errors/warnings). */
 function lineClass(line: string): string | undefined {
@@ -92,8 +93,7 @@ export function ContainerLogs({ id, running }: { id: string; running: boolean })
   }, [lines, follow]);
 
   return (
-    <div className="panel">
-      <h2>Container logs</h2>
+    <Panel title="Container logs">
       <div className="spread mb-12">
         <div className="row items-center gap-12">
           <span className={`log-dot ${live ? 'on' : ''}`} />
@@ -149,6 +149,6 @@ export function ContainerLogs({ id, running }: { id: string; running: boolean })
           ))
         )}
       </div>
-    </div>
+    </Panel>
   );
 }

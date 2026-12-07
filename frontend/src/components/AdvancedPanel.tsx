@@ -4,7 +4,7 @@ import type { AdvancedLimits, AdvancedSettings, ScheduleKey, UnusedImage } from 
 import { scheduleProblem } from '../schedule';
 import { ScheduleField } from './ScheduleField';
 import { formatBytes } from '../format';
-import { toastError, toastSuccess } from '../ui';
+import { toastError, toastSuccess, run } from '../ui';
 import { SaveButtons } from './ConfigEditor';
 import { PanelHead } from './Panel';
 import { advancedChanged } from '../useAdvanced';
@@ -131,11 +131,9 @@ function UnusedImages() {
   const [unused, setUnused] = useState<UnusedImage[] | null>(null);
   const [cleaning, setCleaning] = useState(false);
   const load = useCallback(async () => {
-    try {
+    await run(async () => {
       setUnused((await api.getUnusedImages()).unused);
-    } catch (err) {
-      toastError((err as Error).message);
-    }
+    });
   }, []);
   useEffect(() => {
     void load();
@@ -143,16 +141,13 @@ function UnusedImages() {
 
   const cleanUp = async () => {
     setCleaning(true);
-    try {
+    await run(async () => {
       const r = await api.cleanUpImages();
       if (r.failed.length > 0) toastError(`Couldn't remove ${r.failed.map((f) => `${f.image} (${f.error})`).join(', ')}`);
       if (r.removed > 0) toastSuccess(`Removed ${r.removed} image${r.removed === 1 ? '' : 's'}, freeing ${formatBytes(r.freedBytes)}`);
-    } catch (err) {
-      toastError((err as Error).message);
-    } finally {
-      setCleaning(false);
-      void load();
-    }
+    });
+    setCleaning(false);
+    void load();
   };
 
   if (!unused) return <div className="small muted">Looking for unused images…</div>;
@@ -192,15 +187,13 @@ export function AdvancedPanel() {
 
   const show = (s: AdvancedSettings) => Object.fromEntries(Object.entries(s).map(([k, v]) => [k, String(v)])) as Record<Key, string>;
   const load = useCallback(async () => {
-    try {
+    await run(async () => {
       const r = await api.getAdvanced();
       setSaved(r.settings);
       setForm(show(r.settings));
       setLimits(r.limits);
       setScheduleDefaults(r.scheduleDefaults);
-    } catch (err) {
-      toastError((err as Error).message);
-    }
+    });
   }, []);
   useEffect(() => {
     void load();
@@ -222,17 +215,14 @@ export function AdvancedPanel() {
 
   const save = async () => {
     setSaving(true);
-    try {
+    await run(async () => {
       const r = await api.setAdvanced(Object.fromEntries(changed.map((k) => [k, isSchedule(k) ? form[k].trim() : Number(form[k])])));
       setSaved(r.settings);
       setForm(show(r.settings));
       advancedChanged();
       toastSuccess('Advanced settings saved');
-    } catch (err) {
-      toastError((err as Error).message);
-    } finally {
-      setSaving(false);
-    }
+    });
+    setSaving(false);
   };
 
   return (

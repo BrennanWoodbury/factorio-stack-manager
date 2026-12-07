@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { api } from '../api';
 import { formatTime } from '../format';
-import { toastError, toastSuccess } from '../ui';
+import { toastError, toastSuccess, run } from '../ui';
 import { useLoad } from '../useLoad';
 import { Button } from './Button';
 import { Panel } from './Panel';
@@ -23,7 +23,7 @@ export function BookmarksPanel({ id, paused = false, onDraft }: {
 
   const checkNow = async () => {
     setChecking(true);
-    try {
+    await run(async () => {
       const { check: now } = await api.checkBookmarks(id);
       reload();
       if (!now) toastError('Bookmarks aren\'t checked while the template ignores mod updates.');
@@ -32,11 +32,8 @@ export function BookmarksPanel({ id, paused = false, onDraft }: {
         toastSuccess('Your bookmarks changed, so the draft has them now. Test it, then publish.');
         onDraft();
       } else toastSuccess('The template already has every bookmarked mod.');
-    } catch (err) {
-      toastError((err as Error).message);
-    } finally {
-      setChecking(false);
-    }
+    });
+    setChecking(false);
   };
 
   return (

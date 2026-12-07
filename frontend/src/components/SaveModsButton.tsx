@@ -3,7 +3,7 @@ import UploadFile from '@mui/icons-material/UploadFile';
 import { api } from '../api';
 import { builtinTitle } from '../builtinMods';
 import type { SaveMods } from '../types';
-import { toastError } from '../ui';
+import { run } from '../ui';
 import type { PickedMod } from '../useModSearch';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Button } from './Button';
@@ -24,13 +24,10 @@ export function SaveModsButton({ tag, hasMod, builtinOn, onAdd }: {
     el.value = '';
     if (!file) return;
     setBusy(true);
-    try {
+    await run(async () => {
       setFound(await api.modsFromSave(file, tag));
-    } catch (err) {
-      toastError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    });
+    setBusy(false);
   };
 
   const fresh = found?.found.filter((m) => !hasMod(m.name)) ?? [];

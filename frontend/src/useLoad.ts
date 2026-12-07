@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useRef, useState, type DependencyList } from 'react';
 import { toastError } from './ui';
+import { poll } from './usePoll';
 
 /**
  * Load something for a component: `data` is null until it arrives, `error` says why it
  * didn't, and `reload` fetches it again. It loads again when `deps` change, ignores
  * answers that come back after the component is gone or the deps moved on, and with
- * `every` polls on an interval. Use this instead of a hand-written useEffect + "stopped"
+ * `every` polls on an interval, pausing while the browser tab is hidden. Use this instead of a hand-written useEffect + "stopped"
  * flag.
  */
 export function useLoad<T>(
   load: () => Promise<T>,
   deps: DependencyList,
   { every, onError = 'keep', keep = true }: {
-    /** Load again every this many milliseconds. */
+    /** Load again every this many milliseconds (not while the tab is hidden). */
     every?: number;
     /** keep: put it in `error`; toast: also show a toast; silent: neither (try again next time). */
     onError?: 'keep' | 'toast' | 'silent';
@@ -52,10 +53,10 @@ export function useLoad<T>(
   useEffect(() => {
     if (!keep) setData(null);
     fetch();
-    const timer = every ? setInterval(fetch, every) : undefined;
+    const stop = every ? poll(fetch, every) : undefined;
     return () => {
       generation.current++;
-      if (timer) clearInterval(timer);
+      stop?.();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, every, fetch]);

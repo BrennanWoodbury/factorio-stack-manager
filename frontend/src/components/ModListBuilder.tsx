@@ -8,10 +8,17 @@ import { ModProgress } from './PackDownloads';
 import { useModSearch, type PickedMod } from '../useModSearch';
 import { formatCount } from '../format';
 import { ModDependencyDialog } from './ModDependencyDialog';
-import { TabBar, TabHead } from './PageHeader';
+import { TabBar } from './PageHeader';
+import { PanelHead } from './Panel';
 import { Button } from './Button';
 
-const updates = (n: number) => (n > 0 ? ` (${n} update${n === 1 ? '' : 's'})` : '');
+/** A sub-tab's text: its name, how many it holds, and how many unsaved changes it has, as "Mods (12, 2 unsaved)". */
+const tabText = (name: string, count?: number, changes = 0) => {
+  const parts = [...(count !== undefined ? [String(count)] : []), ...(changes > 0 ? [`${changes} unsaved`] : [])];
+  return parts.length > 0 ? `${name} (${parts.join(', ')})` : name;
+};
+
+const TITLES: Record<ModTab, string> = { pack: 'Mods', add: 'Add Mods', builtin: 'Built-in Mods', custom: 'Custom Mods' };
 
 export type ModTab = 'pack' | 'add' | 'builtin' | 'custom';
 
@@ -40,6 +47,7 @@ export function ModListBuilder({
   changed,
   builtin,
   builtinChanged,
+  builtinCount,
   custom,
   isNew = false,
 }: {
@@ -72,6 +80,8 @@ export function ModListBuilder({
   custom: ReactNode;
   tab: ModTab | null;
   onTab: (tab: ModTab) => void;
+  /** How many built-in mods are on, for the Built-in Mods tab. */
+  builtinCount?: number;
   /** Filled with a way to queue a mod, and what it needs, from outside. */
   addRef?: MutableRefObject<((name: string) => Promise<void>) | null>;
 }) {
@@ -368,17 +378,17 @@ export function ModListBuilder({
           sub
           label="Mod sections"
           tabs={[
-            ['pack', <>Current Mods{updates(leaving.length + changed)}</>],
-            ...(!readOnly ? [['add', <>Add Mods{updates(queued.length)}</>] as const] : []),
-            ['builtin', <>Built-in Mods{updates(builtinChanged)}</>],
+            ['pack', tabText('Mods', kept.length, leaving.length + changed)],
+            ...(!readOnly ? [['add', tabText('Add Mods', undefined, queued.length)] as const] : []),
+            ['builtin', tabText('Built-in Mods', builtinCount, builtinChanged)],
             ['custom', 'Custom Mods'],
           ] as const}
           current={active}
           onChange={onTab}
         />
       )}
-      <TabHead description={description} actions={actions} />
       <div className="panel">
+        <PanelHead title={TITLES[active]} note={description} actions={actions} />
         <div hidden={active !== 'builtin'}>{builtin}</div>
         <div hidden={active !== 'custom'}>{custom}</div>
         <div hidden={active !== 'pack'}>{packSection}</div>
