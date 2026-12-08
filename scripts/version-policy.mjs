@@ -210,7 +210,8 @@ function reachableTags(ref) {
 
 export function analyzeRepository({ baseRef, headRef = 'HEAD', reconcile = false } = {}) {
   const all = reachableTags(headRef).map(parseTag).filter(Boolean).sort(compareVersions);
-  const globalText = git(['tag', '--list']);
+  // PRs predict from reachable tags. Only publication checks the repository-wide tag namespace.
+  const globalText = reconcile ? git(['tag', '--list']) : '';
   const globalLatest = latestTag(globalText ? globalText.split('\n') : []);
   const headSha = git(['rev-parse', headRef]);
   const exact = all.filter((tag) => git(['rev-list', '-n', '1', tag.tag]) === headSha).at(-1) ?? null;
