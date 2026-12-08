@@ -112,15 +112,14 @@ export function ServerGeneralTab({ server, onChanged, onDeleted }: {
         <ApplyModpack serverId={server.id} appliedModpackId={server.appliedModpackId} onApplied={onChanged} />
       </Panel>
 
-      <div className="panel" style={{ borderColor: 'var(--red)' }}>
-        <h2 className="text-red">Danger zone</h2>
+      <Panel className="danger-zone" title={<span className="text-red">Danger zone</span>}>
         <div className="spread">
           <span className="muted small">Permanently delete this server, its container, DNS record, port allocation and data.</span>
           <Button variant="danger" onClick={() => void remove()}>
             Delete server
           </Button>
         </div>
-      </div>
+      </Panel>
     </>
   );
 }

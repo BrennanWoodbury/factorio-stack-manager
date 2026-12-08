@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import type { AppContext } from '../context.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
-import { ValidationError } from '../lib/errors.js';
+import { parse } from '../lib/schemas.js';
 
 /**
  * Global mod-portal endpoints not tied to a specific server. Catalog search and
@@ -32,18 +32,11 @@ export function modsRouter(ctx: AppContext): Router {
   r.post(
     '/dependencies',
     asyncHandler(async (req, res) => {
-      const parsed = z
-        .object({
-          name: z.string().min(1).max(200),
-          installed: z.array(z.string().max(200)).max(1000).optional(),
-        })
-        .safeParse(req.body);
-      if (!parsed.success) {
-        throw new ValidationError(
-          parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '),
-        );
-      }
-      res.json(await ctx.mods.resolveDependencies(parsed.data.name, parsed.data.installed ?? []));
+      const { name, installed } = parse(z.object({
+        name: z.string().min(1).max(200),
+        installed: z.array(z.string().max(200)).max(1000).optional(),
+      }), req.body);
+      res.json(await ctx.mods.resolveDependencies(name, installed ?? []));
     }),
   );
 

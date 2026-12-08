@@ -1,6 +1,7 @@
 import { isCompleteZip, withLiveSave } from './liveCapture.js';
-import { knownSaveOrigins, recordSaveOrigin, saveRevision, type SaveReference } from './saveOrigins.js';
+import { knownSaveOrigins, recordSaveOrigin, renameSaveOrigin, saveRevision, type SaveReference } from './saveOrigins.js';
 import fs from 'node:fs';
+import path from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { createHash, randomUUID, randomBytes } from 'node:crypto';
 import type { AppConfig } from '../config.js';
@@ -107,6 +108,23 @@ const managerLog = getLogger('manager');
 const backupLog = getLogger('backup');
 const startupLog = getLogger('startup');
 const hostingPatterns = [/Hosting game/i, /changing state from\(CreatingGame\) to\(InGame\)/i];
+
+/** A name FSM can use for a save: letters, numbers, spaces, dot, dash and underscore. */
+function usableSaveName(name: string): boolean {
+  return /^[A-Za-z0-9 _.-]{1,100}$/.test(name) && !name.includes('..') && name.trim() === name && name !== '.';
+}
+
+/** A usable name for a file added by hand: each run of other characters becomes a dash. */
+function cleanSaveName(name: string): string {
+  const clean = name
+    .replace(/\s*[^A-Za-z0-9 _.-]+\s*/g, '-')
+    .replace(/\.{2,}/g, '.')
+    .replace(/-{2,}/g, '-')
+    .replace(/^[\s.-]+|[\s.-]+$/g, '')
+    .slice(0, 100)
+    .replace(/[\s.-]+$/, '');
+  return clean || 'save';
+}
 
 function persistentSaveName(requested: string): string {
   const name = sanitizeName(requested);
@@ -1284,7 +1302,12 @@ export class ServerManager {
 
   async scanHistory({ captureAutosaves = true } = {}): Promise<void> {
     if (this.historyStopping) return;
-    for (const s of this.repo.list()) this.keepStartingWorld(s.id);
+    // Only a running server makes autosaves or a new world; a stopped one is brought up to date when it starts.
+    for (const s of this.repo.list()) {
+      if (s.status !== 'running') continue;
+      this.keepStartingWorld(s.id);
+      this.fixSaveNamesIfIdle(s.id);
+    }
     for (const id of this.interruptedServers()) {
       if (!this.lifecycleBusy.has(id)) this.pendingHistoryRecoveries.add(id);
     }
@@ -1461,7 +1484,9 @@ export class ServerManager {
   }
 
   async captureHistory({ background = false } = {}): Promise<void> {
-    for (const { id } of this.repo.list()) {
+    for (const { id, status } of this.repo.list()) {
+      // The regular scan skips stopped servers: they can't autosave, and stop and start sync them.
+      if (background && status !== 'running') continue;
       if (background) {
         await setImmediate();
         if (this.historyStopping) return;
@@ -1584,12 +1609,61 @@ export class ServerManager {
     }
   }
 
+  /**
+   * Give saves and backups added by hand a name FSM can use: special characters become a dash.
+   * Only the name changes. The world a running server plays waits until it stops, since
+   * Factorio writes back to the name it loaded.
+   */
+  fixSaveNames(id: string): string[] {
+    const row = this.get(id);
+    const running = row.status === 'running';
+    const renamed: string[] = [];
+    const fix = (dir: string, kind: 'save' | 'backup') => {
+      if (!fs.existsSync(dir)) return;
+      for (const file of fs.readdirSync(dir)) {
+        if (!/\.zip$/i.test(file)) continue;
+        const name = file.slice(0, -4);
+        if (file.endsWith('.zip') && usableSaveName(name)) continue;
+        const isCurrent = kind === 'save' && name === this.get(id).save_name;
+        if (isCurrent && running) continue;
+        let base = cleanSaveName(name);
+        if (/^_autosave\d+$/i.test(base)) base = `${base}-copy`;
+        let next = base;
+        for (let n = 2; fs.existsSync(path.join(dir, `${next}.zip`)); n++) next = `${base.slice(0, 95)}-${n}`;
+        fs.renameSync(path.join(dir, file), path.join(dir, `${next}.zip`));
+        if (kind === 'save') {
+          renameSaveOrigin(this.db, id, name, next);
+          if (isCurrent) {
+            this.repo.update(id, { save_name: next } as never);
+            if (kvGet(this.db, 'active-save:' + id) === name) kvSet(this.db, 'active-save:' + id, next);
+          }
+        }
+        this.event(id, 'save', `Renamed ${kind === 'save' ? 'save' : 'backup'} ${file} to ${next}, a name FSM can use.`);
+        renamed.push(next);
+      }
+    };
+    fix(serverFiles.savesDir(id), 'save');
+    fix(serverFiles.backupsDir(id), 'backup');
+    return renamed;
+  }
+
+  /** fixSaveNames, unless something else is being done to the server right now. */
+  fixSaveNamesIfIdle(id: string): void {
+    if (this.lifecycleBusy.has(id) || this.hasBootIntent(id)) return;
+    try {
+      this.fixSaveNames(id);
+    } catch (err) {
+      managerLog.warn(`could not fix save names for ${id}`, { error: err });
+    }
+  }
+
   listSaves(id: string) {
     const row = this.get(id);
     const working = new Set(this.db.prepare<{ save_name: string }>(
       'SELECT save_name FROM history_working_saves WHERE server_id = ?',
     ).all(id).map(row => row.save_name));
     const origins = knownSaveOrigins(this.db, id);
+    const current = this.worldFile(row)?.name;
     return {
       selected: row.save_name,
       selectedCheckpointSerial: row.generate_new_save ? null : this.saveHistory.serialForSlot(id, row.save_name),
@@ -1599,9 +1673,29 @@ export class ServerManager {
           ...save,
           working: working.has(save.name) || origin === 'generated',
           origin: origin === 'generated' ? null : origin ?? null,
+          // The world the server plays, or loads when it next starts.
+          current: save.name === current,
         };
       }),
     };
+  }
+
+  /** Stop a running server so Factorio saves its world on the way out. Nothing to do when it isn't running. */
+  private async stopGracefully(id: string): Promise<void> {
+    const state = await this.docker.status(id).catch(() => null);
+    if (state?.running) await this.docker.stop(id);
+  }
+
+  /**
+   * A running server writes its progress into the world it plays when it stops, which would
+   * overwrite an upload that replaced that world. Refuse it until the server is stopped.
+   */
+  async requireStoppedToReplace(id: string, requested: string): Promise<void> {
+    const name = persistentSaveName(requested);
+    if (name !== this.activeSaveName(this.get(id))) return;
+    if ((await this.docker.status(id).catch(() => null))?.running) {
+      throw new ConflictError(`"${name}" is the world this server is playing. Stop the server before replacing it.`);
+    }
   }
 
   uploadSave(id: string, requested: string, bytes: Buffer): void {
@@ -1620,10 +1714,16 @@ export class ServerManager {
 
   deleteSave(id: string, name: string): void {
     this.requireIdle(id);
+    // Without it the next start makes a new map, or falls back to an older save.
+    if (name === this.worldFile(this.get(id))?.name) {
+      throw new ConflictError(`"${name}" is the world this server plays. Start it on another world before deleting this one.`);
+    }
     this.saveHistory.sync(id, this.historyKeep(id));
+    const existed = serverFiles.saveExists(id, name);
     serverFiles.deleteSave(id, name);
     recordSaveOrigin(this.db, id, name, null);
     this.forgetWorkingSave(id, name);
+    if (existed) this.event(id, 'save', `Deleted save ${name}.`);
   }
 
   private async startArchivedWorld(
@@ -1846,6 +1946,8 @@ export class ServerManager {
       managerLog.warn(`${id}: save "${row.save_name}" missing; falling back to latest save "${fallback}"`);
       this.repo.update(id, { save_name: fallback } as never);
     }
+    // Saves added by hand while it was stopped get names FSM can use before anything reads them.
+    this.fixSaveNames(id);
     await logStage(managerLog, id, 'start preparation', async () => {
       const profile = await this.imageProfiles.forServer(row);
       await this.prepareServer(row, profile);
@@ -2001,6 +2103,10 @@ export class ServerManager {
       }
       // An archive-copy failure must surface while the outgoing game can still run.
       if (!restore?.selection) this.saveHistory.sync(id, this.historyKeep(id));
+      // Removing a running container kills Factorio, and the world file only gets its
+      // progress when Factorio stops gracefully. Without this a restart came back on the
+      // world as it was at the last Stop. A checkpoint restore has already stopped it.
+      if (!restore?.selection) await this.stopGracefully(id);
       await this.docker.remove(id);
       this.repo.setStatus(id, 'stopped');
       // Attribute any last slot rotation to the outgoing run before a named restore.

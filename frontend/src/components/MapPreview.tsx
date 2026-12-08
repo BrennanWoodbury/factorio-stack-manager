@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { copyText } from '../clipboard';
 import type { MapGenSettings } from '../types';
-import { toastError, toastSuccess } from '../ui';
+import { toastError, toastSuccess, run } from '../ui';
 import { getPath, isModdedMode, previewPlanetsForMode, setPath } from './MapGenEditor';
 import { ExperimentalNote } from './ExperimentalNote';
 import { Modal } from './Modal';
@@ -73,16 +73,13 @@ export function MapPreview({
     const current = typeof seedRaw === 'number' ? seedRaw : undefined;
     const effective = opts?.reroll || current === undefined ? randomSeed() : current;
     if (effective !== current) setSeed(effective);
-    try {
+    await run(async () => {
       const opts = { mapGen, planet: which, seed: effective, size: 1024 };
       const blob = render ? await render(opts) : await api.previewMap(serverId!, opts);
       setUrl(URL.createObjectURL(blob));
       setPlanet(which);
-    } catch (err) {
-      toastError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    });
+    setBusy(false);
   };
 
   const copySeed = async () => {

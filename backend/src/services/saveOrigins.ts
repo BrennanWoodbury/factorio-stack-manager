@@ -44,3 +44,15 @@ export function recordSaveOrigin(db: DB, id: string, name: string, origin: Origi
     kvSet(db, 'save-origins:' + id, JSON.stringify(Object.fromEntries(values)));
   })();
 }
+
+/** A save was renamed in place (same file, new name): its label goes with it. */
+export function renameSaveOrigin(db: DB, id: string, from: string, to: string): void {
+  db.transaction(() => {
+    const values = records(db, id);
+    const entry = values.get(from);
+    if (!entry) return;
+    values.delete(from);
+    values.set(to, entry);
+    kvSet(db, 'save-origins:' + id, JSON.stringify(Object.fromEntries(values)));
+  })();
+}

@@ -39,7 +39,7 @@ export function FsmVersion() {
   const update = system.update;
   return (
     <span className="small muted">
-      Factorio Stack Manager <span className="mono">{system.version}</span>
+      Factorio Stack Manager version: <span className="mono">{system.version}</span>
       {update?.updateAvailable && update.url && (
         <>
           {' · '}

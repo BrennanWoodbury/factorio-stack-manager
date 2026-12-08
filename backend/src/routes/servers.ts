@@ -18,7 +18,7 @@ import { getLogger } from '../lib/logger.js';
 import { serverEvents } from '../db/history.js';
 import { mountTestRoutes } from './testRoutes.js';
 import { importTemplateFromSave } from '../services/importFromSave.js';
-import { nameSchema, descriptionSchema, playerNameSchema, saveNameSchema } from '../lib/schemas.js';
+import { nameSchema, descriptionSchema, playerNameSchema, saveNameSchema, parse } from '../lib/schemas.js';
 
 const createLog = getLogger('create');
 const finalizeLog = getLogger('finalize');
@@ -107,13 +107,6 @@ const draftPatchSchema = z.object({
   saveFileName: z.string().max(300).optional(),
 });
 
-function parse<T>(schema: z.ZodType<T>, body: unknown): T {
-  const result = schema.safeParse(body);
-  if (!result.success) {
-    throw new ValidationError(result.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '));
-  }
-  return result.data;
-}
 
 /** Draft response: the list-facing DTO plus the full resume state for the wizard. */
 function draftBody(row: ServerRow): { draft: ReturnType<typeof toDraftDto>; state: DraftState } {
@@ -673,6 +666,7 @@ export function serversRouter(ctx: AppContext): Router {
   r.get(
     '/:id/saves',
     asyncHandler(async (req, res) => {
+      manager.fixSaveNamesIfIdle(req.params.id);
       res.json(manager.listSaves(req.params.id));
     }),
   );
@@ -684,6 +678,7 @@ export function serversRouter(ctx: AppContext): Router {
       const row = manager.get(req.params.id);
       if (!req.file) throw new ValidationError('Expected a multipart file field named "file"');
       const rawName = (req.body?.name as string) || req.file.originalname;
+      await manager.requireStoppedToReplace(row.id, rawName);
       manager.uploadSave(row.id, rawName, req.file.buffer);
       res.status(201).json(manager.listSaves(row.id));
     }),
@@ -754,6 +749,7 @@ export function serversRouter(ctx: AppContext): Router {
   r.get(
     '/:id/backups',
     asyncHandler(async (req, res) => {
+      manager.fixSaveNamesIfIdle(req.params.id);
       res.json({ backups: manager.listBackups(req.params.id) });
     }),
   );

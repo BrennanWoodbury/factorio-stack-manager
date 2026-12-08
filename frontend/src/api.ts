@@ -254,21 +254,10 @@ export const api = {
       `/servers/${id}/mapgen/import`,
       { exchangeString },
     ),
-  exportExchangeString: (id: string, mapGen?: Record<string, unknown>) =>
-    req<{ exchangeString: string }>('POST', `/servers/${id}/mapgen/export`, { mapGen }),
-  mapGenBaseline: (id: string) =>
-    req<{ mapGen: Record<string, unknown>; mapSettings: Record<string, unknown> }>(
-      'POST',
-      `/servers/${id}/mapgen/baseline`,
-    ),
   previewMap: (
     id: string,
     body: { mapGen?: Record<string, unknown>; planet?: string; seed?: number; size?: number },
   ) => postForImage(`/api/servers/${id}/mapgen/preview`, body),
-  setMapGen: (
-    id: string,
-    patch: { mapGen: Record<string, unknown>; mapSettings?: Record<string, unknown> | null },
-  ) => req<MapGen>('PUT', `/servers/${id}/mapgen`, patch),
 
   // map-generation templates (shared presets)
   mapGenDefaults: () => req<{ settings: Record<string, unknown> }>('GET', '/mapgen-templates/defaults'),

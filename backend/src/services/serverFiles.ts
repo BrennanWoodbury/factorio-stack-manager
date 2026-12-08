@@ -5,6 +5,7 @@ import type { ServerRow } from '../db/models.js';
 import type { FactorioAccount } from './factorioAccount.js';
 import { NotFoundError, ValidationError } from '../lib/errors.js';
 import { getLogger } from '../lib/logger.js';
+import { isPlainObject } from '../lib/objects.js';
 
 const log = getLogger('serverFiles');
 
@@ -778,10 +779,6 @@ export function parseJsonObject(json: string | null | undefined): Record<string,
   } catch {
     return {};
   }
-}
-
-function isPlainObject(v: unknown): v is Record<string, unknown> {
-  return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
 /**

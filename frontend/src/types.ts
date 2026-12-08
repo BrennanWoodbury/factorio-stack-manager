@@ -262,6 +262,8 @@ export interface ServerHistory {
 export interface SaveInfo {
   working?: boolean;
   origin?: 'uploaded' | 'manual' | null;
+  /** The world the server plays, or loads when it next starts. It can't be deleted. */
+  current?: boolean;
   name: string;
   sizeBytes: number;
   modifiedAt: string;

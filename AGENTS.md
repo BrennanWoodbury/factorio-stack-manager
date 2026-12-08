@@ -34,6 +34,7 @@ header comment says more.
 | Tabs | `TabBar` (`components/PageHeader.tsx`) | Page tabs under a title, or `sub` for tabs inside a tab. A tab can be `{ disabled, title }`. |
 | Description and buttons above a tab's panel | `TabHead` (same file) | `PageHeader` for a page's title row. |
 | A list of mods | `ModList` + `ModItem` (`components/ModItem.tsx`) | Every mod row: picture, title, version, details on open. `before`/`after` for checkboxes and buttons, `included` for mods that ship with Factorio. |
+| A server at a glance | `ServerSummary` (`components/ServerSummary.tsx`) | The dashboard card and the top of a server's page: name, status, players, port, times, warnings, Start/Stop. `page` for the server's own page; `onOpen` on the dashboard. |
 | A history list | `HistoryList` (`components/HistoryList.tsx`) | Time, tag (`label` + `tone`), message, who (`by`). Used by server History, template History and download history. |
 | A test server | `DraftTestPanel` with `TEMPLATE_TEST` or `newServerTest(...)` (`components/DraftTestPanel.tsx`) | The same panel for template drafts and new servers. |
 | Settings editor | `ConfigEditor` (`components/ConfigEditor.tsx`) | Global Config, a template's Config and a server's Config; `only="factorio"`/`"fsm"` for one part. |

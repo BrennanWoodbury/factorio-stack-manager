@@ -6,10 +6,12 @@ import { manualSaveNames } from '../manualSaveName';
 import { toastError, toastSuccess } from '../ui';
 import { CurrentWorld } from './CurrentWorld';
 import { SaveLibrary } from './SaveLibrary';
-import { localDate, ReleaseDialog, ReleaseForkDialog, RestoreDialog } from './CheckpointDialog';
+import { ReleaseDialog, ReleaseForkDialog, RestoreDialog } from './CheckpointDialog';
 import { Button, ButtonLink } from './Button';
 import { PanelHead } from './Panel';
 import { TabBar } from './PageHeader';
+import { formatTime } from '../format';
+import { usePoll } from '../usePoll';
 
 type SavesTab = 'autosaves' | 'manual' | 'forks';
 /** The sub-tab a `section` link opens. Links from before the sub-tabs open Forks. */
@@ -39,7 +41,7 @@ function CheckpointList({ serverId, checkpoints, onRestore }: {
     <ul className="history-list">
       {checkpoints.slice(0, limit).map(c => (
         <li key={c.serial}>
-          <div><strong>Autosave #{c.serial}</strong> <time className="muted small" dateTime={c.createdAt}>{localDate(c.createdAt)}</time></div>
+          <div><strong>Autosave #{c.serial}</strong> <time className="muted small" dateTime={c.createdAt}>{formatTime(c.createdAt)}</time></div>
           <CheckpointActions serverId={serverId} checkpoint={c} onRestore={onRestore} />
         </li>
       ))}
@@ -50,6 +52,9 @@ function CheckpointList({ serverId, checkpoints, onRestore }: {
 }
 
 type Choice = { review: ServerHistory; checkpoint: Checkpoint; releaseRunId?: number } | { review: ServerHistory; forkRunId: number };
+
+/** How often the Saves tab reloads itself: as often as FSM checks a running server for new autosaves. */
+export const AUTO_RELOAD_MS = 30_000;
 
 export function ServerHistoryPanel({ server, stopped, running, onChanged }: {
   server: Server;
@@ -79,9 +84,10 @@ export function ServerHistoryPanel({ server, stopped, running, onChanged }: {
   };
   // Following a link, or going back, leaves a restore that wasn't confirmed.
   useEffect(() => () => setChoice(null), [section]);
-  const load = useCallback(async () => {
+  /** `quiet` reloads in the background, without showing it's loading. */
+  const load = useCallback(async (quiet = false) => {
     const request = ++version.current;
-    setLoading(true);
+    if (!quiet) setLoading(true);
     const [timeline, files, archives] = await Promise.allSettled([
       api.getHistory(server.id),
       api.listSaves(server.id),
@@ -108,9 +114,14 @@ export function ServerHistoryPanel({ server, stopped, running, onChanged }: {
     return () => { version.current++; };
   }, [load, server.updatedAt, server.status]);
 
-  const refresh = <Button size="small" disabled={loading || busy} onClick={() => void load()}>
-    {loading ? 'Refreshing…' : 'Refresh'}
-  </Button>;
+  // Keep up with FSM, which picks up a running server's new autosaves every 30 seconds,
+  // and with saves made elsewhere. Not while hidden, or while something here is under way.
+  const quietReload = useRef(() => {});
+  quietReload.current = () => {
+    if (!busy && !choice) void load(true);
+  };
+  usePoll(() => quietReload.current(), AUTO_RELOAD_MS, [], { now: false });
+
   const restore = (checkpoint: Checkpoint) => history && setChoice({ checkpoint, review: history });
   const cancel = () => setChoice(null);
   const apply = async (mutation: () => Promise<ServerHistory>, success: string, restored = false) => {
@@ -171,7 +182,6 @@ export function ServerHistoryPanel({ server, stopped, running, onChanged }: {
           Factorio saves the game on its own while it runs. FSM keeps a copy of the newest{history ? ` ${history.keep}` : ''},
           so you can roll the world back to any of them. (See <Link to="?tab=config&section=autosaves">Autosaves in Config</Link>.)
         </>}
-        actions={<div className="row checkpoint-actions">{refresh}</div>}
       />
       {loadStatus}
       {history && (available.length
@@ -195,7 +205,6 @@ export function ServerHistoryPanel({ server, stopped, running, onChanged }: {
         title="Forks"
         titleId="forks-title"
         note="Restoring starts the world again from an earlier point. The autosaves you leave behind are kept here as a fork, so you can go back to them, until you release it. Releasing a fork deletes the autosaves nothing else keeps."
-        actions={<div className="row checkpoint-actions">{refresh}</div>}
       />
       {loadStatus}
       {history && (forks.length === 0
@@ -207,21 +216,21 @@ export function ServerHistoryPanel({ server, stopped, running, onChanged }: {
             return (
               <li key={run.id}>
                 <div>
-                  <strong>Left {localDate(run.startedAt)}</strong>
+                  <strong>Left {formatTime(run.startedAt)}</strong>
                   <div className="small muted">
                     {run.sourceSerial == null ? `When ${run.source.toLowerCase().startsWith('new world') ? 'a new world was started' : `${run.source} was restored`}` : `When autosave #${run.sourceSerial} was restored`}
                     {` · ${kept.length} autosave${kept.length === 1 ? '' : 's'} (${kept.map(c => '#' + c.serial).join(', ')})`}
                   </div>
                 </div>
                 <div className="row checkpoint-actions">
-                  <Button size="small" aria-expanded={open} aria-label={`Open the fork left ${localDate(run.startedAt)}`}
+                  <Button size="small" aria-expanded={open} aria-label={`Open the fork left ${formatTime(run.startedAt)}`}
                     onClick={() => setManaged(open ? null : run.id)}>{open ? 'Close' : 'Open'}</Button>
                   <Button size="small" variant="danger" disabled={loading}
                     onClick={() => setChoice({ forkRunId: run.id, review: history })}>Release fork</Button>
                 </div>
                 {open && <ul className="history-holds">
                   {kept.map(c => <li key={c.serial}>
-                    <span>Autosave #{c.serial} · {localDate(c.createdAt)}{c.holds.length > 1 ? ' · also in another fork' : ''}</span>
+                    <span>Autosave #{c.serial} · {formatTime(c.createdAt)}{c.holds.length > 1 ? ' · also in another fork' : ''}</span>
                     <div className="row checkpoint-actions">
                       <CheckpointActions serverId={server.id} checkpoint={c} onRestore={restore} />
                       <Button size="small" disabled={loading} aria-label={`Release #${c.serial} hold for run ${run.id}`}

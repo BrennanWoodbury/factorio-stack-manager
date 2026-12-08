@@ -5,7 +5,8 @@ import type { MapGenTemplate } from '../types';
 import { run, toastError } from '../ui';
 import { ClonePresetDialog } from './CloneDialog';
 import { ConfirmDialog } from './ConfirmDialog';
-import { TabBar, TabHead } from './PageHeader';
+import { TabBar } from './PageHeader';
+import { PanelHead } from './Panel';
 import { Button, ButtonLink } from './Button';
 
 /**
@@ -101,8 +102,10 @@ export function PackTemplates({
         current={tab}
         onChange={setPicked}
       />
-      <TabHead
-        description={tab === 'custom'
+      <section className="panel" aria-label={tab === 'custom' ? "This template's World Gen Presets" : 'Built-in World Gen Presets'}>
+      <PanelHead
+        title={tab === 'custom' ? 'World Gen Presets' : 'Built-in World Gen Presets'}
+        note={tab === 'custom'
           ? "This template's own world settings, made with its mods' planets and settings. A new server starts with the default; you can pick another while making it."
           : "Factorio's own presets. Clone one into this template to change it, or make it the default."}
         actions={!readOnly && (
@@ -127,7 +130,6 @@ export function PackTemplates({
           </>
         )}
       />
-      <section className="panel" aria-label={tab === 'custom' ? "This template's World Gen Presets" : 'Built-in World Gen Presets'}>
         {tab === 'custom'
           ? rows(own, 'None of its own yet. Make one, or clone one from Built-in.')
           : rows(builtin, 'No built-in World Gen Presets.')}

@@ -35,9 +35,9 @@ test('a server\'s mods are read only, in Built-in and Mods, set by its template'
   const mods = within(screen.getByRole('list', { name: 'Mods' }));
   expect(mods.getByText('rail')).toBeTruthy();
   expect(mods.queryByText('base')).toBeNull();
-  fireEvent.click(tabs.getByRole('button', { name: 'Built-in (3)' }));
+  fireEvent.click(tabs.getByRole('button', { name: 'Built-in Mods (2)' }));
   expect(within(screen.getByRole('list', { name: 'Built-in mods' })).getByText('Space Age')).toBeTruthy();
-  expect(screen.getByRole('heading', { name: 'Built-in mods' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Built-in Mods' })).toBeTruthy();
   expect(screen.getByText(/official mods that ship with Factorio/)).toBeTruthy();
   for (const role of ['checkbox', 'textbox'] as const) expect(screen.queryByRole(role)).toBeNull();
   expect(screen.queryByRole('button', { name: /Save|Upload|Delete all|Update all/ })).toBeNull();

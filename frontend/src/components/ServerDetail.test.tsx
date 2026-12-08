@@ -23,7 +23,11 @@ const apiMocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../api', () => ({ api: apiMocks }));
-vi.mock('react-router-dom', () => ({ useSearchParams: () => [new URLSearchParams(), vi.fn()] }));
+vi.mock('react-router-dom', () => ({
+  useSearchParams: () => [new URLSearchParams(), vi.fn()],
+  useNavigate: () => vi.fn(),
+  Link: ({ to, children }: { to: string; children: React.ReactNode }) => <a href={to}>{children}</a>,
+}));
 
 const server = (containerId: string | null): Server => ({
   id: 'server-1', name: 'Nauvis', subdomain: 'nauvis', description: '', maxPlayers: 0,
@@ -104,25 +108,19 @@ test('the General tab shows the Server Template, its Factorio version, and how t
   expect(section.getByText(/has no Server Template/)).toBeTruthy();
 });
 
-test('the Map gen tab is only there until the server has a world', async () => {
-  const tabs = async (hasWorld: boolean) => {
-    apiMocks.getServer.mockResolvedValue({ server: { ...server('container'), hasWorld } });
-    render(<ServerDetail id="srv1" onBack={vi.fn()} />);
-    await screen.findByRole('button', { name: 'Overview' });
-    const there = screen.queryByRole('button', { name: 'Map gen' }) !== null;
-    cleanup();
-    return there;
-  };
-  expect(await tabs(false)).toBe(true);
-  expect(await tabs(true)).toBe(false);
+test('a server has no Map gen tab: its world settings are chosen when it is created', async () => {
+  apiMocks.getServer.mockResolvedValue({ server: { ...server('container'), hasWorld: false } });
+  render(<ServerDetail id="srv1" onBack={vi.fn()} />);
+  await screen.findByRole('button', { name: 'Overview' });
+  expect(screen.queryByRole('button', { name: 'Map gen' })).toBeNull();
 });
 
 test('a running server can start the 5-minute restart countdown from its page', async () => {
   apiMocks.getServer.mockResolvedValue({ server: server('container') });
   apiMocks.status.mockResolvedValue({ status: 'running', running: true });
-  render(<ServerDetail id="srv1" onBack={vi.fn()} />);
+  render(<ServerDetail id="server-1" onBack={vi.fn()} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Restart in 5 minutes' }));
-  await vi.waitFor(() => expect(apiMocks.startRestartCountdown).toHaveBeenCalledWith('srv1'));
+  await vi.waitFor(() => expect(apiMocks.startRestartCountdown).toHaveBeenCalledWith('server-1'));
 });
 
 test('servers have no per-server image update controls', async () => {
@@ -130,4 +128,22 @@ test('servers have no per-server image update controls', async () => {
   render(<ServerDetail id="server-1" onBack={vi.fn()} />);
   await screen.findByRole('button', { name: 'Overview' });
   expect(screen.queryByRole('button', { name: 'Check for update' })).toBeNull();
+});
+
+test('the top of a server page is the dashboard card, with its template and who is online', async () => {
+  apiMocks.getServer.mockResolvedValue({ server: {
+    ...server('container'), appliedModpackId: 't1', templateName: 'Trains', modpackMounted: true, maxPlayers: 8,
+    diskBytes: 1_500_000_000, playTime: { seconds: 9000, at: '2026-08-05T00:00:00Z' },
+  } });
+  apiMocks.status.mockResolvedValue({ id: 'server-1', status: 'running', running: true, factorioVersion: '2.0.99', players: { count: 2, names: ['ann', 'bo'] } });
+  render(<ServerDetail id="server-1" onBack={vi.fn()} />);
+
+  expect((await screen.findByRole('heading', { level: 1 })).textContent).toBe('Nauvis');
+  expect((await screen.findByTitle('Players online')).textContent).toContain('2 / 8');
+  expect(screen.getByText('Port:').textContent).toBe('Port: 34197');
+  expect(screen.getByText('Played 2h 30m')).toBeTruthy();
+  expect(screen.getByText('Disk 1.5 GB')).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Trains' }).getAttribute('href')).toBe('/modpacks/t1');
+  expect(screen.getByText('Factorio 2.0.99')).toBeTruthy();
+  expect(screen.getByText('Online: ann, bo')).toBeTruthy();
 });

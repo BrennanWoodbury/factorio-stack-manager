@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { ServerDetail } from './ServerDetail';
+import { AUTO_RELOAD_MS } from './ServerHistoryPanel';
 import type { BackupInfo } from '../types';
 import { ConfirmHost } from './ConfirmHost';
 
@@ -93,7 +94,7 @@ beforeEach(() => {
     else if (method === 'DELETE' && url.includes('/backups/')) {
       archives = archives.filter(b => !url.endsWith('/' + encodeURIComponent(b.name)));
       result = {};
-    } else if (url.endsWith('/saves')) result = { selected, selectedCheckpointSerial, saves: saveNames.map(name => ({ name, working: name === 'world', origin: origins[name] ?? null, sizeBytes: 42, modifiedAt: date(name === '_AutoSave1' ? 3 : 1) })) };
+    } else if (url.endsWith('/saves')) result = { selected, selectedCheckpointSerial, saves: saveNames.map(name => ({ name, working: name === 'world', current: name === 'live-world', origin: origins[name] ?? null, sizeBytes: 42, modifiedAt: date(name === '_AutoSave1' ? 3 : 1) })) };
     else if (url.endsWith('/backups')) result = { backups: archives };
     else if (url.endsWith('/defaults')) result = { defaults: null };
     else if (url.endsWith('/servers/nauvis')) result = { server: { id: 'nauvis', name: 'Nauvis', saveName: 'world', status: 'stopped' } };
@@ -169,6 +170,18 @@ describe('server history', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Release fork' }));
     await waitFor(() => expect(writes).toEqual([{ method: 'DELETE', url: '/api/servers/nauvis/history/runs/2/holds',
       body: { expectedHolds: [2], expectedLatest: 6, expectedKeep: 4 } }]));
+  });
+
+  test('the world the server plays is marked Current world and has no Delete', async () => {
+    saveNames.push('live-world', 'spare');
+    openTab('saves&section=manual');
+    const library = within(await screen.findByRole('region', { name: 'Manual saves' }));
+    const live = within(library.getByText('live-world').closest('tr')!);
+    expect(live.getByText('Current world')).toBeTruthy();
+    expect(live.queryByRole('button', { name: 'Delete' })).toBeNull();
+    expect(live.getByRole('button', { name: 'Restore' })).toBeTruthy();
+    const spare = within(library.getByText('spare').closest('tr')!);
+    expect(spare.getByRole('button', { name: 'Delete' })).toBeTruthy();
   });
 
   test('orders files and archives together and routes same-name actions to the right item', async () => {
@@ -396,8 +409,10 @@ describe('server history', () => {
     expect(writes).toEqual([]);
   });
 
-  test('restoring an older checkpoint changes Current Save until a new autosave arrives', async () => {
+  test('restoring an older checkpoint changes Current Save until a new autosave arrives, which the tab picks up itself', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     openTab('saves');
+    expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
     const current = within(await screen.findByRole('region', { name: 'Current world' }));
     expect(current.getByText('Autosave #6')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Restore #2' }));
@@ -405,9 +420,10 @@ describe('server history', () => {
     expect(await current.findByText('Autosave #2')).toBeTruthy();
 
     history.checkpoints.unshift({ serial: 7, runId: 4, createdAt: date(4), available: true, holds: [] });
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    act(() => { vi.advanceTimersByTime(AUTO_RELOAD_MS); });
     expect(await current.findByText('Autosave #7')).toBeTruthy();
     expect(current.queryByText('Resumes on next start.')).toBeNull();
+    vi.useRealTimers();
   });
 
   test('uses the restored checkpoint as the endpoint until the new run produces an autosave', async () => {

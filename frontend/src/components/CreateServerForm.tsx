@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import type { DraftSource, DraftState, DraftTest, MapGenSettings, ModpackMod, NewServerFlow, PackDownloads, Server } from '../types';
-import { toastError, toastSuccess } from '../ui';
+import { toastError, toastSuccess, run } from '../ui';
 import { defaultWorld } from '../defaultPreset';
 import { isBuiltin } from '../builtinMods';
 import { DraftTestPanel, newServerTest } from './DraftTestPanel';
@@ -20,6 +20,9 @@ import { ModItem, ModList } from './ModItem';
 import { Loading } from './Loading';
 import { Checkbox } from './Checkbox';
 import { OkMark } from './OkMark';
+import { usePoll } from '../usePoll';
+import { useLoad } from '../useLoad';
+import { Panel } from './Panel';
 
 type Step = 'template' | 'world' | 'details' | 'create' | 'upload' | 'review' | 'mods';
 
@@ -181,40 +184,26 @@ export function CreateServerForm({
 
   // The import's downloads, until they end.
   const importRunning = flow === 'import' && !!imported.importTemplateId && !imported.importDone;
-  useEffect(() => {
-    if (!imported.importTemplateId || (!importRunning && step !== 'mods')) return;
-    let stopped = false;
-    const poll = async () => {
-      try {
-        const [{ state }, d] = await Promise.all([api.getDraft(draftId), api.packDownloads(imported.importTemplateId!)]);
-        if (stopped) return;
-        hydrate(state);
-        setDownloads(d);
-      } catch {
-        /* try again next time */
-      }
-    };
-    void poll();
-    const t = importRunning ? setInterval(() => void poll(), 2000) : undefined;
-    return () => {
-      stopped = true;
-      if (t) clearInterval(t);
-    };
-  }, [draftId, imported.importTemplateId, importRunning, step]);
+  const watchImport = !!imported.importTemplateId && (importRunning || step === 'mods');
+  usePoll(async () => {
+    if (!watchImport) return;
+    try {
+      const [{ state }, d] = await Promise.all([api.getDraft(draftId), api.packDownloads(imported.importTemplateId!)]);
+      hydrate(state);
+      setDownloads(d);
+    } catch {
+      /* try again next time */
+    }
+  }, importRunning ? 2000 : null, [draftId, imported.importTemplateId, watchImport]);
 
   // The chosen template's mods, to show on the template step.
-  const [templateMods, setTemplateMods] = useState<{ id: string; mods: ModpackMod[] } | null>(null);
-  useEffect(() => {
-    if (step !== 'template' || !templateId || choosing) return;
-    let stopped = false;
-    api.getModpack(templateId).then(
-      (d) => !stopped && setTemplateMods({ id: templateId, mods: d.mods }),
-      () => !stopped && setTemplateMods(null),
-    );
-    return () => {
-      stopped = true;
-    };
-  }, [step, templateId, choosing]);
+  const templateMods = useLoad(
+    () => (step === 'template' && templateId && !choosing
+      ? api.getModpack(templateId).then((d) => ({ id: templateId, mods: d.mods }))
+      : Promise.resolve(null)),
+    [step, templateId, choosing],
+    { onError: 'silent' },
+  ).data;
 
   // Start the template's preview container as soon as it's chosen, so the world step's first
   // preview is quick. Reading its world settings starts it; it closes like any unused preview.
@@ -252,38 +241,32 @@ export function CreateServerForm({
   // From a save: pull its map exchange string, then it's a map-string world. The save isn't kept.
   const pullFromSave = async (f: File) => {
     setPulling(true);
-    try {
+    await run(async () => {
       const { exchangeString: text } = await api.exchangeFromSave(draftId, f);
       if (source !== 'import') await switchSource('import');
       setExchangeString(text);
       setWorldTab('import');
       toastSuccess(`Pulled the map exchange string from “${f.name}”`);
       await decodeString(text);
-    } catch (err) {
-      toastError((err as Error).message);
-    } finally {
-      setPulling(false);
-    }
+    });
+    setPulling(false);
   };
 
   const uploadSave = async (f: File) => {
     setUploading(true);
-    try {
+    await run(async () => {
       const { saveName, gameVersion, mods } = await api.uploadDraftSave(draftId, f);
       setSavedSaveName(saveName);
       setTemplateName((n) => n || saveName.replace(/\.zip$/i, ''));
       setSaveInfo(gameVersion || mods ? { gameVersion, mods } : null);
       toastSuccess(`Uploaded “${saveName}”`);
-    } catch (err) {
-      toastError((err as Error).message);
-    } finally {
-      setUploading(false);
-    }
+    });
+    setUploading(false);
   };
 
   const switchSource = async (next: DraftSource) => {
     setLeavingSave(null);
-    try {
+    await run(async () => {
       await api.updateDraft(draftId, { source: next });
       setSource(next);
       if (next !== 'save') {
@@ -293,9 +276,7 @@ export function CreateServerForm({
       if (next === 'import') setImportDecoded(false);
       setMapGenEdited(false);
       setMapGen(null);
-    } catch (err) {
-      toastError((err as Error).message);
-    }
+    });
   };
 
   const chooseTemplate = async (id: string) => {
@@ -338,17 +319,14 @@ export function CreateServerForm({
 
   const create = async () => {
     setCreating(true);
-    try {
+    await run(async () => {
       await api.updateDraft(draftId, patch); // the latest field values first
       const { server } = await api.finalizeDraft(draftId, startAfter);
       finalized.current = true;
       toastSuccess(`Created "${server.name}"`);
       onCreated(server.id);
-    } catch (err) {
-      toastError((err as Error).message);
-    } finally {
-      setCreating(false);
-    }
+    });
+    setCreating(false);
   };
 
   const latestPatch = useRef(patch);
@@ -459,16 +437,14 @@ export function CreateServerForm({
 
   const stepBody: Record<Step, JSX.Element> = {
     template: (
-      <div className="panel">
-        <h2>Template</h2>
+      <Panel title="Template">
         <div className="small muted info-note mb-12">It decides the mods, the Factorio version and the starting settings.</div>
         <TemplatePicker value={templateId} busy={choosing} onChange={(id) => void chooseTemplate(id)} />
         {templateId && <TemplateMods name={templateOf(templateId)?.name} tag={templateOf(templateId)?.factorioTag} mods={templateMods?.id === templateId && !choosing ? templateMods.mods : null} />}
-      </div>
+      </Panel>
     ),
     world: (
-      <div className="panel">
-        <h2>World</h2>
+      <Panel title="World">
         <TabBar
           label="Where the world settings come from"
           current={shownWorldTab}
@@ -532,28 +508,25 @@ export function CreateServerForm({
             {importDecoded && <div className="mt-16">{worldEditor}</div>}
           </>
         )}
-      </div>
+      </Panel>
     ),
     details: (
       <>
-        <div className="panel">
-          <h2>Details</h2>
+        <Panel title="Details">
           {nameFields}
-        </div>
+        </Panel>
         {draftServer && (
           <ServerConfigTab key={draftServer.id} server={draftServer} autoSave onChanged={() => void loadDraftServer()} />
         )}
       </>
     ),
     upload: (
-      <div className="panel">
-        <h2>Save</h2>
+      <Panel title="Save">
         {saveUpload}
-      </div>
+      </Panel>
     ),
     review: (
-      <div className="panel">
-        <h2>World</h2>
+      <Panel title="World">
         <dl className="new-server-review">
           <dt>Save</dt>
           <dd>{savedSaveName}</dd>
@@ -575,11 +548,10 @@ export function CreateServerForm({
             ? 'The template is made.'
             : 'A new Server Template is made from this save, on Stable unless the save is newer than Stable. Its mods download next.'}
         </div>
-      </div>
+      </Panel>
     ),
     mods: (
-      <div className="panel">
-        <h2>Mods</h2>
+      <Panel title="Mods">
         {imported.importError ? (
           <div className="pack-warning" role="alert">The template couldn&apos;t be set up: {imported.importError}</div>
         ) : (
@@ -618,13 +590,12 @@ export function CreateServerForm({
             )}
           </>
         )}
-      </div>
+      </Panel>
     ),
     create: (
       <>
         {flow !== 'custom' && (
-          <div className="panel">
-            <h2>{flow === 'quick' ? 'Your server' : 'Details'}</h2>
+          <Panel title={flow === 'quick' ? 'Your server' : 'Details'}>
             {nameFields}
             {flow === 'quick' && (
               <div className="new-server-fields mt-8">
@@ -650,10 +621,9 @@ export function CreateServerForm({
                 Customize every step instead
               </Button>
             )}
-          </div>
+          </Panel>
         )}
-        <div className="panel">
-          <h2>Test and create</h2>
+        <Panel title="Test and create">
           <DraftTestPanel
             key={draftId}
             id={draftId}
@@ -678,7 +648,7 @@ export function CreateServerForm({
           <div className="small muted info-note new-server-note">
             {!name.trim() ? 'Add a name before creating this server.' : 'Saved as you go. Close this page to finish later.'}
           </div>
-        </div>
+        </Panel>
       </>
     ),
   };

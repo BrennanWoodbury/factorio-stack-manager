@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { Button } from './Button';
+import { Panel } from './Panel';
 
 interface Line {
   kind: 'cmd' | 'out' | 'err';
@@ -36,8 +37,7 @@ export function Console({ id, running }: { id: string; running: boolean }) {
   };
 
   return (
-    <div className="panel">
-      <h2>Console</h2>
+    <Panel title="Console">
       {!running && (
         <div className="small muted mb-12">
           Server is stopped — start it to use the console.
@@ -68,6 +68,6 @@ export function Console({ id, running }: { id: string; running: boolean }) {
           Send
         </Button>
       </form>
-    </div>
+    </Panel>
   );
 }
