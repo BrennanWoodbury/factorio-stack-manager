@@ -15,6 +15,7 @@ import { requireAuth } from './middleware/auth.js';
 import { ApiKeys } from './services/apiKeys.js';
 import type { ManagerLogSettings } from './services/managerLogSettings.js';
 import type { ManagerLogStore } from './services/managerLogStore.js';
+import { speakFor, t } from './lib/i18n.js';
 
 /**
  * The API as an Express app: every route under /api, behind login. The server (index.ts)
@@ -26,6 +27,8 @@ export function createApiApp(ctx: AppContext, logs: { settings: ManagerLogSettin
   // development), so no other site gets to read answers sent with the session cookie.
   app.use(express.json({ limit: '2mb' }));
   app.use(cookieParser());
+  // With Browser default, each answer is in the language its browser asks for.
+  app.use((req, _res, next) => speakFor(req.headers['accept-language'], next));
 
   // Unauthenticated auth endpoints.
   app.use('/api/auth', authRouter(ctx));
@@ -41,6 +44,6 @@ export function createApiApp(ctx: AppContext, logs: { settings: ManagerLogSettin
   app.use('/api/system/manager-logs', managerLogsRouter(logs.settings, logs.store));
   app.use('/api/system', systemRouter(ctx));
   // Anything else under /api is a mistake; say so in JSON like every other answer.
-  app.use('/api', (req, res) => void res.status(404).json({ error: { code: 'NOT_FOUND', message: `No API route ${req.method} ${req.originalUrl}` } }));
+  app.use('/api', (req, res) => void res.status(404).json({ error: { code: 'NOT_FOUND', message: t('errors.no_route', { method: req.method, url: req.originalUrl }) } }));
   return app;
 }

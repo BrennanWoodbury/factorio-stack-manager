@@ -774,6 +774,19 @@ const MIGRATIONS: Migration[] = [
       const have = db.prepare<{ name: string }>('PRAGMA table_info(save_checkpoints)').all().map((c) => c.name);
       if (have.length && !have.includes('pinned')) db.exec('ALTER TABLE save_checkpoints ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0');
     },
+  },  {
+    version: 41,
+    backwardCompatible: true,
+    // History lines keep their message key and values, so they're shown in FSM's language. The
+    // text stays in `message` too, which older lines (and an older build) use.
+    up: (db) => {
+      for (const table of ['server_events', 'restart_events']) {
+        const have = db.prepare<{ name: string }>(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+        if (!have.length) continue;
+        if (!have.includes('message_key')) db.exec(`ALTER TABLE ${table} ADD COLUMN message_key TEXT`);
+        if (!have.includes('message_params')) db.exec(`ALTER TABLE ${table} ADD COLUMN message_params TEXT`);
+      }
+    },
   },
 ];
 

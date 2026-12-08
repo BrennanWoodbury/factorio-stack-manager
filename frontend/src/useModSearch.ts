@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from './api';
 import type { CatalogEntry, DependencyResolution } from './types';
 import { toastError } from './ui';
+import { t } from './i18n';
 
 export interface PickedMod {
   name: string;
@@ -77,7 +78,7 @@ export function useModSearch(installed: string[], onAdd: (mods: PickedMod[]) => 
       if (needsApproval) setPending(r);
       else latestAdd.current([{ name, title }]);
     } catch (err) {
-      toastError(`Couldn't check dependencies: ${(err as Error).message}`);
+      toastError(t('use_mod_search.couldnt_check_dependencies_message', { message: (err as Error).message }));
       latestAdd.current([{ name, title }]);
     } finally {
       setResolving(undefined);

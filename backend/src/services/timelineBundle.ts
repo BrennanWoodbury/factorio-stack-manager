@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { ValidationError } from '../lib/errors.js';
 import { descriptionSchema, nameSchema, parse, saveNameSchema } from '../lib/schemas.js';
 import { openSave, requireSave, storedEntries } from './saveFile.js';
+import { t } from '../lib/i18n.js';
 
 /*
  * A timeline as one zip, to take it to another server or another FSM install.
@@ -74,7 +75,7 @@ export function writeBundle(out: Writable, manifest: Manifest, files: { entry: s
  * of its files now is.
  */
 export function unpackBundle(bundle: string, dir: string): { manifest: Manifest; files: Map<string, string> } {
-  const notAnExport = "That file isn't a timeline export from FSM.";
+  const notAnExport = t('timelines.errors.not_export');
   const entries = storedEntries(bundle);
   if (!entries) throw new ValidationError(notAnExport);
   const byName = new Map(entries.map((e) => [e.name, e]));
@@ -92,24 +93,24 @@ export function unpackBundle(bundle: string, dir: string): { manifest: Manifest;
       throw new ValidationError(notAnExport);
     }
     if ((json as { format?: unknown })?.format !== FORMAT) throw new ValidationError(notAnExport);
-    if ((json as { version?: unknown }).version !== 1) throw new ValidationError('That timeline export was made by a newer FSM. Update FSM to import it.');
+    if ((json as { version?: unknown }).version !== 1) throw new ValidationError(t('timelines.errors.newer_fsm'));
     const manifest = parse(manifestSchema, json, undefined);
     checkReferences(manifest);
 
-    if (!manifest.saves.length && !manifest.autosaves.some((a) => a.file)) throw new ValidationError('That timeline export has no saves in it.');
+    if (!manifest.saves.length && !manifest.autosaves.some((a) => a.file)) throw new ValidationError(t('timelines.errors.no_saves'));
     const wanted = [...manifest.saves.map((s) => s.file), ...manifest.autosaves.flatMap((a) => (a.file ? [a.file] : []))];
-    if (new Set(wanted).size !== wanted.length) throw new ValidationError(`${notAnExport} It lists a file twice.`);
+    if (new Set(wanted).size !== wanted.length) throw new ValidationError(t('timelines.errors.file_twice'));
     fs.mkdirSync(dir, { recursive: true });
     const files = new Map<string, string>();
     wanted.forEach((entry, i) => {
       const at = byName.get(entry);
-      if (!at) throw new ValidationError(`The export is missing ${entry}.`);
+      if (!at) throw new ValidationError(t('timelines.errors.missing_file', { entry }));
       const target = path.join(dir, `${i}.zip`);
       copyRange(fd, at.start, at.size, target);
       try {
         requireSave(openSave(target));
       } catch (err) {
-        throw new ValidationError(`${entry} in the export is damaged: ${(err as Error).message}`);
+        throw new ValidationError(t('timelines.errors.damaged', { entry, error: (err as Error).message }));
       }
       files.set(entry, target);
     });
@@ -122,18 +123,18 @@ export function unpackBundle(bundle: string, dir: string): { manifest: Manifest;
 /** Every key the manifest refers to is one it defines, once. */
 function checkReferences(m: Manifest): void {
   const bad = (what: string) => {
-    throw new ValidationError(`That timeline export doesn't add up: ${what}.`);
+    throw new ValidationError(t('timelines.errors.inconsistent', { what }));
   };
   const branches = new Set(m.branches.map((b) => b.key));
   const autosaves = new Set(m.autosaves.map((a) => a.key));
-  if (branches.size !== m.branches.length) bad('a branch is listed twice');
-  if (autosaves.size !== m.autosaves.length) bad('an autosave is listed twice');
-  for (const b of m.branches) if (b.from !== null && !autosaves.has(b.from)) bad(`a branch starts from autosave ${b.from}, which it doesn't list`);
-  for (const a of m.autosaves) if (!branches.has(a.branch)) bad(`an autosave belongs to branch ${a.branch}, which it doesn't list`);
-  for (const h of m.holds) if (!autosaves.has(h.autosave) || !branches.has(h.branch)) bad("a kept autosave names something it doesn't list");
+  if (branches.size !== m.branches.length) bad(t('timelines.errors.why_branch_twice'));
+  if (autosaves.size !== m.autosaves.length) bad(t('timelines.errors.why_autosave_twice'));
+  for (const b of m.branches) if (b.from !== null && !autosaves.has(b.from)) bad(t('timelines.errors.why_branch_from', { serial: b.from }));
+  for (const a of m.autosaves) if (!branches.has(a.branch)) bad(t('timelines.errors.why_autosave_branch', { branch: a.branch }));
+  for (const h of m.holds) if (!autosaves.has(h.autosave) || !branches.has(h.branch)) bad(t('timelines.errors.why_hold'));
   for (const s of m.saves) {
-    if (s.branch !== null && !branches.has(s.branch)) bad(`${s.name} belongs to a branch it doesn't list`);
-    if (s.after !== null && !autosaves.has(s.after)) bad(`${s.name} follows an autosave it doesn't list`);
+    if (s.branch !== null && !branches.has(s.branch)) bad(t('timelines.errors.why_save_branch', { name: s.name }));
+    if (s.after !== null && !autosaves.has(s.after)) bad(t('timelines.errors.why_save_after', { name: s.name }));
   }
 }
 
@@ -144,7 +145,7 @@ function copyRange(fd: number, start: number, size: number, target: string): voi
     const buf = Buffer.alloc(Math.min(size, 4 * 1024 * 1024));
     for (let done = 0; done < size;) {
       const n = fs.readSync(fd, buf, 0, Math.min(buf.length, size - done), start + done);
-      if (n === 0) throw new ValidationError('The export ends early: it may not have finished downloading.');
+      if (n === 0) throw new ValidationError(t('timelines.errors.ends_early'));
       fs.writeSync(out, buf, 0, n);
       done += n;
     }

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { Button } from './Button';
 import { Panel } from './Panel';
+import { Trans } from 'react-i18next';
+import { t } from '../i18n';
 
 interface Line {
   kind: 'cmd' | 'out' | 'err';
@@ -85,7 +87,7 @@ export function Console({ id, running }: { id: string; running: boolean }) {
     setBusy(true);
     try {
       const { response } = await api.rcon(id, command);
-      setLines((l) => [...l, { kind: 'out', text: response || '(no output)' }]);
+      setLines((l) => [...l, { kind: 'out', text: response || t('console.no_output') }]);
     } catch (err) {
       setLines((l) => [...l, { kind: 'err', text: (err as Error).message }]);
     } finally {
@@ -96,17 +98,16 @@ export function Console({ id, running }: { id: string; running: boolean }) {
   };
 
   return (
-    <Panel title="Console">
+    <Panel title={t('console.console')}>
       {!running && (
         <div className="small muted mb-12">
-          Server is stopped — start it to use the console.
+          {t('console.server_is_stopped_start_it_to')}
         </div>
       )}
       <div className="console" ref={boxRef}>
         {lines.length === 0 && (
           <span className="muted">
-            RCON console. Try <span className="mono">/help</span>, <span className="mono">/players online</span>,{' '}
-            <span className="mono">/time</span>.
+            <Trans i18nKey="console.try" values={{ a: '/help', b: '/players online', c: '/time' }} components={{ c: <span className="mono" /> }} />
           </span>
         )}
         {lines.map((l, i) => (
@@ -119,7 +120,7 @@ export function Console({ id, running }: { id: string; running: boolean }) {
         <input
           ref={inputRef}
           className="grow mono"
-          aria-label="Command"
+          aria-label={t('console.command')}
           value={cmd}
           onChange={(e) => {
             setCmd(e.target.value);
@@ -130,7 +131,7 @@ export function Console({ id, running }: { id: string; running: boolean }) {
           disabled={!running || busy}
         />
         <Button variant="primary" disabled={!running || busy}>
-          Send
+          {t('console.send')}
         </Button>
       </form>
     </Panel>

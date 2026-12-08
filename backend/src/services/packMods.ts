@@ -15,6 +15,7 @@ import type { ModService } from './modService.js';
 import { bundledModsFor, portalModsFor, type SaveHeader } from './saveInspect.js';
 import { openSave, requireHeader } from './saveFile.js';
 import { serverFiles, type ModEntry } from './serverFiles.js';
+import { msg, t } from '../lib/i18n.js';
 
 const log = getLogger('packMods');
 
@@ -89,7 +90,7 @@ export class PackModsService {
 
   private pack(packId: string): ModpackRow {
     const row = this.packs.getById(packId);
-    if (!row) throw new NotFoundError('Server Template');
+    if (!row) throw new NotFoundError(msg('things.template'));
     return row;
   }
 
@@ -141,7 +142,7 @@ export class PackModsService {
       if (active) return { name: e.name, state: 'downloading', version, progress: active.progress };
       if (usable) return { name: e.name, state: 'downloaded', version, size, needs: needs(e.name) };
       if (!e.enabled) return { name: e.name, state: 'disabled', version, size, needs: needs(e.name) };
-      if (e.uploaded !== undefined) return { name: e.name, state: 'failed', version, error: 'Upload its file again' };
+      if (e.uploaded !== undefined) return { name: e.name, state: 'failed', version, error: t('mods.upload_again') };
       const error = errors?.get(e.name);
       if (error) return { name: e.name, state: 'failed', version, error };
       if (this.canceled.get(packId)?.has(e.name)) return { name: e.name, state: 'canceled', version };
@@ -262,8 +263,8 @@ export class PackModsService {
     const failed = now.mods.filter((m) => m.state === 'failed' || m.state === 'missing' || m.state === 'canceled');
     if (failed.length > 0) {
       throw new ValidationError(
-        `Couldn't download ${failed.length} mod${failed.length === 1 ? '' : 's'} for this Server Template:\n` +
-          failed.map((f) => `  • ${f.name}: ${f.error ?? 'not downloaded'}`).join('\n'),
+        t('templates.errors.mods_download', { count: failed.length }) + '\n' +
+          failed.map((f) => `  • ${f.name}: ${f.error ?? t('mods.not_downloaded')}`).join('\n'),
       );
     }
     // A server's startup script may have edited the shared list; restore the pack's.
@@ -285,12 +286,12 @@ export class PackModsService {
     const info = this.mods.readUpload(data);
     const rows = this.packs.listMods(packId);
     const row = rows.find((m) => m.name === info.name);
-    if (KNOWN_BUNDLED_MODS.has(info.name)) throw new ConflictError(`${info.name} comes with Factorio.`);
+    if (KNOWN_BUNDLED_MODS.has(info.name)) throw new ConflictError(t('mods.errors.bundled', { name: info.name }));
     if (replace !== undefined) {
-      if (info.name !== replace) throw new ValidationError(`This file is for ${info.name}, not ${replace}.`);
-      if (row?.uploaded == null) throw new ConflictError(`${replace} is not an uploaded mod of this template.`);
+      if (info.name !== replace) throw new ValidationError(t('mods.errors.wrong_file', { name: info.name, replace }));
+      if (row?.uploaded == null) throw new ConflictError(t('mods.errors.not_uploaded', { name: replace }));
     } else if (row) {
-      throw new ConflictError(`${info.name} is already in this template. Remove it first to upload your own.`);
+      throw new ConflictError(t('mods.errors.already_in', { name: info.name }));
     }
     this.mods.uploadModZip(this.storageId(packId), data);
     const uploaded = createHash('sha1').update(data).digest('hex');
@@ -307,7 +308,7 @@ export class PackModsService {
     const row = this.packs.listMods(packId).find((m) => m.name === name && m.uploaded != null);
     const have = row && this.installed(packId).find((m) => m.name === name);
     const file = have && path.join(serverFiles.modsDir(this.storageId(packId)), `${name}_${have.version}.zip`);
-    if (!file || !fs.existsSync(file)) throw new NotFoundError('Uploaded mod');
+    if (!file || !fs.existsSync(file)) throw new NotFoundError(msg('things.uploaded_mod'));
     return file;
   }
 
@@ -317,7 +318,7 @@ export class PackModsService {
     try {
       header = requireHeader(openSave(savePath));
     } catch (err) {
-      throw new ValidationError(`That file isn't a Factorio save: ${(err as Error).message}`);
+      throw new ValidationError(t('saves.errors.not_a_save', { reason: (err as Error).message }));
     }
     const profile = await this.profiles.peekServer({ factorio_tag: factorioTag } as ServerRow).catch(() => null);
     const series = profile ? gameSeries(profile.gameVersion) || null : null;

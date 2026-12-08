@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import AdmZip from 'adm-zip';
+import { say } from '../src/lib/i18n.js';
 
 /**
  * A server's recorded save can go missing on disk — deleted by hand, lost in a
@@ -360,7 +361,7 @@ test('a server on a template cannot pick its own Factorio version, but can set i
 test('a running server knows what its next start would change, and undoing it clears that', async () => {
   const { db, repo, manager } = harness('Hosting game at IP ADDR', true);
   const id = await activeServer(repo, manager, 'reasons');
-  const texts = () => manager.restartReasons(id).map((r) => r.text);
+  const texts = () => manager.restartReasons(id).map((r) => say(r.message));
   assert.deepEqual(texts(), []);
   await manager.start(id);
   assert.deepEqual(texts(), []);
@@ -383,10 +384,10 @@ test('a running server knows what its next start would change, and undoing it cl
   repo.update(id, { applied_json: JSON.stringify({ ...JSON.parse(stored), at: '', template: 't', folder: 't', tag: '2.1.25', config: null, parts: { ...JSON.parse(stored).parts, mods: 'template' } }) } as never);
   assert.deepEqual(texts(), []);
   next = { ...base, tag: '2.1.26' };
-  assert.deepEqual(manager.restartReasons(id), [{ kind: 'update', text: 'Factorio 2.1.25 → 2.1.26' }]);
+  assert.deepEqual(manager.restartReasons(id).map((r) => ({ kind: r.kind, text: say(r.message) })), [{ kind: 'update', text: 'Factorio 2.1.25 → 2.1.26' }]);
   next = { ...base, config: '{"maxPlayers":3}' };
   note = 'fewer players';
-  assert.deepEqual(manager.restartReasons(id), [{ kind: 'template', text: 'New version of Pack: fewer players' }]);
+  assert.deepEqual(manager.restartReasons(id).map((r) => ({ kind: r.kind, text: say(r.message) })), [{ kind: 'template', text: 'New version of Pack: fewer players' }]);
   db.close();
 });
 

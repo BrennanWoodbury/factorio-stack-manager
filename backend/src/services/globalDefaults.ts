@@ -3,6 +3,7 @@ import { ValidationError } from '../lib/errors.js';
 import type { ServerRow } from '../db/models.js';
 import { parseConfig, serverConfig } from './templateConfig.js';
 import { serverFiles, deepMerge, replaceSettingFields } from './serverFiles.js';
+import { t } from '../lib/i18n.js';
 
 const MANAGED_KEYS = ['name', 'description', 'max_players'];
 const KV_ADVANCED = 'default_advanced_settings_json';
@@ -155,7 +156,7 @@ export function inheritedSettings(db: DB, server: { template_config_json?: strin
 /** Reset one server setting back to what it inherits. */
 export function resetServerSetting(db: DB, serverId: string, key: string): void {
   const def = CASCADE.find((d) => d.key === key);
-  if (!def) throw new ValidationError(`Unknown setting "${key}".`);
+  if (!def) throw new ValidationError(t('settings.errors.unknown', { key }));
   const server = db.prepare<ServerRow>('SELECT * FROM servers WHERE id = ?').get(serverId)!;
   db.prepare(`UPDATE servers SET ${def.col} = ?, ${def.ovr} = 0 WHERE id = ?`).run(
     inheritedValue(db, def, server).value,

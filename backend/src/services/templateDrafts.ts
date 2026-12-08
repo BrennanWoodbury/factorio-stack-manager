@@ -12,13 +12,18 @@ import { followsReleases, runTag } from './factorioVersions.js';
 import { refreshInherited } from './globalDefaults.js';
 import { parseConfig, storeConfig, type TemplateConfig } from './templateConfig.js';
 import { serverFiles } from './serverFiles.js';
+import { msg, t } from '../lib/i18n.js';
 
 export const MAX_NOTE = 4000;
 
 interface TemplateChange {
+  /** What changed, in words. */
   what: string;
   from: string | null;
   to: string | null;
+  /** For code that needs to know: the Factorio version, or a mod by name. */
+  kind?: 'version' | 'mod';
+  name?: string;
 }
 
 /**
@@ -42,7 +47,7 @@ export class TemplateDraftService {
 
   private row(id: string): ModpackRow {
     const row = this.packs.getById(id);
-    if (!row) throw new NotFoundError('Server Template');
+    if (!row) throw new NotFoundError(msg('things.template'));
     return row;
   }
 
@@ -57,7 +62,7 @@ export class TemplateDraftService {
   requireUnlocked(id: string): void {
     const row = this.row(id);
     if ((row.draft_of ? this.row(row.draft_of) : row).builtin) {
-      throw new ConflictError('This is a built-in template. Clone it to change its name, mods or version.');
+      throw new ConflictError(t('templates.errors.builtin_change'));
     }
   }
 
@@ -73,14 +78,14 @@ export class TemplateDraftService {
     const [from, to] = [this.versionOf(this.row(draft.draft_of)), this.versionOf(draft)];
     const exact = /^\d+\.\d+/;
     return exact.test(from) && exact.test(to) && compareVersions(to, from) < 0
-      ? `This goes back from Factorio ${from} to ${to}. Factorio can't open worlds saved in a newer version, so a server whose world was saved in ${from} starts from its newest save from ${to} or older, and keeps the newer world as a backup.`
+      ? t('templates.downgrade_note', { from, to })
       : null;
   }
 
   /** Anything published is changed through its draft only. */
   requireEditable(id: string): void {
     const row = this.row(id);
-    if (!row.draft_of && row.published) throw new ConflictError('This template is live. Make the change in its draft.');
+    if (!row.draft_of && row.published) throw new ConflictError(t('templates.errors.live_use_draft'));
   }
 
   /** The template's draft, made from its live version when there is none yet. */
@@ -93,10 +98,10 @@ export class TemplateDraftService {
   /** A new draft made to take the mod updates found for a live template, with its note filled in. */
   openForModUpdates(id: string): ModpackRow {
     const live = this.row(id);
-    if (live.draft_of || !live.published) throw new ConflictError('Only a published template has mod updates.');
-    if (this.packs.draftOf(id)) throw new ConflictError('This template already has a draft.');
+    if (live.draft_of || !live.published) throw new ConflictError(t('templates.errors.updates_published_only'));
+    if (this.packs.draftOf(id)) throw new ConflictError(t('templates.errors.has_draft'));
     const draft = this.open(id);
-    this.packs.update(draft.id, { draft_note: 'Updating mods' });
+    this.packs.update(draft.id, { draft_note: t('templates.updating_mods') });
     return this.row(draft.id);
   }
 
@@ -145,47 +150,48 @@ export class TemplateDraftService {
     const draft = this.row(draftId);
     const live = draft.draft_of ? this.row(draft.draft_of) : null;
     const out: TemplateChange[] = [];
-    const diff = (what: string, from: string | null, to: string | null) => from !== to && out.push({ what, from, to });
+    const diff = (what: string, from: string | null, to: string | null, about?: { kind: 'version' } | { kind: 'mod'; name: string }) =>
+      from !== to && out.push({ what, from, to, ...about });
     if (live) {
-      diff('Name', live.name, draft.name);
-      diff('Description', live.description, draft.description);
-      diff('Base game', live.base_game, draft.base_game);
-      diff('Factorio version', live.factorio_tag, draft.factorio_tag);
-      const ignoring = (row: ModpackRow) => (row.ignore_mod_updates ? 'on' : 'off');
-      diff('Ignore mod updates', ignoring(live), ignoring(draft));
-      const preset = (row: ModpackRow) => (row.default_preset_id && this.presets.getById(row.default_preset_id)?.name) || 'Default';
-      diff('Default World Gen Preset', preset(live), preset(draft));
+      diff(t('templates.changes.name'), live.name, draft.name);
+      diff(t('templates.changes.description'), live.description, draft.description);
+      diff(t('templates.changes.base_game'), live.base_game, draft.base_game);
+      diff(t('templates.changes.version'), live.factorio_tag, draft.factorio_tag, { kind: 'version' });
+      const ignoring = (row: ModpackRow) => (row.ignore_mod_updates ? t('common.on') : t('common.off'));
+      diff(t('templates.changes.ignore_updates'), ignoring(live), ignoring(draft));
+      const preset = (row: ModpackRow) => (row.default_preset_id && this.presets.getById(row.default_preset_id)?.name) || t('presets.default');
+      diff(t('templates.changes.default_preset'), preset(live), preset(draft));
     }
     const config = (row: ModpackRow | null) => {
       const { settings, ...rest } = parseConfig(row?.config_json);
       return new Map(Object.entries({ ...rest, ...settings }).map(([k, v]) => [k, JSON.stringify(v)]));
     };
     const [was, now] = [config(live), config(draft)];
-    for (const k of new Set([...was.keys(), ...now.keys()])) diff(`Config ${k}`, was.get(k) ?? null, now.get(k) ?? null);
+    for (const k of new Set([...was.keys(), ...now.keys()])) diff(t('templates.changes.config', { key: k }), was.get(k) ?? null, now.get(k) ?? null);
     const mods = (row: ModpackRow | null) => {
       const have = new Map(row ? this.packMods.installed(row.id).map((m) => [m.name, m.version]) : []);
       return new Map(
         (row ? this.packs.listMods(row.id) : []).map((m) => {
           const version =
-            KNOWN_BUNDLED_MODS.has(m.name) ? 'included'
-            : m.uploaded ? `${have.get(m.name)} (uploaded ${m.uploaded.slice(0, 8)})`
-            : (m.version ?? have.get(m.name) ?? 'newest');
-          return [m.name, m.enabled === 1 ? version : `${version} (off)`];
+            KNOWN_BUNDLED_MODS.has(m.name) ? t('templates.changes.included')
+            : m.uploaded ? t('templates.changes.uploaded', { version: have.get(m.name), hash: m.uploaded.slice(0, 8) })
+            : (m.version ?? have.get(m.name) ?? t('templates.changes.newest'));
+          return [m.name, m.enabled === 1 ? version : t('templates.changes.off', { version })];
         }),
       );
     };
     const [before, after] = [mods(live), mods(draft)];
-    for (const n of new Set([...before.keys(), ...after.keys()])) diff(`Mod ${n}`, before.get(n) ?? null, after.get(n) ?? null);
+    for (const n of new Set([...before.keys(), ...after.keys()])) diff(t('templates.changes.mod', { name: n }), before.get(n) ?? null, after.get(n) ?? null, { kind: 'mod', name: n });
     const old = new Map((live ? this.presets.listByModpack(live.id) : []).map((p) => [p.id, p]));
     for (const p of this.presets.listByModpack(draft.id)) {
       const was = p.origin_id ? old.get(p.origin_id) : undefined;
       if (p.origin_id) old.delete(p.origin_id);
-      if (!was) diff(`Preset ${p.name}`, null, 'added');
+      if (!was) diff(t('templates.changes.preset', { name: p.name }), null, t('templates.changes.added'));
       else if (JSON.stringify(presetFields(was)) !== JSON.stringify(presetFields(p))) {
-        diff(`Preset ${p.name}`, was.name === p.name ? 'before' : was.name, 'changed');
+        diff(t('templates.changes.preset', { name: p.name }), was.name === p.name ? t('templates.changes.before') : was.name, t('templates.changes.changed'));
       }
     }
-    for (const p of old.values()) diff(`Preset ${p.name}`, 'present', null);
+    for (const p of old.values()) diff(t('templates.changes.preset', { name: p.name }), t('templates.changes.present'), null);
     return out;
   }
 
@@ -204,23 +210,23 @@ export class TemplateDraftService {
   summary(draftId: string): { changed: boolean; suggestedNote: string; warning: string | null; needsTest: boolean } {
     const changes = this.changes(draftId);
     const update = (c: TemplateChange) =>
-      c.what === 'Factorio version' || (c.what.startsWith('Mod ') && [c.from, c.to].every((v) => v && /^\d[\d.]*$/.test(v)));
+      c.kind === 'version' || (c.kind === 'mod' && [c.from, c.to].every((v) => v && /^\d[\d.]*$/.test(v)));
     const listed =
       this.row(draftId).draft_of && changes.every(update)
-        ? changes.map((c) => `${c.what.replace(/^Mod /, '').replace('Factorio version', 'Factorio')} ${c.from} → ${c.to}`).join(', ')
+        ? changes.map((c) => t('templates.update_item', { name: c.kind === 'mod' ? c.name : 'Factorio', from: c.from, to: c.to })).join(t('common.list_separator'))
         : '';
     // A draft made for mod updates starts its note with why.
     const lead = this.row(draftId).draft_note ?? '';
-    const suggestedNote = lead && listed ? `${lead}: ${listed}` : lead || listed;
+    const suggestedNote = lead && listed ? t('templates.note_with_updates', { lead, listed }) : lead || listed;
     return { changed: changes.length > 0, suggestedNote: suggestedNote.slice(0, MAX_NOTE), warning: this.downgrade(draftId), needsTest: this.needsTest(draftId) };
   }
 
   async publish(id: string, note: string): Promise<{ id: string; servers: string[] }> {
     const draft = this.row(id);
-    if (!draft.draft_of && draft.published) throw new ConflictError('There is no draft to publish.');
-    if (!note.trim()) throw new ValidationError('Write a note about what changed.');
+    if (!draft.draft_of && draft.published) throw new ConflictError(t('templates.errors.no_draft_publish'));
+    if (!note.trim()) throw new ValidationError(t('templates.errors.needs_note'));
     const status = await this.packMods.status(draft.id);
-    if (!status.ready) throw new ConflictError('Every mod has to be downloaded before this can be published.');
+    if (!status.ready) throw new ConflictError(t('templates.errors.mods_not_ready'));
     const liveId = draft.draft_of ?? draft.id;
     const live = this.row(liveId);
     const clash = this.packs.getByName(draft.name);
@@ -229,12 +235,12 @@ export class TemplateDraftService {
     await this.packMods.learnVersion(draft.id);
     const needsTest = this.needsTest(draft.id);
     if (needsTest && !this.testPassed(draft.id)) {
-      throw new ConflictError('Test the mods first. The mods, mod settings or Factorio version changed, so publishing needs a passed test of this draft as it is now.');
+      throw new ConflictError(t('templates.errors.test_first'));
     }
     // Checking takes a moment; make sure it was for what is being published.
     const again = this.row(draft.id);
     if (again.updated_at !== draft.updated_at || !(await this.packMods.status(draft.id)).ready) {
-      throw new ConflictError('The draft changed while it was being checked. Publish it again.');
+      throw new ConflictError(t('templates.errors.changed_while_checking'));
     }
     const tested = this.packMods.describe(draft.id).factorioVersion;
     // Untested, what Factorio loads is the live version's, so its version and any hold stay too.
@@ -290,12 +296,12 @@ export class TemplateDraftService {
    */
   reset(id: string): void {
     const live = this.row(id);
-    if (!live.builtin || live.draft_of) throw new ConflictError('Only a built-in template can be reset.');
+    if (!live.builtin || live.draft_of) throw new ConflictError(t('templates.errors.reset_builtin_only'));
     if (this.packs.draftOf(id)) this.discard(id);
     this.db.transaction(() => {
       this.presets.deleteByModpack(id);
       this.packs.update(id, { config_json: null });
-      this.events.add(id, 'Reset to the built-in version: its presets and config were removed.');
+      this.events.add(id, t('templates.reset_note'), 'reset');
     })();
     this.onPublished(id);
   }
@@ -303,7 +309,7 @@ export class TemplateDraftService {
   /** Throw a draft away: its downloads stop and the live version is as it was. */
   discard(id: string): void {
     const draft = this.packs.draftOf(id) ?? this.row(id);
-    if (!draft.draft_of) throw new ConflictError('There is no draft to discard.');
+    if (!draft.draft_of) throw new ConflictError(t('templates.errors.no_draft_discard'));
     this.onClosing(draft.id);
     this.presets.deleteByModpack(draft.id);
     this.packs.delete(draft.id);

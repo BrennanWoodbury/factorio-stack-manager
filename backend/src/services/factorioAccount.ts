@@ -1,4 +1,5 @@
 import { kvGet, kvSet, type DB } from '../db/index.js';
+import { t } from '../lib/i18n.js';
 
 /**
  * The single Factorio.com account (username + token) used by every server — for
@@ -59,16 +60,16 @@ export async function fetchBookmarks(
   url.searchParams.set('token', account.token);
 
   // The request URL contains the token. Only return locally defined messages.
-  const unexpected = { ok: false, error: 'Unexpected response from the Factorio mod portal.' } as const;
+  const unexpected = { ok: false, error: t('account.errors.unexpected') } as const;
   try {
     const response = await fetchImpl(url, { signal: AbortSignal.timeout(10_000), redirect: 'manual' });
     if (response.status !== 200) {
       await response.body?.cancel();
       if (response.status === 401 || response.status === 403) {
-        return { ok: false, error: 'Factorio.com rejected the username or token.' };
+        return { ok: false, error: t('account.errors.rejected') };
       }
-      if (response.status === 429) return { ok: false, error: 'Too many portal requests. Try again later.' };
-      if (response.status >= 500) return { ok: false, error: 'The Factorio mod portal is unavailable. Try again later.' };
+      if (response.status === 429) return { ok: false, error: t('account.errors.too_many') };
+      if (response.status >= 500) return { ok: false, error: t('account.errors.unavailable') };
       return unexpected;
     }
     const bookmarks: unknown = await response.json();
@@ -77,6 +78,6 @@ export async function fetchBookmarks(
       : unexpected;
   } catch (err) {
     if (err instanceof SyntaxError) return unexpected;
-    return { ok: false, error: "Couldn't reach the Factorio mod portal. Try again later." };
+    return { ok: false, error: t('account.errors.unreachable') };
   }
 }

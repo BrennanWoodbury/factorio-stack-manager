@@ -7,27 +7,28 @@ import { IconUpload, IconWorld } from './icons';
 import { BackButton } from './Button';
 import { Panel } from './Panel';
 import { ChoiceCards } from './ChoiceCards';
+import { t } from '../i18n';
 
 const WAYS: { flow: NewServerFlow; source: DraftSource; title: string; blurb: string; Icon: (p: { size?: number }) => JSX.Element }[] = [
   {
     flow: 'quick',
     source: 'generate',
-    title: 'Quick start',
-    blurb: 'A new world from your default template and preset. Give it a name and create it.',
+    get title() { return t('new_server_start.quick_start'); },
+    get blurb() { return t('new_server_start.a_new_world_from_your_default'); },
     Icon: IconWorld,
   },
   {
     flow: 'import',
     source: 'save',
-    title: 'Bring a save',
-    blurb: 'Upload a save from another host. Its mods become a new template, and the save becomes the world.',
+    get title() { return t('new_server_start.bring_a_save'); },
+    get blurb() { return t('new_server_start.upload_a_save_from_another_host'); },
     Icon: IconUpload,
   },
   {
     flow: 'custom',
     source: 'generate',
-    title: 'Custom',
-    blurb: 'Choose the template, the world (new, map string or a save) and the settings, step by step.',
+    get title() { return t('new_server_start.custom'); },
+    get blurb() { return t('new_server_start.choose_the_template_the_world_new'); },
     Icon: IconWorld,
   },
 ];
@@ -63,8 +64,8 @@ export function NewServerStart({ templateId, onStarted, onClose }: {
   };
   return (
     <>
-      <BackButton className="mb-16" onClick={onClose}>Back to Servers</BackButton>
-      <Panel title="New server" note="How do you want to start?">
+      <BackButton className="mb-16" onClick={onClose}>{t('new_server_start.back_to_servers')}</BackButton>
+      <Panel title={t('new_server_start.new_server')} note={t('new_server_start.how_do_you_want_to_start')}>
         <ChoiceCards
           disabled={busy}
           choices={WAYS.map((w) => ({ key: w.flow, icon: <w.Icon size={26} />, title: w.title, blurb: w.blurb, onPick: () => void start(w) }))}

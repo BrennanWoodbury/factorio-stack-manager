@@ -385,7 +385,7 @@ test('built-in templates take their current names, with their drafts, and a temp
   assert.equal(h.packs.getById(draft.id)!.name, 'Space Age (Stable)');
   assert.equal(h.packs.getById('mine0001')!.name, 'Base Game (Stable) (yours)');
   assert.equal(h.packs.getById(base)!.name, 'Base Game (Stable)');
-  assert.equal(h.packs.getById(id)!.description, BUILTINS.find((b) => b.key === 'space-age-stable')!.description);
+  assert.equal(h.packs.getById(id)!.description, 'Space Age with no other mods. Players need the Space Age DLC. Follows the stable release.');
   assert.equal(h.packs.getById(draft.id)!.description, h.packs.getById(id)!.description);
 });
 

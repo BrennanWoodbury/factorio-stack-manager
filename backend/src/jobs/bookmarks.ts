@@ -7,6 +7,7 @@ import { advanced } from '../services/advancedSettings.js';
 import { BOOKMARKS } from '../services/builtinTemplates.js';
 import { KNOWN_BUNDLED_MODS } from '../services/imageProfile.js';
 import { NotFoundError, ValidationError } from '../lib/errors.js';
+import { t } from '../lib/i18n.js';
 
 const log = getLogger('bookmarks');
 
@@ -31,7 +32,7 @@ export function lastBookmarksCheck(db: DB): BookmarksCheck | null {
   const check = kvJson<BookmarksCheck | null>(db, KV, null);
   // Saved before reasons were kept: just names.
   if (check) {
-    check.skipped = (check.skipped ?? []).map((s) => (typeof s === 'string' ? { name: s, reason: 'not on the mod portal' } : s));
+    check.skipped = (check.skipped ?? []).map((s) => (typeof s === 'string' ? { name: s, reason: t('bookmarks.not_on_portal') } : s));
     check.unchecked ??= [];
   }
   return check;
@@ -40,8 +41,8 @@ export function lastBookmarksCheck(db: DB): BookmarksCheck | null {
 /** Why a bookmarked mod can't be used, in a few words. */
 function reasonOf(err: Error): string {
   const release = /no release for Factorio ([\d.]+)/.exec(err.message);
-  if (release) return `no release for Factorio ${release[1]}`;
-  return 'not on the mod portal';
+  if (release) return t('bookmarks.no_release', { version: release[1] });
+  return t('bookmarks.not_on_portal');
 }
 
 interface Deps {
@@ -94,7 +95,7 @@ export class BookmarksJob {
     this.running ??= this.check()
       .catch((err: Error): BookmarksCheck => {
         log.warn('bookmarks check failed', { error: err });
-        return { checkedAt: new Date().toISOString(), bookmarks: null, skipped: [], unchecked: [], error: `The check failed: ${err.message}`, draft: null };
+        return { checkedAt: new Date().toISOString(), bookmarks: null, skipped: [], unchecked: [], error: t('bookmarks.check_failed', { error: err.message }), draft: null };
       })
       .then((result) => {
         if (result) setKvJson(this.db, KV, result);
@@ -131,7 +132,7 @@ export class BookmarksJob {
     }
     // The portal didn't answer for any of them: keep the template as it is.
     if (bookmarked.length > 0 && unchecked.length === bookmarked.length) {
-      return { ...failed("The mod portal didn't answer for any bookmarked mod. Try again later."), unchecked };
+      return { ...failed(t('bookmarks.no_answer')), unchecked };
     }
 
     const result: BookmarksCheck = { checkedAt, bookmarks: bookmarked.length, skipped, unchecked, error: null, draft: null };

@@ -276,9 +276,11 @@ It applies the `unraid` label automatically so reports remain searchable in this
   settings (`#factorio`) and FSM settings (`#fsm`). **FSM Settings** holds the default Server
   Template for new servers, the Factorio.com account, DNS / Cloudflare,
   API keys, logs and advanced timings, each with a direct link:
-  `/settings#settings/<defaults|account|dns|api-keys|logs|advanced>`.
-- **Dates and times:** FSM Settings → Dates and times sets how every date and time in FSM is shown,
-  for everyone: a 12- or 24-hour clock, the date order (2026-12-07, day first, month first, or
+  `/settings#settings/<defaults|account|dns|api-keys|logs|dates|advanced>`.
+- **Language and dates:** FSM Settings → Language and dates sets FSM's language (Browser default,
+  the default, follows each browser; English is the only translation so far, see
+  [Translations](#translations)) and how every date and time in FSM is shown, for
+  everyone: a 12- or 24-hour clock, the date order (2026-12-07, day first, month first, or
   "Dec 7, 2026"), and recent times as "10 min ago" (on by default). Browser default follows each browser's language.
 - **Advanced:** FSM Settings → Advanced holds FSM's timings and limits, each with what it does,
   its limits and a reset to its default. **Schedules** sets when the background jobs run, as cron
@@ -475,6 +477,28 @@ downloads its latest release for the template's Factorio version.
 [Factorio Mod Portal API]: https://wiki.factorio.com/Mod_portal_API
 
 ---
+
+## Translations
+
+Every word FSM shows is in a strings file, so FSM can be translated without touching its code:
+
+- `frontend/src/i18n/en.json`: the pages, buttons, messages and help text.
+- `backend/src/i18n/en.json`: errors, History lines, the restart countdown players see in chat,
+  and the descriptions of the built-in Server Templates and World Gen Presets.
+
+To add a language, copy both files to `<code>.json` (for example `de.json`), translate the values
+and keep the keys, then add the code to `LANGUAGES` in `frontend/src/i18n.ts` and
+`backend/src/lib/i18n.ts`. It then shows in FSM Settings → Language and dates. Keep each
+`{{placeholder}}` and `<c1>…</c1>` tag: they're the values and the bold or code parts of a
+sentence. A key ending in `_one` or `_other` is the singular or plural form; a language with more
+forms adds its own (`_few`, `_many`), as [i18next](https://www.i18next.com/translation-function/plurals)
+describes. `node --test scripts/i18n-keys.test.mjs` checks that every language has English's keys,
+placeholders and tags.
+
+History lines are stored as a key and values, so they're shown in the language chosen now; lines
+from before FSM had translations, and template History notes, stay as they were written. A change
+of language reaches the built-in templates' names and descriptions at FSM's next start. Logs stay in
+English.
 
 ## Local development
 

@@ -1,3 +1,4 @@
+import { displayPrefs } from './services/displayPrefs.js';
 import type { AppConfig } from './config.js';
 import { useAdvancedSettingsDb } from './services/advancedSettings.js';
 import { openDb, type DB } from './db/index.js';
@@ -33,6 +34,7 @@ import { BookmarksJob } from './jobs/bookmarks.js';
 import { fetchBookmarks, getFactorioAccount, factorioAccountConfigured } from './services/factorioAccount.js';
 import type { TemplateChange } from './services/serverManager.js';
 import { runTag } from './services/factorioVersions.js';
+import { t } from './lib/i18n.js';
 
 /** Wires up all singletons from config. Built once at startup. */
 export interface AppContext {
@@ -68,6 +70,7 @@ export interface AppContext {
 export function buildContext(config: AppConfig): AppContext {
   const db = openDb(config.dbPath);
   useAdvancedSettingsDb(db);
+  displayPrefs(db); // speaks FSM's language from the start
   const repo = new ServersRepo(db);
   const allocator = new PortAllocator(db, config.gamePortRange, config.rconPortRange);
   const docker = new DockerService(config);
@@ -159,7 +162,7 @@ export function buildContext(config: AppConfig): AppContext {
   const bookmarks = new BookmarksJob(db, modpacksRepo, {
     bookmarks: async () => {
       const account = getFactorioAccount(db);
-      if (!factorioAccountConfigured(account)) return { ok: false, error: 'Add your Factorio.com account in FSM Settings to read your bookmarks.' };
+      if (!factorioAccountConfigured(account)) return { ok: false, error: t('bookmarks.needs_account') };
       return fetchBookmarks(account);
     },
     needs: async (name, have, tag) => {

@@ -2,6 +2,7 @@
  * Every number, size, date and duration shown to people goes through here, so they read
  * the same everywhere. Add a new format here rather than writing it inline.
  */
+import { setLanguage, t } from './i18n';
 
 /** A byte count, such as "420 MB" or "1.5 GB" (powers of 1000, as disks and downloads count). */
 export function formatBytes(bytes: number): string {
@@ -15,8 +16,8 @@ export function formatBytes(bytes: number): string {
 }
 
 /**
- * How dates and times are shown (FSM Settings → Dates and times). Set once the app loads them;
- * until then, and with 'auto', the browser decides.
+ * How dates and times are shown, and FSM's language (FSM Settings → Language and dates). Set once
+ * the app loads them; until then, and with 'auto', the browser decides.
  */
 export interface DisplayPrefs {
   clock: 'auto' | '12' | '24';
@@ -24,15 +25,18 @@ export interface DisplayPrefs {
   date: 'auto' | 'iso' | 'dmy' | 'mdy' | 'long';
   /** Times in the last day as "10 min ago". */
   relative: boolean;
+  /** The language every message is in: a code from LANGUAGES in i18n.ts, or 'auto' for the browser's. */
+  language: string;
 }
 
-export const DISPLAY_DEFAULTS: DisplayPrefs = { clock: 'auto', date: 'auto', relative: true };
+export const DISPLAY_DEFAULTS: DisplayPrefs = { clock: 'auto', date: 'auto', relative: true, language: 'auto' };
 let prefs: DisplayPrefs = DISPLAY_DEFAULTS;
 const listeners = new Set<() => void>();
 
 /** Use these preferences from now on; whatever shows times draws again. */
-export function setDisplayPrefs(next: DisplayPrefs): void {
-  prefs = next;
+export function setDisplayPrefs(next: Omit<DisplayPrefs, 'language'> & { language?: string }): void {
+  prefs = { ...DISPLAY_DEFAULTS, ...next };
+  setLanguage(prefs.language);
   for (const listener of listeners) listener();
 }
 
@@ -131,9 +135,9 @@ export const minutes = (n: number) => `${n} minute${n === 1 ? '' : 's'}`;
 
 /** How long since a start, such as "3d 4h", "2h 5m" or "12m". */
 export function uptime(startedAt: string | undefined | null, now = Date.now()): string | null {
-  const t = startedAt ? Date.parse(startedAt) : NaN;
-  if (!Number.isFinite(t)) return null;
-  const m = Math.max(0, Math.floor((now - t) / 60_000));
+  const started = startedAt ? Date.parse(startedAt) : NaN;
+  if (!Number.isFinite(started)) return null;
+  const m = Math.max(0, Math.floor((now - started) / 60_000));
   const d = Math.floor(m / 1440);
   const h = Math.floor((m % 1440) / 60);
   if (d > 0) return `${d}d ${h}h`;
@@ -144,7 +148,7 @@ export function uptime(startedAt: string | undefined | null, now = Date.now()): 
 /** In-game time to the nearest 15 minutes, such as "2d 3h 15m", "4h 30m" or "under 15m". */
 export function playTime(seconds: number): string {
   const quarters = Math.round(seconds / 900);
-  if (quarters === 0) return 'under 15m';
+  if (quarters === 0) return t('format.under_15m');
   const m = quarters * 15;
   const d = Math.floor(m / 1440);
   const h = Math.floor((m % 1440) / 60);

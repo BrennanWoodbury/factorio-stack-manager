@@ -10,6 +10,7 @@ import { ApplyModpack, FollowTemplate } from './ApplyModpack';
 import { useDnsActive } from '../useDnsActive';
 import { Button, ButtonLink } from './Button';
 import { Checkbox } from './Checkbox';
+import { t } from '../i18n';
 
 /** A server's name, address and deleting it. Its game settings are on Config. */
 export function ServerGeneralTab({ server, onChanged, onDeleted }: {
@@ -32,55 +33,55 @@ export function ServerGeneralTab({ server, onChanged, onDeleted }: {
   }, [server.name, server.subdomain, server.description]);
 
   const dirty = form.name !== saved.name || form.subdomain !== saved.subdomain || form.description !== saved.description;
-  const problem = form.name.trim() ? null : 'The server needs a name.';
+  const problem = form.name.trim() ? null : t('server_general_tab.the_server_needs_a_name');
 
   const save = async () => {
     setSaving(true);
     const patch: Record<string, unknown> = { name: form.name, description: form.description };
     if (form.subdomain !== saved.subdomain) patch.subdomain = form.subdomain;
-    if (await run(() => api.updateServer(server.id, patch), 'Saved')) onChanged();
+    if (await run(() => api.updateServer(server.id, patch), t('server_general_tab.saved'))) onChanged();
     setSaving(false);
   };
 
   const remove = async () => {
     const yes = await askConfirm({
-      title: `Delete server "${server.name}"?`, body: 'This removes the container, DNS record, ports and all data.', confirmLabel: 'Delete server',
+      title: t('server_general_tab.delete_server_name', { name: server.name }), body: t('server_general_tab.this_removes_the_container_dns_record'), confirmLabel: t('server_general_tab.delete_server'),
     });
     if (!yes) return;
-    if (await run(() => api.deleteServer(server.id), 'Server deleted')) onDeleted();
+    if (await run(() => api.deleteServer(server.id), t('server_general_tab.server_deleted'))) onDeleted();
   };
 
   return (
     <>
       <div className="panel">
-        <PanelHead title="Server" actions={<SaveButtons dirty={dirty} saving={saving} problem={problem} onSave={() => void save()} onUndo={() => setForm(saved)} />} />
-        <label htmlFor="server-name">Name</label>
+        <PanelHead title={t('server_general_tab.server')} actions={<SaveButtons dirty={dirty} saving={saving} problem={problem} onSave={() => void save()} onUndo={() => setForm(saved)} />} />
+        <label htmlFor="server-name">{t('server_general_tab.name')}</label>
         <input id="server-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
 
-        <label htmlFor="server-description">Description</label>
+        <label htmlFor="server-description">{t('server_general_tab.description')}</label>
         <textarea id="server-description" rows={2} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-        <div className="small muted">The name and description reach the game at its next start.</div>
+        <div className="small muted">{t('server_general_tab.the_name_and_description_reach_the')}</div>
 
         {dnsOn && (
           <>
-            <label htmlFor="server-subdomain">Subdomain (optional; changing it updates the DNS record)</label>
+            <label htmlFor="server-subdomain">{t('server_general_tab.subdomain_optional_changing_it_updates_the')}</label>
             <input id="server-subdomain" value={form.subdomain} onChange={(e) => setForm({ ...form, subdomain: e.target.value.toLowerCase() })} placeholder="none" />
             <DnsNamePreview subdomain={form.subdomain} baseDomain={dns?.baseDomain} enabled={dns?.enabled ?? false} />
             <Checkbox
               className="mt-12"
               checked={server.dnsEnabled}
-              label="Publish this server in DNS"
+              label={t('server_general_tab.publish_this_server_in_dns')}
               onChange={(on) =>
                 void run(
                   () => api.updateServer(server.id, { dnsEnabled: on }),
-                  on ? 'DNS record created' : 'DNS record removed',
+                  on ? t('server_general_tab.dns_record_created') : t('server_general_tab.dns_record_removed'),
                 ).then((ok) => ok && onChanged())
               }
             />
             <div className="small muted mt-4">
               {server.dnsEnabled
                 ? "Players connect by hostname. Turning this off removes this server's Cloudflare record right away; the server keeps running and stays reachable at its IP:port."
-                : 'This server is left out of Cloudflare, so players connect by IP:port. Other servers are unaffected.'}
+                : t('server_general_tab.this_server_is_left_out_of')}
             </div>
           </>
         )}
@@ -88,35 +89,35 @@ export function ServerGeneralTab({ server, onChanged, onDeleted }: {
       </div>
 
       <Panel
-        title="Server Template"
+        title={t('server_general_tab.server_template')}
         titleId="server-template-title"
-        note="The template decides this server's mods, Factorio version and settings it inherits."
+        note={t('server_general_tab.the_template_decides_this_servers_mods')}
       >
         <div className="row items-center gap-12 wrap">
           {server.appliedModpackId && server.templateName
             ? <ButtonLink variant="ghost" href={`/modpacks/${server.appliedModpackId}`}>{server.templateName}</ButtonLink>
-            : <span className="muted">None</span>}
+            : <span className="muted">{t('server_general_tab.none')}</span>}
           {server.appliedModpackId && server.templateName && !server.modpackMounted && (
             <FollowTemplate serverId={server.id} templateId={server.appliedModpackId} templateName={server.templateName} onApplied={onChanged} />
           )}
         </div>
         <div className="small muted info-note">
           {server.modpackMounted
-            ? 'It follows this template: published changes reach it at its next start.'
+            ? t('server_general_tab.it_follows_this_template_published_changes')
             : server.appliedModpackId
-              ? 'It has its own copy of the mods from an earlier version, so the template\'s changes don\'t reach it. Follow this template again to use the template\'s.'
-              : 'It has no Server Template. Choose one below.'}
+              ? t('server_general_tab.it_has_its_own_copy_of')
+              : t('server_general_tab.it_has_no_server_template_choose')}
         </div>
-        <label>Factorio version</label>
+        <label>{t('server_general_tab.factorio_version')}</label>
         <div className="mono">{server.factorioTag || 'stable'}</div>
         <ApplyModpack serverId={server.id} appliedModpackId={server.appliedModpackId} onApplied={onChanged} />
       </Panel>
 
-      <Panel className="danger-zone" title={<span className="text-red">Danger zone</span>}>
+      <Panel className="danger-zone" title={<span className="text-red">{t('server_general_tab.danger_zone')}</span>}>
         <div className="spread">
-          <span className="muted small">Permanently delete this server, its container, DNS record, port allocation and data.</span>
+          <span className="muted small">{t('server_general_tab.permanently_delete_this_server_its_container')}</span>
           <Button variant="danger" onClick={() => void remove()}>
-            Delete server
+            {t('server_general_tab.delete_server')}
           </Button>
         </div>
       </Panel>

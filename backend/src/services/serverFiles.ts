@@ -6,6 +6,7 @@ import type { FactorioAccount } from './factorioAccount.js';
 import { NotFoundError, ValidationError } from '../lib/errors.js';
 import { getLogger } from '../lib/logger.js';
 import { isPlainObject } from '../lib/objects.js';
+import { msg, t } from '../lib/i18n.js';
 
 const log = getLogger('serverFiles');
 
@@ -386,7 +387,7 @@ export class ServerFilesService {
   /** Read the PNG produced by a preview one-shot. */
   readPreview(serverId: string): Buffer {
     const p = path.join(this.previewDir(serverId), 'out.png');
-    if (!fs.existsSync(p)) throw new NotFoundError('Map preview');
+    if (!fs.existsSync(p)) throw new NotFoundError(msg('things.map_preview'));
     return fs.readFileSync(p);
   }
 
@@ -614,7 +615,7 @@ end)
    */
   backupSave(serverId: string, saveName: string, kind: BackupKind = 'manual', src = this.savePath(serverId, saveName)): string {
     this.usage.delete(serverId);
-    if (!fs.existsSync(src)) throw new NotFoundError(`Save "${saveName}"`);
+    if (!fs.existsSync(src)) throw new NotFoundError(msg('things.save', { name: saveName }));
     fs.mkdirSync(this.backupsDir(serverId), { recursive: true });
     const ts = new Date().toISOString().replace(/[:.]/g, '-');
     const name = `${sanitizeName(saveName)}__${kind}-${ts}`;
@@ -648,7 +649,7 @@ end)
 
   readBackup(serverId: string, backupName: string): Buffer {
     const p = this.backupPath(serverId, backupName);
-    if (!fs.existsSync(p)) throw new NotFoundError(`Backup "${backupName}"`);
+    if (!fs.existsSync(p)) throw new NotFoundError(msg('things.backup', { name: backupName }));
     return fs.readFileSync(p);
   }
 
@@ -731,7 +732,7 @@ end)
       const parsed = JSON.parse(fs.readFileSync(p, 'utf8')) as { mods?: ModEntry[] };
       return parsed.mods ?? [{ name: 'base', enabled: true }];
     } catch {
-      throw new ValidationError("The server's mod-list.json is damaged.");
+      throw new ValidationError(t('servers.errors.mod_list_damaged'));
     }
   }
 
@@ -807,7 +808,7 @@ export function sanitizeName(name: string): string {
   const trimmed = name.trim().replace(/\.zip$/i, '');
   if (!/^[A-Za-z0-9 _.-]+$/.test(trimmed) || trimmed.includes('..')) {
     throw new ValidationError(
-      'A name can only have letters, numbers, spaces, dots, dashes and underscores.',
+      t('errors.bad_file_name'),
     );
   }
   return trimmed;

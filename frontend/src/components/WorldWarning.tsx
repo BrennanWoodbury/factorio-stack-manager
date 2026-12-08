@@ -2,6 +2,8 @@ import { api } from '../api';
 import type { Server } from '../types';
 import { run } from '../ui';
 import { Button } from './Button';
+import { t } from '../i18n';
+import { Trans } from 'react-i18next';
 
 /** The last start left out mods the world uses, or started from an older save. */
 export function WorldWarning({ server, onChanged }: { server: Server; onChanged: () => void }) {
@@ -13,25 +15,19 @@ export function WorldWarning({ server, onChanged }: { server: Server; onChanged:
       <div>
         {older && (
           <>
-            <strong>Started from an older save</strong>
-            <div className="small restart-reason">
-              Factorio {older.runs} can&apos;t open the world saved in {older.saved}, so it started from {older.started}.
-              {'\n'}The newer world is kept as backup &quot;{older.kept}&quot;.
-            </div>
+            <strong>{t('world_warning.started_from_an_older_save')}</strong>
+            <div className="small restart-reason"><Trans i18nKey="world_warning.factorio_cant_open_the_world_saved" values={{ runs: older.runs, saved: older.saved, started: older.started, kept: older.kept }} /></div>
           </>
         )}
         {w.missing.length > 0 && (
           <>
-            <strong>World started without some mods</strong>
-            <div className="small restart-reason" title={w.missing.join(', ')}>
-              Missing: {w.missing.join(', ')}
-              {w.backup ? `\nBackup: ${w.backup}` : ''}
-            </div>
+            <strong>{t('world_warning.world_started_without_some_mods')}</strong>
+            <div className="small restart-reason" title={w.missing.join(', ')}><Trans i18nKey="world_warning.missing_2" values={{ value: w.missing.join(', '), value2: w.backup ? t('world_warning.backup_backup', { backup: w.backup }) : '' }} /></div>
           </>
         )}
       </div>
       <div className="row">
-        <Button size="small" onClick={() => void run(() => api.dismissWorldWarning(server.id)).then(onChanged)}>Dismiss</Button>
+        <Button size="small" onClick={() => void run(() => api.dismissWorldWarning(server.id)).then(onChanged)}>{t('world_warning.dismiss')}</Button>
       </div>
     </div>
   );

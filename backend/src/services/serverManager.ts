@@ -42,7 +42,8 @@ import {
 } from './globalDefaults.js';
 import { AppError, ConflictError, DockerError, DuplicateSubdomainError, NotFoundError, ValidationError } from '../lib/errors.js';
 import { getLogger, logStage } from '../lib/logger.js';
-import { addRestartEvent, addServerHistory, type ServerEventKind } from '../db/history.js';
+import { addRestartEvent, addServerHistory, type Message, type ServerEventKind } from '../db/history.js';
+import { hasKey, joined, msg, say, t } from '../lib/i18n.js';
 import { serverConfig } from './templateConfig.js';
 
 type Inherited = ReturnType<typeof inheritedValue>;
@@ -83,19 +84,15 @@ export interface TemplateChange {
   opens: boolean;
 }
 
-const SETTING_NAMES: Record<string, string> = {
-  maxPlayers: 'Max players',
-  autoRestart: 'Auto-restart on settings change', autoRestartTemplates: 'Auto-restart for new template versions',
-  autoRestartUpdates: 'Auto-restart for game updates',
-  visibility: 'Visibility', require_user_verification: 'Require factorio.com verification', allow_commands: 'Lua commands',
-  autosave_interval: 'Minutes between autosaves', autosave_slots: 'Autosaves to keep', afk_autokick_interval: 'AFK autokick minutes',
-  auto_pause: 'Pause when empty', only_admins_can_pause_the_game: 'Only admins can pause', non_blocking_saving: 'Non-blocking saving',
-};
+/** A setting's name as people know it (servers.setting.<key>), or its key in words. */
+function settingName(key: string): Message | string {
+  return hasKey(`servers.setting.${key}`) ? msg(`servers.setting.${key}`) : words(key);
+}
 
 export interface RestartReason {
   /** Which automatic restart switch it belongs to. */
   kind: 'template' | 'settings' | 'update';
-  text: string;
+  message: Message;
 }
 
 const draftLog = getLogger('draft');
@@ -125,10 +122,10 @@ function cleanSaveName(name: string): string {
 function persistentSaveName(requested: string): string {
   const name = sanitizeName(requested);
   if (sanitizeName(name) !== name || name === '.') {
-    throw new ValidationError('Choose a save name with at most one .zip extension and no trailing spaces.');
+    throw new ValidationError(t('saves.errors.bad_name'));
   }
   if (/^_autosave\d+$/.test(name)) {
-    throw new ValidationError("Rename the file to keep it outside Factorio's rotating autosave slots.");
+    throw new ValidationError(t('saves.errors.autosave_slot_name'));
   }
   return name;
 }
@@ -391,19 +388,17 @@ export class ServerManager {
 
   private validateSubdomain(subdomain: string): void {
     if (!SUBDOMAIN_RE.test(subdomain)) {
-      throw new ValidationError(
-        'A subdomain can only have lowercase letters, digits and hyphens.',
-      );
+      throw new ValidationError(t('servers.errors.bad_subdomain'));
     }
   }
 
   /** Validate an image tag; returns the trimmed tag ('' means default). */
   private cleanTag(tag: string | undefined): string {
-    const t = (tag ?? '').trim();
-    if (t !== '' && !TAG_RE.test(t)) {
-      throw new ValidationError('The Factorio tag must be a Docker image tag, such as stable or 2.0.55.');
+    const clean = (tag ?? '').trim();
+    if (clean !== '' && !TAG_RE.test(clean)) {
+      throw new ValidationError(t('servers.errors.bad_tag'));
     }
-    return t;
+    return clean;
   }
 
   list(): ServerRow[] {
@@ -412,7 +407,7 @@ export class ServerManager {
 
   get(id: string): ServerRow {
     const row = this.repo.getById(id);
-    if (!row) throw new NotFoundError('Server');
+    if (!row) throw new NotFoundError(msg('things.server'));
     return row;
   }
 
@@ -508,7 +503,7 @@ export class ServerManager {
       throw err;
     }
 
-    this.event(id, 'created', 'Server created.');
+    this.event(id, 'created', msg('history.created'));
     if (row.generate_new_save) this.markStartingWorld(id);
     return row;
   }
@@ -595,7 +590,7 @@ export class ServerManager {
   /** A single draft (must be lifecycle=draft). */
   getDraft(id: string): ServerRow {
     const row = this.repo.getById(id);
-    if (!row || row.lifecycle !== 'draft') throw new NotFoundError('Draft');
+    if (!row || row.lifecycle !== 'draft') throw new NotFoundError(msg('things.draft'));
     return row;
   }
 
@@ -744,7 +739,7 @@ export class ServerManager {
       return { at: new Date().toISOString(), missing, backup };
     } catch (err) {
       throw new AppError(
-        `Its world uses mods its template doesn't have (${missing.join(', ')}), and it couldn't be backed up first, so the server wasn't started: ${(err as Error).message}`,
+        t('servers.errors.missing_mods_no_backup', { mods: missing, error: (err as Error).message }),
         409, 'BACKUP_FAILED',
       );
     }
@@ -766,25 +761,25 @@ export class ServerManager {
     // The newest version that has had the world open.
     const newest = [saved, ran].filter(known).sort(compareVersions).pop() ?? null;
     const blocked = world && newest && known(template.version) && compareVersions(template.version, newest) < 0
-      ? `The world was last used in Factorio ${newest}. ${template.name} runs ${template.version}, and Factorio can't open worlds from a newer version.`
+      ? t('servers.errors.world_newer_than_template', { newest, template: template.name, version: template.version })
       : null;
 
     const next = { ...row, template_config_json: template.config_json ?? null };
     const settings: TemplateChange['settings'] = [];
     const show = (v: unknown) =>
-      v === true ? 'on' : v === false ? 'off' : typeof v === 'object' && v !== null
-        ? Object.entries(v).map(([k, x]) => `${k} ${x ? 'on' : 'off'}`).join(', ') : String(v ?? 'not set');
+      v === true ? t('common.on') : v === false ? t('common.off') : typeof v === 'object' && v !== null
+        ? Object.entries(v).map(([k, x]) => `${k} ${x ? t('common.on') : t('common.off')}`).join(t('common.list_separator')) : v == null ? t('common.not_set') : String(v);
     const compare = (what: string, a: unknown, b: unknown) => {
       if (JSON.stringify(a) !== JSON.stringify(b)) settings.push({ what, from: show(a), to: show(b) });
     };
     for (const def of CASCADE) {
       if ((row as unknown as Record<string, unknown>)[def.ovr] === 1) continue; // the server's own
       const [a, b] = [row, next].map((r) => inheritedValue(this.db, def, r).value);
-      compare(SETTING_NAMES[def.key] ?? def.key, def.type === 'bool' ? a === 1 : a, def.type === 'bool' ? b === 1 : b);
+      compare(say(msg(`servers.setting.${def.key}`)) || def.key, def.type === 'bool' ? a === 1 : a, def.type === 'bool' ? b === 1 : b);
     }
     const game = [row, next].map((r) => serverFiles.getAdvancedSettings(r, inheritedSettings(this.db, r)));
     for (const key of new Set([...Object.keys(game[0]), ...Object.keys(game[1])])) {
-      compare(SETTING_NAMES[key] ?? key, game[0][key], game[1][key]);
+      compare(hasKey(`servers.setting.${key}`) ? t(`servers.setting.${key}`) : key, game[0][key], game[1][key]);
     }
     const names = (list: 'whitelist' | 'adminlist', r: ServerRow) => {
       const [global, own] = list === 'whitelist'
@@ -899,7 +894,7 @@ export class ServerManager {
       this.repo.demoteToDraft(id);
       throw err;
     }
-    this.event(id, 'created', 'Server created.');
+    this.event(id, 'created', msg('history.created'));
     // A server brought from an upload keeps that upload; a new world gets an unplayed copy.
     if (state.source !== 'save') this.markStartingWorld(id);
     return row;
@@ -939,13 +934,13 @@ export class ServerManager {
     if (input.factorioTag !== undefined) {
       const tag = this.cleanTag(input.factorioTag);
       if (tag !== (current.factorio_tag ?? '') && current.modpack_mounted === 1)
-        throw new ValidationError("This server's Server Template decides its Factorio version. Change it there.");
+        throw new ValidationError(t('servers.errors.template_decides_version'));
       if (tag !== (current.factorio_tag ?? '')) set('factorio_tag', tag, true);
     }
     if (input.gameMode !== undefined) {
       const gm = cleanGameMode(input.gameMode);
       if (gm !== current.game_mode && current.modpack_mounted === 1)
-        throw new ValidationError("This server's Server Template decides its game mode. Change it there.");
+        throw new ValidationError(t('servers.errors.template_decides_mode'));
       if (gm !== current.game_mode) set('game_mode', gm, true); // changes mods → restart-relevant
     }
     // DNS participation is a Cloudflare-only concern: the container is unaffected,
@@ -995,7 +990,7 @@ export class ServerManager {
       (k) => !k.endsWith('_overridden') && fields[k] !== (current as unknown as Record<string, unknown>)[k],
     );
     if (changed.length > 0) {
-      this.event(id, 'settings', `Changed ${changed.map((k) => SETTING_LABELS[k] ?? words(k)).join(', ')}.`);
+      this.event(id, 'settings', msg('history.changed', { what: changed.map((k) => hasKey(`servers.field.${k}`) ? msg(`servers.field.${k}`) : words(k)) }));
     }
 
     // A subdomain change must update the SRV record name, and flipping the DNS
@@ -1014,7 +1009,7 @@ export class ServerManager {
   resetSetting(id: string, key: string): ServerRow {
     this.get(id); // 404 if unknown
     resetServerSetting(this.db, id, key);
-    this.event(id, 'settings', `Set ${words(key)} back to the global default.`);
+    this.event(id, 'settings', msg('history.reset_to_default', { what: settingName(key) }));
     if (key === 'maxPlayers') this.onRestartNeeded(id);
     return this.get(id);
   }
@@ -1071,16 +1066,16 @@ export class ServerManager {
     const reasons: RestartReason[] = [];
     if (was.template !== next.template || was.folder !== next.folder || was.config !== next.config) {
       const note = this.templates?.publishNote(next.template, was.at) ?? '';
-      const text = was.template === next.template ? `New version of ${next.name ?? 'its template'}` : 'Server Template changed';
-      reasons.push({ kind: 'template', text: was.template === next.template && note ? `${text}: ${note}` : text });
+      const what = was.template === next.template ? msg('servers.reasons.new_version', { template: next.name || msg('servers.reasons.its_template') }) : msg('servers.reasons.template_changed');
+      reasons.push({ kind: 'template', message: was.template === next.template && note ? msg('servers.reasons.with_note', { what, note }) : what });
     } else if (was.tag !== next.tag) {
-      reasons.push(next.template ? { kind: 'update', text: `Factorio ${was.tag} → ${next.tag}` } : { kind: 'settings', text: 'Factorio version changed' });
+      reasons.push(next.template ? { kind: 'update', message: msg('servers.reasons.factorio_update', { from: was.tag, to: next.tag }) } : { kind: 'settings', message: msg('servers.reasons.version_changed') });
     }
     const now = this.startParts(row, was.config);
-    if (now.settings !== was.parts.settings) reasons.push({ kind: 'settings', text: 'Settings changed' });
-    if (now.whitelist !== was.parts.whitelist) reasons.push({ kind: 'settings', text: 'Whitelist changed' });
-    if (now.admins !== was.parts.admins) reasons.push({ kind: 'settings', text: 'Admins changed' });
-    if (was.template === next.template && now.mods !== was.parts.mods) reasons.push({ kind: 'settings', text: 'Mods changed' });
+    if (now.settings !== was.parts.settings) reasons.push({ kind: 'settings', message: msg('servers.reasons.settings') });
+    if (now.whitelist !== was.parts.whitelist) reasons.push({ kind: 'settings', message: msg('servers.reasons.whitelist') });
+    if (now.admins !== was.parts.admins) reasons.push({ kind: 'settings', message: msg('servers.reasons.admins') });
+    if (was.template === next.template && now.mods !== was.parts.mods) reasons.push({ kind: 'settings', message: msg('servers.reasons.mods') });
     return reasons;
   }
 
@@ -1128,7 +1123,7 @@ export class ServerManager {
     this.repo.setSettingsJson(id, JSON.stringify(clean));
     const changed = [...new Set([...Object.keys(before), ...Object.keys(clean)])]
       .filter((k) => JSON.stringify(before[k]) !== JSON.stringify(clean[k]));
-    if (changed.length > 0) this.event(id, 'settings', `Changed server settings: ${changed.map(words).join(', ')}.`);
+    if (changed.length > 0) this.event(id, 'settings', msg('history.changed_server_settings', { what: changed.map(settingName) }));
     await this.maybeAutoRestart(id, true);
     return this.getSettings(id);
   }
@@ -1152,7 +1147,7 @@ export class ServerManager {
       try {
         example = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)) as Record<string, unknown>;
       } catch {
-        throw new DockerError("Couldn't read this Factorio version's default map settings.");
+        throw new DockerError(t('worldgen.errors.defaults_unreadable'));
       }
       this.exampleMapSettings.set(key, example);
     }
@@ -1189,7 +1184,7 @@ export class ServerManager {
     if (input.mapSettings !== undefined) {
       this.repo.setMapSettingsJson(id, input.mapSettings ? JSON.stringify(input.mapSettings) : null);
     }
-    this.event(id, 'settings', 'Changed the map generation settings for new saves.');
+    this.event(id, 'settings', msg('history.changed_map_gen'));
     return this.getMapGen(id);
   }
 
@@ -1224,7 +1219,7 @@ export class ServerManager {
     this.get(id); // 404 if unknown
     const clean = this.sanitizeNames(names);
     this.repo.setWhitelistJson(id, JSON.stringify(clean));
-    this.event(id, 'settings', `Changed the whitelist (${clean.length} player${clean.length === 1 ? '' : 's'}).`);
+    this.event(id, 'settings', msg('history.changed_whitelist', { count: clean.length }));
     await this.maybeAutoRestart(id, true);
     return clean;
   }
@@ -1271,7 +1266,7 @@ export class ServerManager {
     this.get(id);
     const clean = this.sanitizeNames(names);
     this.repo.setAdminlistJson(id, JSON.stringify(clean));
-    this.event(id, 'settings', `Changed the admins (${clean.length} player${clean.length === 1 ? '' : 's'}).`);
+    this.event(id, 'settings', msg('history.changed_admins', { count: clean.length }));
     await this.maybeAutoRestart(id, true);
     return clean;
   }
@@ -1305,7 +1300,7 @@ export class ServerManager {
 
   private requireIdle(id: string): void {
     if (this.lifecycleBusy.has(id) || this.db.prepare('SELECT 1 FROM history_boot_intents WHERE server_id = ?').get(id)) {
-      throw new AppError('A server operation is in progress. Try again once it finishes.', 409, 'SERVER_BUSY');
+      throw new AppError(t('servers.errors.busy'), 409, 'SERVER_BUSY');
     }
   }
 
@@ -1372,7 +1367,7 @@ export class ServerManager {
       // The timeline's starting point: where its first branch began, before anyone played.
       recordPoint(this.db, id, name, { kind: 'starting', tree: this.saveHistory.currentTree(id), run: null, after: null, stamp: fileStamp(serverFiles.savePath(id, name)) });
       this.db.prepare('DELETE FROM kv WHERE key = ?').run(STARTING_WORLD + id);
-      this.event(id, 'save', `Kept the world as it was made, before anyone played, as ${name}.`);
+      this.event(id, 'save', msg('history.kept_starting_world', { name }));
     } catch (err) {
       managerLog.warn(`could not keep the starting world of ${id}`, { error: err });
     }
@@ -1422,7 +1417,7 @@ export class ServerManager {
       const run = runs.find((r) => r.id === this.saveHistory.currentRun(id).id);
       const timeline = trees.find((t) => t.id === tree)?.name ?? '';
       const alone = runs.filter((r) => r.treeId === tree).length <= 1;
-      const branch = !run || alone ? null : run.name || (run.sourceSerial === null ? 'Start' : `Restored from ${run.source}`);
+      const branch = !run || alone ? null : run.name || (run.sourceSerial === null ? t('saves.branch_start') : t('saves.branch_restored_from', { source: run.source }));
       return { timeline, branch };
     } catch {
       return null;
@@ -1468,7 +1463,7 @@ export class ServerManager {
             if (kvGet(this.db, 'active-save:' + id) === name) kvSet(this.db, 'active-save:' + id, next);
           }
         }
-        this.event(id, 'save', `Renamed ${kind === 'save' ? 'save' : 'backup'} ${file} to ${next}, a name FSM can use.`);
+        this.event(id, 'save', msg(kind === 'save' ? 'history.renamed_save_usable' : 'history.renamed_backup_usable', { from: file, to: next }));
         renamed.push(next);
       }
     };
@@ -1523,14 +1518,14 @@ export class ServerManager {
     this.requireIdle(id);
     // Without it the next start makes a new map, or falls back to an older save.
     if (name === this.worldFile(this.get(id))?.name) {
-      throw new ConflictError(`"${name}" is the world this server plays. Start it on another world before deleting this one.`);
+      throw new ConflictError(t('saves.errors.delete_world', { name }));
     }
     this.saveHistory.sync(id, this.historyKeep(id));
     const existed = serverFiles.saveExists(id, name);
     serverFiles.deleteSave(id, name);
     recordSaveOrigin(this.db, id, name, null);
     this.forgetWorkingSave(id, name);
-    if (existed) this.event(id, 'save', `Deleted save ${name}.`);
+    if (existed) this.event(id, 'save', msg('history.deleted_save', { name }));
   }
 
 
@@ -1543,7 +1538,7 @@ export class ServerManager {
 
   async start(id: string): Promise<void> {
     // A new server being set up has no ports yet; it starts once it's created.
-    if (this.get(id).lifecycle !== 'active') throw new ConflictError('This server is still being set up. Create it first.');
+    if (this.get(id).lifecycle !== 'active') throw new ConflictError(t('servers.errors.still_setting_up'));
     return this.withLifecycle(id, async () => {
       const was = await this.docker.status(id).then((s) => s.running, () => false);
       let reasons: RestartReason[] = [];
@@ -1555,17 +1550,19 @@ export class ServerManager {
       try {
         await this.startServer(id);
       } catch (err) {
-        this.event(id, 'failed', `${was ? 'Restart' : 'Start'} failed: ${(err as Error).message}`);
+        this.event(id, 'failed', msg(was ? 'history.restart_failed' : 'history.start_failed', { error: (err as Error).message }));
         throw err;
       }
       const updated = reasons.some((r) => r.kind === 'update' || r.kind === 'template');
-      const what = updated ? (was ? 'Updated and restarted' : 'Updated and started') : was ? 'Restarted' : 'Started';
-      this.event(id, updated ? 'update' : was ? 'restart' : 'start', reasons.length ? `${what}: ${reasons.map((r) => r.text).join('; ')}.` : `${what}.`);
+      const what = updated ? (was ? 'updated_restarted' : 'updated_started') : was ? 'restarted' : 'started';
+      this.event(id, updated ? 'update' : was ? 'restart' : 'start', reasons.length
+        ? msg(`history.${what}_because`, { reasons: joined(reasons.map((r) => r.message), 'history.reasons_join') })
+        : msg(`history.${what}`));
     });
   }
 
   /** Write down something that happened to this server, for its History. */
-  event(id: string, kind: ServerEventKind, message: string): void {
+  event(id: string, kind: ServerEventKind, message: Message): void {
     try {
       addServerHistory(this.db, id, kind, message);
     } catch (err) {
@@ -1574,13 +1571,13 @@ export class ServerManager {
   }
 
   /** Run a restore, writing down how it went. */
-  private async restoring<T>(id: string, what: string, run: () => Promise<T>): Promise<T> {
+  private async restoring<T>(id: string, what: Message, run: () => Promise<T>): Promise<T> {
     try {
       const out = await run();
-      this.event(id, 'restore', `Restored ${what}.`);
+      this.event(id, 'restore', msg('history.restored', { what }));
       return out;
     } catch (err) {
-      this.event(id, 'failed', `Restoring ${what} failed: ${(err as Error).message}`);
+      this.event(id, 'failed', msg('history.restore_failed', { what, error: (err as Error).message }));
       throw err;
     }
   }
@@ -1593,11 +1590,11 @@ export class ServerManager {
       const state = await this.docker.status(id);
       if (!state.running || state.restartCount) {
         const details = extractProbeErrors(logs).join('\n');
-        throw new RestoreLoadFailed(`Restored server exited before hosting. ${details}`.trim());
+        throw new RestoreLoadFailed(t('saves.errors.exited_before_hosting', { details }));
       }
       await new Promise(resolve => setTimeout(resolve, 1_000));
     }
-    throw new AppError('Factorio is still loading the restored world. History will update once it starts hosting.', 409, 'RESTORE_PENDING');
+    throw new AppError(t('saves.errors.still_loading'), 409, 'RESTORE_PENDING');
   }
 
   /** Keep a copy of the world before a template moves this server to another Factorio version. */
@@ -1611,7 +1608,7 @@ export class ServerManager {
       return await this.withCurrentWorld(id, (file) => this.keepWorldAs(id, file, 'before-update'));
     } catch (err) {
       throw new AppError(
-        `The world couldn't be backed up before moving from Factorio ${ran} to ${next}, so the server wasn't started: ${(err as Error).message}`,
+        t('servers.errors.update_no_backup', { from: ran, to: next, error: (err as Error).message }),
         409, 'BACKUP_FAILED',
       );
     }
@@ -1629,7 +1626,7 @@ export class ServerManager {
     if (!warning) return;
     this.repo.update(id, { world_warning_json: JSON.stringify(warning) } as never);
     if (warning.missing.length) {
-      addRestartEvent(this.db, id, 'warning', `Started without mods its world uses: ${warning.missing.join(', ')}.${warning.backup ? ` Kept the world first as ${warning.backup}.` : ''}`, new Date(warning.at));
+      addRestartEvent(this.db, id, 'warning', msg(warning.backup ? 'history.started_missing_mods_kept' : 'history.started_missing_mods', { mods: warning.missing, kept: warning.backup }), new Date(warning.at));
     }
   }
 
@@ -1649,7 +1646,7 @@ export class ServerManager {
     const staging = world + '.resuming';
     fs.copyFileSync(latest.file, staging);
     fs.renameSync(staging, world);
-    this.event(id, 'restore', 'The server stopped without saving its world, so it started from its newest autosave.');
+    this.event(id, 'restore', msg('history.resumed_after_crash'));
   }
 
   /**
@@ -1669,17 +1666,16 @@ export class ServerManager {
     const points = savePoints(this.db, id);
     const options: SaveOption[] = [
       ...serverFiles.listSaves(id).filter((s) => s.name !== world.name && points.get(s.name)?.tree === view.currentTree).map((s) => ({
-        file: serverFiles.savePath(id, s.name), label: `save "${s.name}"`, at: Date.parse(points.get(s.name)?.at ?? s.modifiedAt), serial: null,
+        file: serverFiles.savePath(id, s.name), label: t('saves.label.save_quoted', { name: s.name }), at: Date.parse(points.get(s.name)?.at ?? s.modifiedAt), serial: null,
       })),
       ...view.checkpoints.filter((c) => c.available && treeRuns.has(c.runId)).map((c) => ({
-        file: this.saveHistory.pathFor(id, c.serial), label: `autosave #${c.serial}`, at: Date.parse(c.createdAt), serial: c.serial,
+        file: this.saveHistory.pathFor(id, c.serial), label: t('saves.label.autosave', { serial: c.serial }), at: Date.parse(c.createdAt), serial: c.serial,
       })),
     ];
     const pick = newestFitting(options, runs!);
     if (!pick) {
       throw new ConflictError(
-        `Factorio ${runs} can't open this server's world, which was saved in Factorio ${saved}, and the server has no save from ${runs} or older. ` +
-          `Upload or restore one, make a new world on the Saves tab, or move its Server Template back to Factorio ${saved}.`,
+        t('servers.errors.no_older_world', { runs, saved }),
       );
     }
     this.saveHistory.sync(id, this.historyKeep(id), { deferPruning: true });
@@ -1690,10 +1686,10 @@ export class ServerManager {
     fs.renameSync(staging, world.file);
     this.saveHistory.recordPointRestore(id, {
       tree: view.currentTree, source: `${pick.label[0].toUpperCase()}${pick.label.slice(1)}`, after: pick.serial,
-      hold: this.saveHistory.runAutosaves(id, leaving.id), note: `Factorio ${runs} can't open the world saved in ${saved}`,
+      hold: this.saveHistory.runAutosaves(id, leaving.id), note: t('saves.older_world_note', { runs, saved }),
     }, this.historyKeep(id));
     this.repo.update(id, { generate_new_save: 0 } as never);
-    const text = `Factorio ${runs} can't open the world saved in Factorio ${saved}, so the server started from ${pick.label}, saved in Factorio ${pick.version}. The newer world is kept as ${copy}.`;
+    const text = msg('history.started_older_world', { runs, saved, started: pick.label, version: pick.version, kept: copy });
     this.event(id, 'restore', text);
     addRestartEvent(this.db, id, 'warning', text);
     return { saved: saved!, runs: runs!, started: pick.label, kept: copy };
@@ -1723,7 +1719,7 @@ export class ServerManager {
       const fallback = serverFiles.latestSaveName(id);
       if (!fallback) {
         throw new ValidationError(
-          `The save "${row.save_name}" isn't there, and this server has no other save to start from.`,
+          t('saves.errors.no_save_to_start', { name: row.save_name }),
         );
       }
       managerLog.warn(`${id}: save "${row.save_name}" missing; falling back to latest save "${fallback}"`);
@@ -1765,7 +1761,7 @@ export class ServerManager {
     const failed = pack ? [] : await this.mods.downloadMissing(row);
     if (failed.length > 0) {
       throw new ValidationError(
-        `Couldn't download ${failed.length} mod${failed.length === 1 ? '' : 's'} this server needs:\n` +
+        t('servers.errors.mods_download', { count: failed.length }) + '\n' +
           failed.map((f) => `  • ${f.name}: ${f.error}`).join('\n'),
       );
     }
@@ -1898,7 +1894,7 @@ export class ServerManager {
   async createSave(id: string, saveName: string): Promise<{ name: string }> {
     return this.withLifecycle(id, async () => {
       const out = await this.generateSave(id, persistentSaveName(saveName));
-      this.event(id, 'save', `Made a new save, ${out.name}.`);
+      this.event(id, 'save', msg('history.made_save', { name: out.name }));
       return out;
     });
   }
@@ -1908,10 +1904,10 @@ export class ServerManager {
     const row = this.get(id);
     const cs = await this.docker.status(id);
     if (cs.running) {
-      throw new ValidationError('Stop the server before making a save.');
+      throw new ValidationError(t('saves.errors.stop_first'));
     }
     if (serverFiles.saveExists(id, name)) {
-      throw new ValidationError(`A save named "${name}" already exists.`);
+      throw new ValidationError(t('saves.errors.exists', { name }));
     }
     serverFiles.ensureDirs(id);
     // The one-shot overrides the entrypoint and invokes the binary directly, so the
@@ -1928,10 +1924,10 @@ export class ServerManager {
       args.push('--map-settings', '/factorio/config/map-settings.json');
     }
     const { exitCode, logs } = await this.docker.runOneShot(row, serverFiles.hostDir(id), args, 120_000, {
-      what: 'Creating a new save', why: row.name, loses: 'The unfinished save will be lost.',
+      what: t('containers.making_save'), why: row.name, loses: t('containers.making_save_loses'),
     });
     if (exitCode !== 0 || !serverFiles.saveExists(id, name)) {
-      throw new DockerError(`Factorio couldn't make the new world (exit ${exitCode}): ${logs.slice(-500)}`);
+      throw new DockerError(t('saves.errors.generate_failed', { code: exitCode, logs: logs.slice(-500) }));
     }
     this.forgetWorkingSave(id, name);
     recordSaveOrigin(this.db, id, name, 'manual');
@@ -1957,33 +1953,33 @@ export class ServerManager {
 
   /** What a restore point is: its file, how History names it, and where it sits in the trees. */
   private pointInfo(id: string, ref: PointRef): {
-    file: string; label: string; source: string; tree: number | null; run: number | null; after: number | null; save?: string;
+    file: string; label: Message; source: string; tree: number | null; run: number | null; after: number | null; save?: string;
   } {
     if ('serial' in ref) {
       const c = this.saveHistory.checkpoint(id, ref.serial);
-      return { file: this.saveHistory.pathFor(id, ref.serial), label: `autosave #${ref.serial}`, source: `Autosave #${ref.serial}`, tree: c.treeId, run: c.runId, after: ref.serial };
+      return { file: this.saveHistory.pathFor(id, ref.serial), label: msg('saves.label.autosave', { serial: ref.serial }), source: t('saves.source.autosave', { serial: ref.serial }), tree: c.treeId, run: c.runId, after: ref.serial };
     }
     if ('backup' in ref) {
       const name = sanitizeName(ref.backup);
       const file = serverFiles.backupPath(id, name);
-      if (!fs.existsSync(file)) throw new NotFoundError(`Backup "${name}"`);
+      if (!fs.existsSync(file)) throw new NotFoundError(msg('things.backup', { name }));
       // Old backups were made from the world being played; where in it isn't known.
-      return { file, label: `backup ${name}`, source: `Backup ${name}`, tree: this.saveHistory.currentTree(id), run: null, after: null };
+      return { file, label: msg('saves.label.backup', { name }), source: t('saves.source.backup', { name }), tree: this.saveHistory.currentTree(id), run: null, after: null };
     }
     const name = sanitizeName(ref.save);
     const file = serverFiles.savePath(id, name);
-    if (!fs.existsSync(file)) throw new NotFoundError(`Save "${name}"`);
-    if (name === this.get(id).save_name) throw new ValidationError(`"${name}" is the world the server plays now.`);
+    if (!fs.existsSync(file)) throw new NotFoundError(msg('things.save', { name }));
+    if (name === this.get(id).save_name) throw new ValidationError(t('saves.errors.is_world', { name }));
     const point = savePoints(this.db, id).get(name);
     const tree = point?.tree != null && this.saveHistory.trees(id).some((t) => t.id === point.tree) ? point.tree : null;
-    return { file, label: `save ${name}`, source: `Save ${name}`, tree, run: tree === null ? null : point?.run ?? null, after: tree === null ? null : point?.after ?? null, save: name };
+    return { file, label: msg('saves.label.save', { name }), source: t('saves.source.save', { name }), tree, run: tree === null ? null : point?.run ?? null, after: tree === null ? null : point?.after ?? null, save: name };
   }
 
   /** Why a point can't be restored on this server now, or null. */
   restoreProblem(id: string, file: string): string | null {
     const runs = exactVersion(this.get(id).factorio_tag) ?? this.templates?.nextVersion(id) ?? null;
     const saved = savedIn(file);
-    if (tooNew(saved, runs)) return `Saved in Factorio ${saved}; this server runs ${runs}.`;
+    if (tooNew(saved, runs)) return t('saves.too_new', { saved, runs });
     return null;
   }
 
@@ -2042,18 +2038,18 @@ export class ServerManager {
   }
 
   /** `reason` says why, in the new run's note and History. */
-  private async restorePointLocked(id: string, ref: PointRef, opts: { expected?: { tree: number; run: number }; kind?: 'before-restore' | 'before-new-world'; what?: string; reason?: string } = {}): Promise<RestoreResult> {
+  private async restorePointLocked(id: string, ref: PointRef, opts: { expected?: { tree: number; run: number }; kind?: 'before-restore' | 'before-new-world'; what?: Message; reason?: string } = {}): Promise<RestoreResult> {
     const info = this.pointInfo(id, ref);
     if (opts.expected) {
       const run = this.saveHistory.currentRun(id);
       if (opts.expected.tree !== this.saveHistory.currentTree(id) || opts.expected.run !== run.id) {
-        throw new AppError('The saves changed since you looked. Check them again before restoring.', 409, 'HISTORY_CHANGED');
+        throw new AppError(t('saves.errors.changed_since'), 409, 'HISTORY_CHANGED');
       }
     }
     const problem = this.restoreProblem(id, info.file);
-    if (problem) throw new ConflictError(`This can't be restored: ${problem}`);
+    if (problem) throw new ConflictError(t('saves.errors.cant_restore', { problem }));
     const reason = opts.reason?.trim() ?? '';
-    const what = (opts.what ?? info.label) + (reason ? `: ${reason}` : '');
+    const what = reason ? msg('history.what_because', { what: opts.what ?? info.label, reason }) : opts.what ?? info.label;
     return this.restoring(id, what, async () => {
       const wasRunning = (await this.docker.status(id).catch(() => null))?.running ?? false;
       await this.stopGracefully(id);
@@ -2096,7 +2092,7 @@ export class ServerManager {
         await this.waitForRestore(id);
       } catch (err) {
         if (err instanceof RestoreLoadFailed && kept) {
-          throw new AppError(`${err.message} Undo puts back the world it replaced (${kept}).`, 409, 'RESTORE_FAILED');
+          throw new AppError(t('saves.errors.restore_failed_undo', { error: err.message, kept }), 409, 'RESTORE_FAILED');
         }
         throw err;
       }
@@ -2132,7 +2128,7 @@ export class ServerManager {
         }
         if (fileStamp(serverFiles.savePath(id, row.save_name)) === intent.stamp) {
           this.finishRestoreRecord(id, intent);
-          this.event(id, 'restore', `Finished recording the restore of ${intent.source.toLowerCase()} after FSM restarted.`);
+          this.event(id, 'restore', msg('history.finished_restore_record', { source: intent.source }));
         } else {
           this.db.prepare('DELETE FROM kv WHERE key = ?').run(key);
         }
@@ -2162,8 +2158,8 @@ export class ServerManager {
   async undoRestore(id: string): Promise<RestoreResult> {
     return this.withLifecycle(id, async () => {
       const undo = this.undoInfo(id);
-      if (!undo) throw new ConflictError('There is no restore to undo: the world has been played since, or the copy it replaced is gone.');
-      return this.restorePointLocked(id, { save: undo.point }, { what: `the world before the last restore (${undo.point})` });
+      if (!undo) throw new ConflictError(t('saves.errors.nothing_to_undo'));
+      return this.restorePointLocked(id, { save: undo.point }, { what: msg('saves.label.before_last_restore', { name: undo.point }) });
     });
   }
 
@@ -2175,11 +2171,11 @@ export class ServerManager {
     return this.withLifecycle(id, async () => {
       requireSave(openSaveBuffer(bytes));
       const name = persistentSaveName(requested);
-      if (serverFiles.saveExists(id, name)) throw new ValidationError(`A save named "${name}" already exists. Rename the file or delete that save first.`);
+      if (serverFiles.saveExists(id, name)) throw new ValidationError(t('saves.errors.exists_upload', { name }));
       serverFiles.writeSave(id, name, bytes);
       const tree = this.saveHistory.createTree(id, name, 'uploaded');
       recordPoint(this.db, id, name, { kind: 'uploaded', tree, run: null, after: null, stamp: fileStamp(serverFiles.savePath(id, name)) });
-      this.event(id, 'save', `Uploaded ${name}, as a timeline of its own.`);
+      this.event(id, 'save', msg('history.uploaded', { name }));
       if (switchTo) await this.restorePointLocked(id, { save: name }, { reason });
       return { name, tree };
     });
@@ -2193,15 +2189,15 @@ export class ServerManager {
   async newWorldTree(id: string, requested: string): Promise<{ name: string; tree: number }> {
     return this.withLifecycle(id, async () => {
       const name = persistentSaveName(requested);
-      if (serverFiles.saveExists(id, name)) throw new ValidationError(`A save named "${name}" already exists.`);
+      if (serverFiles.saveExists(id, name)) throw new ValidationError(t('saves.errors.exists', { name }));
       const wasRunning = (await this.docker.status(id).catch(() => null))?.running ?? false;
       await this.stopGracefully(id);
       if (wasRunning) this.repo.setStatus(id, 'stopped');
       await this.generateSave(id, name);
       const tree = this.saveHistory.createTree(id, name, 'new-world');
       recordPoint(this.db, id, name, { kind: 'starting', tree, run: null, after: null, stamp: fileStamp(serverFiles.savePath(id, name)) });
-      this.event(id, 'save', `Made a new world, ${name}.`);
-      await this.restorePointLocked(id, { save: name }, { kind: 'before-new-world', what: `new world ${name}` });
+      this.event(id, 'save', msg('history.made_world', { name }));
+      await this.restorePointLocked(id, { save: name }, { kind: 'before-new-world', what: msg('saves.label.new_world', { name }) });
       return { name, tree };
     });
   }
@@ -2210,7 +2206,7 @@ export class ServerManager {
   pinAutosave(id: string, serial: number, pinned: boolean): void {
     this.requireIdle(id);
     this.saveHistory.setPinned(id, serial, pinned, this.historyKeep(id));
-    this.event(id, 'save', pinned ? `Pinned autosave #${serial}: it won't age out.` : `Unpinned autosave #${serial}.`);
+    this.event(id, 'save', msg(pinned ? 'history.pinned' : 'history.unpinned', { serial }));
   }
 
   /**
@@ -2291,7 +2287,7 @@ export class ServerManager {
   /** Prune the current world to the branch being played (see pruneSummary). */
   async keepOnlyThisBranch(id: string): Promise<DeleteSummary & { merges: number; saved: string }> {
     return this.withLifecycle(id, async () => {
-      if (!this.pruneSummary(id)) throw new ConflictError('There is nothing besides this branch to delete.');
+      if (!this.pruneSummary(id)) throw new ConflictError(t('saves.errors.nothing_to_prune'));
       // This is where the player wants to be: keep the world as it is now (Factorio saves it if
       // running) as a save in the branch being kept, before anything is deleted.
       const day = new Date().toISOString().slice(0, 10);
@@ -2303,7 +2299,7 @@ export class ServerManager {
   /** The pruning itself, under the lifecycle lock (see pruneSummary). */
   private pruneToBranch(id: string): DeleteSummary & { merges: number } {
     const plan = this.pruneSummary(id);
-    if (!plan) throw new ConflictError('There is nothing besides this branch to delete.');
+    if (!plan) throw new ConflictError(t('saves.errors.nothing_to_prune'));
     const { autosaveSerials, offPath, ...summary } = plan;
     if (offPath.length) this.saveHistory.deleteRuns(id, offPath);
     this.saveHistory.deleteAutosaves(id, autosaveSerials.filter((serial) => {
@@ -2329,8 +2325,10 @@ export class ServerManager {
       }
     }
     this.db.prepare('DELETE FROM kv WHERE key = ?').run(RESTORE_UNDO + id);
-    this.event(id, 'save', `Kept only this branch: deleted ${summary.runs} other branch${summary.runs === 1 ? '' : 'es'}, ${summary.autosaves} autosave${summary.autosaves === 1 ? '' : 's'} and ${summary.points.length} save${summary.points.length === 1 ? '' : 's'}` +
-      (summary.merges ? `, and merged ${summary.merges} earlier branch${summary.merges === 1 ? '' : 'es'} into it.` : '.'));
+    this.event(id, 'save', msg(summary.merges ? 'history.kept_only_branch_merged' : 'history.kept_only_branch', {
+      branches: msg('counts.other_branches', { count: summary.runs }), autosaves: msg('counts.autosaves', { count: summary.autosaves }),
+      saves: msg('counts.saves', { count: summary.points.length }), merged: msg('counts.earlier_branches', { count: summary.merges }),
+    }));
     return summary;
   }
 
@@ -2340,7 +2338,9 @@ export class ServerManager {
     const summary = this.branchSummary(id, runId);
     this.saveHistory.deleteRuns(id, this.saveHistory.branch(id, runId));
     for (const name of summary.points) this.deletePointFile(id, name);
-    this.event(id, 'save', `Deleted a branch: ${summary.runs} branch${summary.runs === 1 ? '' : 'es'}, ${summary.autosaves} autosave${summary.autosaves === 1 ? '' : 's'} and ${summary.points.length} save${summary.points.length === 1 ? '' : 's'}.`);
+    this.event(id, 'save', msg('history.deleted_branch', {
+      branches: msg('counts.branches', { count: summary.runs }), autosaves: msg('counts.autosaves', { count: summary.autosaves }), saves: msg('counts.saves', { count: summary.points.length }),
+    }));
     return summary;
   }
 
@@ -2351,7 +2351,9 @@ export class ServerManager {
     const summary = this.treeSummary(id, tree);
     this.saveHistory.deleteTree(id, tree);
     for (const point of summary.points) this.deletePointFile(id, point);
-    this.event(id, 'save', `Deleted the timeline ${name ?? tree}, with ${summary.autosaves} autosave${summary.autosaves === 1 ? '' : 's'} and ${summary.points.length} save${summary.points.length === 1 ? '' : 's'}.`);
+    this.event(id, 'save', msg('history.deleted_timeline', {
+      name: name ?? String(tree), autosaves: msg('counts.autosaves', { count: summary.autosaves }), saves: msg('counts.saves', { count: summary.points.length }),
+    }));
     return summary;
   }
 
@@ -2394,7 +2396,7 @@ export class ServerManager {
         note: points.get(world.name)?.note ?? '', at: new Date().toISOString(),
       });
     }
-    if (!files.length) throw new ConflictError('This timeline has no saves to export yet: it gets one at its first autosave.');
+    if (!files.length) throw new ConflictError(t('saves.errors.nothing_to_export'));
     const manifest: Manifest = {
       format: 'fsm-timeline', version: 1, exportedAt: new Date().toISOString(),
       timeline: { name: rows.tree.name, note: rows.tree.note },
@@ -2448,7 +2450,10 @@ export class ServerManager {
         }
         this.saveHistory.sync(id, keep);
         const kept = m.autosaves.filter((a) => a.file).length;
-        this.event(id, 'save', `Imported the timeline ${m.timeline.name}: ${m.branches.length} branch${m.branches.length === 1 ? '' : 'es'}, ${kept} autosave${kept === 1 ? '' : 's'} and ${m.saves.length} save${m.saves.length === 1 ? '' : 's'}.`);
+        this.event(id, 'save', msg('history.imported_timeline', {
+          name: m.timeline.name, branches: msg('counts.branches', { count: m.branches.length }),
+          autosaves: msg('counts.autosaves', { count: kept }), saves: msg('counts.saves', { count: m.saves.length }),
+        }));
         return { tree, name: m.timeline.name };
       } finally {
         fs.rmSync(staging, { recursive: true, force: true });
@@ -2464,7 +2469,7 @@ export class ServerManager {
 
   setPointNote(id: string, name: string, note: string): void {
     if (!savePoints(this.db, id).has(name)) {
-      if (!serverFiles.saveExists(id, name)) throw new NotFoundError(`Save "${name}"`);
+      if (!serverFiles.saveExists(id, name)) throw new NotFoundError(msg('things.save', { name }));
       recordPoint(this.db, id, name, { kind: 'saved', tree: null, note, stamp: fileStamp(serverFiles.savePath(id, name)) });
       return;
     }
@@ -2481,13 +2486,13 @@ export class ServerManager {
     this.requireIdle(id);
     const to = persistentSaveName(requested);
     if (to === from) return { name: to };
-    if (from === this.get(id).save_name) throw new ValidationError('The world being played keeps its name.');
-    if (!serverFiles.saveExists(id, from)) throw new NotFoundError(`Save "${from}"`);
-    if (serverFiles.saveExists(id, to) || to === this.get(id).save_name) throw new ValidationError(`A save named "${to}" already exists.`);
+    if (from === this.get(id).save_name) throw new ValidationError(t('saves.errors.world_keeps_name'));
+    if (!serverFiles.saveExists(id, from)) throw new NotFoundError(msg('things.save', { name: from }));
+    if (serverFiles.saveExists(id, to) || to === this.get(id).save_name) throw new ValidationError(t('saves.errors.exists', { name: to }));
     fs.renameSync(serverFiles.savePath(id, from), serverFiles.savePath(id, to));
     renameSaveOrigin(this.db, id, from, to);
     if (kvGet(this.db, RESTORE_UNDO + id) === from) kvSet(this.db, RESTORE_UNDO + id, to);
-    this.event(id, 'save', `Renamed save ${from} to ${to}.`);
+    this.event(id, 'save', msg('history.renamed_save', { from, to }));
     return { name: to };
   }
 
@@ -2580,9 +2585,9 @@ export class ServerManager {
     }
     if (planet) args.push('--map-preview-planet', planet);
     if (opts.seed !== undefined && Number.isFinite(opts.seed)) args.push('--map-gen-seed', String(Math.floor(opts.seed)));
-    const { exitCode, logs } = await this.docker.runOneShot(row, serverFiles.hostDir(id), args, 90_000, { what: 'Drawing a map preview', why: row.name });
+    const { exitCode, logs } = await this.docker.runOneShot(row, serverFiles.hostDir(id), args, 90_000, { what: t('containers.map_preview'), why: row.name });
     if (exitCode !== 0) {
-      throw new DockerError(`Factorio couldn't draw the map preview (exit ${exitCode}): ${logs.slice(-500)}`);
+      throw new DockerError(t('templates.errors.preview_failed', { code: exitCode, logs: logs.slice(-500) }));
     }
     return serverFiles.readPreview(id);
   }
@@ -2599,7 +2604,7 @@ export class ServerManager {
     const row = this.get(id);
     const s = exchangeString.trim();
     if (!/^>>>[A-Za-z0-9+/=\r\n]+<<<$/.test(s)) {
-      throw new ValidationError("That isn't a Factorio map exchange string: it should start with >>> and end with <<<.");
+      throw new ValidationError(t('worldgen.errors.not_exchange_string'));
     }
     serverFiles.ensureDirs(id);
     serverFiles.writeDecoderScenario(id, s.replace(/[\r\n]/g, ''));
@@ -2608,19 +2613,17 @@ export class ServerManager {
       serverFiles.hostDir(id),
       ['--start-server-load-scenario', 'ftm-decode', '--server-settings', '/factorio/.import/server-settings.json'],
       60_000,
-      { what: 'Reading a map string', why: row.name },
+      { what: t('containers.read_map_string'), why: row.name },
     );
     const json = extractMarker(logs);
     if (!json) {
       if (/FTM_ERR:/.test(logs)) {
-        throw new ValidationError(
-          "Couldn't decode that exchange string — it may reference mods this server doesn't have, or be from a different Factorio version.",
-        );
+        throw new ValidationError(t('worldgen.errors.exchange_mods'));
       }
-      throw new DockerError(`Factorio couldn't read the map exchange string: ${logs.slice(-400)}`);
+      throw new DockerError(t('worldgen.errors.decode_failed', { logs: logs.slice(-400) }));
     }
     const data = JSON.parse(json) as { map_gen_settings?: Record<string, unknown>; map_settings?: Record<string, unknown> };
-    if (!data.map_gen_settings) throw new DockerError('Factorio read the map exchange string but gave back no map settings.');
+    if (!data.map_gen_settings) throw new DockerError(t('worldgen.errors.decode_empty'));
     return { mapGen: data.map_gen_settings, mapSettings: data.map_settings ?? {} };
   }
 
@@ -2634,7 +2637,7 @@ export class ServerManager {
     const read = openSaveBuffer(save);
     requireSave(read);
     const version = read.version;
-    if (!version) throw new ValidationError("That file isn't a Factorio save: its header can't be read.");
+    if (!version) throw new ValidationError(t('saves.errors.header_unreadable'));
     serverFiles.ensureDirs(id);
     const series = version.split('.').slice(0, 2).join('.');
     const reader = serverFiles.writeSaveReader(id, save, series);
@@ -2644,14 +2647,14 @@ export class ServerManager {
         serverFiles.hostDir(id),
         ['--start-server', reader.save, '--server-settings', reader.settings, '--mod-directory', reader.mods],
         180_000,
-        { what: 'Reading a save\'s map string', why: row.name || 'New server' },
+        { what: t('containers.read_save_map_string'), why: row.name || t('servers.new_server') },
       );
       const s = extractMarker(logs);
       if (s?.startsWith('>>>')) return s;
       if (/newer|version/i.test(logs) && !/FTM_ERR/.test(logs)) {
-        throw new ValidationError(`This save is from Factorio ${version}, which is newer than the template runs, so it can't be read.`);
+        throw new ValidationError(t('worldgen.errors.save_too_new', { version }));
       }
-      throw new ValidationError("Couldn't pull the map exchange string from this save.");
+      throw new ValidationError(t('worldgen.errors.from_save_failed'));
     } finally {
       try {
         serverFiles.removeSaveReader(id);
@@ -2685,12 +2688,12 @@ export class ServerManager {
         '/factorio/mods',
       ],
       90_000,
-      { what: 'Reading map settings', why: row.name },
+      { what: t('containers.read_map_settings'), why: row.name },
     );
     const json = extractMarker(logs);
-    if (!json) throw new DockerError(`Couldn't read Factorio's default map settings: ${logs.slice(-400)}`);
+    if (!json) throw new DockerError(t('worldgen.errors.baseline_failed', { logs: logs.slice(-400) }));
     const data = JSON.parse(json) as { map_gen_settings?: Record<string, unknown>; map_settings?: Record<string, unknown> };
-    if (!data.map_gen_settings) throw new DockerError('Factorio gave back no default map settings.');
+    if (!data.map_gen_settings) throw new DockerError(t('worldgen.errors.baseline_empty'));
     return { mapGen: data.map_gen_settings, mapSettings: data.map_settings ?? {} };
   }
 
@@ -2716,10 +2719,10 @@ export class ServerManager {
         mgsPath,
       ],
       60_000,
-      { what: 'Making a map string', why: row.name },
+      { what: t('containers.make_map_string'), why: row.name },
     );
     const str = extractMarker(logs);
-    if (!str || !str.startsWith('>>>')) throw new DockerError(`Factorio couldn't make a map exchange string: ${logs.slice(-400)}`);
+    if (!str || !str.startsWith('>>>')) throw new DockerError(t('worldgen.errors.encode_failed', { logs: logs.slice(-400) }));
     return str.trim();
   }
 
@@ -2735,7 +2738,7 @@ export class ServerManager {
     }
 
     if (liveOnly) {
-      throw new AppError('The server is no longer running. Review the restore before continuing.', 409, 'SERVER_STOPPED');
+      throw new AppError(t('saves.errors.stopped_meanwhile'), 409, 'SERVER_STOPPED');
     }
 
     // Only the actual boot file can contain the save Factorio made on shutdown.
@@ -2751,25 +2754,25 @@ export class ServerManager {
       }
     }
     if (latest?.file) return consume(latest.file, latest.name);
-    throw new ValidationError('Cannot identify a saved copy of the current world. Start the server to capture it.');
+    throw new ValidationError(t('saves.errors.no_copy_of_world'));
   }
 
   async captureSave(id: string, requested: string): Promise<{ name: string }> {
     const { name } = await this.withLifecycle(id, () => this.captureLibrarySave(id, requested));
-    this.event(id, 'save', `Saved the world as ${name}.`);
+    this.event(id, 'save', msg('history.saved_world', { name }));
     return { name };
   }
 
   /** Publish a manual save while the caller holds the lifecycle lock. */
   private async captureLibrarySave(id: string, requested: string, liveOnly = false): Promise<SaveReference> {
-    if (requested.length > 100) throw new ValidationError('Save names can be at most 100 characters long.');
+    if (requested.length > 100) throw new ValidationError(t('saves.errors.name_too_long'));
     const name = persistentSaveName(requested);
     const row = this.get(id);
     const destination = serverFiles.savePath(id, name);
-    const duplicate = () => new ValidationError(`A save named "${name}" already exists.`);
+    const duplicate = () => new ValidationError(t('saves.errors.exists', { name }));
     if (fs.existsSync(destination)) throw duplicate();
     if ([row.save_name, this.activeSaveName(row)].some(reserved => reserved && serverFiles.savePath(id, reserved) === destination)) {
-      throw new ValidationError('Choose a different name. This file is reserved as a server boot target.');
+      throw new ValidationError(t('saves.errors.reserved_name'));
     }
     return this.withCurrentWorld(id, source => {
       try {
@@ -2780,7 +2783,7 @@ export class ServerManager {
       }
       try {
         const revision = saveRevision(id, name);
-        if (!revision) throw new Error('The captured save disappeared before it could be published.');
+        if (!revision) throw new Error(t('saves.errors.capture_vanished'));
         this.db.transaction(() => {
           this.forgetWorkingSave(id, name);
           recordSaveOrigin(this.db, id, name, 'manual', this.provenance(id));
@@ -2804,7 +2807,7 @@ export class ServerManager {
         saveName !== undefined ? save(serverFiles.savePath(id, saveName), sanitizeName(saveName))
           : this.withCurrentWorld(id, save),
       );
-      this.event(id, 'backup', `Backed up ${result.source}: ${result.name}.`);
+      this.event(id, 'backup', msg('history.backed_up', { source: result.source, name: result.name }));
       return result;
     });
   }
@@ -2817,7 +2820,7 @@ export class ServerManager {
   deleteBackup(id: string, name: string): void {
     this.get(id);
     serverFiles.deleteBackup(id, name);
-    this.event(id, 'backup', `Deleted backup ${name}.`);
+    this.event(id, 'backup', msg('history.deleted_backup', { name }));
   }
 
 
@@ -2829,7 +2832,7 @@ export class ServerManager {
       this.repo.setStatus(id, 'stopped');
       this.repo.setDesiredState(id, 'stopped');
       this.saveHistory.sync(id, this.historyKeep(id));
-      this.event(id, 'stop', 'Stopped.');
+      this.event(id, 'stop', msg('history.stopped'));
     });
   }
 
@@ -2886,7 +2889,7 @@ export class ServerManager {
     try {
       await this.docker.remove(id);
     } catch (err) {
-      throw new ConflictError(`Couldn't remove the server's container, so nothing was deleted. Try again once Docker answers. (${(err as Error).message})`);
+      throw new ConflictError(t('servers.errors.remove_container', { error: (err as Error).message }));
     }
     // Remove DNS records (best-effort).
     try {
@@ -2943,18 +2946,6 @@ export class ServerManager {
     return result;
   }
 }
-
-/** Names for the server fields a History entry mentions. */
-const SETTING_LABELS: Record<string, string> = {
-  generate_new_save: 'generate a new save on start',
-  factorio_tag: 'Factorio version',
-  dns_enabled: 'DNS',
-  max_players: 'max players',
-  auto_restart: 'automatic restarts',
-  auto_restart_templates: 'restarts for template changes',
-  auto_restart_updates: 'restarts for updates',
-  backup_keep_manual: 'manual backups kept',
-};
 
 /** "max_upload_slots" or "maxPlayers" in words. */
 function words(key: string): string {

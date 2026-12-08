@@ -7,6 +7,7 @@ import { Panel } from './Panel';
 import { useLoad } from '../useLoad';
 import { Link } from 'react-router-dom';
 import type { ReactNode } from 'react';
+import { t } from '../i18n';
 
 /** Mentions of autosaves ("autosave #12") and of saves that still exist, as links to them on the Saves tab. */
 function linkSaves(message: string, saves: string[]): ReactNode {
@@ -25,10 +26,10 @@ function linkSaves(message: string, saves: string[]): ReactNode {
 type Group = 'all' | 'lifecycle' | 'changes' | 'saves' | 'restarts';
 
 const GROUPS: Record<Exclude<Group, 'all'>, { label: string; kinds: ServerEvent['kind'][] }> = {
-  lifecycle: { label: 'Starts, stops and updates', kinds: ['created', 'start', 'stop', 'restart', 'update', 'failed'] },
-  changes: { label: 'Settings, mods and template', kinds: ['settings', 'mods', 'template'] },
-  saves: { label: 'Saves, backups and restores', kinds: ['restore', 'save', 'backup'] },
-  restarts: { label: 'Restart countdowns', kinds: ['countdown', 'delayed', 'canceled', 'warning'] },
+  lifecycle: { get label() { return t('server_events_panel.starts_stops_and_updates'); }, kinds: ['created', 'start', 'stop', 'restart', 'update', 'failed'] },
+  changes: { get label() { return t('server_events_panel.settings_mods_and_template'); }, kinds: ['settings', 'mods', 'template'] },
+  saves: { get label() { return t('server_events_panel.saves_backups_and_restores'); }, kinds: ['restore', 'save', 'backup'] },
+  restarts: { get label() { return t('server_events_panel.restart_countdowns'); }, kinds: ['countdown', 'delayed', 'canceled', 'warning'] },
 };
 
 const TONES: Partial<Record<ServerEvent['kind'], HistoryEntry['tone']>> = {
@@ -36,22 +37,22 @@ const TONES: Partial<Record<ServerEvent['kind'], HistoryEntry['tone']>> = {
 };
 
 const LABELS: Record<ServerEvent['kind'], string> = {
-  created: 'Created',
-  start: 'Start',
-  stop: 'Stop',
-  restart: 'Restart',
-  update: 'Update',
-  failed: 'Failed',
-  settings: 'Settings',
-  mods: 'Mods',
-  template: 'Template',
-  restore: 'Restore',
-  save: 'Save',
-  backup: 'Backup',
-  countdown: 'Countdown',
-  delayed: 'Delayed',
-  canceled: 'Canceled',
-  warning: 'Warning',
+  get created() { return t('server_events_panel.created'); },
+  get start() { return t('server_events_panel.start'); },
+  get stop() { return t('server_events_panel.stop'); },
+  get restart() { return t('server_events_panel.restart'); },
+  get update() { return t('server_events_panel.update'); },
+  get failed() { return t('server_events_panel.failed'); },
+  get settings() { return t('server_events_panel.settings'); },
+  get mods() { return t('server_events_panel.mods'); },
+  get template() { return t('server_events_panel.template'); },
+  get restore() { return t('server_events_panel.restore'); },
+  get save() { return t('server_events_panel.save'); },
+  get backup() { return t('server_events_panel.backup'); },
+  get countdown() { return t('server_events_panel.countdown'); },
+  get delayed() { return t('server_events_panel.delayed'); },
+  get canceled() { return t('server_events_panel.canceled'); },
+  get warning() { return t('server_events_panel.warning'); },
 };
 
 /** Everything that happened to a server, newest first, and who did it. */
@@ -77,12 +78,12 @@ export function ServerEventsPanel({ id, refresh }: {
 
   return (
     <Panel
-      title="History"
+      title={t('server_events_panel.history')}
       titleId="server-history-title"
-      note="What happened to this server, newest first: starts, stops, restarts, updates, changes to its settings, mods and template, saves and restores, and who did each."
+      note={t('server_events_panel.what_happened_to_this_server_newest')}
       actions={
-        <select className="w-auto" aria-label="Show" value={group} onChange={(e) => setGroup(e.target.value as Group)}>
-          <option value="all">Everything</option>
+        <select className="w-auto" aria-label={t('server_events_panel.show')} value={group} onChange={(e) => setGroup(e.target.value as Group)}>
+          <option value="all">{t('server_events_panel.everything')}</option>
           {Object.entries(GROUPS).map(([key, g]) => <option key={key} value={key}>{g.label}</option>)}
         </select>
       }
@@ -90,8 +91,8 @@ export function ServerEventsPanel({ id, refresh }: {
       <HistoryList
         error={error}
         entries={shown}
-        label="Server history entries"
-        empty={events?.length === 0 ? 'Nothing has happened to this server yet.' : 'Nothing of this kind yet.'}
+        label={t('server_events_panel.server_history_entries')}
+        empty={events?.length === 0 ? t('server_events_panel.nothing_has_happened_to_this_server') : t('server_events_panel.nothing_of_this_kind_yet')}
       />
     </Panel>
   );

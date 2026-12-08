@@ -4,6 +4,8 @@ import { api } from '../api';
 import { run } from '../ui';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Button } from './Button';
+import { t } from '../i18n';
+import { Trans } from 'react-i18next';
 
 type Update = { name: string; from: string; to: string };
 
@@ -51,33 +53,33 @@ export function ModUpdates({ id, disabled, prompt, onPick, children }: {
     <>
       <div className="mod-header-buttons">
         <Button className="mod-update-check" disabled={busy || disabled} onClick={() => void check()} icon={<UpdateIcon fontSize="inherit" />}>
-          {busy ? 'Checking…' : 'Check for mod updates'}
+          {busy ? t('mod_updates.checking') : t('mod_updates.check_for_mod_updates')}
         </Button>
         {children}
       </div>
-      {disabled && <div className="small muted mod-update-note">Update the draft first.</div>}
+      {disabled && <div className="small muted mod-update-note">{t('mod_updates.update_the_draft_first')}</div>}
       {found?.updates.length === 0 && <div className="small muted mod-update-note">{
         found.unchecked.length > 0
-          ? "No updates found, but some mods couldn't be checked."
-          : found.notDownloaded.length > 0 ? 'No updates found.' : 'All mods are up to date.'
+          ? t('mod_updates.no_updates_found_but_some_mods')
+          : found.notDownloaded.length > 0 ? t('mod_updates.no_updates_found') : t('mod_updates.all_mods_are_up_to_date')
       }</div>}
-      {found && found.unchecked.length > 0 && <div className="small mod-failed mod-update-note">Couldn&apos;t check: {found.unchecked.join(', ')}</div>}
+      {found && found.unchecked.length > 0 && <div className="small mod-failed mod-update-note"><Trans i18nKey="mod_updates.couldnt_check_2" values={{ value: found.unchecked.join(', ') }} /></div>}
       {found && found.notDownloaded.length > 0 && (
-        <div className="small muted mod-update-note">Not downloaded yet, so not checked: {found.notDownloaded.join(', ')}</div>
+        <div className="small muted mod-update-note"><Trans i18nKey="mod_updates.not_downloaded_yet_so_not_checked_2" values={{ value: found.notDownloaded.join(', ') }} /></div>
       )}
       {prompt && found && found.updates.length > 0 && (
         <ConfirmDialog
           title={`${found.updates.length} mod update${found.updates.length === 1 ? '' : 's'} found`}
           danger={false}
-          confirmLabel={prompt === 'resume' ? 'Add to the draft' : 'Create draft'}
-          cancelLabel="Not now"
+          confirmLabel={prompt === 'resume' ? t('mod_updates.add_to_the_draft') : t('mod_updates.create_draft')}
+          cancelLabel={t('mod_updates.not_now')}
           body={
             <>
               {list}
               <div>
                 {prompt === 'resume'
-                  ? "The picked updates go into this template's open draft."
-                  : 'A draft is made with the picked updates. Servers change only after you publish it.'}
+                  ? t('mod_updates.the_picked_updates_go_into_this')
+                  : t('mod_updates.a_draft_is_made_with_the')}
               </div>
             </>
           }
@@ -92,9 +94,7 @@ export function ModUpdates({ id, disabled, prompt, onPick, children }: {
             variant="primary"
             disabled={picked.size === 0}
             onClick={pick}
-          >
-            Update {picked.size} mod{picked.size === 1 ? '' : 's'}
-          </Button>
+          ><Trans i18nKey="mod_updates.update_mod" values={{ size: picked.size, value: picked.size === 1 ? '' : 's' }} /></Button>
         </div>
       )}
     </>

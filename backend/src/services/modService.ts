@@ -14,6 +14,7 @@ import {
   type ModDependency,
 } from './imageProfile.js';
 import { gameSeries, installedFromInfo, type InstalledMod } from './modCompat.js';
+import { msg, t } from '../lib/i18n.js';
 
 const MOD_PORTAL_BASE = 'https://mods.factorio.com';
 
@@ -28,7 +29,7 @@ function readModZipInfo(data: Buffer): InstalledMod | undefined {
     .getEntries()
     .filter((e) => e.entryName.endsWith('/info.json') || e.entryName === 'info.json')
     .sort((a, b) => a.entryName.split('/').length - b.entryName.split('/').length)[0];
-  if (!infoEntry) throw new Error('no info.json inside zip');
+  if (!infoEntry) throw new Error(t('mods.errors.no_info'));
   return installedFromInfo(JSON.parse(infoEntry.getData().toString('utf8')));
 }
 
@@ -256,7 +257,7 @@ export class ModService {
       const res = await fetch(`${MOD_PORTAL_BASE}/api/mods?page_size=max&version=${encodeURIComponent(series)}`, {
         signal: AbortSignal.timeout(30_000),
       });
-      if (!res.ok) throw new AppError(`The mod portal answered HTTP ${res.status}.`, 502, 'MOD_PORTAL');
+      if (!res.ok) throw new AppError(t('mods.errors.portal_http', { status: res.status }), 502, 'MOD_PORTAL');
       const body = (await res.json()) as { results?: { name: string }[] };
       return new Set((body.results ?? []).map((m) => m.name));
     })();
@@ -294,9 +295,9 @@ export class ModService {
           signal: AbortSignal.timeout(30_000),
         });
       } catch (err) {
-        throw new AppError(`Can't reach the mod portal: ${(err as Error).message}`, 502, 'MOD_PORTAL');
+        throw new AppError(t('mods.errors.portal_unreachable', { error: (err as Error).message }), 502, 'MOD_PORTAL');
       }
-      if (!res.ok) throw new AppError(`The mod portal answered HTTP ${res.status}.`, 502, 'MOD_PORTAL');
+      if (!res.ok) throw new AppError(t('mods.errors.portal_http', { status: res.status }), 502, 'MOD_PORTAL');
       const body = (await res.json()) as { results?: PortalListEntry[] };
       this.catalog = (body.results ?? [])
         // Drop the portal's reserved/placeholder stubs and the mods that ship with
@@ -382,9 +383,9 @@ export class ModService {
           signal: AbortSignal.timeout(15_000),
         });
       } catch (err) {
-        throw new AppError(`Can't reach the mod portal: ${(err as Error).message}`, 502, 'MOD_PORTAL');
+        throw new AppError(t('mods.errors.portal_unreachable', { error: (err as Error).message }), 502, 'MOD_PORTAL');
       }
-      if (!res.ok && res.status !== 404) throw new AppError(`The mod portal answered HTTP ${res.status}.`, 502, 'MOD_PORTAL');
+      if (!res.ok && res.status !== 404) throw new AppError(t('mods.errors.portal_http', { status: res.status }), 502, 'MOD_PORTAL');
       const entry = res.ok ? trimEntry((await res.json()) as PortalFullEntry) : undefined;
       this.fullCache.delete(name); // so it counts as the newest
       this.fullCache.set(name, { at: Date.now(), entry });
@@ -406,7 +407,7 @@ export class ModService {
   /** What to show about a mod. Dependencies are `version`'s, or the newest usable release's. */
   async details(name: string, opts: { series?: string | null; version?: string } = {}): Promise<ModDetails> {
     const entry = await this.portalEntry(name);
-    if (!entry) throw new NotFoundError('Mod on the mod portal');
+    if (!entry) throw new NotFoundError(msg('things.portal_mod'));
     const fits = (r: PortalRelease) =>
       !opts.series || !r.info_json?.factorio_version || r.info_json.factorio_version === opts.series;
     const releases = entry.releases ?? [];
@@ -453,7 +454,7 @@ export class ModService {
     installed: readonly string[] = [],
   ): Promise<DependencyResolution> {
     const rootDeps = await this.dependenciesOf(name);
-    if (!rootDeps) throw new ValidationError(`The mod portal has no mod named "${name}".`);
+    if (!rootDeps) throw new ValidationError(t('mods.errors.no_such_mod', { name }));
 
     const catalog = await this.ensureCatalog();
     const meta = new Map(catalog.map((e) => [e.name, e]));
@@ -549,13 +550,13 @@ export class ModService {
         signal: AbortSignal.timeout(15_000),
       });
     } catch (err) {
-      throw new AppError(`Can't reach the mod portal: ${(err as Error).message}`, 502, 'MOD_PORTAL');
+      throw new AppError(t('mods.errors.portal_unreachable', { error: (err as Error).message }), 502, 'MOD_PORTAL');
     }
-    if (res.status === 404) throw new ValidationError(`The mod portal has no mod named "${name}".`);
-    if (!res.ok) throw new AppError(`The mod portal answered HTTP ${res.status}.`, 502, 'MOD_PORTAL');
+    if (res.status === 404) throw new ValidationError(t('mods.errors.no_such_mod', { name }));
+    if (!res.ok) throw new AppError(t('mods.errors.portal_http', { status: res.status }), 502, 'MOD_PORTAL');
     const info = (await res.json()) as ModInfoResponse;
     const releases = info.releases ?? [];
-    if (releases.length === 0) throw new ValidationError(`The mod "${name}" has no releases.`);
+    if (releases.length === 0) throw new ValidationError(t('mods.errors.no_releases', { name }));
     return releases;
   }
 
@@ -579,8 +580,7 @@ export class ModService {
     if (compatible.length === 0) {
       const latest = releases[releases.length - 1];
       throw new ValidationError(
-        `Mod "${name}" has no release for Factorio ${gameSeries} ` +
-          `(newest is ${latest.version} for ${latest.info_json?.factorio_version ?? 'an unknown version'}).`,
+        t('mods.errors.no_release_for', { name, series: gameSeries, newest: latest.version, newestFor: latest.info_json?.factorio_version ?? t('mods.errors.unknown_version') }),
       );
     }
     return compatible[compatible.length - 1];
@@ -595,12 +595,11 @@ export class ModService {
     if (!version) return this.latestRelease(name, gameSeries);
     const releases = await this.releases(name);
     const match = releases.find((r) => r.version === version);
-    if (!match) throw new ValidationError(`The mod "${name}" has no release ${version}.`);
+    if (!match) throw new ValidationError(t('mods.errors.no_release', { name, version }));
     const declared = match.info_json?.factorio_version;
     if (gameSeries && declared && declared !== gameSeries) {
       throw new ValidationError(
-        `Mod "${name}" is pinned to ${version}, which is built for Factorio ${declared}, ` +
-          `not ${gameSeries}.`,
+        t('mods.errors.pinned_wrong_series', { name, version, declared, series: gameSeries }),
       );
     }
     return match;
@@ -619,7 +618,7 @@ export class ModService {
     const account = getFactorioAccount(this.db);
     if (!account.username || !account.token) {
       throw new ValidationError(
-        'Downloading mods needs a Factorio.com account. Set it in FSM Settings → Factorio.com account.',
+        t('mods.errors.needs_account'),
       );
     }
     const release = await this.getRelease(name, version, await this.seriesFor(server));
@@ -627,7 +626,7 @@ export class ModService {
       `${MOD_PORTAL_BASE}${release.download_url}` +
       `?username=${encodeURIComponent(account.username)}` +
       `&token=${encodeURIComponent(account.token)}`;
-    if (path.basename(release.file_name) !== release.file_name) throw new ValidationError('The mod portal sent an unsafe file name.');
+    if (path.basename(release.file_name) !== release.file_name) throw new ValidationError(t('mods.errors.unsafe_name'));
 
     const modsDir = serverFiles.modsDir(server.id);
     fs.mkdirSync(modsDir, { recursive: true });
@@ -745,12 +744,12 @@ export class ModService {
   readUpload(data: Buffer): { name: string; version: string } {
     try {
       const info = readModZipInfo(data);
-      if (!info) throw new Error('info.json missing name/version');
-      if (!/^[A-Za-z0-9_][A-Za-z0-9_\-. ]{0,99}$/.test(info.name)) throw new Error('its name has unusual characters');
-      if (!/^\d+(\.\d+){1,3}$/.test(info.version)) throw new Error('its version is not a number like 1.0.0');
+      if (!info) throw new Error(t('mods.errors.info_incomplete'));
+      if (!/^[A-Za-z0-9_][A-Za-z0-9_\-. ]{0,99}$/.test(info.name)) throw new Error(t('mods.errors.odd_name'));
+      if (!/^\d+(\.\d+){1,3}$/.test(info.version)) throw new Error(t('mods.errors.odd_version'));
       return { name: info.name, version: info.version };
     } catch (err) {
-      throw new ValidationError(`That file isn't a Factorio mod: ${(err as Error).message}`);
+      throw new ValidationError(t('mods.errors.not_a_mod', { reason: (err as Error).message }));
     }
   }
 

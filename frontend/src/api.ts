@@ -183,8 +183,8 @@ export const api = {
 
   downloadCheckpointUrl: (id: string, serial: number) => `/api/servers/${id}/history/${serial}/download`,
   // how dates and times are shown, for everyone
-  displayPrefs: () => req<{ prefs: DisplayPrefs }>('GET', '/global/display'),
-  saveDisplayPrefs: (prefs: DisplayPrefs) => req<{ prefs: DisplayPrefs }>('PUT', '/global/display', prefs),
+  displayPrefs: () => req<{ prefs: DisplayPrefs; languages: Record<string, string> }>('GET', '/global/display'),
+  saveDisplayPrefs: (prefs: DisplayPrefs) => req<{ prefs: DisplayPrefs; languages: Record<string, string> }>('PUT', '/global/display', prefs),
 
   // restore points
   restorePoints: (id: string) => req<RestorePointsView>('GET', `/servers/${id}/restore-points`),

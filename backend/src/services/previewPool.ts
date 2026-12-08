@@ -7,6 +7,7 @@ import { AppError, DockerError } from '../lib/errors.js';
 import type { DockerService } from './dockerService.js';
 import { serverFiles } from './serverFiles.js';
 import { StoppedByUserError, type TempHandle } from './tempContainers.js';
+import { t } from '../lib/i18n.js';
 
 /** Covers a page reload, which closes and reopens the page. */
 const CLOSE_GRACE_MS = 4_000;
@@ -138,7 +139,7 @@ export class PreviewPool {
       `${path.join(getHostServersDir(), scratch)}:/work`,
     ]);
     const w = { packId: pack.id, revision, containerId: id, remove, jobs: 0, closed: false } as Warm;
-    w.temp = this.docker.temp.add({ what: 'Map previews', why: `Modpack: ${pack.name}` }, () => this.discard(w));
+    w.temp = this.docker.temp.add({ what: t('containers.map_previews'), why: t('containers.why_template', { name: pack.name }) }, () => this.discard(w));
     this.warm.set(pack.id, w);
     this.rest(w);
     return w;
@@ -151,7 +152,7 @@ export class PreviewPool {
     w.timer = setTimeout(() => void this.discard(w), idleMs);
     w.timer.unref();
     w.temp.update({
-      idle: true, what: 'Map previews (idle)', loses: undefined, stopsAt: new Date(Date.now() + idleMs).toISOString(),
+      idle: true, what: t('containers.map_previews_idle'), loses: undefined, stopsAt: new Date(Date.now() + idleMs).toISOString(),
     });
   }
 
@@ -181,7 +182,7 @@ export class PreviewPool {
       if (opts.signal?.aborted) throw new CancelledError();
       w.jobs++;
       clearTimeout(w.timer);
-      w.temp.update({ idle: false, what: opts.what, stopsAt: null, loses: 'The preview being drawn will be lost.' });
+      w.temp.update({ idle: false, what: opts.what, stopsAt: null, loses: t('containers.preview_loses') });
       fs.mkdirSync(dir, { recursive: true });
       const args = opts.prepare(dir, `/work/${job}`).map((a) => `'${a.replace(/'/g, `'\\''`)}'`).join(' ');
       opts.signal?.addEventListener('abort', abort, { once: true });
@@ -198,7 +199,7 @@ export class PreviewPool {
       );
       if (w.temp.stopped) throw new StoppedByUserError();
       if (opts.signal?.aborted) throw new CancelledError();
-      if (w.closed) throw new DockerError('The template changed while this preview was being drawn.');
+      if (w.closed) throw new DockerError(t('templates.errors.changed_while_drawing'));
       return opts.collect(result, dir);
     } catch (err) {
       if (w?.temp.stopped) throw new StoppedByUserError();

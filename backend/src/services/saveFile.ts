@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { ValidationError } from '../lib/errors.js';
 import type { SaveHeader, SaveMod } from './saveInspect.js';
+import { t } from '../lib/i18n.js';
 
 /*
  * The one way FSM reads a Factorio save: its game version, scenario and mods, whether the zip
@@ -497,16 +498,16 @@ export function openSaveBuffer(buf: Buffer): SaveFile {
  * there: reading its header can fail on a release this doesn't know yet.
  */
 export function requireSave(save: SaveFile): void {
-  if (!save.complete) throw new ValidationError("That file isn't a Factorio save: it isn't a zip archive.");
-  if (!save.isFactorioSave) throw new ValidationError("That file isn't a Factorio save: the zip has no world in it.");
+  if (!save.complete) throw new ValidationError(t('saves.errors.not_a_save', { reason: t('saves.errors.reason_not_zip') }));
+  if (!save.isFactorioSave) throw new ValidationError(t('saves.errors.not_a_save', { reason: t('saves.errors.reason_no_world') }));
 }
 
 /** The header, or an error saying why it couldn't be read. For callers that need the mods. */
 export function requireHeader(save: SaveFile): SaveHeader {
   const header = save.header;
   if (header) return header;
-  if (!save.complete) throw new Error('not a zip archive');
-  if (!save.isFactorioSave) throw new Error('not a Factorio save (no level-init.dat)');
-  if (save.version) throw new Error(`could not locate the mod list in the save header (Factorio ${save.version})`);
-  throw new Error("the save's header can't be read");
+  if (!save.complete) throw new Error(t('saves.errors.header_not_zip'));
+  if (!save.isFactorioSave) throw new Error(t('saves.errors.header_no_world'));
+  if (save.version) throw new Error(t('saves.errors.header_no_mods', { version: save.version }));
+  throw new Error(t('saves.errors.header_generic'));
 }

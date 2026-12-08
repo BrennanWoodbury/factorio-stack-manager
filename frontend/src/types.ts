@@ -520,6 +520,8 @@ export interface DraftTest {
 export interface TemplateEvent {
   id: number;
   at: string;
+  /** Published, or put back to the built-in version. Older servers send no kind. */
+  kind?: 'published' | 'reset';
   note: string;
   /** Who published it; empty for older versions. */
   by: string;

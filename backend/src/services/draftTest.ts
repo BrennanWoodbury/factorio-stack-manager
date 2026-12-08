@@ -15,6 +15,7 @@ import type { PackModsService } from './packMods.js';
 import { serverFiles } from './serverFiles.js';
 import type { TempHandle } from './tempContainers.js';
 import { getLogger } from '../lib/logger.js';
+import { hasKey, msg, t } from '../lib/i18n.js';
 
 const log = getLogger('draft-test');
 
@@ -103,12 +104,8 @@ export function readProblems(log: string): TestProblem[] {
 
 const UNANSWERED = 20;
 
-const FAILED: Record<number, string> = {
-  10: "Factorio couldn't make the world with these mods.",
-  11: 'The server stopped while loading.',
-  12: 'The server took too long to load.',
-  13: 'The server crashed while running.',
-};
+/** Why a test failed, by the script's exit code (tests.failed.<code>). */
+const FAILED_CODES = new Set([10, 11, 12, 13]);
 
 interface Run {
   test: DraftTest;
@@ -165,7 +162,7 @@ export abstract class BootTests {
   /** Looks good: the test passes and its server stops. */
   approve(id: string): void {
     const run = this.running.get(id);
-    if (!run?.test.ready) throw new ConflictError("The test server hasn't run long enough yet.");
+    if (!run?.test.ready) throw new ConflictError(t('tests.errors.not_long_enough'));
     run.approved = true;
     run.stop();
   }
@@ -188,16 +185,16 @@ export abstract class BootTests {
 
   async start(id: string): Promise<DraftTest> {
     const subject = this.subject(id);
-    if (this.running.has(id)) throw new ConflictError('A test is already running.');
+    if (this.running.has(id)) throw new ConflictError(t('tests.errors.running'));
     const test: DraftTest = {
-      state: 'running', step: 'Starting the container', ready: false, wait: READY_SECONDS, startedAt: new Date().toISOString(), finishedAt: null,
+      state: 'running', step: t('tests.step.container'), ready: false, wait: READY_SECONDS, startedAt: new Date().toISOString(), finishedAt: null,
       factorioVersion: null, problems: [], log: '', revision: '',
     };
     let early = false;
     const run: Run = { test, stop: () => void (early = true) };
     this.running.set(id, run);
     try {
-      if (!(await this.packMods.status(subject.template.id)).ready) throw new ConflictError('Every mod has to be downloaded before they can be tested.');
+      if (!(await this.packMods.status(subject.template.id)).ready) throw new ConflictError(t('tests.errors.mods_not_ready'));
       await this.packMods.ensure(subject.template.id);
       test.revision = this.revision(id);
     } catch (err) {
@@ -206,12 +203,12 @@ export abstract class BootTests {
     }
     if (early) {
       if (this.running.get(id) === run) this.running.delete(id);
-      throw new ConflictError('The test was stopped.');
+      throw new ConflictError(t('tests.errors.stopped'));
     }
     void this.run(id, run, subject)
       .catch((err: Error) => {
         test.state = 'failed';
-        test.problems = [{ mod: null, text: `The test couldn't run: ${err.message}`, serious: true }];
+        test.problems = [{ mod: null, text: t('tests.couldnt_run', { error: err.message }), serious: true }];
       })
       .finally(() => {
         test.finishedAt = new Date().toISOString();
@@ -255,7 +252,9 @@ export abstract class BootTests {
     };
     run.stop = () => void halt();
     const watch = setInterval(() => {
-      test.step = read('step').trim() || test.step;
+      // The script writes a step's code; its words come from src/i18n.
+      const step = read('step').trim();
+      if (step) test.step = hasKey(`tests.step.${step}`) ? t(`tests.step.${step}`) : step;
       test.log = read('log').slice(-LOG_BYTES);
       test.ready = fs.existsSync(path.join(dir, 'ready'));
       test.wait = Math.max(0, READY_SECONDS - (Number(read('up')) || 0));
@@ -274,7 +273,7 @@ export abstract class BootTests {
       ]);
       remove = container.remove;
       if (stopped) await remove();
-      temp = this.docker.temp.add({ what: subject.what, why: subject.why, loses: 'The test will stop.' }, halt);
+      temp = this.docker.temp.add({ what: subject.what, why: subject.why, loses: t('containers.test_loses') }, halt);
       const { exitCode } = stopped ? { exitCode: -1 } : await this.docker.execIn(container.id, script(advanced().testRunMinutes * 60)).catch((err: unknown) => {
         if (stopped) return { exitCode: -1 };
         throw err;
@@ -288,7 +287,7 @@ export abstract class BootTests {
       } else if (stopped || exitCode === UNANSWERED) test.state = 'stopped';
       else {
         test.state = 'failed';
-        test.problems.unshift({ mod: null, text: FAILED[exitCode] ?? `The test stopped with code ${exitCode}.`, serious: true });
+        test.problems.unshift({ mod: null, text: FAILED_CODES.has(exitCode) ? t(`tests.failed.${exitCode}`) : t('tests.failed.other', { code: exitCode }), serious: true });
       }
     } finally {
       clearInterval(watch);
@@ -303,8 +302,8 @@ export abstract class BootTests {
 export class DraftTestService extends BootTests {
   protected subject(id: string): Subject {
     const template = this.packs.getById(id);
-    if (!template) throw new NotFoundError('Server Template');
-    return { template, what: 'Testing a draft', why: `Template: ${template.name}`, saved: template.test_json ?? null };
+    if (!template) throw new NotFoundError(msg('things.template'));
+    return { template, what: t('containers.testing_draft'), why: t('containers.why_template', { name: template.name }), saved: template.test_json ?? null };
   }
 
   protected exists(id: string): boolean {
@@ -321,7 +320,7 @@ export class DraftTestService extends BootTests {
 
   override async start(id: string): Promise<DraftTest> {
     const { template } = this.subject(id);
-    if (template.published && !template.draft_of) throw new ConflictError('This template is live. Test its draft.');
+    if (template.published && !template.draft_of) throw new ConflictError(t('tests.errors.live_template'));
     return super.start(id);
   }
 }
@@ -347,8 +346,8 @@ export class NewServerTestService extends BootTests {
   protected subject(id: string): Subject {
     const row = this.servers.getDraft(id);
     const template = row.applied_modpack_id ? this.packs.getById(row.applied_modpack_id) : undefined;
-    if (!template || template.draft_of || !template.published) throw new ValidationError('Choose a published Server Template.');
-    return { template, what: 'Testing a new server', why: row.name || 'Not named yet', saved: kvGet(this.db, key(id)) ?? null };
+    if (!template || template.draft_of || !template.published) throw new ValidationError(t('templates.errors.choose_published'));
+    return { template, what: t('containers.testing_server'), why: row.name || t('servers.not_named'), saved: kvGet(this.db, key(id)) ?? null };
   }
 
   protected exists(id: string): boolean {
@@ -410,7 +409,7 @@ fac="/opt/factorio/bin/x64/factorio -c $d/config.ini --mod-directory $d/mods"
 if [ -f /work/given.zip ]; then
   cp /work/given.zip $d/world.zip || exit 10
 else
-  echo 'Loading mods and making the world' > /work/step
+  echo making > /work/step
   set --
   [ -f /work/map-gen-settings.json ] && set -- "$@" --map-gen-settings /work/map-gen-settings.json
   [ -f /work/map-settings.json ] && set -- "$@" --map-settings /work/map-settings.json
@@ -420,7 +419,7 @@ else
   [ $code -eq 0 ] && [ -f $d/world.zip ] || exit 10
   cp $d/world.zip /work/made.zip && chmod a+r /work/made.zip
 fi
-echo 'Starting the server' > /work/step
+echo starting > /work/step
 start=$(wc -c < $log)
 $fac --start-server $d/world.zip --server-settings /work/server-settings.json >> $log 2>&1 &
 pid=$!
@@ -430,7 +429,7 @@ until tail -c +$((start + 1)) $log | grep -q 'to(InGame)'; do
   n=$((n + 1)); [ $n -ge ${LOAD_SECONDS} ] && exit 12
   sleep 1
 done
-echo 'The server is running' > /work/step
+echo running > /work/step
 n=0
 while [ $n -lt ${runSeconds} ]; do
   sleep 1

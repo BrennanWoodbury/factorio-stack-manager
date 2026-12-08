@@ -1,9 +1,11 @@
 import { z } from 'zod';
 import { kvJson, setKvJson, type DB } from '../db/index.js';
+import { LANGUAGES, setLanguage, type Language } from '../lib/i18n.js';
 
 /*
- * How FSM shows dates and times, for everyone who uses it (FSM Settings → Dates and times). The
- * browser applies them; FSM only keeps them.
+ * How FSM shows dates and times, and the language it speaks, for everyone who uses it (FSM
+ * Settings → Language and dates). The browser applies the date and time ones; the language is used by
+ * both sides, so errors and History match the page.
  */
 
 export const displayPrefsSchema = z.object({
@@ -13,19 +15,24 @@ export const displayPrefsSchema = z.object({
   date: z.enum(['auto', 'iso', 'dmy', 'mdy', 'long']),
   /** Times in the last day as "10 min ago". */
   relative: z.boolean(),
+  /** The language of every message, from the strings files in src/i18n; 'auto' follows each browser. */
+  language: z.enum(['auto', ...Object.keys(LANGUAGES)] as ['auto', ...Language[]]).default('auto'),
 });
 
-export type DisplayPrefs = z.infer<typeof displayPrefsSchema>;
+export type DisplayPrefs = z.output<typeof displayPrefsSchema>;
 
-export const DISPLAY_DEFAULTS: DisplayPrefs = { clock: 'auto', date: 'auto', relative: true };
+export const DISPLAY_DEFAULTS: DisplayPrefs = { clock: 'auto', date: 'auto', relative: true, language: 'auto' };
 
 const KEY = 'display-prefs';
 
 export function displayPrefs(db: DB): DisplayPrefs {
-  return { ...DISPLAY_DEFAULTS, ...kvJson<Partial<DisplayPrefs>>(db, KEY, {}, displayPrefsSchema.partial()) };
+  const prefs: DisplayPrefs = { ...DISPLAY_DEFAULTS, ...kvJson<Partial<DisplayPrefs>>(db, KEY, {}, displayPrefsSchema.partial()) };
+  setLanguage(prefs.language);
+  return prefs;
 }
 
-export function setDisplayPrefs(db: DB, prefs: DisplayPrefs): DisplayPrefs {
-  setKvJson(db, KEY, prefs);
+/** Save them; a client that predates the language setting keeps Browser default. */
+export function setDisplayPrefs(db: DB, prefs: z.input<typeof displayPrefsSchema>): DisplayPrefs {
+  setKvJson(db, KEY, { ...prefs, language: prefs.language ?? 'auto' });
   return displayPrefs(db);
 }

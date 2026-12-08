@@ -21,6 +21,7 @@ import { serverEvents } from '../db/history.js';
 import { mountTestRoutes } from './testRoutes.js';
 import { importTemplateFromSave } from '../services/importFromSave.js';
 import { nameSchema, descriptionSchema, playerNameSchema, saveNameSchema, parse } from '../lib/schemas.js';
+import { msg, t } from '../lib/i18n.js';
 
 const createLog = getLogger('create');
 const finalizeLog = getLogger('finalize');
@@ -66,7 +67,7 @@ const updateSchema = z.object({
   subdomain: z.string().max(63).optional(),
   maxPlayers: z.number().int().min(0).max(500).optional(),
   description: descriptionSchema.optional(),
-  saveName: z.never({ invalid_type_error: 'Use the save restore endpoint to change worlds.' }).optional(),
+  saveName: z.never({ errorMap: () => ({ message: t('saves.errors.use_restore') }) }).optional(),
   generateNewSave: z.boolean().optional(),
   factorioTag: z.string().max(128).optional(),
   autoRestart: z.boolean().optional(),
@@ -126,7 +127,7 @@ export function serversRouter(ctx: AppContext): Router {
   const { manager, mods } = ctx;
 
   r.param('id', (_req, res, next, id: string) => {
-    if (res.locals?.apiKey && manager.get(id).lifecycle !== 'active') throw new NotFoundError('Server');
+    if (res.locals?.apiKey && manager.get(id).lifecycle !== 'active') throw new NotFoundError(msg('things.server'));
     next();
   });
   // Save files can be large; cap at 1 GiB and buffer in memory (single-host tool).
@@ -279,7 +280,7 @@ export function serversRouter(ctx: AppContext): Router {
     '/draft/:id/import',
     asyncHandler(async (req, res) => {
       const draft = manager.getDraft(req.params.id);
-      if (!serverFiles.saveExists(draft.id, draft.save_name)) throw new ValidationError('Upload a save first.');
+      if (!serverFiles.saveExists(draft.id, draft.save_name)) throw new ValidationError(t('saves.errors.upload_first'));
       const { name } = parse(z.object({ name: nameSchema }), req.body);
       const { templateId } = await importTemplateFromSave(
         { modpacks: ctx.modpacks, packs: ctx.modpacksRepo, packMods: ctx.packMods, updateDraft: (id, patch) => manager.updateDraft(id, patch) },
@@ -296,7 +297,7 @@ export function serversRouter(ctx: AppContext): Router {
     upload.single('file'),
     asyncHandler(async (req, res) => {
       manager.getDraft(req.params.id); // 404 unless a draft
-      if (!req.file) throw new ValidationError('Expected a multipart file field named "file".');
+      if (!req.file) throw new ValidationError(t('errors.no_file'));
       const filename = (req.body?.name as string) || req.file.originalname || 'save.zip';
       res.status(201).json(await manager.stageDraftSave(req.params.id, req.file.buffer, filename));
     }),
@@ -308,7 +309,7 @@ export function serversRouter(ctx: AppContext): Router {
     upload.single('file'),
     asyncHandler(async (req, res) => {
       manager.getDraft(req.params.id);
-      if (!req.file) throw new ValidationError('Expected a multipart file field named "file".');
+      if (!req.file) throw new ValidationError(t('errors.no_file'));
       res.json({ exchangeString: await manager.exchangeStringFromSave(req.params.id, req.file.buffer) });
     }),
   );
@@ -457,7 +458,7 @@ export function serversRouter(ctx: AppContext): Router {
         });
         if (closed) stop();
       } catch {
-        send('log', { line: "(no container logs yet — this server hasn't run)" });
+        send('log', { line: t('servers.no_logs_yet') });
         send('ended', {});
       }
     }),
@@ -611,7 +612,7 @@ export function serversRouter(ctx: AppContext): Router {
   // the review fields) no longer change anything: the world left is always kept, and forks follow
   // the timeline's rules.
   const legacyRestore = z.object({ reason: z.string().trim().max(1000).optional() }).passthrough();
-  const legacyReason = (body: { reason?: string }) => body.reason || 'Restored through the API';
+  const legacyReason = (body: { reason?: string }) => body.reason || t('saves.restored_by_api');
   const historyId = z.number().int().positive().safe();
   const historyRouteId = (value: string) => parse(historyId, Number(value));
 
@@ -641,7 +642,7 @@ export function serversRouter(ctx: AppContext): Router {
 
   // Holds were released one by one when restores asked about forks. Branches are deleted whole now.
   const holdsGone = asyncHandler(async () => {
-    throw new AppError('Holds are no longer released one by one: delete the branch instead (DELETE /servers/:id/runs/:runId).', 410, 'GONE');
+    throw new AppError(t('saves.errors.holds_gone'), 410, 'GONE');
   });
   r.delete('/:id/history/:serial/holds/:runId', holdsGone);
   r.delete('/:id/history/runs/:runId/holds', holdsGone);
@@ -670,7 +671,7 @@ export function serversRouter(ctx: AppContext): Router {
       const body = parse(z.object({
         point: pointRef,
         // Why: it becomes the new run's note, and History says it.
-        reason: z.string().trim().min(1, 'Say why you are restoring.').max(1000),
+        reason: z.string().trim().min(1, t('saves.errors.say_why_restore')).max(1000),
         expected: z.object({ tree: z.number().int(), run: z.number().int() }).optional(),
       }), req.body);
       const result = await manager.restorePoint(req.params.id, body.point, { expected: body.expected, reason: body.reason });
@@ -692,11 +693,11 @@ export function serversRouter(ctx: AppContext): Router {
     upload.single('file'),
     asyncHandler(async (req, res) => {
       const row = manager.get(req.params.id);
-      if (!req.file) throw new ValidationError('Expected a multipart file field named "file".');
+      if (!req.file) throw new ValidationError(t('errors.no_file'));
       const rawName = (req.body?.name as string) || req.file.originalname;
       const switchTo = req.body?.switch === 'true';
       const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
-      if (switchTo && !reason) throw new ValidationError('Say why you are switching to it.');
+      if (switchTo && !reason) throw new ValidationError(t('saves.errors.say_why'));
       const result = await manager.uploadPoint(row.id, rawName, req.file.buffer, switchTo, reason);
       res.status(201).json({ ...result, view: manager.restorePointsView(row.id) });
     }),
@@ -807,7 +808,7 @@ export function serversRouter(ctx: AppContext): Router {
     '/:id/trees/import',
     bigUpload.single('file'),
     asyncHandler(async (req, res) => {
-      if (!req.file) throw new ValidationError('Expected a multipart file field named "file".');
+      if (!req.file) throw new ValidationError(t('errors.no_file'));
       try {
         const result = await manager.importTimeline(req.params.id, req.file.path);
         res.status(201).json({ ...result, view: manager.restorePointsView(req.params.id) });
@@ -832,7 +833,7 @@ export function serversRouter(ctx: AppContext): Router {
     upload.single('file'),
     asyncHandler(async (req, res) => {
       const row = manager.get(req.params.id);
-      if (!req.file) throw new ValidationError('Expected a multipart file field named "file".');
+      if (!req.file) throw new ValidationError(t('errors.no_file'));
       const rawName = (req.body?.name as string) || req.file.originalname;
       // As POST /:id/restore-points/upload, kept for later: a timeline of its own.
       await manager.uploadPoint(row.id, rawName, req.file.buffer, false);
@@ -875,7 +876,7 @@ export function serversRouter(ctx: AppContext): Router {
       const row = manager.get(req.params.id);
       const name = sanitizeName(req.params.name);
       const file = serverFiles.savePath(row.id, name);
-      if (!fs.existsSync(file)) throw new NotFoundError(`Save "${name}"`);
+      if (!fs.existsSync(file)) throw new NotFoundError(msg('things.save', { name }));
       // Streamed, so a large save isn't read into memory.
       res.download(file, `${name}.zip`, { headers: { 'Content-Type': 'application/zip' } });
     }),
@@ -926,7 +927,7 @@ export function serversRouter(ctx: AppContext): Router {
       manager.get(req.params.id);
       const name = sanitizeName(req.params.name);
       const file = serverFiles.backupPath(req.params.id, name);
-      if (!fs.existsSync(file)) throw new NotFoundError(`Backup "${name}"`);
+      if (!fs.existsSync(file)) throw new NotFoundError(msg('things.backup', { name }));
       res.download(file, `${name}.zip`, { headers: { 'Content-Type': 'application/zip' } });
     }),
   );

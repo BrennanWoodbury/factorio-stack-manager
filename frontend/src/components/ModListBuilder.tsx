@@ -11,14 +11,16 @@ import { ModDependencyDialog } from './ModDependencyDialog';
 import { TabBar } from './PageHeader';
 import { PanelHead } from './Panel';
 import { Button } from './Button';
+import { t } from '../i18n';
+import { Trans } from 'react-i18next';
 
 /** A sub-tab's text: its name, how many it holds, and how many unsaved changes it has, as "Mods (12, 2 unsaved)". */
 const tabText = (name: string, count?: number, changes = 0) => {
-  const parts = [...(count !== undefined ? [String(count)] : []), ...(changes > 0 ? [`${changes} unsaved`] : [])];
+  const parts = [...(count !== undefined ? [String(count)] : []), ...(changes > 0 ? [t('mod_list_builder.unsaved', { count: changes })] : [])];
   return parts.length > 0 ? `${name} (${parts.join(', ')})` : name;
 };
 
-const TITLES: Record<ModTab, string> = { pack: 'Mods', add: 'Add Mods', builtin: 'Built-in Mods', custom: 'Custom Mods' };
+const TITLES: Record<ModTab, string> = { get pack() { return t('mod_list_builder.mods'); }, get add() { return t('mod_list_builder.add_mods'); }, get builtin() { return t('mod_list_builder.built_in_mods'); }, get custom() { return t('mod_list_builder.custom_mods'); } };
 
 export type ModTab = 'pack' | 'add' | 'builtin' | 'custom';
 
@@ -106,7 +108,7 @@ export function ModListBuilder({
   const states = new Map(downloads?.mods.map((m) => [m.name, m]));
 
   const status = (name: string) =>
-    removed.has(name) ? 'Queued for removal' : inPack.has(name) ? 'In template' : 'Queued';
+    removed.has(name) ? t('mod_list_builder.queued_for_removal') : inPack.has(name) ? t('mod_list_builder.in_template') : t('mod_list_builder.queued');
 
   const needle = filter.trim().toLowerCase();
   const shown = kept.filter((m) => m.name.toLowerCase().includes(needle));
@@ -128,23 +130,21 @@ export function ModListBuilder({
 
   const packSection = (
     <div className={readOnly ? undefined : 'mod-builder'}>
-      <section className="mod-pane" aria-label="In this template">
+      <section className="mod-pane" aria-label={t('mod_list_builder.in_this_template')}>
         <div className="mod-pane-head mod-pack-tools">
-          <strong>Current mods ({kept.length})</strong>
+          <strong><Trans i18nKey="mod_list_builder.current_mods_2" values={{ length: kept.length }} /></strong>
           {downloads && downloads.total > 0 && (
-            <span className={`small ${downloads.ready ? 'muted' : 'mod-waiting'}`}>
-              {downloads.done} of {downloads.total} downloaded
-            </span>
+            <span className={`small ${downloads.ready ? 'muted' : 'mod-waiting'}`}><Trans i18nKey="mod_list_builder.of_downloaded" values={{ done: downloads.done, total: downloads.total }} /></span>
           )}
           {downloads?.error && <span className="small mod-failed">{downloads.error}</span>}
           {downloads && (downloads.total > 0 || downloads.error) && !downloads.working && !downloads.ready && (
             <Button size="small" onClick={() => onDownload()}>
-              Retry downloads
+              {t('mod_list_builder.retry_downloads')}
             </Button>
           )}
           <input
-            aria-label="Filter mods in this template"
-            placeholder="Filter…"
+            aria-label={t('mod_list_builder.filter_mods_in_this_template')}
+            placeholder={t('mod_list_builder.filter')}
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
           />
@@ -152,21 +152,19 @@ export function ModListBuilder({
             <>
               <label className="mod-check">
                 <input type="checkbox" checked={allChecked} disabled={shown.length === 0} onChange={toggleAll} />
-                Select all
+                {t('mod_list_builder.select_all')}
               </label>
-              <Button variant="danger" disabled={picked.length === 0} onClick={() => queueRemoval(picked)}>
-                Queue removal ({picked.length})
-              </Button>
+              <Button variant="danger" disabled={picked.length === 0} onClick={() => queueRemoval(picked)}><Trans i18nKey="mod_list_builder.queue_removal_3" values={{ length: picked.length }} /></Button>
             </>
           )}
         </div>
         <div className="mod-pane-list">
           {kept.length === 0 && (
             <div className="small muted">
-              {mods.length === 0 ? 'No mods in this template.' : 'Every mod is queued for removal.'}
+              {mods.length === 0 ? t('mod_list_builder.no_mods_in_this_template') : t('mod_list_builder.every_mod_is_queued_for_removal')}
             </div>
           )}
-          {kept.length > 0 && shown.length === 0 && <div className="small muted">No mods match the filter.</div>}
+          {kept.length > 0 && shown.length === 0 && <div className="small muted">{t('mod_list_builder.no_mods_match_the_filter')}</div>}
           {shown.map((m) => {
             const state = states.get(m.name);
             return (
@@ -181,7 +179,7 @@ export function ModListBuilder({
                   <input
                     type="checkbox"
                     className="mod-pick"
-                    aria-label={`Select ${m.name}`}
+                    aria-label={t('mod_list_builder.select_name', { name: m.name })}
                     checked={checked.has(m.name)}
                     onChange={() =>
                       setChecked(checked.has(m.name) ? without(checked, [m.name]) : new Set([...checked, m.name]))
@@ -190,7 +188,7 @@ export function ModListBuilder({
                 )}
                 after={
                   <>
-                    {m.uploaded && <span className="small muted">Custom</span>}
+                    {m.uploaded && <span className="small muted">{t('mod_list_builder.custom')}</span>}
                     {state && inDownloads(state) && !m.uploaded ? (
                       <span className={`small mod-state mod-${state.state}`}>{STATE_TEXT[state.state]}</span>
                     ) : (
@@ -209,10 +207,10 @@ export function ModListBuilder({
                         disabled={readOnly}
                         onChange={(e) => onToggle(m.name, e.target.checked)}
                       />
-                      Enabled
+                      {t('mod_list_builder.enabled')}
                     </label>
                     {!readOnly && (
-                      <Button size="small" aria-label={`Queue removal of ${m.name}`} title="Queue removal" onClick={() => queueRemoval([m.name])} icon={<ArrowForward fontSize="inherit" />}>
+                      <Button size="small" aria-label={t('mod_list_builder.queue_removal_of_name', { name: m.name })} title={t('mod_list_builder.queue_removal_2')} onClick={() => queueRemoval([m.name])} icon={<ArrowForward fontSize="inherit" />}>
                                               </Button>
                     )}
                   </>
@@ -224,15 +222,15 @@ export function ModListBuilder({
       </section>
 
       {!readOnly && (
-        <section className="mod-pane" aria-label="Queued to remove">
+        <section className="mod-pane" aria-label={t('mod_list_builder.queued_to_remove')}>
           <div className="mod-pane-head spread">
-            <strong>Queued to remove ({leaving.length})</strong>
+            <strong><Trans i18nKey="mod_list_builder.queued_to_remove_3" values={{ length: leaving.length }} /></strong>
             <Button variant="ghost" size="small" disabled={leaving.length === 0} onClick={() => onRemoved(new Set())}>
-              Clear
+              {t('mod_list_builder.clear')}
             </Button>
           </div>
           <div className="mod-pane-list">
-            {leaving.length === 0 && <div className="small muted">Mods you take out appear here until you update the draft.</div>}
+            {leaving.length === 0 && <div className="small muted">{t('mod_list_builder.mods_you_take_out_appear_here')}</div>}
             {leaving.map((m) => (
               <ModItem
                 key={m.name}
@@ -242,7 +240,7 @@ export function ModListBuilder({
                 size={states.get(m.name)?.size}
                 included={states.get(m.name)?.state === 'included' || m.uploaded}
                 before={
-                  <Button aria-label={`Keep ${m.name}`} title="Keep" onClick={() => onRemoved(without(removed, [m.name]))} icon={<ArrowBack fontSize="inherit" />}>
+                  <Button aria-label={t('mod_list_builder.keep_name', { name: m.name })} title={t('mod_list_builder.keep')} onClick={() => onRemoved(without(removed, [m.name]))} icon={<ArrowBack fontSize="inherit" />}>
                                       </Button>
                 }
               />
@@ -255,43 +253,39 @@ export function ModListBuilder({
 
   const addSection = (
     <div className="mod-builder">
-        <section className="mod-pane" aria-label="Search results">
+        <section className="mod-pane" aria-label={t('mod_list_builder.search_results')}>
           <div className="mod-pane-head">
-            <strong>Find mods</strong>
+            <strong>{t('mod_list_builder.find_mods')}</strong>
             <input
-              aria-label="Search the mod portal"
-              placeholder="Search the mod portal, e.g. trains, bob, logistics…"
+              aria-label={t('mod_list_builder.search_the_mod_portal')}
+              placeholder={t('mod_list_builder.search_the_mod_portal_e_g')}
               value={search.query}
               onChange={(e) => search.setQuery(e.target.value)}
             />
           </div>
           <div className="mod-pane-list">
-            {search.searching && <div className="small muted">Searching…</div>}
+            {search.searching && <div className="small muted">{t('mod_list_builder.searching')}</div>}
             {!search.searching && search.query.trim().length < 2 && (
-              <div className="small muted">Type at least two letters to search.</div>
+              <div className="small muted">{t('mod_list_builder.type_at_least_two_letters_to')}</div>
             )}
             {!search.searching && search.query.trim().length >= 2 && search.results.length === 0 && (
-              <div className="small muted">No matching mods.</div>
+              <div className="small muted">{t('mod_list_builder.no_matching_mods')}</div>
             )}
             {search.query.trim().length >= 2 && search.match && !search.searching && (
               <div className="small muted row">
                 {!search.match.checked ? (
-                  <span>Can&apos;t tell which mods fit this Factorio version yet, so all are shown.</span>
+                  <span>{t('mod_list_builder.cant_tell_which_mods_fit_this')}</span>
                 ) : search.all ? (
                   <>
-                    <span>Showing all mods.</span>
-                    <Button size="small" onClick={() => search.setAll(false)}>
-                      Only Factorio {search.match.series}
-                    </Button>
+                    <span>{t('mod_list_builder.showing_all_mods')}</span>
+                    <Button size="small" onClick={() => search.setAll(false)}><Trans i18nKey="mod_list_builder.only_factorio_2" values={{ series: search.match.series }} /></Button>
                   </>
                 ) : (
                   search.match.hidden > 0 && (
                     <>
-                      <span>
-                        {search.match.hidden} that don&apos;t work with Factorio {search.match.series} hidden.
-                      </span>
+                      <span><Trans i18nKey="mod_list_builder.that_dont_work_with_factorio_hidden" values={{ hidden: search.match.hidden, series: search.match.series }} /></span>
                       <Button size="small" onClick={() => search.setAll(true)}>
-                        Show all
+                        {t('mod_list_builder.show_all')}
                       </Button>
                     </>
                   )
@@ -309,27 +303,23 @@ export function ModListBuilder({
                   after={
                     taken ? (
                       uploaded.has(r.name)
-                        ? <span className="small mod-failed">You uploaded a mod with this name. Remove it to use this one.</span>
+                        ? <span className="small mod-failed">{t('mod_list_builder.you_uploaded_a_mod_with_this')}</span>
                         : <span className="small muted">{status(r.name)}</span>
                     ) : (
                       <Button
                         variant="primary"
-                        aria-label={`Queue ${r.title}`}
+                        aria-label={t('mod_list_builder.queue_title', { title: r.title })}
                         disabled={search.resolving !== undefined}
                         onClick={() => void search.add(r.name)}
                       >
-                        {search.resolving === r.name ? 'Checking…' : <ArrowForward fontSize="inherit" />}
+                        {search.resolving === r.name ? t('mod_list_builder.checking') : <ArrowForward fontSize="inherit" />}
                       </Button>
                     )
                   }
                 >
-                  <div className="small muted">
-                    by {r.owner} · {formatCount(r.downloadsCount)} downloads
-                    {r.latestVersion ? ` · v${r.latestVersion}` : ''}
-                    {r.factorioVersion ? ` · Factorio ${r.factorioVersion}` : ''}
-                  </div>
+                  <div className="small muted"><Trans i18nKey="mod_list_builder.by_downloads" values={{ owner: r.owner, value: formatCount(r.downloadsCount), value2: r.latestVersion ? t('mod_list_builder.v_latestversion', { latestVersion: r.latestVersion }) : '', value3: r.factorioVersion ? t('mod_list_builder.factorio_factorioversion', { factorioVersion: r.factorioVersion }) : '' }} /></div>
                   {r.compatible === false && (
-                    <div className="small mod-failed">Not compatible with Factorio {search.match?.series}</div>
+                    <div className="small mod-failed"><Trans i18nKey="mod_list_builder.not_compatible_with_factorio_2" values={{ series: search.match?.series }} /></div>
                   )}
                 </ModItem>
               );
@@ -337,16 +327,16 @@ export function ModListBuilder({
           </div>
         </section>
 
-        <section className="mod-pane" aria-label="Queued to add">
+        <section className="mod-pane" aria-label={t('mod_list_builder.queued_to_add')}>
           <div className="mod-pane-head spread">
-            <strong>Queued to add ({queued.length})</strong>
+            <strong><Trans i18nKey="mod_list_builder.queued_to_add_3" values={{ length: queued.length }} /></strong>
             <Button variant="ghost" size="small" disabled={queued.length === 0} onClick={() => onQueued([])}>
-              Clear
+              {t('mod_list_builder.clear')}
             </Button>
           </div>
           <div className="mod-pane-list">
-            {queued.length > 0 && <div className="small mod-waiting">Not downloaded yet. {isNew ? 'Create' : 'Update'} the draft to download {queued.length === 1 ? 'it' : 'them'}.</div>}
-            {queued.length === 0 && <div className="small muted">Mods you pick appear here. They download when you {isNew ? 'create' : 'update'} the draft.</div>}
+            {queued.length > 0 && <div className="small mod-waiting"><Trans i18nKey="mod_list_builder.not_downloaded_yet_the_draft_to" values={{ value: isNew ? t('mod_list_builder.create') : t('mod_list_builder.update'), value2: queued.length === 1 ? 'it' : 'them' }} /></div>}
+            {queued.length === 0 && <div className="small muted"><Trans i18nKey="mod_list_builder.mods_you_pick_appear_here_they_2" values={{ value: isNew ? 'create' : 'update' }} /></div>}
             {queued.map((m) => (
               <ModItem
                 key={m.name}
@@ -355,12 +345,12 @@ export function ModListBuilder({
                 tag={factorioTag}
                 before={
                   <Button
-                    aria-label={`Take ${m.title} out of the queue`}
+                    aria-label={t('mod_list_builder.take_title_out_of_the_queue', { title: m.title })}
                     onClick={() => onQueued(queued.filter((q) => q.name !== m.name))} icon={<ArrowBack fontSize="inherit" />}>
                                       </Button>
                 }
               >
-                {m.neededBy && <div className="small muted">needed by {m.neededBy}</div>}
+                {m.neededBy && <div className="small muted"><Trans i18nKey="mod_list_builder.needed_by_2" values={{ neededBy: m.neededBy }} /></div>}
               </ModItem>
             ))}
           </div>
@@ -370,18 +360,18 @@ export function ModListBuilder({
 
   const description = onlyBuiltin
     ? "The official mods this built-in template uses. They can't change; clone it to add or change mods."
-    : 'Mods for this template. Servers that use it get these mods.';
+    : t('mod_list_builder.mods_for_this_template_servers_that');
   return (
     <div className="mod-list-builder">
       {!onlyBuiltin && (
         <TabBar
           sub
-          label="Mod sections"
+          label={t('mod_list_builder.mod_sections')}
           tabs={[
-            ['pack', tabText('Mods', kept.length, leaving.length + changed)],
-            ...(!readOnly ? [['add', tabText('Add Mods', undefined, queued.length)] as const] : []),
-            ['builtin', tabText('Built-in Mods', builtinCount, builtinChanged)],
-            ['custom', 'Custom Mods'],
+            ['pack', tabText(t('mods.tab'), kept.length, leaving.length + changed)],
+            ...(!readOnly ? [['add', tabText(t('mod_list_builder.add_mods'), undefined, queued.length)] as const] : []),
+            ['builtin', tabText(t('mods.builtin_tab'), builtinCount, builtinChanged)],
+            ['custom', t('mod_list_builder.custom_mods')],
           ] as const}
           current={active}
           onChange={onTab}
@@ -407,14 +397,14 @@ export const inDownloads = (m: PackModStatus): boolean =>
   ['downloading', 'waiting', 'failed', 'canceled'].includes(m.state);
 
 const STATE_TEXT: Record<PackModStatus['state'], string> = {
-  downloaded: 'Downloaded',
-  downloading: 'Downloading…',
-  waiting: 'Waiting…',
-  missing: 'Not downloaded',
-  failed: 'Failed',
-  canceled: 'Not downloaded',
-  included: 'Comes with Factorio',
-  disabled: 'Off',
+  get downloaded() { return t('mod_list_builder.downloaded_2'); },
+  get downloading() { return t('mod_list_builder.downloading'); },
+  get waiting() { return t('mod_list_builder.waiting'); },
+  get missing() { return t('mod_list_builder.not_downloaded'); },
+  get failed() { return t('mod_list_builder.failed'); },
+  get canceled() { return t('mod_list_builder.not_downloaded'); },
+  get included() { return t('mod_list_builder.comes_with_factorio'); },
+  get disabled() { return t('mod_list_builder.off'); },
 };
 
 export function ModState({ status, noRetry = false, onRetry, onCancel }: {
@@ -429,12 +419,12 @@ export function ModState({ status, noRetry = false, onRetry, onCancel }: {
   return (
     <>
       <span className={`small mod-state mod-${status.state}`}>
-        {noRetry && status.state === 'downloaded' ? 'Uploaded' : STATE_TEXT[status.state]}
+        {noRetry && status.state === 'downloaded' ? t('mod_list_builder.uploaded') : STATE_TEXT[status.state]}
         {status.error ? `: ${status.error}` : ''}
       </span>
       {!noRetry && (status.state === 'failed' || status.state === 'canceled') && (
-        <Button size="small" aria-label={`${status.state === 'failed' ? 'Retry' : 'Download'} ${status.name}`} onClick={onRetry}>
-          {status.state === 'failed' ? 'Retry' : 'Download'}
+        <Button size="small" aria-label={t(status.state === 'failed' ? 'mod_list_builder.retry_mod' : 'mod_list_builder.download_mod', { name: status.name })} onClick={onRetry}>
+          {status.state === 'failed' ? t('mod_list_builder.retry') : t('mod_list_builder.download')}
         </Button>
       )}
     </>

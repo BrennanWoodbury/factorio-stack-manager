@@ -10,6 +10,7 @@ import { PanelHead } from './Panel';
 import { advancedChanged } from '../useAdvanced';
 import { Button } from './Button';
 import { Loading } from './Loading';
+import { t } from '../i18n';
 
 type Key = keyof AdvancedSettings;
 
@@ -19,121 +20,121 @@ type Key = keyof AdvancedSettings;
  */
 const GROUPS: { title: string; note: string; rows: { key: Key; label: string; unit: string; about: string; toggle?: boolean; schedule?: boolean }[] }[] = [
   {
-    title: 'Schedules',
-    note: "When FSM's background jobs run, in the server's time. Each also runs once when FSM starts.",
+    get title() { return t('advanced_panel.schedules'); },
+    get note() { return t('advanced_panel.when_fsms_background_jobs_run_in'); },
     rows: [
       {
         key: 'templateUpdateSchedule',
-        label: 'Check templates for updates',
+        get label() { return t('advanced_panel.check_templates_for_updates'); },
         unit: '',
         schedule: true,
-        about: "Looks for new Factorio releases for templates on Stable or Experimental, and newer releases of each template's mods.",
+        get about() { return t('advanced_panel.looks_for_new_factorio_releases_for'); },
       },
       {
         key: 'updateCheckSchedule',
-        label: 'Check for a new FSM version',
+        get label() { return t('advanced_panel.check_for_a_new_fsm_version'); },
         unit: '',
         schedule: true,
-        about: 'Looks for a newer version of FSM itself. Off entirely with UPDATE_CHECK_ENABLED=false.',
+        get about() { return t('advanced_panel.looks_for_a_newer_version_of'); },
       },
       {
         key: 'playTimeSchedule',
-        label: 'Read in-game time',
+        get label() { return t('advanced_panel.read_in_game_time'); },
         unit: '',
         schedule: true,
-        about: 'Asks each running server for its in-game time, which shows on its card. Each read is one quick console command.',
+        get about() { return t('advanced_panel.asks_each_running_server_for_its'); },
       },
       {
         key: 'bookmarksSchedule',
-        label: 'Check your bookmarked mods',
+        get label() { return t('advanced_panel.check_your_bookmarked_mods'); },
         unit: '',
         schedule: true,
-        about: 'Reads the mods bookmarked on your Factorio.com account. When they change, the Bookmarked Mods template gets a draft with them, to test and publish.',
+        get about() { return t('advanced_panel.reads_the_mods_bookmarked_on_your'); },
       },
     ],
   },
   {
-    title: 'Restarts',
-    note: 'How automatic restarts and Restart in a few minutes warn players.',
+    get title() { return t('advanced_panel.restarts'); },
+    get note() { return t('advanced_panel.how_automatic_restarts_and_restart_in'); },
     rows: [
       {
         key: 'restartCountdownMinutes',
-        label: 'Countdown before a restart',
+        get label() { return t('advanced_panel.countdown_before_a_restart'); },
         unit: 'minutes',
-        about: 'When a server restarts with players online, they are warned in chat this long before. An empty server restarts right away.',
+        get about() { return t('advanced_panel.when_a_server_restarts_with_players'); },
       },
       {
         key: 'restartDelayMinutes',
-        label: 'Delay restart adds',
+        get label() { return t('advanced_panel.delay_restart_adds'); },
         unit: 'minutes',
-        about: 'How much later a countdown ends when someone clicks Delay restart.',
+        get about() { return t('advanced_panel.how_much_later_a_countdown_ends'); },
       },
     ],
   },
   {
-    title: 'Saves',
-    note: 'The autosaves FSM keeps so a server can go back to them.',
+    get title() { return t('advanced_panel.saves'); },
+    get note() { return t('advanced_panel.the_autosaves_fsm_keeps_so_a'); },
     rows: [
       {
         key: 'autosavesKeptPerTree',
-        label: 'Autosaves kept for each world',
+        get label() { return t('advanced_panel.autosaves_kept_for_each_world'); },
         unit: '',
-        about: 'FSM archives every autosave Factorio makes. It keeps this many of the newest for each tree of a server\'s saves (its world, and each upload or new world), besides those a fork keeps. At least 5. Lowering it deletes the older autosaves at the next check.',
+        get about() { return t('advanced_panel.fsm_archives_every_autosave_factorio_makes'); },
       },
     ],
   },
   {
-    title: 'Tests and previews',
-    note: 'Throwaway Factorio runs that check a template or show a world. They use no ports and nobody can join them.',
+    get title() { return t('advanced_panel.tests_and_previews'); },
+    get note() { return t('advanced_panel.throwaway_factorio_runs_that_check_a'); },
     rows: [
       {
         key: 'testRunMinutes',
-        label: 'A test server waits for you for',
+        get label() { return t('advanced_panel.a_test_server_waits_for_you'); },
         unit: 'minutes',
-        about: 'Once a test server reaches the game, it keeps running while you read its log and click Looks good. If nobody does, it stops after this long without a result.',
+        get about() { return t('advanced_panel.once_a_test_server_reaches_the'); },
       },
       {
         key: 'previewIdleMinutes',
-        label: 'Close an unused preview after',
+        get label() { return t('advanced_panel.close_an_unused_preview_after'); },
         unit: 'minutes',
-        about: 'While you make world previews, FSM keeps a container ready so the next one is quick. It closes after this long without a preview.',
+        get about() { return t('advanced_panel.while_you_make_world_previews_fsm'); },
       },
       {
         key: 'previewsAtOnce',
-        label: 'Previews at once',
+        get label() { return t('advanced_panel.previews_at_once'); },
         unit: '',
-        about: 'How many world previews can be made at the same time. More is faster when several are open, but each takes a CPU core and memory.',
+        get about() { return t('advanced_panel.how_many_world_previews_can_be'); },
       },
       {
         key: 'autoPreviews',
-        label: 'Refresh world previews automatically',
+        get label() { return t('advanced_panel.refresh_world_previews_automatically'); },
         unit: '',
         toggle: true,
-        about: 'World previews redraw by themselves about a second after a setting changes. Turn this off on a low-resource host: a preview is then only made when you click Refresh.',
+        get about() { return t('advanced_panel.world_previews_redraw_by_themselves_about'); },
       },
     ],
   },
   {
-    title: 'Downloads',
-    note: 'Mods a template downloads from the Factorio mod portal.',
+    get title() { return t('advanced_panel.downloads'); },
+    get note() { return t('advanced_panel.mods_a_template_downloads_from_the'); },
     rows: [
       {
         key: 'modDownloadsAtOnce',
-        label: 'Mod downloads at once',
+        get label() { return t('advanced_panel.mod_downloads_at_once'); },
         unit: '',
-        about: 'How many mods a template downloads at the same time.',
+        get about() { return t('advanced_panel.how_many_mods_a_template_downloads'); },
       },
       {
         key: 'modDownloadAttempts',
-        label: 'Attempts per mod',
+        get label() { return t('advanced_panel.attempts_per_mod'); },
         unit: '',
-        about: 'How many times FSM tries a download that stalls or fails before it reports the mod as failed.',
+        get about() { return t('advanced_panel.how_many_times_fsm_tries_a'); },
       },
     ],
   },
   {
-    title: 'Factorio images',
-    note: 'Each Factorio version is a Docker image of about 400 MB. FSM removes an image on each update check once no server, Server Template or draft names it and no container runs from it. It downloads again if something needs it later.',
+    get title() { return t('advanced_panel.factorio_images'); },
+    get note() { return t('advanced_panel.each_factorio_version_is_a_docker'); },
     rows: [],
   },
 ];
@@ -155,31 +156,31 @@ function UnusedImages() {
     setCleaning(true);
     await run(async () => {
       const r = await api.cleanUpImages();
-      if (r.failed.length > 0) toastError(`Couldn't remove ${r.failed.map((f) => `${f.image} (${f.error})`).join(', ')}`);
-      if (r.removed > 0) toastSuccess(`Removed ${r.removed} image${r.removed === 1 ? '' : 's'}, freeing ${formatBytes(r.freedBytes)}`);
+      if (r.failed.length > 0) toastError(t('advanced_panel.couldnt_remove_value1', { value1: r.failed.map((f) => `${f.image} (${f.error})`).join(', ') }));
+      if (r.removed > 0) toastSuccess(t('advanced_panel.removed_images', { count: r.removed, size: formatBytes(r.freedBytes) }));
     });
     setCleaning(false);
     void load();
   };
 
-  if (!unused) return <div className="small muted">Looking for unused images…</div>;
+  if (!unused) return <div className="small muted">{t('advanced_panel.looking_for_unused_images')}</div>;
   const total = unused.reduce((sum, i) => sum + i.size, 0);
   return (
     <div className="advanced-images">
       <div className="advanced-images-head">
         <div>
-          <strong>Unused now</strong>
-          <div className="small muted">{unused.length === 0 ? 'Every Factorio image here is in use.' : `${unused.length} image${unused.length === 1 ? '' : 's'}, ${formatBytes(total)} in all.`}</div>
+          <strong>{t('advanced_panel.unused_now')}</strong>
+          <div className="small muted">{unused.length === 0 ? t('advanced_panel.every_factorio_image_here_is_in') : t('advanced_panel.unused_images', { count: unused.length, size: formatBytes(total) })}</div>
         </div>
         <Button disabled={unused.length === 0 || cleaning} onClick={() => void cleanUp()}>
-          {cleaning ? 'Cleaning up…' : unused.length === 0 ? 'Clean up old images' : `Clean up old images (frees ${formatBytes(total)})`}
+          {cleaning ? t('advanced_panel.cleaning_up') : unused.length === 0 ? t('advanced_panel.clean_up_old_images') : t('advanced_panel.clean_up_old_images_frees_value1', { value1: formatBytes(total) })}
         </Button>
       </div>
       {unused.length > 0 && (
         <ul className="advanced-images-list small">
           {unused.map((i) => (
             <li key={i.id}>
-              <span>{i.tags.length > 0 ? i.tags.join(', ') : `Factorio ${i.version ?? '?'}, no longer named`}</span>
+              <span>{i.tags.length > 0 ? i.tags.join(', ') : t('advanced_panel.factorio_value1_no_longer_named', { value1: i.version ?? '?' })}</span>
               <span className="muted">{formatBytes(i.size)}</span>
             </li>
           ))}
@@ -219,7 +220,7 @@ export function AdvancedPanel() {
     if (isSchedule(k)) return scheduleProblem(form[k]);
     const v = Number(form[k]);
     const { min, max } = limits[k];
-    return form[k].trim() !== '' && Number.isInteger(v) && v >= min && v <= max ? null : `From ${min} to ${max}`;
+    return form[k].trim() !== '' && Number.isInteger(v) && v >= min && v <= max ? null : t('advanced_panel.from_min_to_max', { min, max });
   };
   const keys = GROUPS.flatMap((g) => g.rows.map((r) => r.key));
   const changed = keys.filter((k) => form[k] !== String(saved[k]));
@@ -232,7 +233,7 @@ export function AdvancedPanel() {
       setSaved(r.settings);
       setForm(show(r.settings));
       advancedChanged();
-      toastSuccess('Advanced settings saved');
+      toastSuccess(t('advanced_panel.advanced_settings_saved'));
     });
     setSaving(false);
   };
@@ -283,9 +284,9 @@ export function AdvancedPanel() {
                   {row.unit && <span className="small muted">{row.unit}</span>}
                 </div>
                 <div className="small muted advanced-row-default">
-                  {bad && !row.schedule ? <span className="text-red">{bad}</span> : form[row.key] === String(def) ? 'Default' : (
-                    <Button variant="ghost" size="small" aria-label={`Reset ${row.label} to ${row.toggle ? (def ? 'on' : 'off') : def}`} onClick={() => setForm({ ...form, [row.key]: String(def) })}>
-                      {row.schedule ? 'Reset' : `Reset to ${row.toggle ? (def ? 'on' : 'off') : def}`}
+                  {bad && !row.schedule ? <span className="text-red">{bad}</span> : form[row.key] === String(def) ? t('advanced_panel.default') : (
+                    <Button variant="ghost" size="small" aria-label={t('advanced_panel.reset_row_to', { label: row.label, value: row.toggle ? t(def ? 'common.on' : 'common.off') : def })} onClick={() => setForm({ ...form, [row.key]: String(def) })}>
+                      {row.schedule ? t('advanced_panel.reset') : t('advanced_panel.reset_to', { value: row.toggle ? t(def ? 'common.on' : 'common.off') : def })}
                     </Button>
                   )}
                 </div>

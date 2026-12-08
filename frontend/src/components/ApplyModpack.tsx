@@ -5,6 +5,8 @@ import { toastError, toastSuccess, run } from '../ui';
 import { ConfirmDialog } from './ConfirmDialog';
 import { TemplateOptions } from './TemplateOptions';
 import { Button, type ButtonVariant } from './Button';
+import { t } from '../i18n';
+import { Trans } from 'react-i18next';
 
 /** Look at what moving a server to a template changes, then do it. */
 function useTemplateMove(serverId: string, onApplied: () => void) {
@@ -27,14 +29,14 @@ function useTemplateMove(serverId: string, onApplied: () => void) {
       setChange(null);
       const r = await api.applyModpack(templateId, serverId);
       if (r.errors.length > 0) {
-        toastError(`Changed, but ${r.errors.length} mod${r.errors.length === 1 ? '' : 's'} failed to download: ${r.errors.map((e) => `${e.name}: ${e.error}`).join('; ')}`);
+        toastError(t('apply_modpack.some_failed', { count: r.errors.length, errors: r.errors.map((e) => `${e.name}: ${e.error}`).join('; ') }));
       } else toastSuccess(done);
       onApplied();
     });
   const dialog = (title: string, confirmLabel: string, done: string) =>
     change && (
       <ConfirmDialog
-        title={change.blocked ? "This template can't be used" : title}
+        title={change.blocked ? t('apply_modpack.this_template_cant_be_used') : title}
         danger={change.opens || change.missing.length > 0}
         confirmLabel={change.blocked ? 'OK' : confirmLabel}
         body={<Changes change={change} />}
@@ -60,12 +62,12 @@ export function FollowTemplate({ serverId, templateId, templateName, onApplied, 
   return (
     <>
       <Button variant={variant} size="small" disabled={busy} onClick={() => void look(templateId)}>
-        {busy ? 'Checking…' : 'Follow this template again'}
+        {busy ? t('apply_modpack.checking') : t('apply_modpack.follow_this_template_again')}
       </Button>
       {dialog(
-        `Follow ${change?.to ?? templateName} again?`,
-        'Follow this template again',
-        'This server follows its template again from the next start.',
+        t('apply_modpack.follow_again_title', { name: change?.to ?? templateName }),
+        t('apply_modpack.follow_this_template_again'),
+        t('apply_modpack.follow_again_done'),
       )}
     </>
   );
@@ -94,24 +96,24 @@ export function ApplyModpack({ serverId, appliedModpackId, onApplied }: {
 
   const others = packs.filter((p) => p.id !== appliedModpackId);
   if (others.length === 0) return null;
-  const title = appliedModpackId ? 'Change template' : 'Use a Server Template';
+  const title = appliedModpackId ? t('apply_modpack.change_template') : t('apply_modpack.use_a_server_template');
 
   return (
     <div style={{ marginTop: 16, borderTop: '1px solid var(--border)', paddingTop: 14 }}>
       <strong>{title}</strong>
       <div className="small muted info-note">
-        You see what changes first. Nothing changes until the next start, and a server can&apos;t go back to its own mods.
+        {t('apply_modpack.you_see_what_changes_first_nothing')}
       </div>
       <div className="row mt-12">
         <select className="grow" aria-label={title} value={selected} onChange={(e) => setSelected(e.target.value)}>
-          <option value="">Choose a Server Template…</option>
-          <TemplateOptions templates={others} label={(p) => `${p.name} (${p.modCount} mod${p.modCount === 1 ? '' : 's'})`} />
+          <option value="">{t('apply_modpack.choose_a_server_template')}</option>
+          <TemplateOptions templates={others} label={(p) => t('apply_modpack.template_mods', { name: p.name, count: p.modCount })} />
         </select>
         <Button variant="primary" disabled={!selected || busy} onClick={() => void look(selected)}>
-          {busy ? 'Checking…' : `${title}…`}
+          {busy ? t('apply_modpack.checking') : `${title}…`}
         </Button>
       </div>
-      {dialog(`Use ${change?.to ?? ''}?`, title, 'Template changed. It is used from the next start.')}
+      {dialog(t('apply_modpack.use_title', { name: change?.to ?? '' }), title, t('apply_modpack.template_changed'))}
     </div>
   );
 }
@@ -121,18 +123,16 @@ function Changes({ change: c }: { change: TemplateChange }) {
   const nothing = !c.version && c.missing.length + c.settings.length + c.whitelistLost.length + c.adminsLost.length === 0;
   return (
     <div className="template-change">
-      {c.opens && <div className="mod-failed"><strong>Anyone could join.</strong> The whitelist would be empty.</div>}
+      {c.opens && <div className="mod-failed"><Trans i18nKey="apply_modpack.anyone_could_join_the_whitelist_would" components={{ c1: <strong /> }} /></div>}
       {c.missing.length > 0 && (
-        <div className="mod-failed">
-          The world would lose what these mods added: {c.missing.join(', ')}. It is backed up first.
-        </div>
+        <div className="mod-failed"><Trans i18nKey="apply_modpack.the_world_would_lose_what_these_2" values={{ value: c.missing.join(', ') }} /></div>
       )}
-      {c.version && <div>Factorio: {c.version.from} → {c.version.to}</div>}
-      {c.whitelistLost.length > 0 && <div>Off the whitelist: {c.whitelistLost.join(', ')}</div>}
-      {c.adminsLost.length > 0 && <div>No longer admins: {c.adminsLost.join(', ')}</div>}
+      {c.version && <div><Trans i18nKey="apply_modpack.factorio_2" values={{ from: c.version.from, to: c.version.to }} /></div>}
+      {c.whitelistLost.length > 0 && <div><Trans i18nKey="apply_modpack.off_the_whitelist_2" values={{ value: c.whitelistLost.join(', ') }} /></div>}
+      {c.adminsLost.length > 0 && <div><Trans i18nKey="apply_modpack.no_longer_admins_2" values={{ value: c.adminsLost.join(', ') }} /></div>}
       {c.settings.map((s) => <div key={s.what}>{s.what}: {s.from} → {s.to}</div>)}
-      {nothing && <div>The mods come from the template. Nothing else changes.</div>}
-      <div className="muted">Nothing changes until the next start.</div>
+      {nothing && <div>{t('apply_modpack.the_mods_come_from_the_template')}</div>}
+      <div className="muted">{t('apply_modpack.nothing_changes_until_the_next_start')}</div>
     </div>
   );
 }

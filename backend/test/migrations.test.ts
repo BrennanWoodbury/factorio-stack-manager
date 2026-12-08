@@ -449,3 +449,28 @@ test('v39 names each server\'s first timeline after the server, unless it was re
     db.close();
   }
 });
+
+test('v41 lets History lines keep a message key and values; lines already written keep their text', t => {
+  const dir = tmpDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'manager.db');
+  const old = openDb(file);
+  old.exec(`
+    ALTER TABLE server_events DROP COLUMN message_key;
+    ALTER TABLE server_events DROP COLUMN message_params;
+    ALTER TABLE restart_events DROP COLUMN message_key;
+    ALTER TABLE restart_events DROP COLUMN message_params;
+    INSERT INTO servers (id, name, subdomain, game_port, rcon_port, rcon_password) VALUES ('s1', 'N', 'n', 1, 2, 'pw');
+    INSERT INTO server_events (server_id, at, kind, message, actor) VALUES ('s1', '2026-11-01T10:00:00Z', 'start', 'Started.', 'Admin');
+    PRAGMA user_version = 40;
+  `);
+  old.close();
+  const db = openDb(file);
+  try {
+    const row = db.prepare<{ message: string; message_key: string | null }>('SELECT message, message_key FROM server_events').get();
+    assert.deepEqual({ ...row }, { message: 'Started.', message_key: null });
+    assert.ok(db.prepare<{ name: string }>('PRAGMA table_info(restart_events)').all().some((c) => c.name === 'message_params'));
+  } finally {
+    db.close();
+  }
+});

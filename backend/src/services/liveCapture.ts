@@ -6,6 +6,7 @@ import { RconError } from '../lib/errors.js';
 import type { RconService } from './rconService.js';
 import { serverFiles } from './serverFiles.js';
 import { openSave } from './saveFile.js';
+import { t } from '../lib/i18n.js';
 
 /** Factorio writes its central directory last, so a save is finished once its zip is whole. */
 export function isCompleteZip(file: string): boolean {
@@ -22,11 +23,11 @@ export async function withLiveSave<T>(row: ServerRow, rcon: RconService, consume
     const file = path.join(dir, 'world.zip');
     const response = await rcon.send(row, '/save ' + name);
     if (response.trim() && !response.includes(name)) {
-      throw new RconError('Factorio declined the save: ' + response.trim());
+      throw new RconError(t('saves.errors.declined', { reply: response.trim() }));
     }
     const deadline = Date.now() + 180_000;
     while (!isCompleteZip(file)) {
-      if (Date.now() >= deadline) throw new RconError('Timed out waiting for Factorio to finish the save.');
+      if (Date.now() >= deadline) throw new RconError(t('saves.errors.save_timeout'));
       await delay(200);
     }
     return consume(file);

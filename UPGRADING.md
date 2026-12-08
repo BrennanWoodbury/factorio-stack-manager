@@ -85,6 +85,11 @@ after FSM started. An interval that doesn't divide the hour, such as 7 minutes, 
 one interval, now have a schedule each. The old intervals stay stored, so rolling back keeps
 them.
 
+**Messages come from strings files, ready for translation.** A database migration (additive: an
+older build still runs) lets History lines keep a message key and values beside their text, so they
+follow FSM's language; lines already written keep their text. FSM Settings → Dates and times is now
+**Language and dates**, with English the only language so far. Nothing to do on upgrade.
+
 **Saves become restore points in timelines.** A database migration (additive: an older build still
 runs) puts each server's history so far in one timeline named after the server and keeps every save's
 label by name, so moving or restoring the data folder no longer drops labels or archives the

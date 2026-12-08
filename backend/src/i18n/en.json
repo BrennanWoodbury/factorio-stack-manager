@@ -1,0 +1,600 @@
+{
+  "common": {
+    "list_separator": ", ",
+    "nothing": "",
+    "seconds_one": "{{count}} second",
+    "seconds_other": "{{count}} seconds",
+    "minutes_one": "{{count}} minute",
+    "minutes_other": "{{count}} minutes",
+    "on": "on",
+    "off": "off",
+    "not_set": "not set"
+  },
+  "restarts": {
+    "countdown": "Restarts in {{time}}. {{why}}",
+    "why": "{{reasons}}",
+    "why_join": "{{first}}. {{next}}",
+    "why_by_hand": "Started from the server page.",
+    "reason_by_hand": "Started from the server page",
+    "chat_in": "Server restarts in {{time}}. {{why}}",
+    "chat_now": "Server restarts now. {{why}}",
+    "chat_delayed": "The restart was delayed by {{time}}.",
+    "chat_canceled": "The restart was canceled.",
+    "restarted": "Restarted. {{why}}",
+    "failed": "Restart failed: {{error}}",
+    "delayed": "Restart delayed by {{time}}.",
+    "canceled": "Automatic restart canceled.",
+    "errors": {
+      "failed": "The restart failed.",
+      "not_counting": "This server has no restart counting down.",
+      "not_running": "The server is not running.",
+      "already": "A restart is already on its way."
+    }
+  },
+  "counts": {
+    "autosaves_one": "{{count}} autosave",
+    "autosaves_other": "{{count}} autosaves",
+    "saves_one": "{{count}} save",
+    "saves_other": "{{count}} saves",
+    "branches_one": "{{count}} branch",
+    "branches_other": "{{count}} branches",
+    "other_branches_one": "{{count}} other branch",
+    "other_branches_other": "{{count}} other branches",
+    "earlier_branches_one": "{{count}} earlier branch",
+    "earlier_branches_other": "{{count}} earlier branches"
+  },
+  "things": {
+    "resource": "Resource",
+    "server": "Server",
+    "template": "Server Template",
+    "preset": "World Gen Preset",
+    "timeline": "Timeline",
+    "branch": "Branch",
+    "autosave": "Autosave #{{serial}}",
+    "save": "Save \"{{name}}\"",
+    "backup": "Backup \"{{name}}\"",
+    "uploaded_mod": "Uploaded mod",
+    "temp_container": "Temporary container",
+    "portal_mod": "Mod on the mod portal",
+    "map_preview": "Map preview",
+    "manager_log": "Manager log",
+    "draft": "Draft",
+    "container": "Current server container",
+    "bookmarks_template": "Bookmarked Mods template",
+    "api_key": "API key",
+    "icon_cache": "Icon cache '{{key}}'"
+  },
+  "errors": {
+    "not_found": "{{what}} not found.",
+    "port_pool": "No free {{kind}} port available in the configured range.",
+    "duplicate_subdomain": "Subdomain \"{{subdomain}}\" is already in use.",
+    "duplicate_template": "A Server Template named \"{{name}}\" already exists.",
+    "duplicate_preset": "A World Gen Preset named \"{{name}}\" already exists.",
+    "dns_conflict": "DNS settings changed in another session. Reload the latest values and test them again before saving.",
+    "docker": "Docker error: {{message}}",
+    "cloudflare": "Cloudflare API error: {{message}}",
+    "rcon": "RCON error: {{message}}",
+    "disk_full": "The disk is full.",
+    "bad_file_name": "A name can only have letters, numbers, spaces, dots, dashes and underscores.",
+    "no_file": "Expected a multipart file field named \"file\".",
+    "no_route": "No API route {{method}} {{url}}",
+    "bad_api_key": "Invalid API key",
+    "api_key_forbidden": "This API key cannot perform that operation",
+    "same_origin": "Changes can only be made from FSM's own page.",
+    "internal": "Internal server error"
+  },
+  "containers": {
+    "making_save": "Creating a new save",
+    "making_save_loses": "The unfinished save will be lost.",
+    "map_preview": "Drawing a map preview",
+    "read_map_string": "Reading a map string",
+    "read_save_map_string": "Reading a save's map string",
+    "read_map_settings": "Reading map settings",
+    "make_map_string": "Making a map string",
+    "test_loses": "The test will stop.",
+    "testing_draft": "Testing a draft",
+    "why_template": "Template: {{name}}",
+    "testing_server": "Testing a new server",
+    "testing_mods": "Testing mods",
+    "reading_planets": "Reading planets and map settings",
+    "map_previews": "Map previews",
+    "map_previews_idle": "Map previews (idle)",
+    "preview_loses": "The preview being drawn will be lost.",
+    "stopped_by_you": "Stopped by you",
+    "reading_version": "Reading Factorio version details",
+    "background_job": "Background job"
+  },
+  "history": {
+    "created": "Server created.",
+    "stopped": "Stopped.",
+    "started": "Started.",
+    "restarted": "Restarted.",
+    "updated_started": "Updated and started.",
+    "updated_restarted": "Updated and restarted.",
+    "started_because": "Started: {{reasons}}.",
+    "restarted_because": "Restarted: {{reasons}}.",
+    "updated_started_because": "Updated and started: {{reasons}}.",
+    "updated_restarted_because": "Updated and restarted: {{reasons}}.",
+    "reasons_join": "{{first}}; {{next}}",
+    "start_failed": "Start failed: {{error}}",
+    "restart_failed": "Restart failed: {{error}}",
+    "changed": "Changed {{what}}.",
+    "reset_to_default": "Set {{what}} back to the global default.",
+    "changed_server_settings": "Changed server settings: {{what}}.",
+    "changed_map_gen": "Changed the map generation settings for new saves.",
+    "changed_whitelist_one": "Changed the whitelist ({{count}} player).",
+    "changed_whitelist_other": "Changed the whitelist ({{count}} players).",
+    "changed_admins_one": "Changed the admins ({{count}} player).",
+    "changed_admins_other": "Changed the admins ({{count}} players).",
+    "kept_starting_world": "Kept the world as it was made, before anyone played, as {{name}}.",
+    "renamed_save_usable": "Renamed save {{from}} to {{to}}, a name FSM can use.",
+    "renamed_backup_usable": "Renamed backup {{from}} to {{to}}, a name FSM can use.",
+    "deleted_save": "Deleted save {{name}}.",
+    "restored": "Restored {{what}}.",
+    "restore_failed": "Restoring {{what}} failed: {{error}}",
+    "what_because": "{{what}}: {{reason}}",
+    "started_missing_mods": "Started without mods its world uses: {{mods}}.",
+    "started_missing_mods_kept": "Started without mods its world uses: {{mods}}. Kept the world first as {{kept}}.",
+    "resumed_after_crash": "The server stopped without saving its world, so it started from its newest autosave.",
+    "started_older_world": "Factorio {{runs}} can't open the world saved in Factorio {{saved}}, so the server started from {{started}}, saved in Factorio {{version}}. The newer world is kept as {{kept}}.",
+    "made_save": "Made a new save, {{name}}.",
+    "finished_restore_record": "Finished recording the restore of {{source}} after FSM restarted.",
+    "uploaded": "Uploaded {{name}}, as a timeline of its own.",
+    "made_world": "Made a new world, {{name}}.",
+    "pinned": "Pinned autosave #{{serial}}: it won't age out.",
+    "unpinned": "Unpinned autosave #{{serial}}.",
+    "kept_only_branch": "Kept only this branch: deleted {{branches}}, {{autosaves}} and {{saves}}.",
+    "kept_only_branch_merged": "Kept only this branch: deleted {{branches}}, {{autosaves}} and {{saves}}, and merged {{merged}} into it.",
+    "deleted_branch": "Deleted a branch: {{branches}}, {{autosaves}} and {{saves}}.",
+    "deleted_timeline": "Deleted the timeline {{name}}, with {{autosaves}} and {{saves}}.",
+    "imported_timeline": "Imported the timeline {{name}}: {{branches}}, {{autosaves}} and {{saves}}.",
+    "renamed_save": "Renamed save {{from}} to {{to}}.",
+    "saved_world": "Saved the world as {{name}}.",
+    "backed_up": "Backed up {{source}}: {{name}}.",
+    "deleted_backup": "Deleted backup {{name}}.",
+    "follows_again": "Follows {{name}} again.",
+    "template_changed": "Server Template changed to {{name}}."
+  },
+  "saves": {
+    "branch_start": "Start",
+    "branch_restored_from": "Restored from {{source}}",
+    "older_world_note": "Factorio {{runs}} can't open the world saved in {{saved}}",
+    "too_new": "Saved in Factorio {{saved}}; this server runs {{runs}}.",
+    "label": {
+      "autosave": "autosave #{{serial}}",
+      "backup": "backup {{name}}",
+      "save": "save {{name}}",
+      "save_quoted": "save \"{{name}}\"",
+      "before_last_restore": "the world before the last restore ({{name}})",
+      "new_world": "new world {{name}}"
+    },
+    "source": {
+      "autosave": "Autosave #{{serial}}",
+      "backup": "Backup {{name}}",
+      "save": "Save {{name}}"
+    },
+    "errors": {
+      "bad_name": "Choose a save name with at most one .zip extension and no trailing spaces.",
+      "autosave_slot_name": "Rename the file to keep it outside Factorio's rotating autosave slots.",
+      "exists": "A save named \"{{name}}\" already exists.",
+      "exists_upload": "A save named \"{{name}}\" already exists. Rename the file or delete that save first.",
+      "is_world": "\"{{name}}\" is the world the server plays now.",
+      "delete_world": "\"{{name}}\" is the world this server plays. Start it on another world before deleting this one.",
+      "exited_before_hosting": "Restored server exited before hosting. {{details}}",
+      "still_loading": "Factorio is still loading the restored world. History will update once it starts hosting.",
+      "no_save_to_start": "The save \"{{name}}\" isn't there, and this server has no other save to start from.",
+      "stop_first": "Stop the server before making a save.",
+      "generate_failed": "Factorio couldn't make the new world (exit {{code}}): {{logs}}",
+      "changed_since": "The saves changed since you looked. Check them again before restoring.",
+      "cant_restore": "This can't be restored: {{problem}}",
+      "restore_failed_undo": "{{error}} Undo puts back the world it replaced ({{kept}}).",
+      "nothing_to_undo": "There is no restore to undo: the world has been played since, or the copy it replaced is gone.",
+      "nothing_to_prune": "There is nothing besides this branch to delete.",
+      "nothing_to_export": "This timeline has no saves to export yet: it gets one at its first autosave.",
+      "world_keeps_name": "The world being played keeps its name.",
+      "header_unreadable": "That file isn't a Factorio save: its header can't be read.",
+      "stopped_meanwhile": "The server is no longer running. Review the restore before continuing.",
+      "no_copy_of_world": "Cannot identify a saved copy of the current world. Start the server to capture it.",
+      "name_too_long": "Save names can be at most 100 characters long.",
+      "reserved_name": "Choose a different name. This file is reserved as a server boot target.",
+      "capture_vanished": "The captured save disappeared before it could be published.",
+      "not_a_save": "That file isn't a Factorio save: {{reason}}",
+      "reason_not_zip": "it isn't a zip archive.",
+      "reason_no_world": "the zip has no world in it.",
+      "header_not_zip": "not a zip archive",
+      "header_no_world": "not a Factorio save (no level-init.dat)",
+      "header_no_mods": "could not locate the mod list in the save header (Factorio {{version}})",
+      "header_generic": "the save's header can't be read",
+      "bad_keep": "Autosaves kept must be a whole number, 0 or more.",
+      "branch_is_current": "That branch holds the world the server plays now.",
+      "timeline_is_current": "That is the timeline the server plays now.",
+      "declined": "Factorio declined the save: {{reply}}",
+      "save_timeout": "Timed out waiting for Factorio to finish the save.",
+      "upload_first": "Upload a save first.",
+      "holds_gone": "Holds are no longer released one by one: delete the branch instead (DELETE /servers/:id/runs/:runId).",
+      "say_why": "Say why you are switching to it.",
+      "use_restore": "Use the save restore endpoint to change worlds.",
+      "say_why_restore": "Say why you are restoring."
+    },
+    "restored_by_api": "Restored through the API"
+  },
+  "servers": {
+    "new_server": "New server",
+    "reasons": {
+      "new_version": "New version of {{template}}",
+      "its_template": "its template",
+      "template_changed": "Server Template changed",
+      "with_note": "{{what}}: {{note}}",
+      "factorio_update": "Factorio {{from}} → {{to}}",
+      "version_changed": "Factorio version changed",
+      "settings": "Settings changed",
+      "whitelist": "Whitelist changed",
+      "admins": "Admins changed",
+      "mods": "Mods changed"
+    },
+    "setting": {
+      "maxPlayers": "Max players",
+      "autoRestart": "Auto-restart on settings change",
+      "autoRestartTemplates": "Auto-restart for new template versions",
+      "autoRestartUpdates": "Auto-restart for game updates",
+      "visibility": "Visibility",
+      "require_user_verification": "Require factorio.com verification",
+      "allow_commands": "Lua commands",
+      "autosave_interval": "Minutes between autosaves",
+      "autosave_slots": "Autosaves to keep",
+      "afk_autokick_interval": "AFK autokick minutes",
+      "auto_pause": "Pause when empty",
+      "only_admins_can_pause_the_game": "Only admins can pause",
+      "non_blocking_saving": "Non-blocking saving"
+    },
+    "field": {
+      "generate_new_save": "generate a new save on start",
+      "factorio_tag": "Factorio version",
+      "dns_enabled": "DNS",
+      "max_players": "max players",
+      "auto_restart": "automatic restarts",
+      "auto_restart_templates": "restarts for template changes",
+      "auto_restart_updates": "restarts for updates",
+      "backup_keep_manual": "manual backups kept"
+    },
+    "errors": {
+      "bad_subdomain": "A subdomain can only have lowercase letters, digits and hyphens.",
+      "bad_tag": "The Factorio tag must be a Docker image tag, such as stable or 2.0.55.",
+      "busy": "A server operation is in progress. Try again once it finishes.",
+      "still_setting_up": "This server is still being set up. Create it first.",
+      "template_decides_version": "This server's Server Template decides its Factorio version. Change it there.",
+      "template_decides_mode": "This server's Server Template decides its game mode. Change it there.",
+      "world_newer_than_template": "The world was last used in Factorio {{newest}}. {{template}} runs {{version}}, and Factorio can't open worlds from a newer version.",
+      "missing_mods_no_backup": "Its world uses mods its template doesn't have ({{mods}}), and it couldn't be backed up first, so the server wasn't started: {{error}}",
+      "update_no_backup": "The world couldn't be backed up before moving from Factorio {{from}} to {{to}}, so the server wasn't started: {{error}}",
+      "no_older_world": "Factorio {{runs}} can't open this server's world, which was saved in Factorio {{saved}}, and the server has no save from {{runs}} or older. Upload or restore one, make a new world on the Saves tab, or move its Server Template back to Factorio {{saved}}.",
+      "mods_download_one": "Couldn't download {{count}} mod this server needs:",
+      "mods_download_other": "Couldn't download {{count}} mods this server needs:",
+      "remove_container": "Couldn't remove the server's container, so nothing was deleted. Try again once Docker answers. ({{error}})",
+      "mod_list_damaged": "The server's mod-list.json is damaged.",
+      "no_quality_needs_21": "\"Space Age — without Quality\" needs Factorio 2.1 or newer. On {{version}} the space-age mod requires quality, so it cannot be disabled. Choose a newer Factorio version or switch to plain Space Age."
+    },
+    "no_logs_yet": "(no container logs yet — this server hasn't run)",
+    "not_named": "Not named yet"
+  },
+  "templates": {
+    "errors": {
+      "preview_failed": "Factorio couldn't draw the map preview (exit {{code}}): {{logs}}",
+      "choose_published": "Choose a published Server Template.",
+      "needs_name": "A Server Template needs a name.",
+      "pick_preset": "Pick one of this template's World Gen Presets or a built-in one.",
+      "builtin_delete": "Built-in templates can't be deleted.",
+      "publish_first": "Publish this template before a server uses it.",
+      "not_export": "That file isn't a Server Template export.",
+      "world_settings_unreadable": "Couldn't read this template's world settings: {{logs}}",
+      "changed_while_drawing": "The template changed while this preview was being drawn.",
+      "builtin_change": "This is a built-in template. Clone it to change its name, mods or version.",
+      "live_use_draft": "This template is live. Make the change in its draft.",
+      "updates_published_only": "Only a published template has mod updates.",
+      "has_draft": "This template already has a draft.",
+      "no_draft_publish": "There is no draft to publish.",
+      "needs_note": "Write a note about what changed.",
+      "mods_not_ready": "Every mod has to be downloaded before this can be published.",
+      "test_first": "Test the mods first. The mods, mod settings or Factorio version changed, so publishing needs a passed test of this draft as it is now.",
+      "changed_while_checking": "The draft changed while it was being checked. Publish it again.",
+      "reset_builtin_only": "Only a built-in template can be reset.",
+      "no_draft_discard": "There is no draft to discard.",
+      "in_use_one": "{{servers}} runs on this template. Move it to another template first.",
+      "in_use_other": "{{servers}} run on this template. Move them to another template first.",
+      "mods_download_one": "Couldn't download {{count}} mod for this Server Template:",
+      "mods_download_other": "Couldn't download {{count}} mods for this Server Template:",
+      "no_updates": "No mod updates were found for this template.",
+      "bad_version": "Invalid Factorio version",
+      "mods_load_slow": "Factorio took too long to load these mods.",
+      "factorio_exit": "Factorio stopped with code {{code}}."
+    },
+    "update_check_unfinished": "The check couldn't finish: {{error}}",
+    "downgrade_note": "This goes back from Factorio {{from}} to {{to}}. Factorio can't open worlds saved in a newer version, so a server whose world was saved in {{from}} starts from its newest save from {{to}} or older, and keeps the newer world as a save.",
+    "changes": {
+      "name": "Name",
+      "description": "Description",
+      "base_game": "Base game",
+      "version": "Factorio version",
+      "ignore_updates": "Ignore mod updates",
+      "default_preset": "Default World Gen Preset",
+      "config": "Config {{key}}",
+      "included": "included",
+      "uploaded": "{{version}} (uploaded {{hash}})",
+      "newest": "newest",
+      "off": "{{version}} (off)",
+      "mod": "Mod {{name}}",
+      "preset": "Preset {{name}}",
+      "added": "added",
+      "before": "before",
+      "changed": "changed",
+      "present": "present"
+    },
+    "reset_note": "Reset to the built-in version: its presets and config were removed.",
+    "update_item": "{{name}} {{from}} → {{to}}",
+    "note_with_updates": "{{lead}}: {{listed}}",
+    "builtin": {
+      "base-stable": {
+        "name": "Base Game (Stable)",
+        "description": "Factorio with no mods. Follows the stable release."
+      },
+      "base-experimental": {
+        "name": "Base Game (Experimental)",
+        "description": "Factorio with no mods. Follows the experimental release: new versions first, and their bugs."
+      },
+      "space-age-stable": {
+        "name": "Space Age (Stable)",
+        "description": "Space Age with no other mods. Players need the Space Age DLC. Follows the stable release."
+      },
+      "space-age-experimental": {
+        "name": "Space Age (Experimental)",
+        "description": "Space Age with no other mods. Players need the Space Age DLC. Follows the experimental release: new versions first, and their bugs."
+      },
+      "bookmarks": {
+        "name": "Bookmarked Mods",
+        "description": "Every mod you bookmarked on the mod portal (mods.factorio.com), and the mods they need. When your bookmarks change, a draft is made for you to test and publish. Players need the Space Age DLC. Follows the stable release."
+      }
+    },
+    "plain_pack": "Factorio {{name}} with no extra mods.",
+    "space_age_pack": "Factorio Space Age expansion. Enables the official space-age, quality and elevated-rails mods. Requires the Space Age DLC in the server's game data — these mods ship with the game and are not downloaded from the mod portal.",
+    "updating_mods": "Updating mods"
+  },
+  "worldgen": {
+    "errors": {
+      "not_exchange_string": "That isn't a Factorio map exchange string: it should start with >>> and end with <<<.",
+      "decode_failed": "Factorio couldn't read the map exchange string: {{logs}}",
+      "decode_empty": "Factorio read the map exchange string but gave back no map settings.",
+      "exchange_mods": "Couldn't decode that exchange string — it may reference mods this server doesn't have, or be from a different Factorio version.",
+      "save_too_new": "This save is from Factorio {{version}}, which is newer than the template runs, so it can't be read.",
+      "from_save_failed": "Couldn't pull the map exchange string from this save.",
+      "baseline_failed": "Couldn't read Factorio's default map settings: {{logs}}",
+      "baseline_empty": "Factorio gave back no default map settings.",
+      "encode_failed": "Factorio couldn't make a map exchange string: {{logs}}",
+      "defaults_unreadable": "Couldn't read this Factorio version's default map settings."
+    }
+  },
+  "tests": {
+    "errors": {
+      "not_long_enough": "The test server hasn't run long enough yet.",
+      "running": "A test is already running.",
+      "mods_not_ready": "Every mod has to be downloaded before they can be tested.",
+      "stopped": "The test was stopped.",
+      "live_template": "This template is live. Test its draft."
+    },
+    "failed": {
+      "10": "Factorio couldn't make the world with these mods.",
+      "11": "The server stopped while loading.",
+      "12": "The server took too long to load.",
+      "13": "The server crashed while running.",
+      "other": "The test stopped with code {{code}}."
+    },
+    "step": {
+      "container": "Starting the container",
+      "making": "Loading mods and making the world",
+      "starting": "Starting the server",
+      "running": "The server is running"
+    },
+    "couldnt_run": "The test couldn't run: {{error}}"
+  },
+  "presets": {
+    "errors": {
+      "bad_seed": "Enter a seed from 0 to 4294967295, or turn off \"Use a specific seed\".",
+      "needs_name": "Give the World Gen Preset a name.",
+      "settings_object": "The World Gen Preset's settings must be an object.",
+      "own_template": "A World Gen Preset belongs to a Server Template. Make it on the template, in its draft.",
+      "builtin_edit": "Built-in World Gen Presets can't be edited. Clone it and edit the copy.",
+      "builtin_delete": "Built-in World Gen Presets can't be deleted.",
+      "not_export": "That file isn't a World Gen Preset export."
+    },
+    "default": "Default",
+    "builtin": {
+      "default": "Normal settings. The recommended way to play Factorio.",
+      "rich": "Resource patches are richer, so you don't have to expand far.",
+      "marathon": "Technologies are more expensive.",
+      "death_world": "Biters are more dangerous and evolve faster.",
+      "death_world_marathon": "Technologies are more expensive, and biters are dangerous and plentiful. For Factorio veterans.",
+      "rail_world": "Resource patches are large and far apart, which suits trains. Biters don't make new bases.",
+      "ribbon_world": "The map is only 128 tiles high.",
+      "lakes": "Lakes of a steady size, with cliffs that follow the coast. The same elevation as Factorio 1.1.",
+      "island": "A large island in an endless ocean.",
+      "peaceful": "Peaceful mode on and enemy bases sparse — build without biter pressure."
+    }
+  },
+  "timelines": {
+    "errors": {
+      "not_export": "That file isn't a timeline export from FSM.",
+      "newer_fsm": "That timeline export was made by a newer FSM. Update FSM to import it.",
+      "no_saves": "That timeline export has no saves in it.",
+      "file_twice": "That file isn't a timeline export from FSM. It lists a file twice.",
+      "missing_file": "The export is missing {{entry}}.",
+      "damaged": "{{entry}} in the export is damaged: {{error}}",
+      "inconsistent": "That timeline export doesn't add up: {{what}}.",
+      "why_branch_from": "a branch starts from autosave {{serial}}, which it doesn't list",
+      "why_autosave_branch": "an autosave belongs to branch {{branch}}, which it doesn't list",
+      "why_hold": "a kept autosave names something it doesn't list",
+      "why_save_branch": "{{name}} belongs to a branch it doesn't list",
+      "why_save_after": "{{name}} follows an autosave it doesn't list",
+      "why_branch_twice": "a branch is listed twice",
+      "why_autosave_twice": "an autosave is listed twice",
+      "ends_early": "The export ends early: it may not have finished downloading."
+    }
+  },
+  "docker": {
+    "image_unavailable": "The Factorio image {{image}} isn't available: {{error}}",
+    "pull_failed": "Couldn't download the Factorio image {{image}}: {{error}}",
+    "nothing_back": "Docker sent nothing back",
+    "unreachable": "Can't reach Docker: {{error}}",
+    "network": "Couldn't set up FSM's Docker network: {{error}}",
+    "create": "Couldn't create the server's container: {{error}}",
+    "inspect": "Couldn't read the Factorio image: {{error}}",
+    "one_shot": "Couldn't run Factorio for a one-off job: {{error}}",
+    "preview_start": "Couldn't start the preview container: {{error}}",
+    "preview_run": "The preview container couldn't run Factorio: {{error}}",
+    "remove": "Couldn't remove the container: {{error}}",
+    "status": "Couldn't read the container's status: {{error}}",
+    "logs": "Couldn't read the container's logs: {{error}}",
+    "log_cut": "The container's log ended part way through.",
+    "image_missing": "image {{image}} is unavailable",
+    "image_no_mods": "no mod manifests found in the image"
+  },
+  "blueprints": {
+    "errors": {
+      "empty": "The blueprint string is empty.",
+      "version": "FSM can't read this blueprint string: it should start with 0, not {{first}}.",
+      "not_base64": "That isn't a blueprint string: it has characters a blueprint string can't.",
+      "no_data": "The blueprint string has nothing in it.",
+      "damaged": "The blueprint string is cut off or damaged.",
+      "no_blueprint": "The blueprint string doesn't hold a blueprint.",
+      "unknown_kind": "The blueprint string holds something FSM doesn't recognise (expected one of: {{kinds}}).",
+      "unknown": "The blueprint string holds something FSM doesn't recognise."
+    }
+  },
+  "factorio": {
+    "errors": {
+      "releases": "Couldn't read the list of Factorio releases (HTTP {{status}}).",
+      "needs_account": "Downloading game files needs a Factorio.com username and token. Set them in FSM Settings → Factorio.com account.",
+      "refused": "Factorio.com refused the username and token. Check them in FSM Settings → Factorio.com account.",
+      "gone": "Factorio {{version}} can't be downloaded any more: experimental releases are removed once a newer one is out.",
+      "download": "Couldn't download Factorio (HTTP {{status}})."
+    }
+  },
+  "mods": {
+    "errors": {
+      "tried_one": "{{error}} Tried {{count}} time.",
+      "tried_other": "{{error}} Tried {{count}} times.",
+      "login_refused": "The mod portal refused your Factorio.com login. Check it in FSM Settings → Factorio.com account.",
+      "file_gone": "The mod portal no longer has this file.",
+      "portal_http": "The mod portal answered HTTP {{status}}.",
+      "web_page": "The mod portal sent a web page instead of the mod. Check FSM Settings → Factorio.com account.",
+      "no_info": "no info.json inside zip",
+      "portal_unreachable": "Can't reach the mod portal: {{error}}",
+      "no_such_mod": "The mod portal has no mod named \"{{name}}\".",
+      "no_releases": "The mod \"{{name}}\" has no releases.",
+      "no_release_for": "Mod \"{{name}}\" has no release for Factorio {{series}} (newest is {{newest}} for {{newestFor}}).",
+      "unknown_version": "an unknown version",
+      "no_release": "The mod \"{{name}}\" has no release {{version}}.",
+      "pinned_wrong_series": "Mod \"{{name}}\" is pinned to {{version}}, which is built for Factorio {{declared}}, not {{series}}.",
+      "needs_account": "Downloading mods needs a Factorio.com account. Set it in FSM Settings → Factorio.com account.",
+      "unsafe_name": "The mod portal sent an unsafe file name.",
+      "info_incomplete": "info.json missing name/version",
+      "odd_name": "its name has unusual characters",
+      "odd_version": "its version is not a number like 1.0.0",
+      "not_a_mod": "That file isn't a Factorio mod: {{reason}}",
+      "bundled": "{{name}} comes with Factorio.",
+      "wrong_file": "This file is for {{name}}, not {{replace}}.",
+      "not_uploaded": "{{name}} is not an uploaded mod of this template.",
+      "already_in": "{{name}} is already in this template. Remove it first to upload your own.",
+      "no_answer_one": "No answer from the mod portal for {{count}} second.",
+      "no_answer_other": "No answer from the mod portal for {{count}} seconds.",
+      "no_connect": "Couldn't connect to the mod portal.",
+      "no_resume": "The download couldn't be continued.",
+      "portal_problem": "The mod portal had a problem (HTTP {{status}}).",
+      "connection_lost": "The connection was lost.",
+      "damaged": "The downloaded file was damaged.",
+      "stalled_one": "The download stopped: no data for {{count}} second.",
+      "stalled_other": "The download stopped: no data for {{count}} seconds."
+    },
+    "not_downloaded": "not downloaded",
+    "problems": {
+      "not_downloaded": "Enabled but not downloaded — no {{name}} zip in the mods folder.",
+      "game_version": "Incompatible Factorio version (current: {{series}}, required: {{required}}).",
+      "conflict": "Cannot be enabled at the same time as {{name}}.",
+      "missing_dependency": "Missing required dependency {{name}}.",
+      "disabled_dependency": "Requires {{name}}, which is installed but disabled.",
+      "dependency_version": "Dependency {{name}} is not satisfied (active: {{have}}).",
+      "cant_load": "This mod set cannot load, so the server would fail to start and keep restarting:",
+      "fix": "Fix the mod list (or disable the mods above) and start again."
+    },
+    "upload_again": "Upload its file again"
+  },
+  "rcon": {
+    "connect": "connect to {{host}}:{{port}} failed: {{error}}",
+    "command": "command failed: {{error}}",
+    "player_count": "Could not confirm the online player count",
+    "announce": "Could not announce maintenance: {{reply}}"
+  },
+  "logs": {
+    "errors": {
+      "debug_mode": "Choose a debug mode and enter a positive whole duration for timed logging.",
+      "deadline": "The debug deadline is outside the supported date range.",
+      "retention": "Use positive whole days and MB, and a whole archive count of zero or more."
+    }
+  },
+  "settings": {
+    "errors": {
+      "unknown": "Unknown setting \"{{key}}\".",
+      "range": "{{key}} must be a whole number from {{min}} to {{max}}.",
+      "problem": "{{key}}: {{problem}}"
+    }
+  },
+  "icons": {
+    "errors": {
+      "no_data_dir": "Factorio data directory not found: {{dir}}",
+      "dump_not_object": "Factorio's data dump wasn't a JSON object."
+    }
+  },
+  "dns": {
+    "errors": {
+      "schedule": "DDNS schedule: {{problem}}",
+      "ip_http": "IP check returned HTTP {{status}}",
+      "ip_odd": "Unexpected IP check response: {{reply}}",
+      "test_failed": "DNS configuration test failed",
+      "activation": "DNS activation failed: {{failures}}",
+      "request": "request failed: {{error}}",
+      "required": "Server domain, API token and Zone ID are required",
+      "domain_zone": "Server domain must belong to Cloudflare zone {{zone}}",
+      "host_zone": "Host record must belong to Cloudflare zone {{zone}}",
+      "cname": "Generated host record {{name}} conflicts with an existing CNAME. Remove or rename that CNAME, then test again."
+    }
+  },
+  "bookmarks": {
+    "needs_account": "Add your Factorio.com account in FSM Settings to read your bookmarks.",
+    "not_on_portal": "not on the mod portal",
+    "no_release": "no release for Factorio {{version}}",
+    "check_failed": "The check failed: {{error}}",
+    "no_answer": "The mod portal didn't answer for any bookmarked mod. Try again later."
+  },
+  "api_keys": {
+    "errors": {
+      "bad_new_key": "Provide a name between 1 and 100 characters and read or write access"
+    }
+  },
+  "players": {
+    "errors": {
+      "whitelist_list": "whitelist must be an array of names",
+      "admin_list": "adminlist must be an array of names"
+    }
+  },
+  "schedules": {
+    "never_runs": "It never runs.",
+    "must_be_cron": "It must be a cron schedule."
+  },
+  "account": {
+    "errors": {
+      "unexpected": "Unexpected response from the Factorio mod portal.",
+      "rejected": "Factorio.com rejected the username or token.",
+      "too_many": "Too many portal requests. Try again later.",
+      "unavailable": "The Factorio mod portal is unavailable. Try again later.",
+      "unreachable": "Couldn't reach the Factorio mod portal. Try again later."
+    }
+  }
+}

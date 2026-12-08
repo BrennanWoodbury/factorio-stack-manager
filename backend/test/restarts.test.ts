@@ -6,6 +6,8 @@ import { AppError } from '../src/lib/errors.js';
 import { setAdvanced } from '../src/services/advancedSettings.js';
 
 type Reason = { kind: 'template' | 'settings' | 'update'; text: string };
+/** The manager gives reasons as messages. A key i18next doesn't have reads as itself, so the text stands in. */
+const asMessages = (reasons: Reason[]) => reasons.map((r) => ({ kind: r.kind, message: { key: r.text } }));
 
 function harness(on: Partial<Record<'auto_restart' | 'auto_restart_templates' | 'auto_restart_updates', number>> = {}) {
   const db = openDb(':memory:');
@@ -16,7 +18,7 @@ function harness(on: Partial<Record<'auto_restart' | 'auto_restart_templates' | 
     make: () => new RestartJob(db, {
       get: () => ({ id: 's', lifecycle: 'active', auto_restart: 0, auto_restart_templates: 0, auto_restart_updates: 0, ...h.on }) as never,
       runningIds: async () => h.running,
-      restartReasons: () => h.reasons,
+      restartReasons: () => asMessages(h.reasons),
       nextStartKey: () => h.key,
       restart: async () => {
         if (h.fail) throw h.fail;

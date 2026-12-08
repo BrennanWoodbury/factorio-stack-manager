@@ -10,6 +10,7 @@ import type { ModService } from './modService.js';
 import type { PackModsService } from './packMods.js';
 import type { PreviewPool } from './previewPool.js';
 import { serverFiles } from './serverFiles.js';
+import { msg, t } from '../lib/i18n.js';
 
 export interface PackControl {
   key: string;
@@ -108,7 +109,7 @@ export class PackWorldGenService {
       collect: ({ exitCode, logs }, dir) => {
         const out = path.join(dir, 'out.png');
         if (exitCode !== 0 || !fs.existsSync(out)) {
-          throw new DockerError(`Factorio couldn't draw the map preview (exit ${exitCode}): ${logs.slice(-500)}`);
+          throw new DockerError(t('templates.errors.preview_failed', { code: exitCode, logs: logs.slice(-500) }));
         }
         return fs.readFileSync(out);
       },
@@ -134,13 +135,13 @@ export class PackWorldGenService {
     if (typeof ready === 'string') return ready;
     const pack = image ? { ...ready.pack, image } : ready.pack;
     return this.pool.run(pack, image ? `${ready.revision}:${image}` : ready.revision, {
-      what: 'Testing mods',
+      what: t('containers.testing_mods'),
       prepare: (_dir, inside) => ['--create', `${inside}/test.zip`],
       collect: ({ exitCode, logs }, dir) => {
         if (exitCode === 0 && fs.existsSync(path.join(dir, 'test.zip'))) return null;
         const at = logs.search(/^.*\bError[: ]/m);
         const text = (at >= 0 ? logs.slice(at) : logs.slice(-400)).split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 5).join('\n');
-        return exitCode === 124 ? 'Factorio took too long to load these mods.' : text || `Factorio stopped with code ${exitCode}.`;
+        return exitCode === 124 ? t('templates.errors.mods_load_slow') : text || t('templates.errors.factorio_exit', { code: exitCode });
       },
     });
   }
@@ -163,7 +164,7 @@ export class PackWorldGenService {
   /** The pack's mods are downloaded and form a set Factorio will load. */
   private async ready(packId: string) {
     const row = this.packs.getById(packId);
-    if (!row) throw new NotFoundError('Server Template');
+    if (!row) throw new NotFoundError(msg('things.template'));
     await this.packMods.ensure(packId);
     const id = this.packMods.storageId(packId);
     const problems = validateModSet(
@@ -182,14 +183,14 @@ export class PackWorldGenService {
     const cached = this.schemas.get(pack.id);
     if (cached?.revision === revision) return cached.schema;
     const schema = this.pool.run(pack, revision, {
-      what: 'Reading planets and map settings',
+      what: t('containers.reading_planets'),
       prepare: (dir, inside) => {
         serverFiles.writeWorldGenScenario(dir);
         return ['--start-server-load-scenario', 'ftm-worldgen', '--server-settings', `${inside}/server-settings.json`];
       },
       collect: ({ logs }) => {
         const json = /FTM_BEGIN([\s\S]*?)FTM_END/.exec(logs)?.[1];
-        if (!json) throw new DockerError(`Couldn't read this template's world settings: ${logs.slice(-400)}`);
+        if (!json) throw new DockerError(t('templates.errors.world_settings_unreadable', { logs: logs.slice(-400) }));
         return groupWorldGen(JSON.parse(json) as RawWorldGen);
       },
     });

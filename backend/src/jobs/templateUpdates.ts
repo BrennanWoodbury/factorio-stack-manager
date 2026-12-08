@@ -7,6 +7,7 @@ import { describeProblems, validateModSet, type InstalledMod, type ModListEntry 
 import type { TemplateEvents } from '../db/templateEvents.js';
 import { advanced } from '../services/advancedSettings.js';
 import { Scheduled } from '../lib/schedule.js';
+import { t as translate } from '../lib/i18n.js';
 
 const log = getLogger('template-updates');
 
@@ -137,7 +138,7 @@ export class TemplateUpdateJob {
       reason = problems.length > 0 ? describeProblems(problems) : await this.deps.testLoad(t.id, image);
     } catch (err) {
       unfinished = true;
-      reason = `The check couldn't finish: ${(err as Error).message}`;
+      reason = translate('templates.update_check_unfinished', { error: (err as Error).message });
     }
     // Published again while this was checking: that version needs its own check.
     const now = this.packs.getById(t.id);

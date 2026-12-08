@@ -4,6 +4,7 @@ import type { AppConfig } from '../config.js';
 import { actAs } from '../lib/actor.js';
 import { getLogger } from '../lib/logger.js';
 import type { ApiKeyAccess, ApiKeys } from '../services/apiKeys.js';
+import { t } from '../lib/i18n.js';
 
 const audit = getLogger('api-keys');
 const COOKIE_NAME = 'ftm_session';
@@ -63,12 +64,12 @@ export function requireAuth(config: AppConfig, keys?: Pick<ApiKeys, 'authenticat
       const bearer = /^Bearer[ \t]+(\S+)$/i.exec(authorization);
       const key = bearer && keys?.authenticate(bearer[1]);
       if (!key || !keys) {
-        res.status(401).json({ error: { code: 'UNAUTHENTICATED', message: 'Invalid API key' } });
+        res.status(401).json({ error: { code: 'UNAUTHENTICATED', message: t('errors.bad_api_key') } });
         return;
       }
       const path = req.path.replace(/\/$/, '');
       if (!keyCanAccess(req, path, key.access)) {
-        res.status(403).json({ error: { code: 'FORBIDDEN', message: 'This API key cannot perform that operation' } });
+        res.status(403).json({ error: { code: 'FORBIDDEN', message: t('errors.api_key_forbidden') } });
         return;
       }
       res.locals.apiKey = key;
@@ -100,7 +101,7 @@ export function requireAuth(config: AppConfig, keys?: Pick<ApiKeys, 'authenticat
     // FSM's own page. Reads are safe, and scripts use API keys.
     const from = req.get('sec-fetch-site');
     if (req.method !== 'GET' && req.method !== 'HEAD' && (from === 'cross-site' || from === 'same-site')) {
-      res.status(403).json({ error: { code: 'FORBIDDEN', message: "Changes can only be made from FSM's own page." } });
+      res.status(403).json({ error: { code: 'FORBIDDEN', message: t('errors.same_origin') } });
       return;
     }
     actAs('Admin', next);

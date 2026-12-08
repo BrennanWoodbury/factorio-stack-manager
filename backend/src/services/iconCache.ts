@@ -10,6 +10,7 @@ import {
   type IconManifest,
 } from './iconManifest.js';
 import { NotFoundError, ValidationError } from '../lib/errors.js';
+import { msg, t } from '../lib/i18n.js';
 
 /**
  * On-disk cache of Factorio item/entity icons, keyed by game version.
@@ -90,7 +91,7 @@ export class IconCache {
 
   manifest(key: string): IconManifest {
     const p = this.manifestPath(key);
-    if (!fs.existsSync(p)) throw new NotFoundError(`Icon cache '${key}'`);
+    if (!fs.existsSync(p)) throw new NotFoundError(msg('things.icon_cache', { key }));
     return JSON.parse(fs.readFileSync(p, 'utf8')) as IconManifest;
   }
 
@@ -161,7 +162,7 @@ export class IconCache {
     mods?: string[];
   }): BuildResult {
     if (!fs.existsSync(opts.dataDir)) {
-      throw new ValidationError(`Factorio data directory not found: ${opts.dataDir}`);
+      throw new ValidationError(t('icons.errors.no_data_dir', { dir: opts.dataDir }));
     }
 
     const manifest = buildIconManifest(opts.dataRaw, {

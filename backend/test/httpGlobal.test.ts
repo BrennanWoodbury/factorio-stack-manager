@@ -104,9 +104,9 @@ test('game settings check the fields FSM knows, and let any other server-setting
 test('date and time display is a global setting, checked, with defaults until set', async (t) => {
   const a = await startApi();
   t.after(() => a.close());
-  assert.deepEqual((await a.call('GET', '/global/display')).body.prefs, { clock: 'auto', date: 'auto', relative: true });
+  assert.deepEqual((await a.call('GET', '/global/display')).body.prefs, { clock: 'auto', date: 'auto', relative: true, language: 'auto' });
   const set = await a.call('PUT', '/global/display', { clock: '24', date: 'iso', relative: true });
   assert.equal(set.status, 200, JSON.stringify(set.body));
-  assert.deepEqual((await a.call('GET', '/global/display')).body.prefs, { clock: '24', date: 'iso', relative: true });
+  assert.deepEqual((await a.call('GET', '/global/display')).body.prefs, { clock: '24', date: 'iso', relative: true, language: 'auto' }, 'a client that sends no language keeps Browser default');
   assert.equal((await a.call('PUT', '/global/display', { clock: '25', date: 'iso', relative: true })).status, 400);
 });

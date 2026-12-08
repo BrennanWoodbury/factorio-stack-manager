@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ConfirmDialog } from './ConfirmDialog';
+import { t } from '../i18n';
 
 interface Question {
   title: string;
@@ -78,7 +79,7 @@ function TextDialog({ q, onDone }: { q: TextQuestion; onDone: (value: string | n
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => input.current?.select(), []);
   // A question's own check decides, so it can allow an empty answer; without one, something is needed.
-  const problem = q.validate ? q.validate(value) : value.trim() ? null : 'Enter something.';
+  const problem = q.validate ? q.validate(value) : value.trim() ? null : t('confirm_host.enter_something');
   const submit = () => !problem && onDone(value);
   return (
     <ConfirmDialog

@@ -7,6 +7,8 @@ import { HistoryList, type HistoryEntry } from './HistoryList';
 import { Panel } from './Panel';
 import { Button } from './Button';
 import { useLoad } from '../useLoad';
+import { t } from '../i18n';
+import { Trans } from 'react-i18next';
 
 /** Testing and publishing a draft. Discarding it is in the template's top bar. */
 export function DraftBar({ id, draftOf, builtin = false, unsaved, downloads, servers, reloadKey, onPublished, onMissing, hasMod, onAddMod }: {
@@ -53,34 +55,34 @@ export function DraftBar({ id, draftOf, builtin = false, unsaved, downloads, ser
 
   const note = typed ?? summary?.suggestedNote ?? '';
   const blocked = unsaved
-    ? 'Update the draft first.'
+    ? t('draft_bar.update_the_draft_first')
     : !downloads
-      ? 'Checking mods…'
+      ? t('draft_bar.checking_mods')
       : !downloads.ready
-        ? `${downloads.done} of ${downloads.total} mods are ready.`
+        ? t('draft_bar.done_of_total_mods_are_ready', { done: downloads.done, total: downloads.total })
         : draftOf && summary && !summary.changed
-          ? 'Nothing has changed yet.'
+          ? t('draft_bar.nothing_has_changed_yet')
           : summary?.needsTest !== false && (test?.state !== 'passed' || !test.current)
-            ? test?.state === 'running' ? 'Waiting for the mod test. Click Looks good when it is.' : draftOf ? 'Test the mods first. The mods, their settings or the Factorio version changed, so a passed test is needed.' : 'Test the mods first. A new template needs a passed test.'
+            ? test?.state === 'running' ? t('draft_bar.waiting_for_the_mod_test_click') : draftOf ? t('draft_bar.test_the_mods_first_the_mods') : t('draft_bar.test_the_mods_first_a_new')
             : !note.trim()
-              ? 'Write a note about what changed.'
+              ? t('draft_bar.write_a_note_about_what_changed')
               : null;
 
   return (
-    <section className="panel draft-bar" aria-label="Draft">
+    <section className="panel draft-bar" aria-label={t('draft_bar.draft')}>
       <div className="draft-summary">
-        <strong>{draftOf ? 'Draft' : 'Not published yet'}</strong>
+        <strong>{draftOf ? t('draft_bar.draft') : t('draft_bar.not_published_yet')}</strong>
         <div className="small muted info-note">
-          {draftOf ? 'Servers keep using the live version until you publish.' : 'Servers can use this after you publish it.'}
+          {draftOf ? t('draft_bar.servers_keep_using_the_live_version') : t('draft_bar.servers_can_use_this_after_you')}
         </div>
       </div>
       {summary?.needsTest === false ? (
-        <section className="draft-test" aria-label="Mod test">
-          <strong>No test needed</strong>
+        <section className="draft-test" aria-label={t('draft_bar.mod_test')}>
+          <strong>{t('draft_bar.no_test_needed')}</strong>
           <div className="small muted info-note mb-8">
             {builtin
-              ? "A built-in template's mods and Factorio version never change, so its drafts never need a test."
-              : 'Only World Gen Presets or config differ from the live version, and they don\'t change what Factorio loads. Change a mod, its settings or the Factorio version and a test is needed again.'}
+              ? t('draft_bar.a_built_in_templates_mods_and')
+              : t('draft_bar.only_world_gen_presets_or_config')}
           </div>
         </section>
       ) : <DraftTestPanel
@@ -90,15 +92,15 @@ export function DraftBar({ id, draftOf, builtin = false, unsaved, downloads, ser
         onTest={setTest}
         hasMod={hasMod}
         onAddMod={onAddMod}
-        blocked={unsaved ? 'Update the draft first.' : !downloads?.ready
-          ? downloads && downloads.total > 0 ? `Waiting for mods to download: ${downloads.done} of ${downloads.total} ready.` : 'Waiting for mods to download.'
+        blocked={unsaved ? t('draft_bar.update_first') : !downloads?.ready
+          ? downloads && downloads.total > 0 ? t('draft_bar.waiting_count', { done: downloads.done, total: downloads.total }) : t('draft_bar.waiting')
           : null}
       />}
       <div className="draft-publish">
         {summary?.warning && <div className="small mod-failed">{summary.warning}</div>}
         {failed && <div className="small mod-failed pre-wrap" role="alert">{failed}</div>}
-        {servers.length > 0 && <div className="small">Publishing affects: {servers.join(', ')}</div>}
-        <textarea aria-label="Publish note" placeholder="What changed? (required)" required rows={2} maxLength={4000} value={note} onChange={(e) => setTyped(e.target.value)} />
+        {servers.length > 0 && <div className="small"><Trans i18nKey="draft_bar.publishing_affects_2" values={{ value: servers.join(', ') }} /></div>}
+        <textarea aria-label={t('draft_bar.publish_note')} placeholder={t('draft_bar.what_changed_required')} required rows={2} maxLength={4000} value={note} onChange={(e) => setTyped(e.target.value)} />
         <div className="draft-actions">
           <Button
             variant="primary"
@@ -108,14 +110,14 @@ export function DraftBar({ id, draftOf, builtin = false, unsaved, downloads, ser
                 setFailed(null);
                 const r = await api.publishTemplate(id, note).catch((err: Error) => {
                   setFailed(err.message);
-                  throw new Error('Not published');
+                  throw new Error(t('draft_bar.not_published'));
                 });
-                toastSuccess('Published');
+                toastSuccess(t('draft_bar.published'));
                 onPublished(r.id);
               })
             }
           >
-            {busy ? 'Publishing…' : 'Publish'}
+            {busy ? t('draft_bar.publishing') : t('draft_bar.publish')}
           </Button>
         </div>
         <div className="small muted draft-blocked">{blocked}</div>
@@ -126,9 +128,10 @@ export function DraftBar({ id, draftOf, builtin = false, unsaved, downloads, ser
 
 /** The tag for a template history line: who made the version, and how. */
 function templateTag(e: TemplateEvent): Pick<HistoryEntry, 'label' | 'tone'> {
-  if (e.by === 'FSM') return { label: 'Update', tone: 'change' };
-  if (e.note.startsWith('Reset to the built-in version')) return { label: 'Reset', tone: 'change' };
-  return { label: 'Published', tone: 'good' };
+  if (e.by === 'FSM') return { label: t('draft_bar.update'), tone: 'change' };
+  // Resets written before entries had a kind say so in English.
+  if (e.kind === 'reset' || e.note.startsWith('Reset to the built-in version')) return { label: t('draft_bar.reset'), tone: 'change' };
+  return { label: t('draft_bar.published'), tone: 'good' };
 }
 
 /** What each published version changed, in the publisher's words. Laid out like a server's History. */
@@ -137,9 +140,9 @@ export function TemplateHistory({ id }: { id: string }) {
   const events: TemplateEvent[] | null = data?.events ?? null;
   return (
     <Panel
-      title="History"
+      title={t('draft_bar.history')}
       titleId="template-history-title"
-      note="Each published version of this template, newest first: its note, any update FSM made to it, and who did each."
+      note={t('draft_bar.each_published_version_of_this_template')}
     >
       <HistoryList
         error={error}
@@ -147,11 +150,11 @@ export function TemplateHistory({ id }: { id: string }) {
           id: e.id,
           at: e.at,
           ...templateTag(e),
-          message: e.note || 'No note',
-          by: e.by || 'Unknown',
+          message: e.note || t('draft_bar.no_note'),
+          by: e.by || t('common.unknown_who'),
         }))}
-        label="Published versions"
-        empty="Nothing published yet."
+        label={t('draft_bar.published_versions')}
+        empty={t('draft_bar.nothing_published_yet')}
       />
     </Panel>
   );

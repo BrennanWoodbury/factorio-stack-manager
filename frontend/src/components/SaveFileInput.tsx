@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { t } from '../i18n';
 
 /** Choose a Factorio save (.zip). The status line below says what's happening or what it's for. */
 export function SaveFileInput({ id, busy, status, onFile }: {
@@ -9,7 +10,7 @@ export function SaveFileInput({ id, busy, status, onFile }: {
 }) {
   return (
     <>
-      <label htmlFor={id}>Save file (.zip)</label>
+      <label htmlFor={id}>{t('save_file_input.save_file_zip')}</label>
       <input
         id={id}
         type="file"

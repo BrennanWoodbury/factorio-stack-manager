@@ -18,6 +18,7 @@ header comment says more.
 
 | Need | Use | Notes |
 | --- | --- | --- |
+| Words people read | `t('area.key', { values })` from `i18n.ts`, with the English in `src/i18n/en.json` | Every label, message, tooltip and toast. A sentence with markup or a value inside is one `<Trans i18nKey="…" values={…} components={{ c1: <strong /> }} />` (react-i18next), never pieces around the markup. A count picks the form: `t('x', { count })` with `x_one` and `x_other`. A table at module level uses getters (`get label() { return t('…'); }`) so it follows the language. Never write a sentence in a component; `node --test scripts/i18n-keys.test.mjs` checks the keys. |
 | Any button | `Button` (`components/Button.tsx`) | `variant`: `primary` (one main action per place), `default`, `ghost` (Cancel, Close, Back, quiet row actions), `danger`, `danger-ghost` (Delete in a row), `tint-*` (server controls). `size="small"` in rows, tables and panel headers. `icon={<MuiIcon />}` puts an icon before the text; add `iconOnly` plus an `aria-label` for an icon button. Never write a raw `<button>` or hand-type button classes. |
 | A way back out of a page or step | `BackButton` (same file) | `<BackButton onClick={…}>Back to Servers</BackButton>`: the arrow icon and ghost style. |
 | A tick or cross before a result | `OkMark` (`components/OkMark.tsx`) | `<OkMark ok={passed} />` next to the text that says what happened. Never type ✓ or ✗. |
@@ -30,7 +31,7 @@ header comment says more.
 | A few ways to do one thing | `ChoiceCards` (`components/ChoiceCards.tsx`) | Cards side by side: icon, title, a line each. The new-server wizard's first step and Add timeline. Use it rather than a row of buttons that won't fit. |
 | A checkbox with a label | `Checkbox` (`components/Checkbox.tsx`) | `onChange` gets the new value. In a form table where the label is elsewhere, a plain `<input type="checkbox">` is fine. |
 | A schedule setting | `ScheduleField` (`components/ScheduleField.tsx`) | Presets, every day at a time, or custom cron, with the next run and validation (`schedule.ts`). |
-| Sizes, dates, durations, counts | `format.ts` | Dates and times follow FSM Settings → Dates and times. `formatBytes`, `formatTime`, `formatShortTime`, `formatDate`, `formatClock`, `formatDuration`, `formatCount`, `uptime`, `playTime`, `minutes`. Never call `toLocaleString()` on a date or write a size formatter inline. |
+| Sizes, dates, durations, counts | `format.ts` | Dates and times follow FSM Settings → Language and dates. `formatBytes`, `formatTime`, `formatShortTime`, `formatDate`, `formatClock`, `formatDuration`, `formatCount`, `uptime`, `playTime`, `minutes`. Never call `toLocaleString()` on a date or write a size formatter inline. |
 | Colours | The variables in `:root` at the top of `styles.css` (Steel and copper palette) | `--accent` copper: actions, the main button, the active tab. `--warn` brass: warnings, drafts, things needing attention. `--accent-2` steel blue: information and hover. `--green` / `--red`: running / failed. `--accent-text` on an accent or brass fill. A tint is `color-mix(in srgb, var(--x) 15%, transparent)`. Native controls (checkboxes, radios, sliders) take `--accent-2` through `accent-color`, never the system's colour. Never write a hex or rgba colour anywhere else; keep text at 4.5:1 or better. |
 | Spacing, alignment, red/green text | Utility classes at the end of `styles.css` | `mt-4/8/12/16`, `mb-…`, `m-0`, `gap-8/12`, `items-center`, `wrap`, `pre-wrap`, `text-red`, `text-green`, `w-auto`. Use `style={{}}` only for one-off values. |
 | Tabs | `TabBar` (`components/PageHeader.tsx`) | Page tabs under a title, or `sub` for tabs inside a tab. A tab can be `{ disabled, title }`. |
@@ -47,7 +48,8 @@ header comment says more.
 
 | Need | Use | Notes |
 | --- | --- | --- |
-| Add a history entry | `ServerManager.event(id, kind, message)`, or `addServerHistory` / `addRestartEvent` / `addTemplateHistory` (`db/history.ts`) | Records who did it automatically (`lib/actor.ts`: Admin, an API key, or FSM). Never `INSERT` into a history table directly. Save restore points are separate (`services/saveHistory.ts`). |
+| Words people read | `t('area.key', { values })` from `lib/i18n.ts`, with the English in `src/i18n/en.json` | Errors, History lines, in-game chat, built-in descriptions. Something stored or built from parts is a `msg(key, values)`, worded when shown; a value can be another message, and `joined(list, key)` joins a list. Logs stay in English. Never compare a message's text in code: give the thing a kind or code. |
+| Add a history entry | `ServerManager.event(id, kind, msg('history.x', { … }))`, or `addServerHistory` / `addRestartEvent` / `addTemplateHistory` (`db/history.ts`) | A line is a message key and values, so History reads in FSM's language. Records who did it automatically (`lib/actor.ts`: Admin, an API key, or FSM). Never `INSERT` into a history table directly. Save restore points are separate (`services/saveHistory.ts`). |
 | Ask a running server something over RCON | `RconService.send` for the raw command; `players`, `onlineCount`, `gameTime` for reads | A new read: a method on `RconService` that calls `send` and parses the reply with a parser in `lib/factorioReplies.ts`. |
 | A test server | `BootTests` (`services/draftTest.ts`) and `mountTestRoutes` (`routes/testRoutes.ts`) | `DraftTestService` (template drafts) and `NewServerTestService` (new servers) share both. |
 | Who is acting | `currentActor()` (`lib/actor.ts`) | Set per request by the auth middleware. |
@@ -105,8 +107,11 @@ otherwise for a particular case.
   links keep it.
 - **Fewer kinds of thing.** Before adding a new kind (another tag, another list, another
   section), see whether an existing one can hold it. Three tags beat seven.
-- **Dates, sizes and times** go through `format.ts`, which follows FSM Settings → Dates and
-  times. **Lists that change by themselves** reload with `useLoad({ every })` or `usePoll`, which
+- **Every word comes from a strings file** (`src/i18n/en.json` on each side, through `t()`), so FSM can
+  be translated. Whole sentences, not pieces: a value or bold part inside a sentence is a
+  placeholder or a `<Trans>` tag. Code never decides anything by a message's wording.
+- **Dates, sizes and times** go through `format.ts`, which follows FSM Settings → Language and
+  dates. **Lists that change by themselves** reload with `useLoad({ every })` or `usePoll`, which
   pause while the tab is hidden, rather than asking for a Refresh button.
 - **Built-in before custom, in the same order everywhere** (presets, templates, mods), with the
   default first.

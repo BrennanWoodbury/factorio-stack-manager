@@ -19,17 +19,18 @@ import { BackButton } from './Button';
 import { TabBar } from './PageHeader';
 import { Loading } from './Loading';
 import { formatBytes, formatTime } from '../format';
+import { t } from '../i18n';
 
 type Tab = 'overview' | 'general' | 'config' | 'mods' | 'saves' | 'console' | 'history';
 const TABS: Tab[] = ['overview', 'general', 'config', 'mods', 'saves', 'console', 'history'];
 const TAB_LABELS: Record<Tab, string> = {
-  overview: 'Overview',
-  general: 'General',
-  config: 'Config',
-  mods: 'Mods',
-  saves: 'Saves',
-  console: 'Console',
-  history: 'History',
+  get overview() { return t('server_detail.overview'); },
+  get general() { return t('server_detail.general'); },
+  get config() { return t('server_detail.config'); },
+  get mods() { return t('server_detail.mods'); },
+  get saves() { return t('server_detail.saves'); },
+  get console() { return t('server_detail.console'); },
+  get history() { return t('server_detail.history'); },
 };
 /** Tabs that moved: Settings is Config, and the logs are under the console. */
 const MOVED: Record<string, Tab> = { settings: 'config', logs: 'console' };
@@ -43,7 +44,7 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
   const requested = MOVED[asked] ?? asked;
   const tabs = TABS;
   const tab: Tab = (tabs as string[]).includes(requested ?? '') ? (requested as Tab) : 'overview';
-  const setTab = (t: Tab) => setSearchParams(t === 'overview' ? {} : { tab: t });
+  const setTab = (next: Tab) => setSearchParams(next === 'overview' ? {} : { tab: next });
 
   const load = useCallback(async () => {
     try {
@@ -65,11 +66,11 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
 
   return (
     <>
-      <BackButton className="mb-16" onClick={onBack}>Back to Servers</BackButton>
+      <BackButton className="mb-16" onClick={onBack}>{t('server_detail.back_to_servers')}</BackButton>
 
       <ServerSummary page server={server} status={status} host={dnsHost} onChanged={() => void load()} />
 
-      <TabBar label="Server sections" current={tab} onChange={setTab} tabs={tabs.map((t) => [t, TAB_LABELS[t]] as const)} />
+      <TabBar label={t('server_detail.server_sections')} current={tab} onChange={setTab} tabs={tabs.map((tab) => [tab, TAB_LABELS[tab]] as const)} />
 
       {tab === 'overview' && (
         <Overview server={server} status={status} />
@@ -94,24 +95,24 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
 function Overview({ server, status }: { server: Server; status: ServerStatus | null }) {
   const dnsOn = useDnsActive();
   const rows: [string, string][] = [
-    ['Server Template', serverTemplateText(server)],
-    ...(server.folder ? [['Folder', server.folder]] as [string, string][] : []),
-    ...(dnsOn ? [['Subdomain', server.subdomain || '(none)'], ['Connect host', server.connectHost ?? '(not in DNS — use IP:port)']] as [string, string][] : []),
-    ['Game port (UDP)', String(server.gamePort)],
-    ['RCON port (loopback TCP)', String(server.rconPort)],
-    ['Factorio image', server.factorioImage ?? '(default)'],
-    ['Container ID', server.containerId ?? 'not created'],
-    ['Game Version', status?.factorioVersion ?? 'unavailable'],
-    ['Selected save', server.saveName],
-    ['Generate new save on start', server.generateNewSave ? 'yes' : 'no'],
-    ['Factorio.com account (global)', server.hasFactorioCredentials ? 'set' : 'not set'],
-    ['Container state', status?.status ?? server.status],
-    ['Started at', status?.startedAt ? formatTime(status.startedAt) : '—'],
-    ['Created', formatTime(server.createdAt)],
-    ...(server.diskBytes != null ? [['Disk use (world, saves, autosaves)', formatBytes(server.diskBytes)]] as [string, string][] : []),
+    [t('server_detail.server_template'), serverTemplateText(server)],
+    ...(server.folder ? [[t('server_detail.folder'), server.folder]] as [string, string][] : []),
+    ...(dnsOn ? [[t('server_detail.subdomain'), server.subdomain || t('server_detail.none')], [t('server_detail.connect_host'), server.connectHost ?? t('server_detail.not_in_dns_use_ip_port')]] as [string, string][] : []),
+    [t('server_detail.game_port_udp'), String(server.gamePort)],
+    [t('server_detail.rcon_port_loopback_tcp'), String(server.rconPort)],
+    [t('server_detail.factorio_image'), server.factorioImage ?? t('server_detail.default')],
+    [t('server_detail.container_id'), server.containerId ?? t('server_detail.not_created')],
+    [t('server_detail.game_version'), status?.factorioVersion ?? 'unavailable'],
+    [t('server_detail.selected_save'), server.saveName],
+    [t('server_detail.generate_new_save_on_start'), server.generateNewSave ? 'yes' : 'no'],
+    [t('server_detail.factorio_com_account_global'), server.hasFactorioCredentials ? 'set' : t('server_detail.not_set')],
+    [t('server_detail.container_state'), status?.status ?? server.status],
+    [t('server_detail.started_at'), status?.startedAt ? formatTime(status.startedAt) : '—'],
+    [t('server_detail.created'), formatTime(server.createdAt)],
+    ...(server.diskBytes != null ? [[t('server_detail.disk_use_world_saves_autosaves'), formatBytes(server.diskBytes)]] as [string, string][] : []),
   ];
   return (
-    <Panel title="Overview" titleId="server-overview-title" note={server.description || undefined}>
+    <Panel title={t('server_detail.overview')} titleId="server-overview-title" note={server.description || undefined}>
       <table>
         <tbody>
           {rows.map(([k, v]) => (

@@ -5,6 +5,8 @@ import { Collapsible } from './Collapsible';
 import { formatBytes, formatTime } from '../format';
 import { Button, ButtonLink } from './Button';
 import { usePoll } from '../usePoll';
+import { t } from '../i18n';
+import { Trans } from 'react-i18next';
 
 const base = '/api/system/manager-logs';
 
@@ -29,41 +31,41 @@ function DebugControl({ debug, busy, save }: {
   return (
     <>
       <div className="row manager-log-fields">
-        <label>Debug logging
+        <label>{t('manager_logs_panel.debug_logging')}
           <select value={timed ? 'timed' : debug.mode} disabled={busy} onChange={(e) => {
             if (e.target.value === 'timed') setEditingTimer(true);
             else void apply({ mode: e.target.value as 'off' | 'on' });
           }}>
-            <option value="off">Off</option><option value="on">On</option><option value="timed">On for…</option>
+            <option value="off">{t('manager_logs_panel.off')}</option><option value="on">{t('manager_logs_panel.on')}</option><option value="timed">{t('manager_logs_panel.on_for')}</option>
           </select>
         </label>
         {timed && <>
-          <label>Duration
+          <label>{t('manager_logs_panel.duration')}
             <input type="number" min="1" step="1" value={duration} disabled={busy} onChange={(e) => setDuration(e.target.value)} />
           </label>
-          <label>Unit
+          <label>{t('manager_logs_panel.unit')}
             <select value={unit} disabled={busy} onChange={(e) => setUnit(e.target.value as DebugDurationUnit)}>
-              <option value="minutes">Minutes</option><option value="hours">Hours</option><option value="days">Days</option>
+              <option value="minutes">{t('manager_logs_panel.minutes')}</option><option value="hours">{t('manager_logs_panel.hours')}</option><option value="days">{t('manager_logs_panel.days')}</option>
             </select>
           </label>
           <Button disabled={busy || !whole(duration, 1)} onClick={() => void apply({ mode: 'timed', duration: Number(duration), unit })}>
-            Apply timer
+            {t('manager_logs_panel.apply_timer')}
           </Button>
         </>}
       </div>
       <p className="small muted" role="status">
         {debug.expiresAt !== null
-          ? <>Debug is on until <time dateTime={new Date(debug.expiresAt).toISOString()}>{formatTime(debug.expiresAt)}</time>.</>
-          : debug.mode === 'on' ? 'Debug is on until you turn it off.' : 'Debug is off. Info, warning and error messages are recorded.'}
+          ? <>{t('manager_logs_panel.debug_is_on_until')} <time dateTime={new Date(debug.expiresAt).toISOString()}>{formatTime(debug.expiresAt)}</time>.</>
+          : debug.mode === 'on' ? t('manager_logs_panel.debug_is_on_until_you_turn') : t('manager_logs_panel.debug_is_off_info_warning_and')}
       </p>
     </>
   );
 }
 
 const retentionFields = [
-  { key: 'days', label: 'Rotate after (days)', min: 1 },
-  { key: 'maxMB', label: 'Maximum active file size (MB)', min: 1 },
-  { key: 'archives', label: 'Saved ZIP archives', min: 0 },
+  { key: 'days', get label() { return t('manager_logs_panel.rotate_after_days'); }, min: 1 },
+  { key: 'maxMB', get label() { return t('manager_logs_panel.maximum_active_file_size_mb'); }, min: 1 },
+  { key: 'archives', get label() { return t('manager_logs_panel.saved_zip_archives'); }, min: 0 },
 ] as const;
 
 function RetentionForm({ retention, archiveCount, busy, save }: {
@@ -86,16 +88,16 @@ function RetentionForm({ retention, archiveCount, busy, save }: {
         ))}
       </div>
       {whole(draft.maxMB, 1) && whole(draft.archives, 0) && (
-        <p className="small muted">Estimated space before compression: {size(maxMB * 1_000_000 * (1 + archives))} for the active file and retained archives.</p>
+        <p className="small muted"><Trans i18nKey="manager_logs_panel.estimated_space_before_compression_for_the" values={{ value: size(maxMB * 1_000_000 * (1 + archives)) }} /></p>
       )}
       {whole(draft.maxMB, 1) && maxMB > 100 && (
-        <p className="small log-warn">The active log can grow to {size(maxMB * 1_000_000)} before size-based rotation. Compression may temporarily need additional disk space.</p>
+        <p className="small log-warn"><Trans i18nKey="manager_logs_panel.the_active_log_can_grow_to_2" values={{ value: size(maxMB * 1_000_000) }} /></p>
       )}
-      {whole(draft.archives, 0) && archives === 0 && <p className="small muted">Only the active file will be retained.</p>}
+      {whole(draft.archives, 0) && archives === 0 && <p className="small muted">{t('manager_logs_panel.only_the_active_file_will_be')}</p>}
       {whole(draft.archives, 0) && remove > 0 && (
-        <p className="small log-warn">Saving will remove {remove} existing archive{remove === 1 ? '' : 's'}.</p>
+        <p className="small log-warn"><Trans i18nKey="manager_logs_panel.saving_will_remove_existing_archive" values={{ remove, value: remove === 1 ? '' : 's' }} /></p>
       )}
-      <Button variant="primary" disabled={busy || !valid}>Save</Button>
+      <Button variant="primary" disabled={busy || !valid}>{t('manager_logs_panel.save')}</Button>
     </form>
   );
 }
@@ -146,19 +148,19 @@ function LogViewer({ refresh }: { refresh: () => void }) {
     <section className="panel">
       <div className="spread manager-log-toolbar">
         <div className="row manager-log-actions">
-          <h2>Active log</h2>
+          <h2>{t('manager_logs_panel.active_log')}</h2>
           <span className={`log-dot ${live ? 'on' : ''}`} />
-          <span className="small muted">{live ? 'Live' : 'Connecting…'}</span>
+          <span className="small muted">{live ? t('manager_logs_panel.live') : t('manager_logs_panel.connecting')}</span>
         </div>
         <div className="row manager-log-actions">
-          <label><input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} /> Follow</label>
-          <Button variant="ghost" size="small" onClick={() => setLines([])}>Clear</Button>
-          <a href={base + '/active'} target="_blank" rel="noopener noreferrer">View full log</a>
-          <ButtonLink size="small" variant="ghost" href={base + '/download/active'} download>Download active log</ButtonLink>
+          <label><input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} /> {t('manager_logs_panel.follow')}</label>
+          <Button variant="ghost" size="small" onClick={() => setLines([])}>{t('manager_logs_panel.clear')}</Button>
+          <a href={base + '/active'} target="_blank" rel="noopener noreferrer">{t('manager_logs_panel.view_full_log')}</a>
+          <ButtonLink size="small" variant="ghost" href={base + '/download/active'} download>{t('manager_logs_panel.download_active_log')}</ButtonLink>
         </div>
       </div>
-      <div className="console manager-log-output" ref={box} tabIndex={0} role="region" aria-label="Active log output">
-        {lines.length ? lines.map((line, index) => <div key={index} className={severityClass(line)}>{line}</div>) : <span className="muted">Waiting for output…</span>}
+      <div className="console manager-log-output" ref={box} tabIndex={0} role="region" aria-label={t('manager_logs_panel.active_log_output')}>
+        {lines.length ? lines.map((line, index) => <div key={index} className={severityClass(line)}>{line}</div>) : <span className="muted">{t('manager_logs_panel.waiting_for_output')}</span>}
       </div>
     </section>
   );
@@ -221,23 +223,23 @@ export function ManagerLogsPanel() {
   return (
     <>
       <section className="panel">
-        <h2>Manager logs</h2>
-        {error && <p role="alert">{error} <Button onClick={() => void refresh()}>Retry</Button></p>}
-        {!status && !error && <p>Loading…</p>}
+        <h2>{t('manager_logs_panel.manager_logs')}</h2>
+        {error && <p role="alert">{error} <Button onClick={() => void refresh()}>{t('manager_logs_panel.retry')}</Button></p>}
+        {!status && !error && <p>{t('manager_logs_panel.loading')}</p>}
         {status && <>
           {status.error && <p className="log-err" role="alert">{status.error}</p>}
-          <DebugControl debug={status.debug} busy={busy} save={(change) => save(() => api.setManagerDebug(change), 'Debug setting saved.')} />
-          <Collapsible title="Advanced logging">
+          <DebugControl debug={status.debug} busy={busy} save={(change) => save(() => api.setManagerDebug(change), t('manager_logs_panel.debug_saved'))} />
+          <Collapsible title={t('manager_logs_panel.advanced_logging')}>
             <RetentionForm key={JSON.stringify(status.retention)} retention={status.retention} archiveCount={status.archives.length}
-              busy={busy} save={(value) => void save(() => api.setManagerLogRetention(value), 'Logging limits saved.')} />
+              busy={busy} save={(value) => void save(() => api.setManagerLogRetention(value), t('manager_logs_panel.limits_saved'))} />
           </Collapsible>
           {saveMessage && <p role="status">{saveMessage}</p>}
         </>}
       </section>
       <LogViewer refresh={refresh} />
       {status && <section className="panel">
-        <h2>Saved archives</h2>
-        {status.archives.length === 0 ? <p className="small muted">No saved archives.</p> : (
+        <h2>{t('manager_logs_panel.saved_archives')}</h2>
+        {status.archives.length === 0 ? <p className="small muted">{t('manager_logs_panel.no_saved_archives')}</p> : (
           <ul className="history-list">
             {status.archives.map((file) => {
               const range = `${formatTime(file.start)} – ${formatTime(file.end)}`;
@@ -247,8 +249,8 @@ export function ManagerLogsPanel() {
                     <span>{range}</span> <span className="small muted">· {size(file.bytes)}</span>
                   </div>
                   <ButtonLink size="small" variant="ghost" href={base + '/download/' + encodeURIComponent(file.name)}
-                    download={file.name} aria-label={`Download ZIP for ${range}`}>
-                    Download ZIP
+                    download={file.name} aria-label={t('manager_logs_panel.download_zip_for_range', { range })}>
+                    {t('manager_logs_panel.download_zip')}
                   </ButtonLink>
                 </li>
               );
