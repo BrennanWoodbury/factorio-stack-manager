@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ValidationError } from './errors.js';
 
 /*
  * Field rules shared by every route, so a name or description has the same limits
@@ -16,3 +17,15 @@ export const playerNameSchema = z.string().max(100);
 
 /** A save's file name, without .zip. */
 export const saveNameSchema = z.string().max(100);
+
+/**
+ * Check a request body against a schema. A bad one is a 400 naming each field and what's wrong
+ * with it, or `message` when the route has a plainer way to say it.
+ */
+export function parse<T>(schema: z.ZodType<T>, body: unknown, message?: string): T {
+  const result = schema.safeParse(body);
+  if (!result.success) {
+    throw new ValidationError(message ?? result.error.issues.map((i) => (i.path.length ? `${i.path.join('.')}: ${i.message}` : i.message)).join('; '));
+  }
+  return result.data;
+}

@@ -19,6 +19,7 @@ import {
   type DnsSettings,
   type DnsSettingsPatch,
 } from './dnsSettings.js';
+import { t } from '../lib/i18n.js';
 
 const KV_HOST_A_RECORD_ID = 'host_a_record_id';
 const KV_LAST_PUBLIC_IP = 'last_public_ip';
@@ -135,14 +136,14 @@ export class DnsService {
 
   private async detectPublicIp(url: string): Promise<string> {
     const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
-    if (!response.ok) throw new Error(`IP check returned HTTP ${response.status}`);
+    if (!response.ok) throw new Error(t('dns.errors.ip_http', { status: response.status }));
     const publicIp = (await response.text()).trim();
     const octets = publicIp.split('.');
     if (
       octets.length !== 4 ||
       octets.some((part) => !/^\d{1,3}$/.test(part) || Number(part) > 255)
     ) {
-      throw new Error(`Unexpected IP check response: ${publicIp.slice(0, 64)}`);
+      throw new Error(t('dns.errors.ip_odd', { reply: publicIp.slice(0, 64) }));
     }
     return publicIp;
   }
@@ -377,7 +378,7 @@ export class DnsService {
     if (!s.cloudflareToken || !s.cloudflareZoneId || !s.baseDomain || !s.hostRecordName) {
       return {
         ok: false,
-        error: 'Server domain, API token and Zone ID are required',
+        error: t('dns.errors.required'),
       };
     }
     try {
@@ -389,14 +390,14 @@ export class DnsService {
         return {
           ok: false,
           zoneName,
-          error: `Server domain must belong to Cloudflare zone ${zoneName}`,
+          error: t('dns.errors.domain_zone', { zone: zoneName }),
         };
       }
       if (!belongsToZone(s.hostRecordName)) {
         return {
           ok: false,
           zoneName,
-          error: `Host record must belong to Cloudflare zone ${zoneName}`,
+          error: t('dns.errors.host_zone', { zone: zoneName }),
         };
       }
 
@@ -408,7 +409,7 @@ export class DnsService {
         return {
           ok: false,
           zoneName,
-          error: `Generated host record ${s.hostRecordName} conflicts with an existing CNAME. Remove or rename that CNAME, then test again.`,
+          error: t('dns.errors.cname', { name: s.hostRecordName }),
         };
       }
 
@@ -659,7 +660,7 @@ export class DnsService {
     }
 
     const tested = await this.testConnection(patch);
-    if (!tested.ok) throw new CloudflareError(tested.error ?? 'DNS configuration test failed');
+    if (!tested.ok) throw new CloudflareError(tested.error ?? t('dns.errors.test_failed'));
 
     const oldARecordId = kvGet(this.db, KV_HOST_A_RECORD_ID);
     const oldSrvRows = this.db
@@ -682,7 +683,7 @@ export class DnsService {
         .filter((record) => !record.ok)
         .map((record) => `${record.name}: ${record.error}`)
         .join('; ');
-      throw new CloudflareError(`DNS activation failed: ${failures}`);
+      throw new CloudflareError(t('dns.errors.activation', { failures }));
     }
 
     setDnsSettings(this.db, {

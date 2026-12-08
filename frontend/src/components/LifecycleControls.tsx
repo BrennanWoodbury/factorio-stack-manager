@@ -4,6 +4,8 @@ import { api } from '../api';
 import { run } from '../ui';
 import { refreshRestarts } from '../useRestarts';
 import { Button } from './Button';
+import { t } from '../i18n';
+import { Trans } from 'react-i18next';
 
 /**
  * Start / Stop / Restart controls for a server, shown depending on its running
@@ -44,38 +46,36 @@ export function LifecycleControls({
           <Button
             className={`tint-blue ${cls}`}
             disabled={busy}
-            onClick={(e) => act(e, () => api.restart(id), 'Restarted')}
+            onClick={(e) => act(e, () => api.restart(id), t('lifecycle_controls.restarted'))}
           >
-            Restart
+            {t('lifecycle_controls.restart')}
           </Button>
           {countdown && (
             <Button
               className={`tint-blue ${cls}`}
               disabled={busy}
-              title={`Warns players in chat and restarts in ${countdown_}, like an automatic restart`}
+              title={t('lifecycle_controls.warns_players_in_chat_and_restarts', { countdown_ })}
               onClick={(e) => act(e, async () => {
                 await api.startRestartCountdown(id);
                 await refreshRestarts();
-              }, `Restart in ${countdown_} started`)}
-            >
-              Restart in {countdown_}
-            </Button>
+              }, t('lifecycle_controls.countdown_started', { time: countdown_ }))}
+            ><Trans i18nKey="lifecycle_controls.restart_in_2" values={{ countdown_ }} /></Button>
           )}
           <Button
             className={`tint-red ${cls}`}
             disabled={busy}
-            onClick={(e) => act(e, () => api.stop(id), 'Stopped')}
+            onClick={(e) => act(e, () => api.stop(id), t('lifecycle_controls.stopped'))}
           >
-            Stop
+            {t('lifecycle_controls.stop')}
           </Button>
         </>
       ) : (
         <Button
           className={`tint-green ${cls}`}
           disabled={busy}
-          onClick={(e) => act(e, () => api.start(id), 'Started')}
+          onClick={(e) => act(e, () => api.start(id), t('lifecycle_controls.started'))}
         >
-          Start
+          {t('lifecycle_controls.start')}
         </Button>
       )}
       {busy && (

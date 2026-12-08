@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from './components/Button';
 import Close from '@mui/icons-material/Close';
+import { t } from './i18n';
 
 export type NoticeKind = 'error' | 'success' | 'info';
 export interface Notice {
@@ -70,7 +71,7 @@ function ToastItem({ notice, onDismiss }: { notice: Notice; onDismiss: () => voi
       onMouseLeave={startTimer}
     >
       <span className="toast-msg">{notice.message}</span>
-      <Button className="toast-close" iconOnly icon={<Close fontSize="small" />} onClick={onDismiss} title="Dismiss" aria-label="Dismiss" />
+      <Button className="toast-close" iconOnly icon={<Close fontSize="small" />} onClick={onDismiss} title={t('ui.dismiss')} aria-label={t('ui.dismiss')} />
     </div>
   );
 }
@@ -87,8 +88,8 @@ export function Toaster() {
   const dismiss = (id: number) => setItems((cur) => cur.filter((x) => x.id !== id));
   return (
     <div className="toast-stack">
-      {items.map((t) => (
-        <ToastItem key={t.id} notice={t} onDismiss={() => dismiss(t.id)} />
+      {items.map((toast) => (
+        <ToastItem key={toast.id} notice={toast} onDismiss={() => dismiss(toast.id)} />
       ))}
     </div>
   );

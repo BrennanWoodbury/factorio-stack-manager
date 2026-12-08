@@ -8,6 +8,7 @@ import { ErrorLine, Loading } from './Loading';
 import { ModItem, ModList } from './ModItem';
 import { PanelHead } from './Panel';
 import { TabBar } from './PageHeader';
+import { t } from '../i18n';
 
 type ModsTab = 'builtin' | 'mods';
 
@@ -29,45 +30,45 @@ export function ModsPanel({ server }: { server: Server; onChanged?: () => void }
 
   return (
     <>
-    <TabBar sub label="Mod sections" current={tab} onChange={setTab} tabs={[
-      ['builtin', `Built-in (${builtin.length})`],
-      ['mods', `Mods (${portal.length})`],
+    <TabBar sub label={t('mods_panel.mod_sections')} current={tab} onChange={setTab} tabs={[
+      ['mods', t('mods.tab_count', { count: portal.length })],
+      ['builtin', t('mods.builtin_tab_count', { count: builtin.filter((m) => m.enabled).length })],
     ]} />
     <div className="panel">
       <PanelHead
-        title={tab === 'builtin' ? 'Built-in mods' : 'Mods'}
+        title={tab === 'builtin' ? t('mods_panel.built_in_mods') : t('mods_panel.mods')}
         note={<>
           {tab === 'builtin'
-            ? 'The official mods that ship with Factorio, such as Space Age and Quality, on or off for this server. They are never downloaded.'
-            : 'Mods from the Factorio mod portal, or uploaded to the template, with the version this server loads.'}{' '}
+            ? t('mods_panel.the_official_mods_that_ship_with')
+            : t('mods_panel.mods_from_the_factorio_mod_portal')}{' '}
           {server.modpackMounted && template
-            ? <>Set by <strong>{template.name}</strong>: change them in the template, and they load at this server&apos;s next start.</>
+            ? <>{t('mods_panel.set_by')} <strong>{template.name}</strong>{t('mods_panel.change_them_in_the_template_and')}</>
             : template
-              ? <>This server has its own copy from an earlier version of <strong>{template.name}</strong>. Use <strong>Follow this template again</strong> on General to use the template&apos;s.</>
-              : <>This server has no Server Template. Choose one on General to set its mods.</>}
+              ? <>{t('mods_panel.this_server_has_its_own_copy')} <strong>{template.name}</strong>{t('mods_panel.use')} <strong>{t('mods_panel.follow_this_template_again')}</strong> {t('mods_panel.on_general_to_use_the_templates')}</>
+              : <>{t('mods_panel.this_server_has_no_server_template')}</>}
         </>}
-        actions={template && <ButtonLink variant="primary" href={`/modpacks/${template.id}`}>Open template</ButtonLink>}
+        actions={template && <ButtonLink variant="primary" href={`/modpacks/${template.id}`}>{t('mods_panel.open_template')}</ButtonLink>}
       />
       {problems.length > 0 && (
         <div className="small mod-failed mb-12" role="alert">
-          <strong>This mod set won&apos;t load, so the server will refuse to start:</strong>
+          <strong>{t('mods_panel.this_mod_set_wont_load_so')}</strong>
           <ul className="m-0">
             {problems.map((p, i) => <li key={`${p.mod}-${i}`}><span className="mono">{p.mod}</span>: {p.detail}</li>)}
           </ul>
         </div>
       )}
       {mods.error ? <ErrorLine message={mods.error} /> : !list ? <Loading /> : tab === 'builtin' ? (
-        <ModList label="Built-in mods" empty="Only the base game.">
+        <ModList label={t('mods_panel.built_in_mods_2')} empty={t('mods_panel.only_the_base_game')}>
           {builtin.map((m) => (
             <ModItem key={m.name} name={m.name} title={builtinTitle(m.name)} tag={tag} version={m.version ?? null} included
-              after={<span className="small muted">{m.enabled ? 'On' : 'Off'}</span>} />
+              after={<span className="small muted">{m.enabled ? t('mods_panel.on') : t('mods_panel.off')}</span>} />
           ))}
         </ModList>
       ) : (
-        <ModList label="Mods" empty="No mods from the mod portal.">
+        <ModList label={t('mods_panel.mods')} empty={t('mods_panel.no_mods_from_the_mod_portal')}>
           {portal.map((m) => (
             <ModItem key={m.name} name={m.name} tag={tag} version={m.version ?? null}
-              after={<span className="small muted">{m.enabled ? 'On' : 'Off'}</span>} />
+              after={<span className="small muted">{m.enabled ? t('mods_panel.on') : t('mods_panel.off')}</span>} />
           ))}
         </ModList>
       )}

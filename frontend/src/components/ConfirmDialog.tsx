@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Modal } from './Modal';
 import { Button } from './Button';
+import { t } from '../i18n';
 
 /**
  * A question with Cancel and a confirm button, on Modal. The confirm is styled danger by
@@ -10,8 +11,8 @@ import { Button } from './Button';
 export function ConfirmDialog({
   title,
   body,
-  confirmLabel = 'Confirm',
-  cancelLabel = 'Cancel',
+  confirmLabel = t('confirm_dialog.confirm'),
+  cancelLabel = t('confirm_dialog.cancel'),
   danger = true,
   confirmDisabled = false,
   extra,

@@ -12,6 +12,7 @@ import CheckCircleOutline from '@mui/icons-material/CheckCircleOutlined';
 import ErrorOutline from '@mui/icons-material/ErrorOutlineOutlined';
 import InfoOutlined from '@mui/icons-material/InfoOutlined';
 import NotificationsNone from '@mui/icons-material/NotificationsNone';
+import { t } from '../i18n';
 
 const kindIcon: Record<Notice['kind'], ReactNode> = {
   error: <ErrorOutline fontSize="small" className="text-red" />,
@@ -46,7 +47,7 @@ export function NotificationsCenter() {
 
   return (
     <div style={{ position: 'relative' }}>
-      <Button variant="ghost" onClick={toggle} title="Notifications" aria-label={unread > 0 ? `Notifications, ${unread} new` : 'Notifications'} icon={<NotificationsNone fontSize="small" />}>
+      <Button variant="ghost" onClick={toggle} title={t('notifications_center.notifications')} aria-label={unread > 0 ? t('notifications_center.notifications_unread_new', { unread }) : t('notifications_center.notifications')} icon={<NotificationsNone fontSize="small" />}>
         {unread > 0 && <span className="notif-badge">{unread > 99 ? '99+' : unread}</span>}
       </Button>
 
@@ -55,20 +56,20 @@ export function NotificationsCenter() {
           <div className="notif-backdrop" onClick={close} />
           <div className="notif-panel">
             <div className="spread" style={{ padding: '10px 12px', borderBottom: '1px solid var(--border)' }}>
-              <strong>Notifications</strong>
+              <strong>{t('notifications_center.notifications')}</strong>
               <div className="row">
                 <Button variant="ghost" size="small" onClick={() => clearHistory()} disabled={items.length === 0}>
-                  Clear
+                  {t('notifications_center.clear')}
                 </Button>
                 <Button variant="ghost" size="small" onClick={close}>
-                  Close
+                  {t('notifications_center.close')}
                 </Button>
               </div>
             </div>
             <div className="notif-list">
               {items.length === 0 && (
                 <div className="muted small" style={{ padding: 16, textAlign: 'center' }}>
-                  No notifications yet.
+                  {t('notifications_center.no_notifications_yet')}
                 </div>
               )}
               {items.map((n) => (

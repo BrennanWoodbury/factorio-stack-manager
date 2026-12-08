@@ -6,6 +6,8 @@ import type { ModDetails } from '../types';
 import { useModDetails } from '../useModDetails';
 import { formatCount, formatBytes, formatDate } from '../format';
 import { Button } from './Button';
+import { t } from '../i18n';
+import { Trans } from 'react-i18next';
 
 /**
  * Any list of mods: a scrolling column of ModItem rows, with a line for when it's empty.
@@ -68,7 +70,7 @@ export function ModItem({ name, title, tag, version = null, size, included = fal
           <Button
             variant="ghost" size="small"
             aria-expanded={open}
-            aria-label={`${open ? 'Hide' : 'Show'} details for ${label}`}
+            aria-label={t(open ? 'mod_item.hide_details' : 'mod_item.show_details', { label })}
             onClick={() => setOpen(!open)}
           >
             {open ? <ExpandLess fontSize="inherit" /> : <ExpandMore fontSize="inherit" />}
@@ -77,15 +79,15 @@ export function ModItem({ name, title, tag, version = null, size, included = fal
       </div>
       {open && (
         <div className="mod-details small">
-          {details ? <Details d={details} size={size} /> : error ? <span className="mod-failed">{error}</span> : 'Loading…'}
+          {details ? <Details d={details} size={size} /> : error ? <span className="mod-failed">{error}</span> : t('mod_item.loading')}
         </div>
       )}
     </div>
   );
 }
 
-const KINDS: [kind: string, label: string][] = [
-  ['required', 'Needs'], ['optional', 'Optional'], ['incompatible', "Doesn't work with"],
+const KINDS: [kind: string, labelKey: string][] = [
+  ['required', 'mod_item.needs'], ['optional', 'mod_item.optional'], ['incompatible', 'mod_item.doesnt_work_with'],
 ];
 
 function Details({ d, size }: { d: ModDetails; size?: number }) {
@@ -95,33 +97,33 @@ function Details({ d, size }: { d: ModDetails; size?: number }) {
     <>
       {d.summary && <p>{d.summary}</p>}
       <dl>
-        <dt>Author</dt><dd>{d.owner}</dd>
-        <dt>Downloads</dt><dd>{formatCount(d.downloadsCount)}</dd>
-        <dt>Newest{d.series ? ` for Factorio ${d.series}` : ''}</dt>
+        <dt>{t('mod_item.author')}</dt><dd>{d.owner}</dd>
+        <dt>{t('mod_item.downloads')}</dt><dd>{formatCount(d.downloadsCount)}</dd>
+        <dt><Trans i18nKey="mod_item.newest_2" values={{ value: d.series ? t('mod_item.for_factorio_series', { series: d.series }) : '' }} /></dt>
         <dd>
           {d.newest
             ? `${d.newest.version}${d.newest.releasedAt ? ` (${formatDate(d.newest.releasedAt)})` : ''}`
-            : <span className="mod-failed">None</span>}
+            : <span className="mod-failed">{t('mod_item.none')}</span>}
         </dd>
-        {size !== undefined && <><dt>File size</dt><dd>{formatBytes(size)}</dd></>}
+        {size !== undefined && <><dt>{t('mod_item.file_size')}</dt><dd>{formatBytes(size)}</dd></>}
         {KINDS.map(([kind, label]) => {
           const list = d.dependencies.filter((x) => x.kind === kind);
           return list.length > 0 && (
-            <FragmentRow key={kind} label={label} text={list.map((x) => `${x.name}${x.constraint ? ` ${x.constraint}` : ''}`).join(', ')} />
+            <FragmentRow key={kind} label={t(label)} text={list.map((x) => `${x.name}${x.constraint ? ` ${x.constraint}` : ''}`).join(', ')} />
           );
         })}
-        {d.dependencies.length === 0 && <FragmentRow label="Needs" text="No other mods" />}
-        <dt>Links</dt>
+        {d.dependencies.length === 0 && <FragmentRow label={t('mod_item.needs')} text={t('mod_item.no_other_mods')} />}
+        <dt>{t('mod_item.links')}</dt>
         <dd className="row">
-          <Link url={d.portal} text="Mod portal" />
-          {d.homepage && <Link url={d.homepage} text="Homepage" />}
-          {d.source && <Link url={d.source} text="Source code" />}
+          <Link url={d.portal} text={t('mod_item.mod_portal')} />
+          {d.homepage && <Link url={d.homepage} text={t('mod_item.homepage')} />}
+          {d.source && <Link url={d.source} text={t('mod_item.source_code')} />}
         </dd>
       </dl>
-      {d.dependenciesFor && <div className="muted">Dependencies are for version {d.dependenciesFor}.</div>}
+      {d.dependenciesFor && <div className="muted"><Trans i18nKey="mod_item.dependencies_are_for_version_2" values={{ dependenciesFor: d.dependenciesFor }} /></div>}
       {text && (
         <Button className="mt-8" size="small" onClick={() => setFull(!full)}>
-          {full ? 'Hide full description' : 'Show full description'}
+          {full ? t('mod_item.hide_full_description') : t('mod_item.show_full_description')}
         </Button>
       )}
       {full && <div className="mod-description">{text}</div>}

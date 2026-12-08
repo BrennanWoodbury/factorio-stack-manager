@@ -8,11 +8,13 @@ import { ServersRepo } from '../db/serversRepo.js';
 import { ModService } from './modService.js';
 import type { PackModsService } from './packMods.js';
 import { runTag } from './factorioVersions.js';
-import { readSaveHeader, type SaveHeader } from './saveInspect.js';
+import type { SaveHeader } from './saveInspect.js';
+import { openSave, requireHeader } from './saveFile.js';
 import { serverFiles, type ModEntry } from './serverFiles.js';
 import { KNOWN_BUNDLED_MODS } from './imageProfile.js';
 import { ConflictError, DuplicateModpackError, NotFoundError, ValidationError } from '../lib/errors.js';
 import { parseConfig, storeConfig, templateConfigSchema, withoutRemoved, type TemplateConfig } from './templateConfig.js';
+import { msg, t } from '../lib/i18n.js';
 
 export interface ModpackModDto {
   name: string;
@@ -25,8 +27,6 @@ export interface ModpackModDto {
 /** The official Factorio Space Age expansion mods (ship with the DLC). */
 export const SPACE_AGE_PACK = {
   name: 'Space Age',
-  description:
-    'Factorio Space Age expansion. Enables the official space-age, quality and elevated-rails mods. Requires the Space Age DLC in the server’s game data — these mods ship with the game and are not downloaded from the mod portal.',
   mods: [
     { name: 'space-age', enabled: true, version: null },
     { name: 'quality', enabled: true, version: null },
@@ -159,7 +159,7 @@ export class ModpackService {
     newServerDrafts: number;
   } {
     const row = this.repo.getById(id);
-    if (!row) throw new NotFoundError('Server Template');
+    if (!row) throw new NotFoundError(msg('things.template'));
     return {
       pack: this.toDto(row),
       mods: this.modsDto(id),
@@ -172,7 +172,7 @@ export class ModpackService {
   /** Create a pack, auto-deduping the name so imports never fail on a clash. */
   create(input: ModpackInput & { name: string }, dedupe = false, published = true): ModpackRow {
     const name = input.name.trim();
-    if (!name) throw new ValidationError('A Server Template needs a name');
+    if (!name) throw new ValidationError(t('templates.errors.needs_name'));
     let finalName = name;
     if (this.repo.getByName(finalName)) {
       if (!dedupe) throw new DuplicateModpackError(finalName);
@@ -196,7 +196,7 @@ export class ModpackService {
 
   update(id: string, fields: ModpackInput): ModpackDto {
     const row = this.repo.getById(id);
-    if (!row) throw new NotFoundError('Server Template');
+    if (!row) throw new NotFoundError(msg('things.template'));
     const patch: Partial<Omit<ModpackRow, 'id' | 'created_at' | 'updated_at'>> = {};
     if (fields.name !== undefined) {
       const name = fields.name.trim();
@@ -212,7 +212,7 @@ export class ModpackService {
     if (fields.defaultPresetId !== undefined) {
       const preset = fields.defaultPresetId ? this.templates?.getById(fields.defaultPresetId) : null;
       if (fields.defaultPresetId && !(preset && (preset.builtin || preset.modpack_id === id))) {
-        throw new ValidationError('Pick one of this template\'s World Gen Presets or a built-in one.');
+        throw new ValidationError(t('templates.errors.pick_preset'));
       }
       patch.default_preset_id = fields.defaultPresetId;
     }
@@ -222,14 +222,14 @@ export class ModpackService {
 
   delete(id: string): void {
     const row = this.repo.getById(id);
-    if (!row) throw new NotFoundError('Server Template');
+    if (!row) throw new NotFoundError(msg('things.template'));
     const using = this.servers.listByModpack(id).filter((s) => s.lifecycle === 'active' && s.modpack_mounted === 1);
     if (using.length > 0) {
       throw new ConflictError(
-        `${using.map((s) => s.name).join(', ')} ${using.length === 1 ? 'runs' : 'run'} on this template. Move ${using.length === 1 ? 'it' : 'them'} to another template first.`,
+        t('templates.errors.in_use', { count: using.length, servers: using.map((s) => s.name) }),
       );
     }
-    if (row.builtin) throw new ConflictError('Built-in templates can’t be deleted.');
+    if (row.builtin) throw new ConflictError(t('templates.errors.builtin_delete'));
     const draft = this.repo.draftOf(id);
     if (draft) {
       this.templates?.deleteByModpack(draft.id);
@@ -246,7 +246,7 @@ export class ModpackService {
   }
 
   setMods(id: string, mods: ModpackModDto[]): ModpackModDto[] {
-    if (!this.repo.getById(id)) throw new NotFoundError('Server Template');
+    if (!this.repo.getById(id)) throw new NotFoundError(msg('things.template'));
     this.repo.replaceMods(id, mods.map(({ name, enabled, version }) => ({ name, enabled, version })));
     return this.modsDto(id);
   }
@@ -254,7 +254,7 @@ export class ModpackService {
   /** Snapshot a server's current mod list into a new pack. */
   createFromServer(serverId: string, name: string): ModpackRow {
     const server = this.servers.getById(serverId);
-    if (!server) throw new NotFoundError('Server');
+    if (!server) throw new NotFoundError(msg('things.server'));
     const spaceAge = !['vanilla', 'modded_vanilla'].includes(server.game_mode);
     const pack = this.create(
       { name, baseGame: spaceAge ? 'space_age' : 'vanilla', factorioTag: server.factorio_tag || 'stable' },
@@ -274,10 +274,10 @@ export class ModpackService {
   /** Apply a pack to one server: it shares the pack's mods from its next start. */
   async apply(id: string, serverId: string): Promise<ApplyResult> {
     const pack = this.repo.getById(id);
-    if (!pack) throw new NotFoundError('Server Template');
-    if (pack.draft_of || !pack.published) throw new ConflictError('Publish this template before a server uses it.');
+    if (!pack) throw new NotFoundError(msg('things.template'));
+    if (pack.draft_of || !pack.published) throw new ConflictError(t('templates.errors.publish_first'));
     const server = this.servers.getById(serverId);
-    if (!server) throw new NotFoundError('Server');
+    if (!server) throw new NotFoundError(msg('things.server'));
 
     const entries: ModEntry[] = this.repo.listMods(id).map((m) => ({
       name: m.name,
@@ -335,7 +335,7 @@ export class ModpackService {
   /** A published template, or a reason there isn't one to use. */
   requirePublished(id: string | null | undefined): ModpackRow {
     const pack = id ? this.repo.getById(id) : undefined;
-    if (!pack || pack.draft_of || !pack.published) throw new ValidationError('Choose a published Server Template.');
+    if (!pack || pack.draft_of || !pack.published) throw new ValidationError(t('templates.errors.choose_published'));
     return pack;
   }
 
@@ -363,9 +363,9 @@ export class ModpackService {
   createFromSave(savePath: string, name: string, factorioTag = 'stable'): ModpackRow {
     let header: SaveHeader;
     try {
-      header = readSaveHeader(savePath);
+      header = requireHeader(openSave(savePath));
     } catch (err) {
-      throw new ValidationError(`Not a Factorio save: ${(err as Error).message}`);
+      throw new ValidationError(t('saves.errors.not_a_save', { reason: (err as Error).message }));
     }
     const names = new Set(header.mods.map((m) => m.name));
     const spaceAge = names.has('space-age');
@@ -378,7 +378,7 @@ export class ModpackService {
 
   /** Re-apply a pack to every server currently marked as using it (explicit). */
   async applyToAllUsing(id: string): Promise<ApplyResult[]> {
-    if (!this.repo.getById(id)) throw new NotFoundError('Server Template');
+    if (!this.repo.getById(id)) throw new NotFoundError(msg('things.template'));
     const out: ApplyResult[] = [];
     for (const s of this.servers.listByModpack(id).filter((x) => x.lifecycle === 'active')) {
       out.push(await this.apply(id, s.id));
@@ -388,7 +388,7 @@ export class ModpackService {
 
   exportManifest(id: string): ModpackManifest {
     const row = this.repo.getById(id);
-    if (!row) throw new NotFoundError('Server Template');
+    if (!row) throw new NotFoundError(msg('things.template'));
     return {
       name: row.name,
       description: row.description,
@@ -408,14 +408,14 @@ export class ModpackService {
    */
   seedSpaceAge(): void {
     if (this.repo.getByName(SPACE_AGE_PACK.name)) return;
-    const pack = this.create({ name: SPACE_AGE_PACK.name, description: SPACE_AGE_PACK.description });
+    const pack = this.create({ name: SPACE_AGE_PACK.name, description: t('templates.space_age_pack') });
     this.repo.replaceMods(pack.id, SPACE_AGE_PACK.mods.map(({ uploaded: _, ...m }) => m));
   }
 
   /** Create a pack from an exported manifest (name auto-deduped on clash). */
   importManifest(manifest: ModpackManifest): ModpackDto {
     if (!manifest?.name || !Array.isArray(manifest.mods)) {
-      throw new ValidationError('Not a valid Server Template file');
+      throw new ValidationError(t('templates.errors.not_export'));
     }
     const pack = this.create(
       {

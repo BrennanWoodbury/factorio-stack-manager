@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 /**
  * The app's brand mark: an amber cog with an "F" in negative space. Original artwork
  * (also served as /favicon.svg). Inlined as SVG so it stays crisp at any size and needs
@@ -5,7 +6,7 @@
  */
 export function BrandMark({ size = 26 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 100 100" role="img" aria-label="Factorio Stack Manager">
+    <svg width={size} height={size} viewBox="0 0 100 100" role="img" aria-label={t('brand_mark.factorio_stack_manager')}>
       <path
         style={{ fill: 'var(--accent)' }}
         fillRule="evenodd"

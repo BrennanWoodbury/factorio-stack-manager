@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { advanced } from './advancedSettings.js';
 import fs from 'node:fs';
 import { AppError, ValidationError } from '../lib/errors.js';
+import { t } from '../lib/i18n.js';
 
 const STALL_WARNING_MS = 15_000;
 const STALL_FAIL_MS = 60_000;
@@ -59,7 +60,7 @@ export async function downloadFile(url: string, file: string, opts: DownloadOpti
         if (!(err instanceof Retryable)) throw err;
         if (err.startOver) fs.rmSync(part, { force: true });
         const tries = advanced().modDownloadAttempts;
-        if (attempt >= tries) throw new AppError(`${err.message} Tried ${tries} time${tries === 1 ? '' : 's'}.`, 502, 'MOD_PORTAL');
+        if (attempt >= tries) throw new AppError(t('mods.errors.tried', { error: err.message, count: tries }), 502, 'MOD_PORTAL');
         await pause((opts.timing?.retryDelayMs ?? 2000) * attempt, opts.signal);
       }
     }
@@ -110,19 +111,19 @@ async function once(url: string, part: string, attempt: number, opts: DownloadOp
       res = await fetch(url, { signal: stop.signal, headers: have > 0 ? { Range: `bytes=${have}-` } : {} });
     } catch {
       throw stalledOut
-        ? new Retryable(`No answer from the mod store for ${Math.round(failAfter / 1000)} seconds.`)
-        : new Retryable("Couldn't connect to the mod store.");
+        ? new Retryable(t('mods.errors.no_answer', { count: Math.round(failAfter / 1000) }))
+        : new Retryable(t('mods.errors.no_connect'));
     }
     if (res.status === 401 || res.status === 403) {
-      throw new ValidationError('The mod store refused your Factorio.com login. Check the account in Settings.');
+      throw new ValidationError(t('mods.errors.login_refused'));
     }
-    if (res.status === 404) throw new ValidationError('The mod store no longer has this file.');
-    if (res.status === 416) throw new Retryable("The download couldn't be continued.", true);
-    if (res.status === 429 || res.status >= 500) throw new Retryable(`The mod store had a problem (HTTP ${res.status}).`);
-    if (!res.ok) throw new AppError(`The mod store answered HTTP ${res.status}.`, 502, 'MOD_PORTAL');
+    if (res.status === 404) throw new ValidationError(t('mods.errors.file_gone'));
+    if (res.status === 416) throw new Retryable(t('mods.errors.no_resume'), true);
+    if (res.status === 429 || res.status >= 500) throw new Retryable(t('mods.errors.portal_problem', { status: res.status }));
+    if (!res.ok) throw new AppError(t('mods.errors.portal_http', { status: res.status }), 502, 'MOD_PORTAL');
     // A refused login can also arrive as a normal page.
     if ((res.headers.get('content-type') ?? '').includes('text/html')) {
-      throw new ValidationError('The mod store sent a web page instead of the mod. Check the Factorio.com account in Settings.');
+      throw new ValidationError(t('mods.errors.web_page'));
     }
     if (res.status !== 206) have = 0; // the whole file again
     const length = Number(res.headers.get('content-length'));
@@ -139,7 +140,7 @@ async function once(url: string, part: string, attempt: number, opts: DownloadOp
         chunk = await reader.read();
       } catch {
         throw new Retryable(
-          stalledOut ? `The download stopped: no data for ${Math.round(failAfter / 1000)} seconds.` : 'The connection was lost.',
+          stalledOut ? t('mods.errors.stalled', { count: Math.round(failAfter / 1000) }) : t('mods.errors.connection_lost'),
         );
       }
       if (chunk.done) break;
@@ -149,10 +150,10 @@ async function once(url: string, part: string, attempt: number, opts: DownloadOp
     }
     await out.close();
     out = undefined;
-    if (total !== null && have < total) throw new Retryable('The connection was lost.');
+    if (total !== null && have < total) throw new Retryable(t('mods.errors.connection_lost'));
     report();
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOSPC') throw new ValidationError('The disk is full.');
+    if ((err as NodeJS.ErrnoException).code === 'ENOSPC') throw new ValidationError(t('errors.disk_full'));
     throw err;
   } finally {
     clearInterval(watch);
@@ -164,7 +165,7 @@ async function once(url: string, part: string, attempt: number, opts: DownloadOp
   if (opts.sha1) {
     const hash = createHash('sha1');
     for await (const chunk of fs.createReadStream(part)) hash.update(chunk as Buffer);
-    if (hash.digest('hex') !== opts.sha1) throw new Retryable('The downloaded file was damaged.', true);
+    if (hash.digest('hex') !== opts.sha1) throw new Retryable(t('mods.errors.damaged'), true);
   }
   return have;
 }

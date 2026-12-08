@@ -3,10 +3,12 @@ import UploadFile from '@mui/icons-material/UploadFile';
 import { api } from '../api';
 import { builtinTitle } from '../builtinMods';
 import type { SaveMods } from '../types';
-import { toastError } from '../ui';
+import { run } from '../ui';
 import type { PickedMod } from '../useModSearch';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Button } from './Button';
+import { t } from '../i18n';
+import { Trans } from 'react-i18next';
 
 /** Reads a save's mod list and queues what the mod portal has. */
 export function SaveModsButton({ tag, hasMod, builtinOn, onAdd }: {
@@ -24,13 +26,10 @@ export function SaveModsButton({ tag, hasMod, builtinOn, onAdd }: {
     el.value = '';
     if (!file) return;
     setBusy(true);
-    try {
+    await run(async () => {
       setFound(await api.modsFromSave(file, tag));
-    } catch (err) {
-      toastError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    });
+    setBusy(false);
   };
 
   const fresh = found?.found.filter((m) => !hasMod(m.name)) ?? [];
@@ -42,31 +41,29 @@ export function SaveModsButton({ tag, hasMod, builtinOn, onAdd }: {
   return (
     <>
       <Button disabled={busy} onClick={() => input.current?.click()} icon={<UploadFile fontSize="inherit" />}>
-        {busy ? 'Reading save…' : 'Add mods from save file'}
+        {busy ? t('save_mods_button.reading_save') : t('save_mods_button.add_mods_from_save_file')}
       </Button>
-      <input ref={input} type="file" accept=".zip" hidden aria-label="Save file" onChange={(e) => void read(e.target)} />
+      <input ref={input} type="file" accept=".zip" hidden aria-label={t('save_mods_button.save_file')} onChange={(e) => void read(e.target)} />
       {found && (
         <ConfirmDialog
-          title="Mods in this save"
+          title={t('save_mods_button.mods_in_this_save')}
           danger={false}
           body={
             <div className="small">
               <div>
                 {fresh.length > 0
-                  ? `${fresh.length} to add: ${fresh.map((m) => m.title).join(', ')}`
-                  : all.length === 0 ? 'This save uses no mods.' : 'There is nothing to add.'}
+                  ? t('save_mods_button.length_to_add_value2', { length: fresh.length, value2: fresh.map((m) => m.title).join(', ') })
+                  : all.length === 0 ? t('save_mods_button.this_save_uses_no_mods') : t('save_mods_button.there_is_nothing_to_add')}
               </div>
-              {line('Not in the mod portal, so not added', absent(found.missing))}
-              {line(`No version for Factorio ${found.series ?? tag}, so not added`, absent(found.incompatible))}
-              {line("Couldn't check, so not added", absent(found.unchecked))}
-              {line('Turn these on in Built-in Mods', found.builtin.filter((n) => !builtinOn(n)).map(builtinTitle))}
-              {line('Already in this template', all.filter(hasMod), false)}
-              <div className="muted mt-8">
-                The save is from Factorio {found.gameVersion}. The newest mod versions that fit this template are used.
-              </div>
+              {line(t('save_mods_button.not_on_portal'), absent(found.missing))}
+              {line(t('save_mods_button.no_version', { version: found.series ?? tag }), absent(found.incompatible))}
+              {line(t('save_mods_button.unchecked'), absent(found.unchecked))}
+              {line(t('save_mods_button.turn_on_builtin'), found.builtin.filter((n) => !builtinOn(n)).map(builtinTitle))}
+              {line(t('save_mods_button.already_in'), all.filter(hasMod), false)}
+              <div className="muted mt-8"><Trans i18nKey="save_mods_button.the_save_is_from_factorio_the" values={{ gameVersion: found.gameVersion }} /></div>
             </div>
           }
-          confirmLabel={fresh.length > 0 ? `Add ${fresh.length} mod${fresh.length === 1 ? '' : 's'}` : 'OK'}
+          confirmLabel={fresh.length > 0 ? t('save_mods_button.add_mods', { count: fresh.length }) : t('common.ok')}
           onCancel={() => setFound(null)}
           onConfirm={() => {
             if (fresh.length > 0) onAdd(fresh);

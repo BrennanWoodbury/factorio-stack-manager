@@ -6,8 +6,10 @@ import { run } from '../ui';
 import { askConfirm } from './ConfirmHost';
 import { Button } from './Button';
 import { formatTime } from '../format';
+import { t } from '../i18n';
+import { Trans } from 'react-i18next';
 
-const accessLabels = { read: 'Read only', write: 'Read and write' };
+const accessLabels = { get read() { return t('api_keys_panel.read_only'); }, get write() { return t('api_keys_panel.read_and_write'); } };
 
 export function ApiKeysPanel() {
   const [keys, setKeys] = useState<ApiKey[] | null>(null);
@@ -49,7 +51,7 @@ export function ApiKeysPanel() {
   async function revoke(key: ApiKey) {
     if (!keys || busy) return;
     const yes = await askConfirm({
-      title: `Revoke “${key.name}”?`, body: 'Clients using this key will lose access immediately.', confirmLabel: 'Revoke key',
+      title: t('api_keys_panel.revoke_name', { name: key.name }), body: t('api_keys_panel.clients_using_this_key_will_lose'), confirmLabel: t('api_keys_panel.revoke_key'),
     });
     if (!yes) return;
     setBusy(true);
@@ -67,55 +69,52 @@ export function ApiKeysPanel() {
 
   return (
     <section className="panel" aria-labelledby="api-keys-heading">
-      <h2 id="api-keys-heading">API keys</h2>
-      <p className="small muted">Keys grant API access across all servers in this manager.</p>
+      <h2 id="api-keys-heading">{t('api_keys_panel.api_keys')}</h2>
+      <p className="small muted">{t('api_keys_panel.keys_grant_api_access_across_all')}</p>
       {error && <p role="alert">{error}</p>}
       {keys === null ? (
         error
-          ? <Button onClick={() => setAttempt(attempt + 1)}>Retry</Button>
-          : <p role="status">Loading keys…</p>
+          ? <Button onClick={() => setAttempt(attempt + 1)}>{t('api_keys_panel.retry')}</Button>
+          : <p role="status">{t('api_keys_panel.loading_keys')}</p>
       ) : (
         <>
           {created ? (
             <div>
-              <label htmlFor="created-api-key">API key for {created.key.name}</label>
-              <p id="api-key-hint" className="small muted">Copy this key now. The secret is shown only once.</p>
+              <label htmlFor="created-api-key"><Trans i18nKey="api_keys_panel.api_key_for_2" values={{ name: created.key.name }} /></label>
+              <p id="api-key-hint" className="small muted">{t('api_keys_panel.copy_this_key_now_the_secret')}</p>
               <input id="created-api-key" className="mono" aria-describedby="api-key-hint"
                 readOnly autoFocus value={created.token} onFocus={(event) => event.target.select()} />
               <div className="row mt-8">
-                <Button onClick={() => void run(() => copyText(created.token), 'Key copied')}>Copy key</Button>
-                <Button onClick={() => setCreated(null)}>Done</Button>
+                <Button onClick={() => void run(() => copyText(created.token), t('api_keys_panel.key_copied'))}>{t('api_keys_panel.copy_key')}</Button>
+                <Button onClick={() => setCreated(null)}>{t('api_keys_panel.done')}</Button>
               </div>
             </div>
           ) : (
             <form className="row" style={{ alignItems: 'flex-end' }} onSubmit={create}>
               <div className="grow">
-                <label htmlFor="api-key-name">Key name</label>
+                <label htmlFor="api-key-name">{t('api_keys_panel.key_name')}</label>
                 <input id="api-key-name" required maxLength={100} value={name}
                   disabled={busy} onChange={(event) => setName(event.target.value)} />
               </div>
               <div>
-                <label htmlFor="api-key-access">Access</label>
+                <label htmlFor="api-key-access">{t('api_keys_panel.access')}</label>
                 <select id="api-key-access" aria-describedby="api-key-permissions" value={access} disabled={busy}
                   onChange={(event) => setAccess(event.target.value as ApiKey['access'])}>
                   <option value="read">{accessLabels.read}</option>
                   <option value="write">{accessLabels.write}</option>
                 </select>
               </div>
-              <Button type="submit" variant="primary" disabled={busy || !name.trim()}>Create key</Button>
-              <p id="api-key-permissions" className="small muted" style={{ flexBasis: '100%', margin: 0 }}>
-                This key can list servers, check their status, and read logs.
-                {access === 'write' && ' It can also start, stop, and restart servers, change debug capture, and edit each server’s name, description, player limit, and auto-restart setting.'}
-              </p>
+              <Button type="submit" variant="primary" disabled={busy || !name.trim()}>{t('api_keys_panel.create_key')}</Button>
+              <p id="api-key-permissions" className="small muted" style={{ flexBasis: '100%', margin: 0 }}><Trans i18nKey="api_keys_panel.this_key_can_list_servers_check_2" values={{ value: access === 'write' && t('api_keys_panel.it_can_also_start_stop_and') }} /></p>
             </form>
           )}
 
-          <h3>Active keys</h3>
-          {keys.length === 0 ? <p className="small muted">No API keys.</p> : (
+          <h3>{t('api_keys_panel.active_keys')}</h3>
+          {keys.length === 0 ? <p className="small muted">{t('api_keys_panel.no_api_keys')}</p> : (
             <div style={{ overflowX: 'auto' }}>
-              <table aria-label="Active API keys">
+              <table aria-label={t('api_keys_panel.active_api_keys')}>
                 <thead>
-                  <tr><th>Name</th><th>Access</th><th>Created</th><th aria-label="Actions" /></tr>
+                  <tr><th>{t('api_keys_panel.name')}</th><th>{t('api_keys_panel.access')}</th><th>{t('api_keys_panel.created')}</th><th aria-label={t('api_keys_panel.actions')} /></tr>
                 </thead>
                 <tbody>
                   {keys.map((key) => (
@@ -124,8 +123,8 @@ export function ApiKeysPanel() {
                       <td>{accessLabels[key.access]}</td>
                       <td><time dateTime={key.createdAt}>{formatTime(key.createdAt)}</time></td>
                       <td>
-                        <Button variant="danger-ghost" size="small" disabled={busy} aria-label={`Revoke ${key.name}`}
-                          onClick={() => void revoke(key)}>Revoke</Button>
+                        <Button variant="danger-ghost" size="small" disabled={busy} aria-label={t('api_keys_panel.revoke_name_2', { name: key.name })}
+                          onClick={() => void revoke(key)}>{t('api_keys_panel.revoke')}</Button>
                       </td>
                     </tr>
                   ))}

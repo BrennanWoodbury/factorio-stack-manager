@@ -370,3 +370,107 @@ test('v36 forgets the scheduled backup defaults and timers, and nothing else', t
     db.close();
   }
 });
+
+test('v37 puts every server\'s history in an Original world tree, keys labels by name and slots without inodes', t => {
+  const dir = tmpDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'manager.db');
+  const old = openDb(file);
+  old.exec(`
+    DROP TABLE save_trees;
+    ALTER TABLE save_runs DROP COLUMN tree_id;
+    ALTER TABLE save_runs DROP COLUMN note;
+    ALTER TABLE servers DROP COLUMN current_tree_id;
+    ALTER TABLE save_checkpoints DROP COLUMN slot_key;
+    INSERT INTO servers (id, name, subdomain, game_port, rcon_port, rcon_password, save_name, created_at)
+      VALUES ('s1', 'Nauvis', 'nauvis', 34197, 27015, 'pw', 'world', '2026-11-01 10:00:00');
+    INSERT INTO save_runs (id, server_id, started_at, source) VALUES (1, 's1', '2026-11-01T10:00:00Z', 'Original run'), (2, 's1', '2026-11-02T10:00:00Z', 'Autosave #1');
+    INSERT INTO save_checkpoints (server_id, serial, run_id, created_at, slot, revision, available)
+      VALUES ('s1', 1, 1, '2026-11-01T11:00:00Z', '_autosave1.zip', '2049:12345:600:1700000000000000000', 1);
+    INSERT INTO kv (key, value) VALUES ('save-origins:s1', '{"friends":{"origin":"uploaded","revision":"1:2:3:4"},"before-rails":{"origin":"manual","revision":"x"},"fresh":{"origin":"generated","revision":"y"}}');
+    PRAGMA user_version = 36;
+  `);
+  old.close();
+
+  const db = openDb(file);
+  try {
+    const tree = db.prepare<{ id: number; name: string; origin: string; created_at: string }>('SELECT id, name, origin, created_at FROM save_trees WHERE server_id = ?').get('s1')!;
+    // v37 names it "Original world"; v39 then names it after the server.
+    assert.deepEqual({ name: tree.name, origin: tree.origin, at: tree.created_at }, { name: 'Nauvis', origin: 'created', at: '2026-11-01T10:00:00.000Z' });
+    assert.equal(db.prepare<{ t: number }>('SELECT current_tree_id AS t FROM servers WHERE id = ?').get('s1')?.t, tree.id);
+    assert.deepEqual(db.prepare<{ t: number }>('SELECT tree_id AS t FROM save_runs ORDER BY id').all().map((r) => r.t), [tree.id, tree.id]);
+    assert.equal(db.prepare<{ k: string }>('SELECT slot_key AS k FROM save_checkpoints').get()?.k, '600:1700000000');
+    const points = JSON.parse(db.prepare<{ value: string }>("SELECT value FROM kv WHERE key = 'save-points:s1'").get()!.value);
+    assert.deepEqual(Object.fromEntries(Object.entries(points).map(([n, p]) => [n, (p as { kind: string; tree: number }).kind])), {
+      friends: 'uploaded', 'before-rails': 'saved', fresh: 'starting',
+    });
+    assert.equal(points.friends.tree, tree.id);
+    assert.ok(db.prepare("SELECT 1 FROM kv WHERE key = 'save-origins:s1'").get(), 'older builds still read their origins');
+  } finally {
+    db.close();
+  }
+});
+
+test('v38 lets branches take a name, empty for every branch so far', t => {
+  const dir = tmpDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'manager.db');
+  const old = openDb(file);
+  old.exec(`
+    ALTER TABLE save_runs DROP COLUMN name;
+    INSERT INTO servers (id, name, subdomain, game_port, rcon_port, rcon_password) VALUES ('s1', 'N', 'n', 1, 2, 'pw');
+    INSERT INTO save_runs (id, server_id, started_at, source) VALUES (1, 's1', '2026-11-01T10:00:00Z', 'Start');
+    PRAGMA user_version = 37;
+  `);
+  old.close();
+  const db = openDb(file);
+  try {
+    assert.equal(db.prepare<{ name: string }>('SELECT name FROM save_runs WHERE id = 1').get()?.name, '');
+  } finally {
+    db.close();
+  }
+});
+
+test('v39 names each server\'s first timeline after the server, unless it was renamed', t => {
+  const dir = tmpDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'manager.db');
+  const old = openDb(file);
+  old.exec(`
+    INSERT INTO servers (id, name, subdomain, game_port, rcon_port, rcon_password) VALUES ('s1', 'Nauvis', 'n', 1, 2, 'pw'), ('s2', 'Gleba', 'g', 3, 4, 'pw');
+    INSERT INTO save_trees (server_id, name, origin, created_at) VALUES ('s1', 'Original world', 'created', 'x'), ('s2', 'Main base', 'created', 'x'), ('s2', 'Original world', 'uploaded', 'x');
+    PRAGMA user_version = 38;
+  `);
+  old.close();
+  const db = openDb(file);
+  try {
+    assert.deepEqual(db.prepare<{ name: string }>('SELECT name FROM save_trees ORDER BY id').all().map((r) => r.name), ['Nauvis', 'Main base', 'Original world']);
+  } finally {
+    db.close();
+  }
+});
+
+test('v41 lets History lines keep a message key and values; lines already written keep their text', t => {
+  const dir = tmpDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'manager.db');
+  const old = openDb(file);
+  old.exec(`
+    ALTER TABLE server_events DROP COLUMN message_key;
+    ALTER TABLE server_events DROP COLUMN message_params;
+    ALTER TABLE restart_events DROP COLUMN message_key;
+    ALTER TABLE restart_events DROP COLUMN message_params;
+    INSERT INTO servers (id, name, subdomain, game_port, rcon_port, rcon_password) VALUES ('s1', 'N', 'n', 1, 2, 'pw');
+    INSERT INTO server_events (server_id, at, kind, message, actor) VALUES ('s1', '2026-11-01T10:00:00Z', 'start', 'Started.', 'Admin');
+    PRAGMA user_version = 40;
+  `);
+  old.close();
+  const db = openDb(file);
+  try {
+    const row = db.prepare<{ message: string; message_key: string | null }>('SELECT message, message_key FROM server_events').get();
+    assert.deepEqual({ ...row }, { message: 'Started.', message_key: null });
+    assert.ok(db.prepare<{ name: string }>('PRAGMA table_info(restart_events)').all().some((c) => c.name === 'message_params'));
+  } finally {
+    db.close();
+  }
+});

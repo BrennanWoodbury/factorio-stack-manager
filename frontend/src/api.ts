@@ -1,4 +1,7 @@
 import type {
+  DeleteSummary,
+  PointRef,
+  RestorePointsView,
   ServerEvent,
   TemplateChange,
   Restarts,
@@ -9,9 +12,7 @@ import type {
   SaveMods,
   ApiKey,
   ApplyResult,
-  BackupInfo,
   CatalogEntry,
-  CheckpointRestore,
   DependencyResolution,
   DnsReconcileResult,
   DnsSettings,
@@ -46,13 +47,11 @@ import type {
   PackDownloads,
   PackWorldGen,
   TempContainer,
-  SaveInfo,
-  SaveList,
   Server,
   ServerStatus,
-  ServerHistory,
   SystemStatus,
 } from './types';
+import type { DisplayPrefs } from './format';
 
 export interface AdvancedSettingsResult {
   settings: Record<string, unknown>;
@@ -104,9 +103,11 @@ async function postForImage(url: string, body: unknown, signal?: AbortSignal): P
   return res.blob();
 }
 
-async function sendFile<T>(path: string, file: File): Promise<T> {
+/** Upload a file as a multipart `file` field, with any other fields beside it. */
+async function sendFile<T>(path: string, file: File, fields: Record<string, string> = {}): Promise<T> {
   const form = new FormData();
   form.append('file', file);
+  for (const [k, v] of Object.entries(fields)) form.append(k, v);
   const res = await fetch(`/api${path}`, { method: 'POST', credentials: 'include', body: form });
   const json = await res.json().catch(() => null);
   if (!res.ok) {
@@ -156,38 +157,15 @@ export const api = {
   finalizeDraft: (id: string, start = false) =>
     req<{ server: Server; started: boolean }>('POST', `/servers/draft/${id}/finalize`, { start }),
   /** A save's map exchange string, pulled for a new server's world settings. The save isn't kept. */
-  exchangeFromSave: async (id: string, file: File) => {
-    const form = new FormData();
-    form.append('file', file);
-    const res = await fetch(`/api/servers/draft/${id}/exchange-from-save`, { method: 'POST', credentials: 'include', body: form });
-    const json = await res.json().catch(() => null);
-    if (!res.ok) {
-      const err = (json as { error?: { code: string; message: string } })?.error;
-      throw new ApiError(err?.message ?? `HTTP ${res.status}`, err?.code ?? 'ERROR', res.status);
-    }
-    return json as { exchangeString: string };
-  },
-  uploadDraftSave: async (id: string, file: File) => {
-    const form = new FormData();
-    form.append('file', file);
-    const res = await fetch(`/api/servers/draft/${id}/save`, {
-      method: 'POST',
-      credentials: 'include',
-      body: form,
-    });
-    const json = await res.json().catch(() => null);
-    if (!res.ok) {
-      const err = (json as { error?: { code: string; message: string } })?.error;
-      throw new ApiError(err?.message ?? `HTTP ${res.status}`, err?.code ?? 'ERROR', res.status);
-    }
-    return json as {
+  exchangeFromSave: (id: string, file: File) => sendFile<{ exchangeString: string }>(`/servers/draft/${id}/exchange-from-save`, file),
+  uploadDraftSave: (id: string, file: File) =>
+    sendFile<{
       saveName: string;
       gameVersion?: string;
       mods?: { name: string; version: string }[];
       /** Mode read from the save: "Vanilla + modded" or "Space Age + modded". */
       gameMode?: string;
-    };
-  },
+    }>(`/servers/draft/${id}/save`, file),
   getSettings: (id: string) =>
     req<AdvancedSettingsResult>('GET', `/servers/${id}/settings`),
   updateSettings: (id: string, settings: Record<string, unknown>, fields?: string[]) =>
@@ -203,46 +181,48 @@ export const api = {
   status: (id: string) => req<ServerStatus>('GET', `/servers/${id}/status`),
   logs: (id: string, tail = 200) => req<{ logs: string }>('GET', `/servers/${id}/logs?tail=${tail}`),
 
-  getHistory: (id: string) => req<ServerHistory>('GET', `/servers/${id}/history`),
   downloadCheckpointUrl: (id: string, serial: number) => `/api/servers/${id}/history/${serial}/download`,
-  restoreCheckpoint: (id: string, serial: number, selection: CheckpointRestore) =>
-    req<ServerHistory>('POST', `/servers/${id}/history/${serial}/restore`, selection),
-  /** Release a whole fork: every autosave the restore `runId` keeps. */
-  releaseFork: (id: string, runId: number, reviewed: { expectedHolds: number[]; expectedLatest: number | null; expectedKeep: number }) =>
-    req<ServerHistory>('DELETE', `/servers/${id}/history/runs/${runId}/holds`, reviewed),
-  releaseHold: (id: string, serial: number, runId: number, reviewed: {
-    expectedHolds: number[]; expectedLatest: number | null; expectedKeep: number;
-  }) => req<ServerHistory>('DELETE', `/servers/${id}/history/${serial}/holds/${runId}`, reviewed),
+  // how dates and times are shown, for everyone
+  displayPrefs: () => req<{ prefs: DisplayPrefs; languages: Record<string, string> }>('GET', '/global/display'),
+  saveDisplayPrefs: (prefs: DisplayPrefs) => req<{ prefs: DisplayPrefs; languages: Record<string, string> }>('PUT', '/global/display', prefs),
+
+  // restore points
+  restorePoints: (id: string) => req<RestorePointsView>('GET', `/servers/${id}/restore-points`),
+  /** `reason` becomes the new run's note; `expected` is the tree and run the Saves tab showed as current. */
+  restorePoint: (id: string, point: PointRef, reason: string, expected?: { tree: number; run: number }) =>
+    req<{ kept: string | null; run: number; view: RestorePointsView }>('POST', `/servers/${id}/restore`, { point, reason, expected }),
+  undoRestore: (id: string) => req<{ kept: string | null; run: number; view: RestorePointsView }>('POST', `/servers/${id}/restore/undo`),
+  /** An upload is a restore point in a tree of its own; `switchTo` plays it at once. */
+  uploadPoint: (id: string, file: File, name: string, switchTo: boolean, reason = '') =>
+    sendFile<{ name: string; tree: number; view: RestorePointsView }>(`/servers/${id}/restore-points/upload`, file, { name, switch: String(switchTo), reason }),
+  newWorldTree: (id: string, name: string) =>
+    req<{ name: string; tree: number; view: RestorePointsView }>('POST', `/servers/${id}/restore-points/new-world`, { name }),
+  /** Pin an autosave so it never ages out, or unpin it. */
+  pinAutosave: (id: string, serial: number, pinned: boolean) => req<RestorePointsView>('PUT', `/servers/${id}/history/${serial}/pinned`, { pinned }),
+  /** Rename a save (its file too) or change its note. */
+  updatePoint: (id: string, name: string, fields: { name?: string; note?: string }) =>
+    req<RestorePointsView>('PATCH', `/servers/${id}/restore-points/${encodeURIComponent(name)}`, fields),
+  /** A branch's name ('' puts back its default) or note. */
+  setRun: (id: string, runId: number, fields: { name?: string; note?: string }) => req<RestorePointsView>('PATCH', `/servers/${id}/runs/${runId}`, fields),
+  setTree: (id: string, treeId: number, fields: { name?: string; note?: string }) =>
+    req<RestorePointsView>('PATCH', `/servers/${id}/trees/${treeId}`, fields),
+  /** Prune the current world to the branch being played. */
+  keepOnlyThisBranch: (id: string) => req<{ summary: DeleteSummary; view: RestorePointsView }>('POST', `/servers/${id}/keep-only-this-branch`),
+  branchSummary: (id: string, runId: number) => req<DeleteSummary>('GET', `/servers/${id}/runs/${runId}/delete-summary`),
+  deleteBranch: (id: string, runId: number) => req<{ summary: DeleteSummary; view: RestorePointsView }>('DELETE', `/servers/${id}/runs/${runId}`),
+  /** A timeline as one zip: its saves, its kept autosaves and what they are. */
+  exportTimelineUrl: (id: string, treeId: number) => `/api/servers/${id}/trees/${treeId}/export`,
+  /** Add a timeline from an export, beside the others. */
+  importTimeline: (id: string, file: File) =>
+    sendFile<{ tree: number; name: string; view: RestorePointsView }>(`/servers/${id}/trees/import`, file),
+  treeSummary: (id: string, treeId: number) => req<DeleteSummary>('GET', `/servers/${id}/trees/${treeId}/delete-summary`),
+  deleteTree: (id: string, treeId: number) => req<{ summary: DeleteSummary; view: RestorePointsView }>('DELETE', `/servers/${id}/trees/${treeId}`),
 
   // saves
-  listSaves: (id: string) =>
-    req<SaveList>('GET', `/servers/${id}/saves`),
-  /** A fresh world from the server's map settings and seed; `start` starts the server on it. */
-  newWorld: (id: string, name: string, start: boolean, keepFork: boolean) =>
-    req<{ name: string }>('POST', `/servers/${id}/saves/new-world`, { name, start, keepFork }),
   captureSave: (id: string, name: string) =>
     req<{ name: string }>('POST', `/servers/${id}/saves/capture`, { name }),
-  /** `keepFork`: keep the autosaves this restore leaves until they're released (the default). */
-  restoreSave: (id: string, name: string, preRestoreSaveName?: string, keepFork = true) =>
-    req<{ server: Server }>('POST', `/servers/${id}/saves/${encodeURIComponent(name)}/restore`, { preRestoreSaveName, keepFork }),
   deleteSave: (id: string, name: string) =>
     req<void>('DELETE', `/servers/${id}/saves/${encodeURIComponent(name)}`),
-  uploadSave: async (id: string, file: File, name?: string) => {
-    const form = new FormData();
-    form.append('file', file);
-    if (name) form.append('name', name);
-    const res = await fetch(`/api/servers/${id}/saves`, {
-      method: 'POST',
-      credentials: 'include',
-      body: form,
-    });
-    const json = await res.json().catch(() => null);
-    if (!res.ok) {
-      const err = (json as { error?: { code: string; message: string } })?.error;
-      throw new ApiError(err?.message ?? `HTTP ${res.status}`, err?.code ?? 'ERROR', res.status);
-    }
-    return json as { saves: SaveInfo[] };
-  },
   downloadSaveUrl: (id: string, name: string) =>
     `/api/servers/${id}/saves/${encodeURIComponent(name)}/download`,
 
@@ -254,21 +234,10 @@ export const api = {
       `/servers/${id}/mapgen/import`,
       { exchangeString },
     ),
-  exportExchangeString: (id: string, mapGen?: Record<string, unknown>) =>
-    req<{ exchangeString: string }>('POST', `/servers/${id}/mapgen/export`, { mapGen }),
-  mapGenBaseline: (id: string) =>
-    req<{ mapGen: Record<string, unknown>; mapSettings: Record<string, unknown> }>(
-      'POST',
-      `/servers/${id}/mapgen/baseline`,
-    ),
   previewMap: (
     id: string,
     body: { mapGen?: Record<string, unknown>; planet?: string; seed?: number; size?: number },
   ) => postForImage(`/api/servers/${id}/mapgen/preview`, body),
-  setMapGen: (
-    id: string,
-    patch: { mapGen: Record<string, unknown>; mapSettings?: Record<string, unknown> | null },
-  ) => req<MapGen>('PUT', `/servers/${id}/mapgen`, patch),
 
   // map-generation templates (shared presets)
   mapGenDefaults: () => req<{ settings: Record<string, unknown> }>('GET', '/mapgen-templates/defaults'),
@@ -306,11 +275,6 @@ export const api = {
   exportMapGenTemplateUrl: (id: string) => `/api/mapgen-templates/${id}/export`,
 
   // backups
-  listBackups: (id: string) => req<{ backups: BackupInfo[] }>('GET', `/servers/${id}/backups`),
-  restoreBackup: (id: string, name: string, preRestoreSaveName?: string, keepFork = true) =>
-    req<{ restoredTo: string }>('POST', `/servers/${id}/backups/${encodeURIComponent(name)}/restore`, { preRestoreSaveName, keepFork }),
-  deleteBackup: (id: string, name: string) =>
-    req<void>('DELETE', `/servers/${id}/backups/${encodeURIComponent(name)}`),
   downloadBackupUrl: (id: string, name: string) =>
     `/api/servers/${id}/backups/${encodeURIComponent(name)}/download`,
 

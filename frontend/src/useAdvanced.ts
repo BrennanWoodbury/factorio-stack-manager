@@ -16,6 +16,7 @@ const DEFAULTS: AdvancedSettings = {
   autoPreviews: 1,
   modDownloadsAtOnce: 3,
   modDownloadAttempts: 3,
+  autosavesKeptPerTree: 48,
 };
 
 let cached: Promise<AdvancedSettings> | null = null;

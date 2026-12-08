@@ -1,5 +1,6 @@
 import { Cron } from 'croner';
 import { getLogger } from './logger.js';
+import { t } from './i18n.js';
 
 const log = getLogger('jobs');
 
@@ -16,7 +17,7 @@ export function scheduleProblem(expr: string): string | null {
     const cron = new Cron(expr.trim(), { paused: true });
     const next = cron.nextRun();
     cron.stop();
-    return next ? null : 'It never runs.';
+    return next ? null : t('schedules.never_runs');
   } catch (err) {
     return (err as Error).message.replace(/^CronPattern: /, '');
   }

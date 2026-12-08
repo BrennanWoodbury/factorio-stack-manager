@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
 import type { GlobalDefaults, Modpack } from '../types';
-import { run, toastError } from '../ui';
+import { run } from '../ui';
 import { SaveButtons } from './ConfigEditor';
 import { PanelHead } from './Panel';
 import { Loading } from './Loading';
+import { t } from '../i18n';
 
 type NewServers = Pick<GlobalDefaults, 'modpackId'>;
 
@@ -16,15 +17,13 @@ export function NewServersPanel() {
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
-    try {
+    await run(async () => {
       const [{ defaults: d }, mp] = await Promise.all([api.getGlobalDefaults(), api.listModpacks()]);
       const now = { modpackId: d.modpackId };
       setSaved(now);
       setNewServers(now);
       setModpacks(mp.modpacks.filter((p) => p.published !== false));
-    } catch (err) {
-      toastError((err as Error).message);
-    }
+    });
   }, []);
   useEffect(() => {
     void load();
@@ -34,25 +33,25 @@ export function NewServersPanel() {
   const dirty = JSON.stringify(newServers) !== JSON.stringify(saved);
   const save = async () => {
     setSaving(true);
-    if (await run(() => api.setGlobalDefaults(newServers), 'Saved')) await load();
+    if (await run(() => api.setGlobalDefaults(newServers), t('new_servers_panel.saved'))) await load();
     setSaving(false);
   };
 
   return (
     <div className="panel">
       <PanelHead
-        title="Defaults for new servers"
-        note="The Server Template a new server starts with, such as from Quick start. Its world starts from that template's default World Gen Preset, set on the template's World Gen Presets tab. You can still pick others while making one."
+        title={t('new_servers_panel.defaults_for_new_servers')}
+        note={t('new_servers_panel.the_server_template_a_new_server')}
         actions={<SaveButtons dirty={dirty} saving={saving} onSave={() => void save()} onUndo={() => setNewServers(saved)} />}
       />
-      <label htmlFor="default-template">Default Server Template</label>
+      <label htmlFor="default-template">{t('new_servers_panel.default_server_template')}</label>
       <select
         id="default-template"
         value={newServers.modpackId ?? ''}
         onChange={(e) => setNewServers({ modpackId: e.target.value || null })}
         style={{ maxWidth: 320 }}
       >
-        <option value="">None</option>
+        <option value="">{t('new_servers_panel.none')}</option>
         {modpacks.map((m) => (
           <option key={m.id} value={m.id}>{m.name}</option>
         ))}

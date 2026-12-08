@@ -3,6 +3,7 @@ import { builtinStates, builtinTitle } from '../builtinMods';
 import { ModItem, ModList } from './ModItem';
 import { Loading } from './Loading';
 import { Checkbox } from './Checkbox';
+import { t } from '../i18n';
 
 /** Switches for the mods that come with Factorio. */
 export function BuiltinMods({ all, baseGame, mods, downloads, readOnly, onToggle }: {
@@ -23,12 +24,12 @@ export function BuiltinMods({ all, baseGame, mods, downloads, readOnly, onToggle
     ...(downloads?.mods ?? []).filter((m) => enabled.has(m.name) && m.needs?.includes(name)).map((m) => m.name),
   ];
   return (
-    <section className="mod-pane" aria-label="Built-in mods">
+    <section className="mod-pane" aria-label={t('builtin_mods.built_in_mods')}>
       <ModList>
         {all.map((m) => {
           const isOn = !!on.get(m.name);
           const needs = neededBy(m.name);
-          const why = m.name === 'base' ? 'Always on' : needs.length > 0 ? `${isOn ? 'Needed by' : 'Off, but needed by'} ${needs.join(', ')}` : '';
+          const why = m.name === 'base' ? t('builtin_mods.always_on') : needs.length > 0 ? t(isOn ? 'builtin_mods.needed_by' : 'builtin_mods.off_but_needed_by', { names: needs.join(', ') }) : '';
           return (
             <ModItem
               key={m.name}
@@ -37,7 +38,7 @@ export function BuiltinMods({ all, baseGame, mods, downloads, readOnly, onToggle
               tag=""
               included
               after={m.name !== 'base' && (
-                <Checkbox aria-label={`${builtinTitle(m.name)} enabled`} checked={isOn} disabled={readOnly} onChange={(on) => onToggle(m.name, on)} label="Enabled" />
+                <Checkbox aria-label={`${builtinTitle(m.name)} enabled`} checked={isOn} disabled={readOnly} onChange={(on) => onToggle(m.name, on)} label={t('builtin_mods.enabled')} />
               )}
             >
               {why && <div className={`small ${!isOn && needs.length > 0 ? 'mod-failed' : 'muted'}`}>{why}</div>}

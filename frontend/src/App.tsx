@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
   BrowserRouter,
   Navigate,
@@ -11,6 +11,7 @@ import {
 } from 'react-router-dom';
 import { api } from './api';
 import type { SystemStatus } from './types';
+import { onDisplayPrefs, setDisplayPrefs } from './format';
 import { Login } from './components/Login';
 import { Dashboard } from './components/Dashboard';
 import { CreateServerForm } from './components/CreateServerForm';
@@ -31,6 +32,22 @@ import { Toaster } from './ui';
 import { ConfirmHost } from './components/ConfirmHost';
 import { RestartWatcher } from './useRestarts';
 import { Button } from './components/Button';
+import { t } from './i18n';
+
+/**
+ * Loads how dates and times are shown and FSM's language (FSM Settings → Language and dates), and draws the app again
+ * when that changes so every time follows it.
+ */
+function DisplayPrefsShell({ children }: { children: ReactNode }) {
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    const stop = onDisplayPrefs(() => setVersion((v) => v + 1));
+    // Until they load, or if they can't, the browser's own formats are used.
+    Promise.resolve().then(() => api.displayPrefs()).then((r) => setDisplayPrefs(r.prefs), () => {});
+    return stop;
+  }, []);
+  return <Fragment key={version}>{children}</Fragment>;
+}
 
 export function App() {
   const [session, setSession] = useState<{ authenticated: boolean; version?: string } | null>(null);
@@ -48,7 +65,7 @@ export function App() {
   }, [checkAuth]);
 
   if (session === null) {
-    return <div className="login-wrap muted">Loading…</div>;
+    return <div className="login-wrap muted">{t('app.loading')}</div>;
   }
   if (!session.authenticated) {
     return (
@@ -61,7 +78,9 @@ export function App() {
 
   return (
     <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-      <Shell version={session.version} onLoggedOut={() => setSession({ authenticated: false })} />
+      <DisplayPrefsShell>
+        <Shell version={session.version} onLoggedOut={() => setSession({ authenticated: false })} />
+      </DisplayPrefsShell>
     </BrowserRouter>
   );
 }
@@ -140,6 +159,7 @@ function PresetRoute() {
 function ModpackRoute() {
   const { id, templateId } = useParams();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [dirty, setDirty] = useState(false);
   if (!id) return <Navigate to="/modpacks" replace />;
   if (id === 'new' && templateId) return <Navigate to="/modpacks/new" replace />;
@@ -150,6 +170,8 @@ function ModpackRoute() {
           key={id}
           id={id === 'new' ? undefined : id}
           startOnTemplates={!!templateId}
+          tab={searchParams.get('tab')}
+          onTab={(next) => setSearchParams(next === 'mods' ? {} : { tab: next })}
           refreshKey={templateId ? 'template' : 'list'}
           onDirty={setDirty}
           onOpenTemplatePage={(next) => navigate(`/modpacks/${next}`)}
@@ -166,7 +188,7 @@ function ModpackRoute() {
           id={templateId === 'new' ? undefined : templateId}
           unsavedPack={dirty}
           onOpenPreset={(pack, preset) => navigate(pack ? `/modpacks/${pack}/templates/${preset}` : `/presets/${preset}`)}
-          onBack={() => navigate(`/modpacks/${id}`)}
+          onBack={() => navigate(`/modpacks/${id}?tab=templates`)}
         />
       )}
     </>
@@ -174,9 +196,9 @@ function ModpackRoute() {
 }
 
 const TABS = [
-  { path: '/servers', label: 'Servers', within: ['/servers'] },
-  { path: '/modpacks', label: 'Server Templates', within: ['/modpacks', '/presets'] },
-  { path: '/config', label: 'Global Config', within: ['/config'] },
+  { path: '/servers', get label() { return t('app.servers'); }, within: ['/servers'] },
+  { path: '/modpacks', get label() { return t('app.server_templates'); }, within: ['/modpacks', '/presets'] },
+  { path: '/config', get label() { return t('app.global_config'); }, within: ['/config'] },
 ];
 
 function Shell({ version, onLoggedOut }: { version?: string; onLoggedOut: () => void }) {
@@ -190,19 +212,19 @@ function Shell({ version, onLoggedOut }: { version?: string; onLoggedOut: () => 
           <div className="row" style={{ alignItems: 'center', gap: 18 }}>
             <div className="brand" style={{ cursor: 'pointer' }} onClick={() => navigate('/servers')}>
               <BrandMark size={26} />
-              <h1>Factorio Stack Manager</h1>
+              <h1>{t('app.factorio_stack_manager')}</h1>
             </div>
             <SystemChips />
             <ServerCounts onOpen={() => navigate('/servers')} />
           </div>
           <div className="row items-center">
-            {TABS.map((t) => (
+            {TABS.map((tab) => (
               <Button
-                key={t.path}
-                className={t.within.some((p) => location.pathname.startsWith(p)) ? 'primary' : 'ghost'}
-                onClick={() => navigate(t.path)}
+                key={tab.path}
+                className={tab.within.some((p) => location.pathname.startsWith(p)) ? 'primary' : 'ghost'}
+                onClick={() => navigate(tab.path)}
               >
-                {t.label}
+                {tab.label}
               </Button>
             ))}
             <TempContainersFlag />
@@ -211,8 +233,8 @@ function Shell({ version, onLoggedOut }: { version?: string; onLoggedOut: () => 
               variant={location.pathname.startsWith('/settings') ? 'primary' : 'ghost'}
               iconOnly
               icon={<SettingsIcon fontSize="small" />}
-              aria-label="FSM Settings"
-              title="FSM Settings"
+              aria-label={t('app.fsm_settings')}
+              title={t('app.fsm_settings')}
               onClick={() => navigate('/settings')}
             />
             <Button
@@ -222,7 +244,7 @@ function Shell({ version, onLoggedOut }: { version?: string; onLoggedOut: () => 
                 onLoggedOut();
               }}
             >
-              Log out
+              {t('app.log_out')}
             </Button>
           </div>
         </header>

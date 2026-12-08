@@ -16,6 +16,7 @@ test("a template's presets are in Built-in and Custom tabs, opening on its own, 
   const tabs = within(screen.getByRole('navigation', { name: 'World Gen Preset sections' }));
   expect(tabs.getByRole('button', { name: 'Custom (1)', current: 'page' })).toBeTruthy();
   const own = within(screen.getByRole('region', { name: "This template's World Gen Presets" }));
+  expect(own.getByRole('heading', { name: 'World Gen Presets' })).toBeTruthy();
   expect(own.getByText('Mine')).toBeTruthy();
   expect(screen.queryByText('Other')).toBeNull();
   expect(own.getByRole('button', { name: 'Delete' })).toBeTruthy();
@@ -23,6 +24,7 @@ test("a template's presets are in Built-in and Custom tabs, opening on its own, 
   expect(onDefault).toHaveBeenCalledWith('Mine');
   fireEvent.click(tabs.getByRole('button', { name: 'Built-in (2)' }));
   const builtin = within(screen.getByRole('region', { name: 'Built-in World Gen Presets' }));
+  expect(builtin.getByRole('heading', { name: 'Built-in World Gen Presets' })).toBeTruthy();
   expect(builtin.queryByRole('button', { name: 'Delete' })).toBeNull();
   // With none set, the built-in Default is the default.
   expect(builtin.getByText(/Default for new servers/)).toBeTruthy();

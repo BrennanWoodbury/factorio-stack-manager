@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { AppError, NotFoundError } from '../lib/errors.js';
+import { msg, t } from '../lib/i18n.js';
 
 export interface TempPurpose {
   /** What it is doing, e.g. "Creating a new save". */
@@ -21,7 +22,7 @@ export interface TempContainerDto extends TempPurpose {
 /** Someone stopped the work by hand: not a failure. */
 export class StoppedByUserError extends AppError {
   constructor() {
-    super('Stopped by you', 409, 'STOPPED_BY_USER');
+    super(t('containers.stopped_by_you'), 409, 'STOPPED_BY_USER');
   }
 }
 
@@ -55,7 +56,7 @@ export class TempContainers {
 
   async stop(id: string): Promise<void> {
     const item = this.items.get(id);
-    if (!item) throw new NotFoundError('Temporary container');
+    if (!item) throw new NotFoundError(msg('things.temp_container'));
     item.handle.stopped = true;
     await item.stop();
   }

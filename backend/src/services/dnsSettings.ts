@@ -1,6 +1,7 @@
 import { kvGet, kvSet, type DB } from '../db/index.js';
 import { scheduleFromSeconds, scheduleProblem } from '../lib/schedule.js';
 import { ValidationError } from '../lib/errors.js';
+import { t } from '../lib/i18n.js';
 
 /**
  * DNS / Cloudflare settings, persisted in the DB (kv) and edited entirely from the
@@ -138,7 +139,7 @@ export function setDnsSettings(db: DB, patch: DnsSettingsPatch): void {
   }
   if (patch.ddnsSchedule !== undefined) {
     const problem = scheduleProblem(patch.ddnsSchedule);
-    if (problem) throw new ValidationError(`DDNS schedule: ${problem}`);
+    if (problem) throw new ValidationError(t('dns.errors.schedule', { problem }));
     changed = true;
     kvSet(db, K.schedule, patch.ddnsSchedule.trim());
   }

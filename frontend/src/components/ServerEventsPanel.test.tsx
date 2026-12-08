@@ -1,8 +1,9 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { ServerEventsPanel } from './ServerEventsPanel';
 
-const api = vi.hoisted(() => ({ serverEvents: vi.fn(), restarts: vi.fn().mockResolvedValue({ pending: {}, events: [] }) }));
+const api = vi.hoisted(() => ({ serverEvents: vi.fn(), restorePoints: vi.fn().mockResolvedValue({ points: [] }), restarts: vi.fn().mockResolvedValue({ pending: {}, events: [] }) }));
 vi.mock('../api', () => ({ api }));
 
 afterEach(() => {
@@ -36,4 +37,16 @@ test('says so when nothing has happened yet', async () => {
   api.serverEvents.mockResolvedValue({ events: [] });
   render(<ServerEventsPanel id="s" />);
   expect(await screen.findByText('Nothing has happened to this server yet.')).toBeTruthy();
+});
+
+test('restores and saves link to what they name on the Saves tab', async () => {
+  api.serverEvents.mockResolvedValue({ events: [
+    { id: 'e2', at: '2026-12-01T10:00:00Z', kind: 'restore', message: 'Restored autosave #12: biters.', by: 'Admin' },
+    { id: 'e1', at: '2026-12-01T09:00:00Z', kind: 'save', message: 'Saved the world as before-rails.', by: 'Admin' },
+  ] });
+  api.restorePoints.mockResolvedValue({ points: [{ name: 'before-rails' }] });
+  render(<MemoryRouter><ServerEventsPanel id="s" /></MemoryRouter>);
+  const autosave = await screen.findByRole('link', { name: 'autosave #12' });
+  expect(autosave.getAttribute('href')).toBe('/?tab=saves&open=autosave%3A12');
+  expect((await screen.findByRole('link', { name: 'before-rails' })).getAttribute('href')).toBe('/?tab=saves&open=save%3Abefore-rails');
 });

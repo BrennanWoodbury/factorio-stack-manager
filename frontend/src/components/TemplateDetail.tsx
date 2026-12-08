@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
 import type { MapGenSettings, Modpack, PackWorldGen } from '../types';
-import { toastError, toastSuccess } from '../ui';
+import { toastError, toastSuccess, run } from '../ui';
 import { ClonePresetDialog } from './CloneDialog';
 import { ConfirmDialog } from './ConfirmDialog';
 import { MapGenEditor, prettify, sameSettings, type Planet } from './MapGenEditor';
@@ -13,6 +13,8 @@ import { usePackDownloads } from '../usePackDownloads';
 import { Button, BackButton } from './Button';
 import { Loading } from './Loading';
 import { PanelHead } from './Panel';
+import { t } from '../i18n';
+import { Trans } from 'react-i18next';
 
 interface Form {
   name: string;
@@ -50,9 +52,9 @@ export function TemplateDetail({ packId: own = null, id, onBack, onOpenPreset, u
   useEffect(() => {
     if (own) return;
     void api.listModpacks().then((r) => {
-      const usable = r.modpacks.filter((t) => t.published !== false);
+      const usable = r.modpacks.filter((template) => template.published !== false);
       setTemplates(usable);
-      setPreviewWith((p) => p ?? (usable.find((t) => t.name === 'Space Age (Stable)') ?? usable[0])?.id ?? null);
+      setPreviewWith((p) => p ?? (usable.find((template) => template.name === 'Space Age (Stable)') ?? usable[0])?.id ?? null);
     }, (err: Error) => toastError(err.message));
   }, [own]);
   const packId = previewWith ?? '';
@@ -139,9 +141,9 @@ export function TemplateDetail({ packId: own = null, id, onBack, onOpenPreset, u
   const editInDraft = async () => {
     try {
       const draft = await api.openDraft(packId);
-      const same = draft.templates.find((t) => !t.builtin && t.name === saved.name);
+      const same = draft.templates.find((preset) => !preset.builtin && preset.name === saved.name);
       if (same) onOpenPreset?.(draft.pack.id, same.id);
-      else toastError('This World Gen Preset was renamed or removed in the draft. Open the draft to find it.');
+      else toastError(t('template_detail.this_world_gen_preset_was_renamed'));
     } catch (err) {
       toastError((err as Error).message);
     }
@@ -152,43 +154,40 @@ export function TemplateDetail({ packId: own = null, id, onBack, onOpenPreset, u
 
   const save = async (acceptChanges = false) => {
     setSaving(true);
-    try {
+    await run(async () => {
       const { seedLocked: lockSeed, ...rest } = form;
       const body = { ...rest, name: form.name.trim(), lockSeed };
       if (id) await api.updateMapGenTemplate(id, { ...body, acceptChanges });
       else await api.createMapGenTemplate({ ...body, modpackId: own ?? undefined });
-      toastSuccess('World Gen Preset saved');
+      toastSuccess(t('template_detail.world_gen_preset_saved'));
       onBack();
-    } catch (err) {
-      toastError((err as Error).message);
-    } finally {
-      setSaving(false);
-    }
+    });
+    setSaving(false);
   };
 
   return (
     <>
       <div className="save-bar">
-        <BackButton onClick={() => (dirty ? setLeaving(true) : onBack())}>Back to {pack?.name ?? 'World Gen Presets'}</BackButton>
+        <BackButton onClick={() => (dirty ? setLeaving(true) : onBack())}><Trans i18nKey="template_detail.back_to_2" values={{ value: pack?.name ?? t('template_detail.world_gen_presets') }} /></BackButton>
         <TemplateState pack={pack} />
         <span className="grow" />
         {id && (
           <Button
             className={builtin ? 'primary' : undefined}
             disabled={dirty}
-            title={dirty ? 'Save the World Gen Preset first' : undefined}
+            title={dirty ? t('template_detail.save_the_world_gen_preset_first') : undefined}
             onClick={() => setCloning(true)}
           >
-            Clone
+            {t('template_detail.clone')}
           </Button>
         )}
         {builtin ? null : live && pack ? (
           <Button variant="primary" onClick={() => void editInDraft()}>
-            {pack.draftId ? 'Edit in the draft' : 'Edit in a draft'}
+            {pack.draftId ? t('template_detail.edit_in_the_draft') : t('template_detail.edit_in_a_draft')}
           </Button>
         ) : (
           <Button variant="primary" disabled={saving || !form.name.trim() || !seedOk} onClick={() => void save()}>
-            {saving ? 'Saving…' : 'Save World Gen Preset'}
+            {saving ? t('template_detail.saving') : t('template_detail.save_world_gen_preset')}
           </Button>
         )}
       </div>
@@ -196,16 +195,16 @@ export function TemplateDetail({ packId: own = null, id, onBack, onOpenPreset, u
       {id && saved?.name && <h1 className="page-title">{saved.name}</h1>}
 
       <div className="panel">
-        <PanelHead title={id ? 'Details' : 'New World Gen Preset'} />
-        {builtin && <div className="small muted info-note">Built-in World Gen Preset. To change it, clone it and edit the copy.</div>}
-        {!own && !builtin && <div className="small muted info-note">A custom World Gen Preset. Every Server Template can use it, and changes are saved straight away, with no draft.</div>}
+        <PanelHead title={id ? t('template_detail.details') : t('template_detail.new_world_gen_preset')} />
+        {builtin && <div className="small muted info-note">{t('template_detail.built_in_world_gen_preset_to')}</div>}
+        {!own && !builtin && <div className="small muted info-note">{t('template_detail.a_custom_world_gen_preset_every')}</div>}
         <fieldset className="plain template-fields" disabled={locked}>
           <div>
-            <label htmlFor="template-name">Name *</label>
+            <label htmlFor="template-name">{t('template_detail.name')}</label>
             <input id="template-name" maxLength={100} value={form.name} onChange={(e) => set({ name: e.target.value })} />
           </div>
           <div>
-            <label htmlFor="template-description">Description</label>
+            <label htmlFor="template-description">{t('template_detail.description')}</label>
             <input
               id="template-description"
               maxLength={1000}
@@ -216,11 +215,9 @@ export function TemplateDetail({ packId: own = null, id, onBack, onOpenPreset, u
         </fieldset>
         {form.seedLocked && changes.length > 0 && (
           <div className="pack-warning mt-12">
-            <div>
-              Since this seed was set, these changed: {changes.join('; ')}. The same seed may make a different world now.
-            </div>
+            <div><Trans i18nKey="template_detail.since_this_seed_was_set_these_2" values={{ value: changes.join('; ') }} /></div>
             {!locked && <Button size="small" disabled={saving || !seedOk} onClick={() => void save(true)}>
-              Save and accept the new world
+              {t('template_detail.save_and_accept_the_new_world')}
             </Button>}
           </div>
         )}
@@ -230,12 +227,12 @@ export function TemplateDetail({ packId: own = null, id, onBack, onOpenPreset, u
 
       <div className="panel">
         <PanelHead
-          title="World settings"
+          title={t('template_detail.world_settings')}
           actions={!own && (
             <span className="row small items-center gap-8">
-              <label className="m-0" htmlFor="preview-with">Preview with</label>
+              <label className="m-0" htmlFor="preview-with">{t('template_detail.preview_with')}</label>
               <select className="w-auto" id="preview-with" value={packId} onChange={(e) => setPreviewWith(e.target.value)}>
-                {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                {templates.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
               </select>
             </span>
           )}
@@ -245,11 +242,11 @@ export function TemplateDetail({ packId: own = null, id, onBack, onOpenPreset, u
             <div className="small text-red pre-wrap mb-12">
               {worldError}
             </div>
-            <Button onClick={() => void loadWorld()}>Try again</Button>
+            <Button onClick={() => void loadWorld()}>{t('template_detail.try_again')}</Button>
           </>
         ) : !planets ? (
           <div className="muted">
-            {downloads && !ready ? 'Waiting for mods to download…' : 'Loading planets and settings…'}
+            {downloads && !ready ? t('template_detail.waiting_for_mods_to_download') : t('template_detail.loading_planets_and_settings')}
             {ready && <PreviewStarting />}
           </div>
         ) : (
@@ -293,9 +290,9 @@ export function TemplateDetail({ packId: own = null, id, onBack, onOpenPreset, u
       )}
       {leaving && (
         <ConfirmDialog
-          title="Leave without saving?"
-          body="Your changes to this World Gen Preset will be lost."
-          confirmLabel="Leave"
+          title={t('template_detail.leave_without_saving')}
+          body={t('template_detail.your_changes_to_this_world_gen')}
+          confirmLabel={t('template_detail.leave')}
           onCancel={() => setLeaving(false)}
           onConfirm={onBack}
         />

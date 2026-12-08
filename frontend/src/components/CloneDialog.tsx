@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Modpack } from '../types';
 import { api } from '../api';
-import { toastError, toastSuccess } from '../ui';
+import { toastSuccess, run } from '../ui';
 import { ConfirmDialog } from './ConfirmDialog';
+import { t } from '../i18n';
 
 /** Copy a World Gen Preset into a Server Template: this one by default, or another. */
 export function ClonePresetDialog({ id, name, into, onCancel, onCloned }: {
@@ -17,33 +18,33 @@ export function ClonePresetDialog({ id, name, into, onCancel, onCloned }: {
   const [target, setTarget] = useState(into ?? '');
   useEffect(() => {
     void api.listModpacks().then((r) => {
-      const mine = r.modpacks.filter((t) => !t.builtin);
+      const mine = r.modpacks.filter((template) => !template.builtin);
       setTemplates(mine);
       setTarget((now) => now || mine[0]?.id || '');
     }, () => {});
   }, []);
-  const where = templates.find((t) => t.id === target);
+  const where = templates.find((template) => template.id === target);
   return (
     <Dialog
       name={name}
       extra={
         <>
-          <label htmlFor="clone-to">Put the copy in</label>
+          <label htmlFor="clone-to">{t('clone_dialog.put_the_copy_in')}</label>
           <select id="clone-to" value={target} onChange={(e) => setTarget(e.target.value)}>
-            {into && !templates.some((t) => t.id === into) && <option value={into}>This template</option>}
-            {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            {into && !templates.some((template) => template.id === into) && <option value={into}>{t('clone_dialog.this_template')}</option>}
+            {templates.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
           </select>
         </>
       }
       note={
         where?.published !== false && !where?.draftOf
-            ? "It goes into that template's draft, where you can edit it."
-            : 'You can edit the copy.'
+            ? t('clone_dialog.it_goes_into_that_templates_draft')
+            : t('clone_dialog.you_can_edit_the_copy')
       }
       onCancel={onCancel}
       onClone={async (wanted) => {
         const made = await api.cloneMapGenTemplate(id, wanted, target);
-        toastSuccess('World Gen Preset cloned');
+        toastSuccess(t('clone_dialog.world_gen_preset_cloned'));
         onCancel();
         onCloned(made.modpackId, made.id);
       }}
@@ -60,11 +61,11 @@ export function CloneDialog({ id, name, onCancel, onCloned }: {
   return (
     <Dialog
       name={name}
-      note="Copies the mods and World Gen Presets. No server uses the copy until you publish it."
+      note={t('clone_dialog.copies_the_mods_and_world_gen')}
       onCancel={onCancel}
       onClone={async (wanted) => {
         const made = await api.cloneTemplate(id, wanted);
-        toastSuccess('Template cloned');
+        toastSuccess(t('clone_dialog.template_cloned'));
         onCancel();
         onCloned(made.pack.id);
       }}
@@ -84,22 +85,19 @@ function Dialog({ name, note, extra, onCancel, onClone }: {
   const clone = async () => {
     if (busy.current || !wanted.trim()) return;
     busy.current = true;
-    try {
+    await run(async () => {
       await onClone(wanted.trim());
-    } catch (err) {
-      toastError((err as Error).message);
-    } finally {
-      busy.current = false;
-    }
+    });
+    busy.current = false;
   };
   return (
     <ConfirmDialog
-      title={`Clone "${name}"`}
+      title={t('clone_dialog.clone_name', { name })}
       danger={false}
-      confirmLabel="Clone"
+      confirmLabel={t('clone_dialog.clone')}
       body={
         <>
-          <label htmlFor="clone-name">Name of the copy</label>
+          <label htmlFor="clone-name">{t('clone_dialog.name_of_the_copy')}</label>
           <input id="clone-name" maxLength={100} value={wanted} onChange={(e) => setWanted(e.target.value)} />
           {extra}
           <div className="small muted">{note}</div>

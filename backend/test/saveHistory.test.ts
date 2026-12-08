@@ -43,7 +43,7 @@ test('captures completed slots in time order, preserving each revision across re
     [2, first.runs[0].id, '1970-01-01T00:01:42.000Z'],
     [1, first.runs[0].id, '1970-01-01T00:01:41.000Z'],
   ]);
-  assert.equal(first.runs[0].source, 'Original run');
+  assert.equal(first.runs[0].source, 'Start');
   assert.equal(history.serialForSlot(id, '_autosave1'), 2);
   const archive = history.pathFor(id, 2);
   save(id, '_autosave1.zip', 'replacement', 105);

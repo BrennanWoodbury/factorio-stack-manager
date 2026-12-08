@@ -2,6 +2,8 @@ import { useState } from 'react';
 import type { DependencyResolution, ResolvedDependency } from '../types';
 import { Modal } from './Modal';
 import { Button } from './Button';
+import { t } from '../i18n';
+import { Trans } from 'react-i18next';
 
 /**
  * Approve/cancel gate for adding a mod that pulls in other mods.
@@ -42,25 +44,23 @@ export function ModDependencyDialog({
 
   return (
     <Modal
-      title={`Add ${resolution.title}`}
+      title={t('mod_dependency_dialog.add_title', { title: resolution.title })}
       size="medium"
       onClose={onCancel}
       actions={
         <>
           <Button variant="ghost" onClick={onCancel}>
-            Cancel
+            {t('mod_dependency_dialog.cancel')}
           </Button>
-          <Button variant="primary" onClick={() => onConfirm(names)} autoFocus>
-            Add {names.length} mod{names.length === 1 ? '' : 's'}
-          </Button>
+          <Button variant="primary" onClick={() => onConfirm(names)} autoFocus><Trans i18nKey="mod_dependency_dialog.add_mod" values={{ length: names.length, value: names.length === 1 ? '' : 's' }} /></Button>
         </>
       }
     >
 
         {resolution.required.length > 0 && (
           <Section
-            title={`Requires ${resolution.required.length} other mod${resolution.required.length === 1 ? '' : 's'}`}
-            hint="Added together — the mod won't load without them."
+            title={t('mod_dependency_dialog.requires', { count: resolution.required.length })}
+            hint={t('mod_dependency_dialog.added_together_the_mod_wont_load')}
           >
             {resolution.required.map((d) => (
               <DepRow key={d.name} dep={d} showVia={d.via !== resolution.name} />
@@ -69,7 +69,7 @@ export function ModDependencyDialog({
         )}
 
         {resolution.optional.length > 0 && (
-          <Section title="Optional" hint="Tick any you also want.">
+          <Section title={t('mod_dependency_dialog.optional')} hint={t('mod_dependency_dialog.tick_any_you_also_want')}>
             {resolution.optional.map((d) => (
               <label
                 key={d.name}
@@ -88,12 +88,9 @@ export function ModDependencyDialog({
         )}
 
         {conflicts.length > 0 && (
-          <Section title="Conflicts with mods you already have" tone="danger">
+          <Section title={t('mod_dependency_dialog.conflicts_with_mods_you_already_have')} tone="danger">
             {conflicts.map((d) => (
-              <div key={d.name} className="small">
-                <strong>{d.title}</strong> <span className="mono muted">{d.name}</span> — cannot be
-                enabled at the same time.
-              </div>
+              <div key={d.name} className="small"><Trans i18nKey="mod_dependency_dialog.cannot_be_enabled_at_the_same_2" values={{ title: d.title, name: d.name }} components={{ c1: <strong />, c2: <span className="mono muted" /> }} /></div>
             ))}
           </Section>
         )}
@@ -102,29 +99,23 @@ export function ModDependencyDialog({
             installed, so name a few and count the rest rather than filling the
             dialog with mods the user has never heard of. */}
         {resolution.incompatible.length > conflicts.length && (
-          <div className="small muted mb-12">
-            Also incompatible with {summarise(resolution.incompatible.filter((d) => !d.installed))}.
-          </div>
+          <div className="small muted mb-12"><Trans i18nKey="mod_dependency_dialog.also_incompatible_with_2" values={{ value: summarise(resolution.incompatible.filter((d) => !d.installed)) }} /></div>
         )}
 
         {resolution.missing.length > 0 && (
-          <Section title="Not found on the mod portal" tone="danger">
-            <div className="small">
-              {resolution.missing.join(', ')} — add these yourself if the mod needs them.
-            </div>
+          <Section title={t('mod_dependency_dialog.not_found_on_the_mod_portal')} tone="danger">
+            <div className="small"><Trans i18nKey="mod_dependency_dialog.add_these_yourself_if_the_mod_2" values={{ value: resolution.missing.join(', ') }} /></div>
           </Section>
         )}
 
         {resolution.truncated && (
           <div className="small muted mb-12">
-            This mod has an unusually deep dependency tree; the list above may be incomplete.
+            {t('mod_dependency_dialog.this_mod_has_an_unusually_deep')}
           </div>
         )}
 
         {resolution.satisfied.length > 0 && (
-          <div className="small muted mb-12">
-            Already covered: {resolution.satisfied.join(', ')}.
-          </div>
+          <div className="small muted mb-12"><Trans i18nKey="mod_dependency_dialog.already_covered_2" values={{ value: resolution.satisfied.join(', ') }} /></div>
         )}
     </Modal>
   );
@@ -135,7 +126,7 @@ function summarise(deps: ResolvedDependency[], shown = 4): string {
   const names = deps.map((d) => d.name);
   if (names.length <= shown + 1) return names.join(', ');
   const rest = names.length - shown;
-  return `${names.slice(0, shown).join(', ')} and ${rest} others`;
+  return t('mod_dependency_dialog.value1_and_rest_others', { value1: names.slice(0, shown).join(', '), rest });
 }
 
 function Section({
@@ -173,7 +164,7 @@ function DepRow({ dep, showVia }: { dep: ResolvedDependency; showVia: boolean })
         <strong>{dep.title}</strong> <span className="mono muted">{dep.name}</span>
         {dep.constraint && <span className="small muted"> {dep.constraint}</span>}
       </div>
-      {showVia && <div className="small muted">needed by {dep.via}</div>}
+      {showVia && <div className="small muted"><Trans i18nKey="mod_dependency_dialog.needed_by_2" values={{ via: dep.via }} /></div>}
       {dep.summary && (
         <div className="small muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
           {dep.summary}

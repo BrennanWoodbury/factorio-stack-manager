@@ -1,5 +1,5 @@
-import { expect, test } from 'vitest';
-import { playTime, uptime } from './format';
+import { afterEach, describe, expect, test } from 'vitest';
+import { DISPLAY_DEFAULTS, formatDate, formatShortTime, formatTime, onDisplayPrefs, playTime, setDisplayPrefs, uptime } from './format';
 
 test('uptime reads as days and hours, hours and minutes, or minutes', () => {
   const now = Date.parse('2026-12-04T12:00:00Z');
@@ -17,4 +17,37 @@ test('play time rounds to the nearest 15 minutes', () => {
   expect(playTime(2 * 3600 + 22 * 60)).toBe('2h 15m');
   expect(playTime(2 * 3600 + 23 * 60)).toBe('2h 30m');
   expect(playTime(26 * 3600 + 52 * 60 + 30)).toBe('1d 3h 0m');
+});
+
+describe('dates and times follow FSM Settings', () => {
+  const at = new Date(2026, 11, 7, 18, 39, 5);
+  afterEach(() => setDisplayPrefs(DISPLAY_DEFAULTS));
+
+  test('date orders and the clock', () => {
+    setDisplayPrefs({ clock: '24', date: 'iso', relative: false });
+    expect(formatDate(at)).toBe('2026-12-07');
+    expect(formatTime(at)).toMatch(/^2026-12-07, 18:39:05$/);
+    setDisplayPrefs({ clock: '12', date: 'dmy', relative: false });
+    expect(formatDate(at)).toBe('07/12/2026');
+    expect(formatTime(at)).toMatch(/^07\/12\/2026, 6:39:05\s?PM$/i);
+    setDisplayPrefs({ clock: '24', date: 'mdy', relative: false });
+    expect(formatShortTime(at)).toBe('12/07/2026, 18:39');
+  });
+
+  test('recent times read as how long ago, when turned on', () => {
+    setDisplayPrefs({ clock: 'auto', date: 'auto', relative: true });
+    expect(formatTime(Date.now() - 10 * 60_000)).toBe('10 min ago');
+    expect(formatTime(Date.now() - 3 * 3_600_000)).toBe('3 h ago');
+    expect(formatTime(Date.now() - 5_000)).toBe('just now');
+    expect(formatTime(new Date(2026, 0, 2, 3, 4, 5))).not.toMatch(/ago/);
+  });
+
+  test('a change is announced so the app draws again', () => {
+    let told = 0;
+    const stop = onDisplayPrefs(() => told++);
+    setDisplayPrefs({ clock: '24', date: 'iso', relative: false });
+    stop();
+    setDisplayPrefs(DISPLAY_DEFAULTS);
+    expect(told).toBe(1);
+  });
 });

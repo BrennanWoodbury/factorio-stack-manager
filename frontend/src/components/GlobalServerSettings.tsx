@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
 import type { GlobalDefaults, ServerConfig } from '../types';
-import { toastError, toastSuccess } from '../ui';
+import { toastSuccess, run } from '../ui';
 import { ConfigEditor, configKey, configProblem, SaveButtons, tidyConfig, type ConfigPart } from './ConfigEditor';
+import { t } from '../i18n';
 
 interface Saved {
   config: ServerConfig;
@@ -35,13 +36,11 @@ export function GlobalServerSettings({ focus, only }: { focus?: string | null; o
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
-    try {
+    await run(async () => {
       const s = await loadGlobals();
       setSaved(s);
       setConfig(s.config);
-    } catch (err) {
-      toastError((err as Error).message);
-    }
+    });
   }, []);
   useEffect(() => {
     void load();
@@ -53,7 +52,7 @@ export function GlobalServerSettings({ focus, only }: { focus?: string | null; o
   const save = async () => {
     if (!saved || !config) return;
     setSaving(true);
-    try {
+    await run(async () => {
       const was = tidyConfig(saved.config);
       const now = tidyConfig(config);
       const { settings, whitelist, adminlist, ...scalars } = now;
@@ -64,13 +63,10 @@ export function GlobalServerSettings({ focus, only }: { focus?: string | null; o
       if (JSON.stringify(settings ?? {}) !== JSON.stringify(was.settings ?? {})) await api.setGlobalAdvancedSettings(settings ?? {});
       if (JSON.stringify(whitelist ?? []) !== JSON.stringify(was.whitelist ?? [])) await api.setGlobalWhitelist(whitelist ?? []);
       if (JSON.stringify(adminlist ?? []) !== JSON.stringify(was.adminlist ?? [])) await api.setGlobalAdminlist(adminlist ?? []);
-      toastSuccess('Saved. Servers that use these get them at their next start.');
+      toastSuccess(t('global_server_settings.saved_servers_that_use_these_get'));
       await load();
-    } catch (err) {
-      toastError((err as Error).message);
-    } finally {
-      setSaving(false);
-    }
+    });
+    setSaving(false);
   };
 
   const undo = () => {

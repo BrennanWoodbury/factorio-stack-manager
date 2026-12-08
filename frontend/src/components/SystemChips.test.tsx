@@ -45,5 +45,6 @@ test('FSM Settings shows the version and a newer one', async () => {
   api.systemStatus.mockResolvedValue(status);
   render(<FsmVersion />);
   expect(await screen.findByText('1.4.2')).toBeTruthy();
+  expect(screen.getByText(/^Factorio Stack Manager version:/)).toBeTruthy();
   expect(screen.getByRole('link', { name: 'v1.5.0 is available' }).getAttribute('href')).toBe('https://example.com/release');
 });

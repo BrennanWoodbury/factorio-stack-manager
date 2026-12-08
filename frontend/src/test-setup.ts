@@ -1,3 +1,6 @@
+// Every test sees FSM's English text.
+import './i18n';
+
 /**
  * jsdom implements no layout engine, so scroll APIs are missing entirely. The log
  * viewer follows its tail with scrollTo; stub it rather than guarding in product

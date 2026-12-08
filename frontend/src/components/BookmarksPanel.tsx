@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { api } from '../api';
 import { formatTime } from '../format';
-import { toastError, toastSuccess } from '../ui';
+import { toastError, toastSuccess, run } from '../ui';
 import { useLoad } from '../useLoad';
 import { Button } from './Button';
 import { Panel } from './Panel';
+import { t } from '../i18n';
+import { Trans } from 'react-i18next';
 
 /**
  * The Bookmarked Mods template: where its mods come from, how the last look at the
@@ -23,52 +25,47 @@ export function BookmarksPanel({ id, paused = false, onDraft }: {
 
   const checkNow = async () => {
     setChecking(true);
-    try {
+    await run(async () => {
       const { check: now } = await api.checkBookmarks(id);
       reload();
-      if (!now) toastError('Bookmarks aren\'t checked while the template ignores mod updates.');
+      if (!now) toastError(t('bookmarks_panel.bookmarks_arent_checked_while_the_template'));
       else if (now.error) toastError(now.error);
       else if (now?.draft) {
-        toastSuccess('Your bookmarks changed, so the draft has them now. Test it, then publish.');
+        toastSuccess(t('bookmarks_panel.your_bookmarks_changed_so_the_draft'));
         onDraft();
-      } else toastSuccess('The template already has every bookmarked mod.');
-    } catch (err) {
-      toastError((err as Error).message);
-    } finally {
-      setChecking(false);
-    }
+      } else toastSuccess(t('bookmarks_panel.the_template_already_has_every_bookmarked'));
+    });
+    setChecking(false);
   };
 
   return (
     <Panel
-      title="Bookmarked mods"
+      title={t('bookmarks_panel.bookmarked_mods')}
       titleId="bookmarks-title"
       note={
         <>
-          Its mods are the ones you bookmarked on the{' '}
-          <a href="https://mods.factorio.com" target="_blank" rel="noreferrer">Factorio mod portal</a>, and the mods they need. When your bookmarks
-          change, they go into a draft for you to test and publish. The check runs on the schedule in FSM Settings,
-          Advanced. To choose mods yourself, clone it.
+          {t('bookmarks_panel.its_mods_are_the_ones_you')}{' '}
+          <a href="https://mods.factorio.com" target="_blank" rel="noreferrer">{t('bookmarks_panel.factorio_mod_portal')}</a>{t('bookmarks_panel.and_the_mods_they_need_when')}
         </>
       }
       actions={
-        <Button size="small" disabled={checking || paused} title={paused ? 'Ignore mod updates is on' : undefined} onClick={() => void checkNow()}>
-          {checking ? 'Checking…' : 'Check bookmarks now'}
+        <Button size="small" disabled={checking || paused} title={paused ? t('bookmarks_panel.ignore_mod_updates_is_on') : undefined} onClick={() => void checkNow()}>
+          {checking ? t('bookmarks_panel.checking') : t('bookmarks_panel.check_bookmarks_now')}
         </Button>
       }
     >
       <div className="small muted" role="status">
-        {paused && <div className="text-warn">Paused: Ignore mod updates is on, so your bookmarks aren&apos;t checked and new ones aren&apos;t added. Turn it off in a draft to resume.</div>}
+        {paused && <div className="text-warn">{t('bookmarks_panel.paused_ignore_mod_updates_is_on')}</div>}
         {!check
-          ? 'Not checked yet.'
+          ? t('bookmarks_panel.not_checked_yet')
           : check.error
-            ? <span className="text-red">Last check {formatTime(check.checkedAt)}: {check.error}</span>
-            : `Last checked ${formatTime(check.checkedAt)}: ${check.bookmarks} bookmarked ${check.bookmarks === 1 ? 'mod' : 'mods'}.`}
+            ? <span className="text-red"><Trans i18nKey="bookmarks_panel.last_check_2" values={{ value: formatTime(check.checkedAt), error: check.error }} /></span>
+            : t('bookmarks_panel.last_checked', { time: formatTime(check.checkedAt), count: check.bookmarks })}
         {check && check.skipped.length > 0 && (
-          <div>Left out: {check.skipped.map((s) => `${s.name} (${s.reason})`).join(', ')}</div>
+          <div><Trans i18nKey="bookmarks_panel.left_out_2" values={{ value: check.skipped.map((s) => `${s.name} (${s.reason})`).join(', ') }} /></div>
         )}
         {check && check.unchecked.length > 0 && (
-          <div>The mod portal didn&apos;t answer for {check.unchecked.join(', ')}, so nothing was removed. The next check tries again.</div>
+          <div><Trans i18nKey="bookmarks_panel.the_mod_portal_didnt_answer_for_2" values={{ value: check.unchecked.join(', ') }} /></div>
         )}
       </div>
     </Panel>

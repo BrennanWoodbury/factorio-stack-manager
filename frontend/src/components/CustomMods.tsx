@@ -2,9 +2,11 @@ import { useRef, useState } from 'react';
 import { api } from '../api';
 import { isBuiltin } from '../builtinMods';
 import type { ModpackMod, PackDownloads } from '../types';
-import { toastError, toastSuccess } from '../ui';
+import { toastSuccess, run } from '../ui';
 import { ModItem } from './ModItem';
 import { Button } from './Button';
+import { t } from '../i18n';
+import { Trans } from 'react-i18next';
 
 /** Mods uploaded as files, for ones the mod portal doesn't have. */
 export function CustomMods({ id, mods, downloads, tag, readOnly, blocked, hasMod, onAddMod, onUploaded }: {
@@ -43,37 +45,34 @@ export function CustomMods({ id, mods, downloads, tag, readOnly, blocked, hasMod
       }
     }
     setErrors(failed);
-    try {
+    await run(async () => {
       if (done > 0) {
         await onUploaded();
         toastSuccess(`${done} mod${done === 1 ? '' : 's'} uploaded`);
       }
-    } catch (err) {
-      toastError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    });
+    setBusy(false);
   };
 
   return (
-    <section className="mod-pane" aria-label="Custom mods">
+    <section className="mod-pane" aria-label={t('custom_mods.custom_mods')}>
       <div className="mod-pane-head">
         <div className="custom-head">
           <div>
-            <strong>Custom mods ({own.length})</strong>
+            <strong><Trans i18nKey="custom_mods.custom_mods_3" values={{ length: own.length }} /></strong>
             <div className="small muted info-note">
-              <div>Only for mods that aren&apos;t published. If a mod is in the mod portal, use Add Mods instead.</div>
-              <div>Players need the same file to join, so give it to them with Download.</div>
-              <div>Mods run code on your server. Only upload files you trust.</div>
+              <div>{t('custom_mods.only_for_mods_that_arent_published')}</div>
+              <div>{t('custom_mods.players_need_the_same_file_to')}</div>
+              <div>{t('custom_mods.mods_run_code_on_your_server')}</div>
             </div>
           </div>
           {!readOnly && (
             <div>
               <Button variant="primary" disabled={busy || !!blocked} onClick={() => add.current?.click()}>
-                {busy ? 'Uploading…' : 'Upload mods'}
+                {busy ? t('custom_mods.uploading') : t('custom_mods.upload_mods')}
               </Button>
-              <input ref={add} type="file" accept=".zip" multiple hidden aria-label="Mod files" onChange={(e) => void send(e.target)} />
-              <input ref={swap} type="file" accept=".zip" hidden aria-label="Replacement file" onChange={(e) => void send(e.target, replacing)} />
+              <input ref={add} type="file" accept=".zip" multiple hidden aria-label={t('custom_mods.mod_files')} onChange={(e) => void send(e.target)} />
+              <input ref={swap} type="file" accept=".zip" hidden aria-label={t('custom_mods.replacement_file')} onChange={(e) => void send(e.target, replacing)} />
             </div>
           )}
         </div>
@@ -81,7 +80,7 @@ export function CustomMods({ id, mods, downloads, tag, readOnly, blocked, hasMod
         {errors.map((e) => <div key={e} className="small mod-failed info-note" role="alert">{e}</div>)}
       </div>
       <div className="mod-pane-list">
-        {own.length === 0 && <div className="small muted">No custom mods.</div>}
+        {own.length === 0 && <div className="small muted">{t('custom_mods.no_custom_mods')}</div>}
         {own.map((m) => {
           const state = states.get(m.name);
           const needs = (state?.needs ?? []).filter((n) => !isBuiltin(n) && !hasMod(n));
@@ -97,18 +96,18 @@ export function CustomMods({ id, mods, downloads, tag, readOnly, blocked, hasMod
                 <>
                   {state?.state === 'failed'
                     ? <span className="small mod-failed">{state.error}</span>
-                    : <Button size="small" aria-label={`Download ${m.name}`} onClick={() => window.location.assign(api.uploadedModUrl(id!, m.name))}>Download</Button>}
+                    : <Button size="small" variant="ghost" aria-label={t('custom_mods.download_name', { name: m.name })} onClick={() => window.location.assign(api.uploadedModUrl(id!, m.name))}>{t('custom_mods.download')}</Button>}
                   {!readOnly && (
                     <Button
                       size="small"
-                      aria-label={`Replace the file of ${m.name}`}
+                      aria-label={t('custom_mods.replace_the_file_of_name', { name: m.name })}
                       disabled={busy || !!blocked}
                       onClick={() => {
                         setReplacing(m.name);
                         swap.current?.click();
                       }}
                     >
-                      Replace file
+                      {t('custom_mods.replace_file')}
                     </Button>
                   )}
                 </>
@@ -116,8 +115,8 @@ export function CustomMods({ id, mods, downloads, tag, readOnly, blocked, hasMod
             >
               {needs.map((n) => (
                 <div key={n} className="small mod-failed">
-                  Needs {n}{' '}
-                  {!readOnly && <Button size="small" onClick={() => onAddMod(n)}>Add {n}</Button>}
+                  {t('custom_mods.needs')} {n}{' '}
+                  {!readOnly && <Button size="small" onClick={() => onAddMod(n)}><Trans i18nKey="custom_mods.add_2" values={{ n }} /></Button>}
                 </div>
               ))}
             </ModItem>

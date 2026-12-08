@@ -4,6 +4,7 @@ import type { ServerRow } from '../db/models.js';
 import { RconError } from '../lib/errors.js';
 import { parseFactorioTime, parsePlayers } from '../lib/factorioReplies.js';
 import { RCON_PORT_INTERNAL } from './dockerService.js';
+import { t } from '../lib/i18n.js';
 
 interface Target {
   host: string;
@@ -42,8 +43,8 @@ export class RconService {
   private async connect(server: ServerRow): Promise<Rcon> {
     const existing = this.pool.get(server.id);
     if (existing) return existing;
-    const t = this.targetFor(server);
-    const rcon = new Rcon(t);
+    const target = this.targetFor(server);
+    const rcon = new Rcon(target);
     // Docker may publish the port before Factorio is ready to authenticate.
     // Listen before connect() so an early socket reset cannot crash the manager.
     const forget = () => {
@@ -54,7 +55,7 @@ export class RconService {
     try {
       await rcon.connect();
     } catch (err) {
-      throw new RconError(`connect to ${t.host}:${t.port} failed: ${(err as Error).message}`);
+      throw new RconError(t('rcon.connect', { host: target.host, port: target.port, error: (err as Error).message }));
     }
     this.pool.set(server.id, rcon);
     return rcon;
@@ -73,7 +74,7 @@ export class RconService {
       } catch {
         /* ignore */
       }
-      throw new RconError(`command failed: ${(err as Error).message}`);
+      throw new RconError(t('rcon.command', { error: (err as Error).message }));
     }
   }
 
@@ -91,7 +92,7 @@ export class RconService {
   async onlineCount(server: ServerRow): Promise<number> {
     const { declared, names } = parsePlayers(await this.send(server, '/players online count'));
     if (declared !== null && Number.isSafeInteger(declared) && names.length <= declared) return declared;
-    throw new RconError('Could not confirm the online player count');
+    throw new RconError(t('rcon.player_count'));
   }
 
   /**
@@ -104,7 +105,7 @@ export class RconService {
 
   async announce(server: ServerRow, message: string): Promise<void> {
     const reply = await this.send(server, `/shout ${message}`);
-    if (reply.trim()) throw new RconError(`Could not announce maintenance: ${reply.trim()}`);
+    if (reply.trim()) throw new RconError(t('rcon.announce', { reply: reply.trim() }));
   }
 
   /** Close a server's connection (on stop/delete). Idempotent. */

@@ -5,9 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import AdmZip from 'adm-zip';
+import { openSave, parseSaveHeader, requireHeader } from '../src/services/saveFile.js';
 import {
-  parseSaveHeader,
-  readSaveHeader,
   portalModsFor,
   bundledModsFor,
   gameModeForSave,
@@ -146,7 +145,8 @@ test('splits bundled expansion mods from portal mods', () => {
 });
 
 test('rejects a buffer that is not a save header', () => {
-  assert.throws(() => parseSaveHeader(Buffer.alloc(400, 0x7f)), /could not locate the mod list/);
+  assert.throws(() => parseSaveHeader(Buffer.alloc(400, 0x7f)), /not a save header/);
+  assert.throws(() => parseSaveHeader(Buffer.concat([Buffer.from([2, 0, 1, 0, 25, 0, 0, 0]), Buffer.alloc(400, 0x7f)])), /could not locate the mod list/);
 });
 
 test('rejects a truncated header', () => {
@@ -174,7 +174,7 @@ test('reads the mods a save was last played with, not the ones its map was creat
       }),
     ),
   });
-  const h = readSaveHeader(file);
+  const h = requireHeader(openSave(file));
   assert.equal(h.gameVersion, '2.0.77');
   assert.deepEqual(h.mods, [
     { name: 'base', version: '2.0.77' },
@@ -190,7 +190,7 @@ test('falls back to level-init.dat when level.dat0 is missing or unreadable', ()
     ],
   });
   for (const extra of [{}, { 'level.dat0': Buffer.from('not a zlib stream') }]) {
-    const h = readSaveHeader(writeSave({ 'level-init.dat': init, ...extra }));
+    const h = requireHeader(openSave(writeSave({ 'level-init.dat': init, ...extra })));
     assert.deepEqual(
       h.mods.map((m) => m.name),
       ['base', 'flib'],
@@ -214,20 +214,18 @@ function saveWithCorruptOuterEntry(fallback?: Buffer): string {
 
 test('reads the fallback when the outer level.dat0 ZIP entry cannot inflate', () => {
   const init = buildHeader({ scenario: 'fallback' });
-  assert.deepEqual(readSaveHeader(saveWithCorruptOuterEntry(init)), parseSaveHeader(init));
+  assert.deepEqual(requireHeader(openSave(saveWithCorruptOuterEntry(init))), parseSaveHeader(init));
 });
 
-test('reports the outer level.dat0 extraction error when the fallback is missing or invalid', () => {
+test('says the header can\'t be read when level.dat0 won\'t inflate and the fallback is missing or invalid', () => {
   for (const fallback of [undefined, Buffer.from('truncated')]) {
-    assert.throws(() => readSaveHeader(saveWithCorruptOuterEntry(fallback)), {
-      message: /level\.dat0.*invalid block type/,
-    });
+    assert.throws(() => requireHeader(openSave(saveWithCorruptOuterEntry(fallback))), /header can't be read/);
   }
 });
 
 test('rejects a zip that is not a Factorio save', () => {
   assert.throws(
-    () => readSaveHeader(writeSave({ 'readme.txt': Buffer.from('hello') })),
+    () => requireHeader(openSave(writeSave({ 'readme.txt': Buffer.from('hello') }))),
     /not a Factorio save/,
   );
 });
@@ -255,13 +253,13 @@ test('the game mode a save should run as names the base its mods sit on', () => 
 
 test('a mod version part above 254 is read, and so is every mod after it', async () => {
   const { saveZip } = await import('./saveFixture.js');
-  const { readSaveHeaderFromZip } = await import('../src/services/saveInspect.js');
+  const { openSaveBuffer } = await import('../src/services/saveFile.js');
   const mods = [
     { name: 'base', version: '2.1.25' },
     { name: 'even-distribution-fork', version: '2.2.500' },
     { name: 'planetaris-unbound', version: '1.0.3' },
   ];
-  const header = readSaveHeaderFromZip(saveZip(mods, [2, 1, 25, 10]));
+  const header = requireHeader(openSaveBuffer(saveZip(mods, [2, 1, 25, 10])));
   assert.equal(header.gameVersion, '2.1.25');
   assert.deepEqual(header.mods, mods);
 });
@@ -271,12 +269,12 @@ test('the version alone is read even when the mod list can\'t be', async () => {
   const os = await import('node:os');
   const path = await import('node:path');
   const AdmZip = (await import('adm-zip')).default;
-  const { readSaveVersion } = await import('../src/services/saveInspect.js');
+
   const version = Buffer.alloc(8);
   [2, 1, 25, 10].forEach((n, i) => version.writeUInt16LE(n, i * 2));
   const zip = new AdmZip();
   zip.addFile('w/level-init.dat', Buffer.concat([version, Buffer.from('unreadable after this')]));
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'fsm-ver-')), 'w.zip');
   fs.writeFileSync(file, zip.toBuffer());
-  assert.equal(readSaveVersion(file), '2.1.25');
+  assert.equal(openSave(file).version, '2.1.25');
 });

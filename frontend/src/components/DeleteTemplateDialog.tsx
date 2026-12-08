@@ -5,6 +5,7 @@ import type { Modpack, ModpackDetail } from '../types';
 import { run } from '../ui';
 import { ConfirmDialog } from './ConfirmDialog';
 import { useLoad } from '../useLoad';
+import { t } from '../i18n';
 
 /** Delete a template, but only once no server runs on it. */
 export function DeleteTemplateDialog({ template, onCancel, onDeleted }: {
@@ -23,11 +24,11 @@ export function DeleteTemplateDialog({ template, onCancel, onDeleted }: {
 
   return (
     <ConfirmDialog
-      title={`Delete "${template.name}"?`}
+      title={t('delete_template_dialog.delete_name', { name: template.name })}
       body={
-        failed ? failed : !detail ? 'Checking which servers use it…' : running.length > 0 ? (
+        failed ? failed : !detail ? t('delete_template_dialog.checking_which_servers_use_it') : running.length > 0 ? (
           <>
-            <div>These servers run on it. Move each one to another template on its Mods tab first:</div>
+            <div>{t('delete_template_dialog.these_servers_run_on_it_move')}</div>
             <ul style={{ margin: '8px 0 0', paddingLeft: 18 }}>
               {running.map((s) => (
                 <li key={s.id}><Link to={`/servers/${s.id}?tab=mods`} onClick={onCancel}>{s.name}</Link></li>
@@ -36,20 +37,20 @@ export function DeleteTemplateDialog({ template, onCancel, onDeleted }: {
           </>
         ) : (
           [
-            template.templateCount > 0 && `Its ${template.templateCount} World Gen Preset(s) will be deleted too.`,
-            template.draftId && 'Its draft will be deleted too.',
-            copies.length > 0 && `${names(copies)} ${copies.length === 1 ? 'has its' : 'have their'} own copy of the mods from an earlier version and keep${copies.length === 1 ? 's' : ''} it.`,
-            drafts > 0 && `${drafts} new server${drafts === 1 ? '' : 's'} still being set up will need another template.`,
-          ].filter(Boolean).join(' ') || 'No servers use it.'
+            template.templateCount > 0 && t('delete_template_dialog.its_templatecount_world_gen_preset_s', { templateCount: template.templateCount }),
+            template.draftId && t('delete_template_dialog.its_draft_will_be_deleted_too'),
+            copies.length > 0 && t('delete_template_dialog.own_copies', { count: copies.length, names: names(copies) }),
+            drafts > 0 && t('delete_template_dialog.drafts', { count: drafts }),
+          ].filter(Boolean).join(' ') || t('delete_template_dialog.no_servers_use_it')
         )
       }
-      confirmLabel={busy ? 'Deleting…' : 'Delete template'}
+      confirmLabel={busy ? t('delete_template_dialog.deleting') : t('delete_template_dialog.delete_template')}
       confirmDisabled={blocked || busy}
       onCancel={onCancel}
       onConfirm={async () => {
         if (busy || blocked) return;
         setBusy(true);
-        if (await run(() => api.deleteModpack(template.id), 'Template deleted')) onDeleted();
+        if (await run(() => api.deleteModpack(template.id), t('delete_template_dialog.template_deleted'))) onDeleted();
         else onCancel();
       }}
     />

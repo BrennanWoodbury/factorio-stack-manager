@@ -1,6 +1,7 @@
 import { api } from '../api';
 import { Button } from './Button';
 import { useLoad } from '../useLoad';
+import { t } from '../i18n';
 
 interface Counts {
   running: number;
@@ -26,7 +27,7 @@ export function ServerCounts({ onOpen }: { onOpen: () => void }) {
     </span>
   );
   return (
-    <Button type="button" variant="ghost" className="header-counts" aria-label="Server states" onClick={onOpen}>
+    <Button type="button" variant="ghost" className="header-counts" aria-label={t('server_counts.server_states')} onClick={onOpen}>
       {chip(counts.running, 'running', 'is-running')}
       {chip(counts.stopped, 'stopped', 'is-stopped')}
       {chip(counts.crashed, 'crash looping', 'is-crashed')}

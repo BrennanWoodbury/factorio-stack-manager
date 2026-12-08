@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { copyText } from '../clipboard';
 import type { MapGenSettings } from '../types';
-import { toastError, toastSuccess } from '../ui';
+import { toastError, toastSuccess, run } from '../ui';
 import { getPath, isModdedMode, previewPlanetsForMode, setPath } from './MapGenEditor';
 import { ExperimentalNote } from './ExperimentalNote';
 import { Modal } from './Modal';
 import { Button } from './Button';
+import { t } from '../i18n';
+import { Trans } from 'react-i18next';
 
 /**
  * A random map seed in Factorio's full uint32 range (0 … 2^32-1), excluding 0 and 1
@@ -73,32 +75,29 @@ export function MapPreview({
     const current = typeof seedRaw === 'number' ? seedRaw : undefined;
     const effective = opts?.reroll || current === undefined ? randomSeed() : current;
     if (effective !== current) setSeed(effective);
-    try {
+    await run(async () => {
       const opts = { mapGen, planet: which, seed: effective, size: 1024 };
       const blob = render ? await render(opts) : await api.previewMap(serverId!, opts);
       setUrl(URL.createObjectURL(blob));
       setPlanet(which);
-    } catch (err) {
-      toastError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    });
+    setBusy(false);
   };
 
   const copySeed = async () => {
     try {
       await copyText(seed);
-      toastSuccess('Copied seed to clipboard');
+      toastSuccess(t('map_preview.copied_seed_to_clipboard'));
     } catch {
-      toastError('Couldn’t copy the seed. You can select and copy it manually.');
+      toastError(t('map_preview.couldnt_copy_the_seed_you_can'));
     }
   };
 
-  const activeLabel = planets.find((p) => p.key === planet)?.label ?? 'Nauvis';
+  const activeLabel = planets.find((p) => p.key === planet)?.label ?? t('map_preview.nauvis');
 
   return (
     <div className="mb-12">
-      <label className="small">Map seed (blank = random)</label>
+      <label className="small">{t('map_preview.map_seed_blank_random')}</label>
       <div className="row gap-8 mb-12">
         <input
           type="number"
@@ -110,7 +109,7 @@ export function MapPreview({
           }}
         />
         <Button type="button" size="small" disabled={!seed} onClick={() => void copySeed()}>
-          Copy seed
+          {t('map_preview.copy_seed')}
         </Button>
         <Button
           type="button"
@@ -118,7 +117,7 @@ export function MapPreview({
           disabled={busy}
           onClick={() => void generate(planet, { reroll: true })}
         >
-          🎲 Reroll seed
+          {t('map_preview.reroll_seed')}
         </Button>
       </div>
 
@@ -138,26 +137,23 @@ export function MapPreview({
       )}
       <div className="row items-center gap-12">
         <Button disabled={busy} onClick={() => void generate(planet)}>
-          {busy ? 'Rendering…' : url ? 'Refresh preview' : 'Preview map'}
+          {busy ? t('map_preview.rendering') : url ? t('map_preview.refresh_preview') : t('map_preview.preview_map')}
         </Button>
-        <span className="small muted">{activeLabel} · renders your current (unsaved) settings</span>
+        <span className="small muted"><Trans i18nKey="map_preview.renders_your_current_unsaved_settings_2" values={{ activeLabel }} /></span>
       </div>
 
       {isModdedMode(mode) && (
-        <ExperimentalNote style={{ marginTop: 8 }}>
-          {render
-            ? "Previews render with the template's mods loaded"
-            : "Previews render with this server's mods loaded"}{' '}
-          — some mod sets won't render.
-        </ExperimentalNote>
+        <ExperimentalNote style={{ marginTop: 8 }}><Trans i18nKey="map_preview.some_mod_sets_wont_render_2" values={{ value: render
+            ? t('map_preview.previews_render_with_the_templates_mods')
+            : t('map_preview.previews_render_with_this_servers_mods') }} /></ExperimentalNote>
       )}
 
       {url && (
         <div className="mt-12">
           <img
             src={url}
-            alt="Map preview"
-            title="Click to expand"
+            alt={t('map_preview.map_preview')}
+            title={t('map_preview.click_to_expand')}
             onClick={() => setExpanded(true)}
             style={{
               width: 260,
@@ -174,10 +170,10 @@ export function MapPreview({
       )}
 
       {expanded && url && (
-        <Modal bare label="Enlarged map preview" onClose={() => setExpanded(false)}>
+        <Modal bare label={t('map_preview.enlarged_map_preview')} onClose={() => setExpanded(false)}>
           <img
             src={url}
-            alt="Map preview (expanded)"
+            alt={t('map_preview.map_preview_expanded')}
             style={{ maxWidth: '95vw', maxHeight: '95vh', imageRendering: 'pixelated', borderRadius: 8 }}
           />
         </Modal>

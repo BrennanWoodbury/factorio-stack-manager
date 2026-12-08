@@ -5,15 +5,16 @@ import { addTemplateHistory } from './history.js';
 export class TemplateEvents {
   constructor(private readonly db: DB) {}
 
-  add(templateId: string, note: string): void {
-    addTemplateHistory(this.db, templateId, note);
+  /** `reset`: put back to the built-in version, rather than published. */
+  add(templateId: string, note: string, kind: 'published' | 'reset' = 'published'): void {
+    addTemplateHistory(this.db, templateId, note, kind);
   }
 
   /** Newest first. `by` is who published it; empty for versions from before that was kept. */
-  list(templateId: string): { id: number; at: string; note: string; by: string }[] {
+  list(templateId: string): { id: number; at: string; kind: 'published' | 'reset'; note: string; by: string }[] {
     return this.db
-      .prepare<{ id: number; at: string; note: string; by: string }>(
-        "SELECT id, at, note, actor AS by FROM template_events WHERE template_id = ? AND kind = 'published' ORDER BY id DESC",
+      .prepare<{ id: number; at: string; kind: 'published' | 'reset'; note: string; by: string }>(
+        "SELECT id, at, kind, note, actor AS by FROM template_events WHERE template_id = ? AND kind IN ('published', 'reset') ORDER BY id DESC",
       )
       .all(templateId);
   }

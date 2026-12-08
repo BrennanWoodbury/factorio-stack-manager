@@ -1,5 +1,6 @@
 import type { AnchorHTMLAttributes, ButtonHTMLAttributes, ReactNode } from 'react';
 import ArrowBack from '@mui/icons-material/ArrowBack';
+import { t } from '../i18n';
 
 /**
  * How a button looks. Pick by what it does:
@@ -67,7 +68,7 @@ export function ButtonLink({ variant, size, icon, className, children, ...rest }
 }
 
 /** "← Back to …": the way back out of a page or step. `children` is where it goes back to. */
-export function BackButton({ children = 'Back', ...rest }: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> & { children?: ReactNode }) {
+export function BackButton({ children = t('button.back'), ...rest }: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> & { children?: ReactNode }) {
   return (
     <Button variant="ghost" icon={<ArrowBack fontSize="inherit" />} {...rest}>
       {children}
