@@ -24,6 +24,13 @@ interface Deps {
   /** The image names servers, templates and drafts use. */
   wanted(): Set<string>;
   remove(image: FactorioImage): Promise<void>;
+  /** Whether another FSM install has containers on this Docker host. */
+  otherInstallHere(): Promise<boolean>;
+  /** IDs of the images this install's own containers use. */
+  imagesInOwnContainers(): Promise<Set<string>>;
+  /** IDs of images this install has used, kept between runs, and a way to keep them. */
+  remembered(): string[];
+  remember(ids: string[]): void;
 }
 
 /** Docker Hub names show up with and without their registry. */
@@ -35,6 +42,10 @@ export const sameName = (name: string) => name.replace(/^docker\.io\//, '').repl
  * on the host. An image counts as used while a server, template or draft names it, or
  * any container runs from it. The rest are removed on each update check, and Clean up
  * removes them right away.
+ *
+ * Another FSM on the same Docker host may want an image this one doesn't name. So this
+ * install remembers the images it has used (named, or run by its containers), and while
+ * another install has containers here it removes only those.
  */
 export class ImageCleanup {
   private busy?: Promise<unknown>;
@@ -43,9 +54,16 @@ export class ImageCleanup {
 
   /** The images nothing uses now. */
   async unused(): Promise<FactorioImage[]> {
-    const [images, inContainers] = await Promise.all([this.deps.images(), this.deps.imagesInContainers()]);
+    const [images, inContainers, own, shared] = await Promise.all([
+      this.deps.images(), this.deps.imagesInContainers(), this.deps.imagesInOwnContainers(), this.deps.otherInstallHere(),
+    ]);
     const wanted = new Set([...this.deps.wanted()].map(sameName));
-    return images.filter((i) => !inContainers.has(i.id) && !i.tags.some((t) => wanted.has(sameName(t))));
+    const named = (i: FactorioImage) => i.tags.some((t) => wanted.has(sameName(t)));
+    // What this install has used: kept from before, plus what it names or runs now. Images gone from the host are forgotten.
+    const here = new Set(images.map((i) => i.id));
+    const mine = new Set([...this.deps.remembered(), ...images.filter(named).map((i) => i.id), ...own].filter((id) => here.has(id)));
+    this.deps.remember([...mine]);
+    return images.filter((i) => !inContainers.has(i.id) && !named(i) && (!shared || mine.has(i.id)));
   }
 
   /** Remove every image nothing uses now. */

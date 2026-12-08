@@ -1,7 +1,7 @@
 import { displayPrefs } from './services/displayPrefs.js';
 import type { AppConfig } from './config.js';
 import { useAdvancedSettingsDb } from './services/advancedSettings.js';
-import { openDb, type DB } from './db/index.js';
+import { kvJson, openDb, setKvJson, type DB } from './db/index.js';
 import { ServersRepo } from './db/serversRepo.js';
 import { ModpacksRepo } from './db/modpacksRepo.js';
 import { MapGenTemplatesRepo } from './db/mapGenTemplatesRepo.js';
@@ -72,6 +72,8 @@ export function buildContext(config: AppConfig): AppContext {
   useAdvancedSettingsDb(db);
   displayPrefs(db); // speaks FSM's language from the start
   const repo = new ServersRepo(db);
+  /** A server of this install, as opposed to another FSM's on the same Docker host. */
+  const isOurServer = (id: string) => !!repo.getById(id);
   const allocator = new PortAllocator(db, config.gamePortRange, config.rconPortRange);
   const docker = new DockerService(config);
   const dns = new DnsService(db);
@@ -125,6 +127,10 @@ export function buildContext(config: AppConfig): AppContext {
       return new Set([config.factorioImage, ...tags.map((t) => docker.imageFor({ factorio_tag: t.tag }))]);
     },
     remove: (image) => docker.removeImage(image),
+    otherInstallHere: () => docker.otherInstallHere(isOurServer),
+    imagesInOwnContainers: () => docker.imagesInOwnContainers(isOurServer),
+    remembered: () => kvJson<string[]>(db, 'own-images', []),
+    remember: (ids) => setKvJson(db, 'own-images', ids),
   });
   templateUpdates.afterRun = () => images.cleanUp();
   const draftTests = new DraftTestService(modpacksRepo, packMods, mods, docker);
