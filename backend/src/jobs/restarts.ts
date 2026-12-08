@@ -1,21 +1,21 @@
 import type { DB } from '../db/index.js';
 import { AppError, ConflictError } from '../lib/errors.js';
-import { addRestartEvent } from '../db/history.js';
+import { addRestartEvent, historyText } from '../db/history.js';
 import { getLogger } from '../lib/logger.js';
 import type { ServerRow } from '../db/models.js';
 import type { RestartReason } from '../services/serverManager.js';
 import { advanced } from '../services/advancedSettings.js';
 import { Every } from '../lib/every.js';
+import { joined, msg, say, type Message } from '../lib/i18n.js';
 
 const log = getLogger('restarts');
 const SECOND = 1000;
 /** Seconds left when players are told: when it starts, then at one minute and ten seconds. */
 const marks = (countdown: number) => [countdown, ...[60, 10].filter((m) => m < countdown)];
 /** "5 minutes", "1 minute" or "10 seconds". */
-export function inWords(seconds: number): string {
-  if (seconds < 60) return `${seconds} second${seconds === 1 ? '' : 's'}`;
-  const minutes = Math.round(seconds / 60);
-  return `${minutes} minute${minutes === 1 ? '' : 's'}`;
+export function inWords(seconds: number): Message {
+  if (seconds < 60) return msg('common.seconds', { count: seconds });
+  return msg('common.minutes', { count: Math.round(seconds / 60) });
 }
 /** Marks a countdown someone started by hand: it runs whatever changed, and to the end. */
 const BY_HAND = 'by-hand:';
@@ -117,19 +117,20 @@ export class RestartJob {
     this.db.prepare('DELETE FROM server_restarts WHERE server_id = ?').run(id);
   }
 
-  private event(id: string, kind: RestartEvent['kind'], message: string): void {
+  private event(id: string, kind: RestartEvent['kind'], message: Message): void {
     addRestartEvent(this.db, id, kind, message, new Date(this.now()));
   }
 
   /** What happened since an event the page has seen, or on one server. */
   events(opts: { after?: number; serverId?: string } = {}): RestartEvent[] {
     return this.db
-      .prepare<RestartEvent>(
-        `SELECT e.id, e.server_id AS serverId, s.name AS server, e.at, e.kind, e.message
+      .prepare<RestartEvent & { message_key: string | null; message_params: string | null }>(
+        `SELECT e.id, e.server_id AS serverId, s.name AS server, e.at, e.kind, e.message, e.message_key, e.message_params
          FROM restart_events e JOIN servers s ON s.id = e.server_id
          WHERE e.id > ? AND (? IS NULL OR e.server_id = ?) ORDER BY e.id DESC LIMIT 20`,
       )
-      .all(opts.after ?? 0, opts.serverId ?? null, opts.serverId ?? null);
+      .all(opts.after ?? 0, opts.serverId ?? null, opts.serverId ?? null)
+      .map(({ message_key, message_params, ...row }) => ({ ...row, message: historyText({ message: row.message, message_key, message_params }) }));
   }
 
   pending(): Record<string, PendingRestart> {
@@ -138,7 +139,7 @@ export class RestartJob {
     for (const id of new Set([...this.running, ...rows.keys()])) {
       let reasons: string[] = [];
       try {
-        reasons = this.manager.restartReasons(id).map((r) => r.text);
+        reasons = this.manager.restartReasons(id).map((r) => say(r.message));
       } catch {
         continue; // deleted meanwhile
       }
@@ -147,7 +148,7 @@ export class RestartJob {
       if (r?.state !== 'failed' && !byHand(r) && (reasons.length === 0 || !this.running.has(id))) continue;
       if (byHand(r) && !this.running.has(id)) continue;
       out[id] = {
-        reasons: reasons.length > 0 || !byHand(r) ? reasons : ['Started from the server page'],
+        reasons: reasons.length > 0 || !byHand(r) ? reasons : [say(msg('restarts.reason_by_hand'))],
         state: this.busy.has(id) ? 'restarting' : (r?.state ?? 'pending'),
         at: r?.state === 'counting' && r.at ? new Date(r.at).toISOString() : null,
         error: r?.error ?? null,
@@ -211,7 +212,7 @@ export class RestartJob {
     const count = await this.players(id);
     if (count === 0) return this.restart(id, change);
     this.save(id, { state: 'counting', change, at: this.now() + this.countdown * SECOND, announced: 0, delayed: 0, error: null });
-    this.event(id, 'countdown', `Restarts in ${inWords(this.countdown)}. ${this.why(id)}`);
+    this.event(id, 'countdown', msg('restarts.countdown', { time: inWords(this.countdown), why: this.why(id) }));
     await this.countDown();
   }
 
@@ -224,15 +225,18 @@ export class RestartJob {
     }
   }
 
-  private why(id: string): string {
-    const why = this.manager.restartReasons(id).map((r) => r.text.replace(/\s+/g, ' ').trim()).join('. ');
-    return why || (byHand(this.row(id)) ? 'Started from the server page.' : '');
+  /** Why it restarts, as a sentence, or nothing when there's nothing to say. */
+  private why(id: string): Message {
+    const reasons = this.manager.restartReasons(id).map((r) => r.message);
+    if (reasons.length) return msg('restarts.why', { reasons: joined(reasons, 'restarts.why_join') });
+    return byHand(this.row(id)) ? msg('restarts.why_by_hand') : msg('common.nothing');
   }
 
-  private async tell(id: string, message: string): Promise<void> {
+  /** Say something to the players in the game's chat, in FSM's language. */
+  private async tell(id: string, message: Message): Promise<void> {
     try {
       // Chat shows one line, and reads [square brackets] as formatting.
-      await this.presence.announce(id, message.replace(/[\r\n\t]+/g, ' ').replace(/[[\]]/g, '').slice(0, 240));
+      await this.presence.announce(id, say(message).replace(/[\r\n\t]+/g, ' ').replace(/[[\]]/g, '').slice(0, 240));
     } catch (err) {
       log.warn(`could not tell players on ${id}`, { error: err });
     }
@@ -267,7 +271,7 @@ export class RestartJob {
     const mark = MARKS.filter((m) => left <= m).pop();
     if (mark === undefined || (r.announced !== 0 && r.announced <= mark)) return;
     this.save(id, { ...r, announced: mark });
-    await this.tell(id, `Server restarts in ${inWords(mark)}. ${this.why(id)}`);
+    await this.tell(id, msg('restarts.chat_in', { time: inWords(mark), why: this.why(id) }));
   }
 
   private async restart(id: string, change: string, counting?: Row): Promise<void> {
@@ -280,7 +284,7 @@ export class RestartJob {
     try {
       await this.manager.restart(id);
       this.clear(id);
-      this.event(id, 'restarted', why ? `Restarted. ${why}` : 'Restarted.');
+      this.event(id, 'restarted', msg('restarts.restarted', { why }));
     } catch (err) {
       // Something else is being done to it; this can wait.
       if (err instanceof AppError && err.code === 'SERVER_BUSY') {
@@ -290,7 +294,7 @@ export class RestartJob {
       }
       const message = (err as Error).message;
       this.save(id, { state: 'failed', change, at: null, announced: 0, delayed: 0, error: message });
-      this.event(id, 'failed', `Restart failed: ${message}`);
+      this.event(id, 'failed', msg('restarts.failed', { error: message }));
       log.warn(`restart of ${id} failed`, { error: err });
     } finally {
       this.busy.delete(id);
@@ -301,10 +305,10 @@ export class RestartJob {
   async restartNow(id: string): Promise<void> {
     this.manager.get(id);
     if (this.busy.has(id)) return;
-    if (this.running.has(id) && (await this.players(id)) !== 0) await this.tell(id, `Server restarts now. ${this.why(id)}`);
+    if (this.running.has(id) && (await this.players(id)) !== 0) await this.tell(id, msg('restarts.chat_now', { why: this.why(id) }));
     await this.restart(id, this.manager.nextStartKey(id));
     const r = this.row(id);
-    if (r?.state === 'failed') throw new AppError(r.error ?? 'The restart failed.', 409, 'RESTART_FAILED');
+    if (r?.state === 'failed') throw new AppError(r.error ?? say(msg('restarts.errors.failed')), 409, 'RESTART_FAILED');
   }
 
   /** Restart every server that is waiting, one after another. Returns how many. */
@@ -318,7 +322,7 @@ export class RestartJob {
 
   private requireCounting(id: string): Row {
     const r = this.row(id);
-    if (r?.state !== 'counting' || this.busy.has(id)) throw new ConflictError('This server has no restart counting down.');
+    if (r?.state !== 'counting' || this.busy.has(id)) throw new ConflictError(say(msg('restarts.errors.not_counting')));
     return r;
   }
 
@@ -326,10 +330,10 @@ export class RestartJob {
   async startCountdown(id: string): Promise<void> {
     this.manager.get(id);
     this.running = new Set(await this.manager.runningIds());
-    if (!this.running.has(id)) throw new ConflictError('The server is not running.');
-    if (this.busy.has(id) || this.row(id)?.state === 'counting') throw new ConflictError('A restart is already on its way.');
+    if (!this.running.has(id)) throw new ConflictError(say(msg('restarts.errors.not_running')));
+    if (this.busy.has(id) || this.row(id)?.state === 'counting') throw new ConflictError(say(msg('restarts.errors.already')));
     this.save(id, { state: 'counting', change: BY_HAND + this.manager.nextStartKey(id), at: this.now() + this.countdown * SECOND, announced: 0, delayed: 0, error: null });
-    this.event(id, 'countdown', `Restarts in ${inWords(this.countdown)}. ${this.why(id)}`);
+    this.event(id, 'countdown', msg('restarts.countdown', { time: inWords(this.countdown), why: this.why(id) }));
     await this.countDown();
   }
 
@@ -337,14 +341,14 @@ export class RestartJob {
     const r = this.requireCounting(id);
     const delay = advanced(this.db).restartDelayMinutes * 60;
     this.save(id, { ...r, at: r.at! + delay * SECOND, announced: 0, delayed: 1 });
-    this.event(id, 'delayed', `Restart delayed by ${inWords(delay)}.`);
-    await this.tell(id, `The restart was delayed by ${inWords(delay)}.`);
+    this.event(id, 'delayed', msg('restarts.delayed', { time: inWords(delay) }));
+    await this.tell(id, msg('restarts.chat_delayed', { time: inWords(delay) }));
   }
 
   async cancel(id: string): Promise<void> {
     const r = this.requireCounting(id);
     this.save(id, { ...r, state: 'canceled', at: null, announced: 0, delayed: 0 });
-    this.event(id, 'canceled', 'Automatic restart canceled.');
-    await this.tell(id, 'The restart was canceled.');
+    this.event(id, 'canceled', msg('restarts.canceled'));
+    await this.tell(id, msg('restarts.chat_canceled'));
   }
 }

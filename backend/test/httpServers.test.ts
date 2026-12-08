@@ -136,7 +136,7 @@ test('saves are uploaded, listed, downloaded and deleted; other files and odd na
 
   const text = await a.upload(`/servers/${id}/saves`, Buffer.from('not a save'), 'notes.zip');
   assert.equal(text.status, 400, JSON.stringify(text.body));
-  assert.match(text.body.error.message, /isn’t a Factorio save/);
+  assert.match(text.body.error.message, /isn't a Factorio save/);
   const emptyZip = (await import('adm-zip')).default;
   const zip = new emptyZip();
   zip.addFile('readme.txt', Buffer.from('hi'));
@@ -153,6 +153,34 @@ test('saves are uploaded, listed, downloaded and deleted; other files and odd na
   assert.equal((await a.call('DELETE', `/servers/${id}/saves/${encodeURIComponent(name)}`)).status, 204);
   const after = (await a.call('GET', `/servers/${id}/saves`)).body.saves.map((s: { name: string }) => s.name);
   assert.ok(!after.includes(name), JSON.stringify(after));
+});
+
+test('a timeline is exported as one zip and imported beside the others; anything else is refused', async (t) => {
+  const { saveZip } = await import('./saveFixture.js');
+  const a = await api(t);
+  const id = await newServer(a, 'Timelines');
+  const world = saveZip([{ name: 'base', version: '2.0.77' }]);
+  assert.equal((await a.upload(`/servers/${id}/saves`, world, 'friends.zip')).status, 201);
+  const view = (await a.call('GET', `/servers/${id}/restore-points`)).body;
+  const tree = view.trees.find((x: { name: string }) => x.name === 'friends').id;
+
+  const down = await a.download(`/servers/${id}/trees/${tree}/export`);
+  assert.equal(down.status, 200);
+  assert.match(down.headers.get('content-disposition') ?? '', /friends\.fsm-timeline\.zip/);
+  const up = await a.upload(`/servers/${id}/trees/import`, down.bytes, 'friends.fsm-timeline.zip');
+  assert.equal(up.status, 201, JSON.stringify(up.body));
+  const copy = up.body.view.trees.find((x: { id: number }) => x.id === up.body.tree);
+  assert.deepEqual({ name: copy.name, origin: copy.origin }, { name: 'friends', origin: 'imported' });
+  assert.ok(up.body.view.points.some((p: { name: string; tree: number }) => p.name === 'friends-2' && p.tree === up.body.tree));
+
+  const junk = await a.upload(`/servers/${id}/trees/import`, world, 'a-save.zip');
+  assert.equal(junk.status, 400);
+  assert.match(junk.body.error.message, /isn't a timeline export/);
+  assert.equal((await a.download(`/servers/${id}/trees/9999/export`)).status, 404);
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const uploads = path.join(process.env.DATA_DIR!, 'tmp', 'uploads');
+  assert.deepEqual(fs.existsSync(uploads) ? fs.readdirSync(uploads) : [], [], 'uploaded exports are removed afterwards');
 });
 
 test('a new server\'s save upload is checked the same way', async (t) => {
@@ -195,4 +223,31 @@ test('a server reports the space its own files take: saves and backups, not its 
   const settings = (await a.call('GET', `/servers/${id}`)).body.server.diskBytes;
   // Two saves, a backup of one, and the small config files a new server has.
   assert.ok(settings >= 4000 && settings < 4000 + 20_000, String(settings));
+});
+
+test('the Saves tab reads trees and points, keeps notes, and refuses deleting the tree being played', async (t) => {
+  const a = await api(t);
+  const id = await newServer(a, 'Gleba', 'gleba');
+  const view = (await a.call('GET', `/servers/${id}/restore-points`)).body;
+  assert.equal(view.trees.length, 1);
+  assert.equal(view.trees[0].name, 'Gleba', 'named after the server');
+  assert.equal(view.keep, 48);
+  assert.equal(view.undo, null);
+  const tree = view.currentTree;
+
+  const named = await a.call('PATCH', `/servers/${id}/trees/${tree}`, { name: 'Main base', note: 'since launch' });
+  assert.equal(named.status, 200, JSON.stringify(named.body));
+  assert.deepEqual({ name: named.body.trees[0].name, note: named.body.trees[0].note }, { name: 'Main base', note: 'since launch' });
+  assert.equal((await a.call('PATCH', `/servers/${id}/runs/${view.currentRun}`, { note: 'first run' })).body.runs[0].note, 'first run');
+
+  const refused = await a.call('DELETE', `/servers/${id}/trees/${tree}`);
+  assert.equal(refused.status, 400, JSON.stringify(refused.body));
+  assert.match(refused.body.error.message, /plays now/);
+  assert.equal((await a.call('GET', `/servers/${id}/trees/999/delete-summary`)).body.runs, 0);
+  assert.equal((await a.call('POST', `/servers/${id}/restore`, { point: { save: 'nothing-here' }, reason: 'try it' })).status, 404);
+  assert.equal((await a.call('POST', `/servers/${id}/restore`, { point: { nope: 1 }, reason: 'try it' })).status, 400);
+  const noReason = await a.call('POST', `/servers/${id}/restore`, { point: { save: 'nothing-here' }, reason: '  ' });
+  assert.equal(noReason.status, 400);
+  assert.match(noReason.body.error.message, /Say why/);
+  assert.equal((await a.call('POST', `/servers/${id}/restore/undo`)).status, 409);
 });

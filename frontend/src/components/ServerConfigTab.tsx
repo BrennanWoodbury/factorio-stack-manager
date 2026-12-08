@@ -4,6 +4,7 @@ import type { CascadeKey, Server, ServerConfig } from '../types';
 import { toastSuccess, run } from '../ui';
 import { ConfigEditor, configKey, configPart, configProblem, SaveButtons, tidyConfig, type ConfigBase, type ConfigPart } from './ConfigEditor';
 import { TabBar } from './PageHeader';
+import { t } from '../i18n';
 
 /** The server's own settings that are columns of its own, not game settings. */
 const SCALARS = ['maxPlayers', 'autoRestart', 'autoRestartTemplates', 'autoRestartUpdates'] as const;
@@ -105,7 +106,7 @@ export function ServerConfigTab({ server, focus, autoSave = false, tabs = false,
     setSaving(true);
     await run(async () => {
       await saveServerConfig(id, loaded.own, next);
-      if (!quiet) toastSuccess('Config saved');
+      if (!quiet) toastSuccess(t('server_config_tab.config_saved'));
       const l = await loadServerConfig(id);
       setLoaded(l);
       // Keep anything typed while it saved.
@@ -129,8 +130,8 @@ export function ServerConfigTab({ server, focus, autoSave = false, tabs = false,
       {tabs && (
         <TabBar
           sub
-          label="Config sections"
-          tabs={[['factorio', 'Factorio settings'], ['fsm', 'FSM settings']] as const}
+          label={t('server_config_tab.config_sections')}
+          tabs={[['factorio', t('config.factorio_settings')], ['fsm', t('config.fsm_settings')]] as const}
           current={part}
           onChange={setPart}
         />

@@ -2,6 +2,8 @@ import type { PackDownloads } from '../types';
 import { ModItem } from './ModItem';
 import { inDownloads, ModState } from './ModListBuilder';
 import { PanelHead } from './Panel';
+import { t } from '../i18n';
+import { Trans } from 'react-i18next';
 
 const SHOWN = ['downloading', 'failed', 'canceled', 'waiting'];
 
@@ -19,8 +21,8 @@ export function DownloadsPanel({ downloads, uploaded, tag, onDownload, onCancel 
     .sort((a, b) => SHOWN.indexOf(a.state) - SHOWN.indexOf(b.state));
   if (!downloads || mods.length === 0) return null;
   return (
-    <section className="panel" aria-label="Downloads">
-      <PanelHead title="Downloads" actions={<span className="small muted">{downloads.done} of {downloads.total} mods ready</span>} />
+    <section className="panel" aria-label={t('downloads_panel.downloads')}>
+      <PanelHead title={t('downloads_panel.downloads')} actions={<span className="small muted"><Trans i18nKey="downloads_panel.of_mods_ready" values={{ done: downloads.done, total: downloads.total }} /></span>} />
       <div className="mod-pane-list downloads-list">
         {mods.map((m) => (
           <ModItem

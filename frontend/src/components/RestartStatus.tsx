@@ -6,6 +6,8 @@ import { run } from '../ui';
 import { refreshRestarts, useRestarts } from '../useRestarts';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Button } from './Button';
+import { t } from '../i18n';
+import { Trans } from 'react-i18next';
 
 function Countdown({ at }: { at: string }) {
   const left = () => Math.max(0, Math.ceil((new Date(at).getTime() - Date.now()) / 1000));
@@ -19,11 +21,11 @@ function Countdown({ at }: { at: string }) {
 }
 
 function heading(p: PendingRestart) {
-  if (p.state === 'counting' && p.at) return <>Restarts in <Countdown at={p.at} /></>;
-  if (p.state === 'failed') return 'Restart failed';
-  if (p.state === 'restarting') return 'Restarting…';
-  if (p.state === 'canceled') return 'Restart pending (automatic restart canceled)';
-  return 'Restart pending';
+  if (p.state === 'counting' && p.at) return <>{t('restart_status.restarts_in')} <Countdown at={p.at} /></>;
+  if (p.state === 'failed') return t('restart_status.restart_failed');
+  if (p.state === 'restarting') return t('restart_status.restarting_2');
+  if (p.state === 'canceled') return t('restart_status.restart_pending_automatic_restart_canceled');
+  return t('restart_status.restart_pending');
 }
 
 /** Why a server needs a restart, and what to do about it. Nothing when it doesn't. */
@@ -47,16 +49,14 @@ export function RestartStatus({ id, onChanged }: { id: string; onChanged?: () =>
         <div className="small restart-reason" title={p.error ?? p.reasons.join('\n')}>{p.error ?? p.reasons.join('\n')}</div>
       </div>
       <div className="row">
-        <Button size="small" disabled={off} onClick={() => void act(() => api.restartNow(id), 'Restarted')}>
-          {p.state === 'failed' ? 'Try again' : 'Restart now'}
+        <Button size="small" disabled={off} onClick={() => void act(() => api.restartNow(id), t('restart_status.restarted'))}>
+          {p.state === 'failed' ? t('restart_status.try_again') : t('restart_status.restart_now')}
         </Button>
         {p.state === 'counting' && (
           <>
-            <Button size="small" disabled={off} onClick={() => void act(() => api.delayRestart(id), `Delayed by ${minutes(delay)}`)}>
-              Delay {delay} min
-            </Button>
-            <Button variant="ghost" size="small" disabled={off} onClick={() => void act(() => api.cancelRestart(id), 'Automatic restart canceled')}>
-              Cancel
+            <Button size="small" disabled={off} onClick={() => void act(() => api.delayRestart(id), t('restart_status.delayed', { time: minutes(delay) }))}><Trans i18nKey="restart_status.delay_min" values={{ delay }} /></Button>
+            <Button variant="ghost" size="small" disabled={off} onClick={() => void act(() => api.cancelRestart(id), t('restart_status.canceled'))}>
+              {t('restart_status.cancel')}
             </Button>
           </>
         )}
@@ -72,17 +72,17 @@ export function RestartAllButton() {
   if (pending.length === 0) return null;
   return (
     <>
-      <Button onClick={() => setAsking(true)}>Restart all pending ({pending.length})</Button>
+      <Button onClick={() => setAsking(true)}><Trans i18nKey="restart_status.restart_all_pending_2" values={{ length: pending.length }} /></Button>
       {asking && (
         <ConfirmDialog
-          title={`Restart ${pending.length} server${pending.length === 1 ? '' : 's'}?`}
-          body="They restart one after another, right away. Players are disconnected."
-          confirmLabel="Restart all"
+          title={t('restart_status.restart_servers', { count: pending.length })}
+          body={t('restart_status.they_restart_one_after_another_right')}
+          confirmLabel={t('restart_status.restart_all')}
           danger={false}
           onCancel={() => setAsking(false)}
           onConfirm={() => {
             setAsking(false);
-            void run(() => api.restartAllPending(), 'Restarting').then(() => refreshRestarts().catch(() => {}));
+            void run(() => api.restartAllPending(), t('restart_status.restarting')).then(() => refreshRestarts().catch(() => {}));
           }}
         />
       )}

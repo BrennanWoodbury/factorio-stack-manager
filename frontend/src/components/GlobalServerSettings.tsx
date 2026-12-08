@@ -3,6 +3,7 @@ import { api } from '../api';
 import type { GlobalDefaults, ServerConfig } from '../types';
 import { toastSuccess, run } from '../ui';
 import { ConfigEditor, configKey, configProblem, SaveButtons, tidyConfig, type ConfigPart } from './ConfigEditor';
+import { t } from '../i18n';
 
 interface Saved {
   config: ServerConfig;
@@ -62,7 +63,7 @@ export function GlobalServerSettings({ focus, only }: { focus?: string | null; o
       if (JSON.stringify(settings ?? {}) !== JSON.stringify(was.settings ?? {})) await api.setGlobalAdvancedSettings(settings ?? {});
       if (JSON.stringify(whitelist ?? []) !== JSON.stringify(was.whitelist ?? [])) await api.setGlobalWhitelist(whitelist ?? []);
       if (JSON.stringify(adminlist ?? []) !== JSON.stringify(was.adminlist ?? [])) await api.setGlobalAdminlist(adminlist ?? []);
-      toastSuccess('Saved. Servers that use these get them at their next start.');
+      toastSuccess(t('global_server_settings.saved_servers_that_use_these_get'));
       await load();
     });
     setSaving(false);

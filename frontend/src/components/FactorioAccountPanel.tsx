@@ -5,6 +5,8 @@ import type { FactorioAccount } from '../types';
 import { run } from '../ui';
 import { askConfirm } from './ConfirmHost';
 import { Button } from './Button';
+import { t } from '../i18n';
+import { Trans } from 'react-i18next';
 
 /**
  * The single global Factorio.com account (username + token) applied to every
@@ -43,10 +45,10 @@ export function FactorioAccountPanel() {
       const result = await api.testFactorioAccount(candidate);
       setTestResult({
         ok: result.ok,
-        message: result.ok ? 'Factorio.com accepted the credentials.' : result.error,
+        message: result.ok ? t('factorio_account_panel.factorio_com_accepted_the_credentials') : result.error,
       });
     } catch {
-      setTestResult({ ok: false, message: 'Couldn’t complete the credential test. Try again.' });
+      setTestResult({ ok: false, message: t('factorio_account_panel.couldnt_complete_the_credential_test_try') });
     } finally {
       setAction(null);
     }
@@ -59,19 +61,19 @@ export function FactorioAccountPanel() {
       const r = await api.setFactorioAccount(candidate);
       setAccount(r.factorio);
       setToken('');
-    }, 'Factorio.com account saved');
+    }, t('factorio_account_panel.factorio_com_account_saved'));
     await load();
     setAction(null);
   };
 
   const clearToken = async () => {
     const yes = await askConfirm({
-      title: 'Remove the Factorio.com token?', body: 'Mods can’t be downloaded until it’s set again.', confirmLabel: 'Remove token',
+      title: t('factorio_account_panel.remove_the_factorio_com_token'), body: t('factorio_account_panel.mods_cant_be_downloaded_until_its'), confirmLabel: t('factorio_account_panel.remove_token'),
     });
     if (!yes) return;
     setAction('clear');
     setTestResult(null);
-    await run(() => api.setFactorioAccount({ token: '' }), 'Token cleared');
+    await run(() => api.setFactorioAccount({ token: '' }), t('factorio_account_panel.token_cleared'));
     await load();
     setAction(null);
   };
@@ -80,47 +82,42 @@ export function FactorioAccountPanel() {
     <div className="panel">
       <div className="spread mb-8">
         <h2 className="m-0">
-          Factorio.com account{' '}
+          {t('factorio_account_panel.factorio_com_account')}{' '}
           <span
             className={`badge ${account.configured ? 'running' : 'stopped'}`}
             style={{ marginLeft: 6 }}
           >
             <span className="dot" />
-            {account.configured ? 'Set' : 'Not set'}
+            {account.configured ? t('factorio_account_panel.set') : t('factorio_account_panel.not_set')}
           </span>
         </h2>
         <div className="row">
           <Button disabled={busy} onClick={() => void test()}>
-            {action === 'test' ? 'Testing…' : 'Test'}
+            {action === 'test' ? t('factorio_account_panel.testing') : t('factorio_account_panel.test')}
           </Button>
           <Button variant="primary" disabled={busy} onClick={() => void save()}>
-            {action === 'save' ? 'Saving…' : 'Save'}
+            {action === 'save' ? t('factorio_account_panel.saving') : t('factorio_account_panel.save')}
           </Button>
         </div>
       </div>
-      <div className="small muted mb-12">
-        One account for every server — used to download mods from the mod portal and for the public
-        server listing. Your username and token are on your{' '}
-        <a href="https://factorio.com/profile" target="_blank" rel="noreferrer">factorio.com profile</a>{' '}
-        (sign in to see them). Stored in the app's database.
-      </div>
+      <div className="small muted mb-12"><Trans i18nKey="factorio_account_panel.one_account_for_every_server_used_2" components={{ c1: <a href="https://factorio.com/profile" target="_blank" rel="noreferrer" /> }} /></div>
 
       <div className="row">
         <div className="grow">
-          <label htmlFor="factorio-username">Username</label>
+          <label htmlFor="factorio-username">{t('factorio_account_panel.username')}</label>
           <input id="factorio-username" disabled={busy} value={username} onChange={(e) => {
             setUsername(e.target.value);
             setTestResult(null);
           }} />
         </div>
         <div className="grow">
-          <label htmlFor="factorio-token">Token {account.hasToken ? '(set — blank keeps it)' : '(not set)'}</label>
+          <label htmlFor="factorio-token"><Trans i18nKey="factorio_account_panel.token_2" values={{ value: account.hasToken ? t('factorio_account_panel.set_blank_keeps_it') : t('factorio_account_panel.not_set_2') }} /></label>
           <input
             id="factorio-token"
             disabled={busy}
             autoComplete="new-password"
             type="password"
-            placeholder={account.hasToken ? '••••••••' : 'Factorio.com token'}
+            placeholder={account.hasToken ? '••••••••' : t('factorio_account_panel.factorio_com_token')}
             value={token}
             onChange={(e) => {
               setToken(e.target.value);
@@ -135,7 +132,7 @@ export function FactorioAccountPanel() {
       {account.hasToken && (
         <div className="row mt-12">
           <Button variant="danger-ghost" disabled={busy} onClick={() => void clearToken()}>
-            Clear token
+            {t('factorio_account_panel.clear_token')}
           </Button>
         </div>
       )}

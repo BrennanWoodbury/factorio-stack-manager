@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { kvSet, openDb } from '../src/db/index.js';
 import { ADVANCED_DEFAULTS, advanced, setAdvanced } from '../src/services/advancedSettings.js';
 import { inWords } from '../src/jobs/restarts.js';
+import { say } from '../src/lib/i18n.js';
 
 test('advanced settings start at their defaults and keep only valid values', () => {
   const db = openDb(':memory:');
@@ -33,10 +34,10 @@ test('automatic world previews are a switch: on by default, 0 or 1 only', () => 
 });
 
 test('countdown times read naturally', () => {
-  assert.equal(inWords(300), '5 minutes');
-  assert.equal(inWords(60), '1 minute');
-  assert.equal(inWords(10), '10 seconds');
-  assert.equal(inWords(120), '2 minutes');
+  assert.equal(say(inWords(300)), '5 minutes');
+  assert.equal(say(inWords(60)), '1 minute');
+  assert.equal(say(inWords(10)), '10 seconds');
+  assert.equal(say(inWords(120)), '2 minutes');
 });
 
 test('job schedules are cron, checked on save, and made from the old intervals until saved', () => {

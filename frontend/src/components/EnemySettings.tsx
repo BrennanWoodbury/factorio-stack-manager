@@ -1,28 +1,29 @@
 import type { MapGenSettings } from '../types';
 import { getPath, setPath, Group, Slider } from './MapGenEditor';
 import { Checkbox } from './Checkbox';
+import { t } from '../i18n';
 
 /** Shown as a multiple of the game's normal value. */
 const FIELDS: { title: string; items: { label: string; path: [string, string]; normal: number }[] }[] = [
-  { title: 'Research', items: [{ label: 'Research cost', path: ['difficulty_settings', 'technology_price_multiplier'], normal: 1 }] },
+  { get title() { return t('enemy_settings.research'); }, items: [{ get label() { return t('enemy_settings.research_cost'); }, path: ['difficulty_settings', 'technology_price_multiplier'], normal: 1 }] },
   {
-    title: 'Enemy evolution',
+    get title() { return t('enemy_settings.enemy_evolution'); },
     items: [
-      { label: 'Speed over time', path: ['enemy_evolution', 'time_factor'], normal: 0.000004 },
-      { label: 'Speed from pollution', path: ['enemy_evolution', 'pollution_factor'], normal: 0.0000009 },
-      { label: 'Speed from destroyed nests', path: ['enemy_evolution', 'destroy_factor'], normal: 0.002 },
+      { get label() { return t('enemy_settings.speed_over_time'); }, path: ['enemy_evolution', 'time_factor'], normal: 0.000004 },
+      { get label() { return t('enemy_settings.speed_from_pollution'); }, path: ['enemy_evolution', 'pollution_factor'], normal: 0.0000009 },
+      { get label() { return t('enemy_settings.speed_from_destroyed_nests'); }, path: ['enemy_evolution', 'destroy_factor'], normal: 0.002 },
     ],
   },
   {
-    title: 'Pollution',
+    get title() { return t('enemy_settings.pollution'); },
     items: [
-      { label: 'Absorbed by the ground', path: ['pollution', 'ageing'], normal: 1 },
-      { label: 'Needed for each attack', path: ['pollution', 'enemy_attack_pollution_consumption_modifier'], normal: 1 },
+      { get label() { return t('enemy_settings.absorbed_by_the_ground'); }, path: ['pollution', 'ageing'], normal: 1 },
+      { get label() { return t('enemy_settings.needed_for_each_attack'); }, path: ['pollution', 'enemy_attack_pollution_consumption_modifier'], normal: 1 },
     ],
   },
 ];
 const EXPANSION = ['enemy_expansion', 'enabled'];
-const COOLDOWN = { label: 'Time between new bases', path: ['enemy_expansion', 'build_base_unit_dispatch_cooldown'], normal: 1800 };
+const COOLDOWN = { get label() { return t('enemy_settings.time_between_new_bases'); }, path: ['enemy_expansion', 'build_base_unit_dispatch_cooldown'], normal: 1800 };
 
 /** Enemy, pollution and research settings of a preset, as groups for the Global section. Only what differs from the game is kept. */
 export function EnemySettings({ value, onChange }: {
@@ -56,8 +57,8 @@ export function EnemySettings({ value, onChange }: {
       {FIELDS.map((f) => (
         <Group key={f.title} title={f.title}>{f.items.map(slider)}</Group>
       ))}
-      <Group title="Enemy expansion">
-        <Checkbox className="mapgen-check" checked={expands} onChange={(v) => set(EXPANSION, v, true)} label="Enemies build new bases" />
+      <Group title={t('enemy_settings.enemy_expansion')}>
+        <Checkbox className="mapgen-check" checked={expands} onChange={(v) => set(EXPANSION, v, true)} label={t('enemy_settings.enemies_build_new_bases')} />
         {slider(COOLDOWN)}
       </Group>
     </>

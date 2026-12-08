@@ -1,4 +1,6 @@
-/** Application errors that map to specific HTTP responses (see error middleware). */
+import { msg, say, t, type Message } from './i18n.js';
+
+/** Application errors that map to specific HTTP responses (see error middleware). Messages come from src/i18n. */
 export class AppError extends Error {
   constructor(
     message: string,
@@ -12,41 +14,38 @@ export class AppError extends Error {
 
 export class PortPoolExhaustedError extends AppError {
   constructor(kind: string) {
-    super(`No free ${kind} port available in the configured range`, 409, 'PORT_POOL_EXHAUSTED');
+    super(t('errors.port_pool', { kind }), 409, 'PORT_POOL_EXHAUSTED');
   }
 }
 
 export class DuplicateSubdomainError extends AppError {
   constructor(subdomain: string) {
-    super(`Subdomain "${subdomain}" is already in use`, 409, 'DUPLICATE_SUBDOMAIN');
+    super(t('errors.duplicate_subdomain', { subdomain }), 409, 'DUPLICATE_SUBDOMAIN');
   }
 }
 
 export class DuplicateModpackError extends AppError {
   constructor(name: string) {
-    super(`A modpack named "${name}" already exists`, 409, 'DUPLICATE_MODPACK');
+    super(t('errors.duplicate_template', { name }), 409, 'DUPLICATE_MODPACK');
   }
 }
 
 export class DuplicateMapGenTemplateError extends AppError {
   constructor(name: string) {
-    super(`A map template named "${name}" already exists`, 409, 'DUPLICATE_MAP_TEMPLATE');
+    super(t('errors.duplicate_preset', { name }), 409, 'DUPLICATE_MAP_TEMPLATE');
   }
 }
 
 export class DnsSettingsConflictError extends AppError {
   constructor() {
-    super(
-      'DNS settings changed in another session. Reload the latest values and test them again before saving.',
-      409,
-      'DNS_SETTINGS_CONFLICT',
-    );
+    super(t('errors.dns_conflict'), 409, 'DNS_SETTINGS_CONFLICT');
   }
 }
 
 export class NotFoundError extends AppError {
-  constructor(what = 'Resource') {
-    super(`${what} not found`, 404, 'NOT_FOUND');
+  /** `what` is the thing, such as msg('things.server'): "Server not found." */
+  constructor(what: Message | string = msg('things.resource')) {
+    super(t('errors.not_found', { what: typeof what === 'string' ? what : say(what) }), 404, 'NOT_FOUND');
   }
 }
 
@@ -64,18 +63,18 @@ export class ConflictError extends AppError {
 
 export class DockerError extends AppError {
   constructor(message: string) {
-    super(`Docker error: ${message}`, 502, 'DOCKER_ERROR');
+    super(t('errors.docker', { message }), 502, 'DOCKER_ERROR');
   }
 }
 
 export class CloudflareError extends AppError {
   constructor(message: string) {
-    super(`Cloudflare API error: ${message}`, 502, 'CLOUDFLARE_ERROR');
+    super(t('errors.cloudflare', { message }), 502, 'CLOUDFLARE_ERROR');
   }
 }
 
 export class RconError extends AppError {
   constructor(message: string) {
-    super(`RCON error: ${message}`, 502, 'RCON_ERROR');
+    super(t('errors.rcon', { message }), 502, 'RCON_ERROR');
   }
 }

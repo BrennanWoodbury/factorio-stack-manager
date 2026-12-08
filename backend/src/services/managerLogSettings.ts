@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { kvGet, kvJson, kvSet, type DB } from '../db/index.js';
 import { ValidationError } from '../lib/errors.js';
+import { t } from '../lib/i18n.js';
 
 const whole = z.number().int().safe();
 const retentionSchema = z.object({
@@ -48,12 +49,12 @@ export class ManagerLogSettings {
 
   setDebug(input: unknown): void {
     const parsed = debugInput.safeParse(input);
-    if (!parsed.success) throw new ValidationError('Choose a debug mode and enter a positive whole duration for timed logging.');
+    if (!parsed.success) throw new ValidationError(t('logs.errors.debug_mode'));
     const choice = parsed.data;
     let next: DebugState;
     if (choice.mode === 'timed') {
       const expiresAt = Date.now() + choice.duration * unitMs[choice.unit];
-      if (!Number.isFinite(new Date(expiresAt).getTime())) throw new ValidationError('The debug deadline is outside the supported date range.');
+      if (!Number.isFinite(new Date(expiresAt).getTime())) throw new ValidationError(t('logs.errors.deadline'));
       next = { mode: choice.mode, expiresAt };
     } else {
       next = { mode: choice.mode, expiresAt: null };
@@ -65,7 +66,7 @@ export class ManagerLogSettings {
 
   setRetention(input: unknown): ManagerLogRetention {
     const parsed = retentionSchema.safeParse(input);
-    if (!parsed.success) throw new ValidationError('Use positive whole days and MB, and a whole archive count of zero or more.');
+    if (!parsed.success) throw new ValidationError(t('logs.errors.retention'));
     kvSet(this.db, retentionKey, JSON.stringify(parsed.data));
     this.retentionState = parsed.data;
     return this.retentionState;

@@ -36,8 +36,8 @@ export interface Server {
   autoRestartUpdates: boolean;
   /** Its world is made, so map generation settings no longer do anything. */
   hasWorld?: boolean;
-  /** Restores whose left-behind autosaves are still kept (forks), and the space they take. */
-  forks?: { count: number; bytes: number };
+  /** The timeline being played, and its branch when it has more than one. */
+  playing?: { timeline: string; branch: string | null } | null;
   /** Bytes its own files take on disk: saves, autosaves and backups (not its template's mods). */
   diskBytes?: number;
   /** Its last start left out mods its world uses, or started from an older save. */
@@ -140,6 +140,8 @@ export interface AdvancedSettings {
   autoPreviews: number;
   modDownloadsAtOnce: number;
   modDownloadAttempts: number;
+  /** Archived autosaves kept for each tree of a server's saves; at least 5. */
+  autosavesKeptPerTree: number;
 }
 export type ScheduleKey = 'updateCheckSchedule' | 'templateUpdateSchedule' | 'playTimeSchedule' | 'bookmarksSchedule';
 export type AdvancedLimits = Record<Exclude<keyof AdvancedSettings, ScheduleKey>, { default: number; min: number; max: number }>;
@@ -191,13 +193,6 @@ export interface MapGenTemplate {
 }
 export type MapGenTemplateDetail = MapGenTemplate;
 
-export interface BackupInfo {
-  name: string;
-  source: string;
-  kind: 'manual' | 'auto';
-  sizeBytes: number;
-  createdAt: string;
-}
 
 export interface ServerStatus {
   id: string;
@@ -227,53 +222,11 @@ export interface FactorioImageInfo {
   modeIssues?: Record<string, string>;
 }
 
-export interface HistoryRun {
-  preRestoreSave?: { name: string; available: boolean };
-  id: number;
-  startedAt: string;
-  source: string;
-  sourceSerial: number | null;
-  previousSerial: number | null;
-}
 
-export interface Checkpoint {
-  serial: number;
-  runId: number;
-  createdAt: string;
-  available: boolean;
-  holds: number[];
-}
 
-export interface CheckpointRestore {
-  preRestoreSaveName?: string;
-  retain: number[];
-  expectedRunId: number;
-  expectedLatest: number | null;
-  expectedKeep: number;
-  expectedEndpointHolds: { serial: number; holds: number[] }[];
-}
 
-export interface ServerHistory {
-  keep: number;
-  runs: HistoryRun[];
-  checkpoints: Checkpoint[];
-}
 
-export interface SaveInfo {
-  working?: boolean;
-  origin?: 'uploaded' | 'manual' | null;
-  /** The world the server plays, or loads when it next starts. It can't be deleted. */
-  current?: boolean;
-  name: string;
-  sizeBytes: number;
-  modifiedAt: string;
-}
 
-export interface SaveList {
-  selected: string;
-  selectedCheckpointSerial: number | null;
-  saves: SaveInfo[];
-}
 
 export interface ModEntry {
   name: string;
@@ -567,6 +520,8 @@ export interface DraftTest {
 export interface TemplateEvent {
   id: number;
   at: string;
+  /** Published, or put back to the built-in version. Older servers send no kind. */
+  kind?: 'published' | 'reset';
   note: string;
   /** Who published it; empty for older versions. */
   by: string;
@@ -699,4 +654,98 @@ export interface BookmarksCheck {
   error: string | null;
   /** The note of the draft it made or updated. */
   draft: string | null;
+}
+
+/** What the Saves tab shows about one save file. */
+export interface FileFacts {
+  sizeBytes: number;
+  modifiedAt: string | null;
+  /** The Factorio version that saved it, or null. */
+  version: string | null;
+  /** Map ticks it was saved at (60 a second of play), or null. */
+  ticks: number | null;
+  /** Mods besides the game's own, or null when unknown. */
+  mods: number | null;
+  /** Mods it uses that the server's template doesn't have on. */
+  missingMods: string[];
+  /** Why it can't be restored here, or null. */
+  problem: string | null;
+}
+
+export interface SaveTree {
+  id: number;
+  name: string;
+  origin: 'created' | 'uploaded' | 'new-world' | 'imported';
+  note: string;
+  createdAt: string;
+}
+
+export interface SaveRun {
+  id: number;
+  treeId: number;
+  /** A name given on the Saves tab, or '' to show where it started. */
+  name: string;
+  note: string;
+  startedAt: string;
+  source: string;
+  /** The autosave it was restored from, or null. */
+  sourceSerial: number | null;
+  previousSerial: number | null;
+}
+
+export interface TreeAutosave extends Partial<FileFacts> {
+  serial: number;
+  runId: number;
+  createdAt: string;
+  available: boolean;
+  holds: number[];
+  /** Pinned: it never ages out. */
+  pinned: boolean;
+}
+
+export type PointKind =
+  | 'saved' | 'uploaded' | 'starting' | 'before-restore' | 'before-new-world' | 'before-update'
+  | 'too-new' | 'missing-mods' | 'backup' | 'old-scheduled' | 'autosave-kept' | 'added-by-hand';
+
+export interface RestorePoint extends FileFacts {
+  name: string;
+  kind: PointKind;
+  tree: number | null;
+  run: number | null;
+  /** The autosave serial it follows. */
+  after: number | null;
+  note: string;
+  at: string;
+}
+
+export interface OldBackup extends FileFacts {
+  name: string;
+  kind: string;
+  createdAt: string;
+}
+
+export interface RestorePointsView {
+  keep: number;
+  currentTree: number;
+  currentRun: number;
+  world: ({ name: string } & FileFacts) | null;
+  trees: SaveTree[];
+  runs: SaveRun[];
+  autosaves: TreeAutosave[];
+  points: RestorePoint[];
+  backups: OldBackup[];
+  undo: { point: string } | null;
+  /** What Keep only this branch would delete, and how many earlier branches it merges in; all zero when there's nothing to do. */
+  prune: DeleteSummary & { merges: number };
+  diskBytes: number;
+}
+
+/** A restore point to go back to. */
+export type PointRef = { serial: number } | { save: string } | { backup: string };
+
+export interface DeleteSummary {
+  runs: number;
+  autosaves: number;
+  points: string[];
+  bytes: number;
 }

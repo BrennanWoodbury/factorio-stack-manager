@@ -13,6 +13,7 @@ import { asyncHandler } from '../middleware/errorHandler.js';
 import { mountTestRoutes } from './testRoutes.js';
 import { ConflictError, NotFoundError, ValidationError } from '../lib/errors.js';
 import { nameSchema, descriptionSchema, parse } from '../lib/schemas.js';
+import { msg, t } from '../lib/i18n.js';
 
 const modSchema = z.object({
   name: z.string().min(1),
@@ -23,7 +24,7 @@ const modSchema = z.object({
 const baseFields = {
   baseGame: z.enum(['vanilla', 'space_age']).optional(),
   // Also becomes part of a directory name, so it must stay a plain image tag.
-  factorioTag: z.string().regex(/^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$/, 'Invalid Factorio version').optional(),
+  factorioTag: z.string().refine((v) => /^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$/.test(v), () => ({ message: t('templates.errors.bad_version') })).optional(),
 };
 
 
@@ -60,7 +61,7 @@ export function modpacksRouter(ctx: AppContext): Router {
   // ---- Uploaded mods, and mods listed by a save ----
 
   r.post('/save-mods', upload.single('file'), asyncHandler(async (req, res) => {
-    if (!req.file) throw new ValidationError('Expected a multipart file field named "file"');
+    if (!req.file) throw new ValidationError(t('errors.no_file'));
     const { tag } = parse(z.object({ tag: baseFields.factorioTag }), req.query);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fsm-save-'));
     try {
@@ -75,7 +76,7 @@ export function modpacksRouter(ctx: AppContext): Router {
   r.post('/:id/mods/upload', upload.single('file'), asyncHandler(async (req, res) => {
     ctx.drafts.requireEditable(req.params.id);
     ctx.drafts.requireUnlocked(req.params.id);
-    if (!req.file) throw new ValidationError('Expected a multipart file field named "file"');
+    if (!req.file) throw new ValidationError(t('errors.no_file'));
     const { replace } = parse(z.object({ replace: z.string().optional() }), req.query);
     const result = packMods.upload(req.params.id, req.file.buffer, replace);
     ctx.draftTests.clear(req.params.id);
@@ -103,7 +104,7 @@ export function modpacksRouter(ctx: AppContext): Router {
   // A draft with the mod updates found for this template, ready to test and publish.
   r.post('/:id/mod-updates/draft', (req, res) => {
     const found = modpacks.get(req.params.id).pack.modUpdates;
-    if (!found || found.updates.length === 0) throw new ValidationError('No mod updates were found for this template.');
+    if (!found || found.updates.length === 0) throw new ValidationError(t('templates.errors.no_updates'));
     const draft = ctx.drafts.openForModUpdates(req.params.id);
     const to = new Map(found.updates.map((u) => [u.name, u.to]));
     modpacks.setMods(draft.id, modpacks.get(draft.id).mods.map((m) => ({ ...m, version: to.get(m.name) ?? m.version ?? null })));
@@ -113,7 +114,7 @@ export function modpacksRouter(ctx: AppContext): Router {
 
   // The Bookmarked Mods template: how its last look at the bookmarks went, and a look now.
   const followsBookmarks = (id: string) => {
-    if (!modpacks.get(id).pack.followsBookmarks) throw new NotFoundError('Bookmarked Mods template');
+    if (!modpacks.get(id).pack.followsBookmarks) throw new NotFoundError(msg('things.bookmarks_template'));
   };
   r.get('/:id/bookmarks', (req, res) => {
     followsBookmarks(req.params.id);
@@ -132,7 +133,7 @@ export function modpacksRouter(ctx: AppContext): Router {
   r.post(
     '/:id/publish',
     asyncHandler(async (req, res) => {
-      const { note } = parse(z.object({ note: z.string().trim().min(1, 'Write a note about what changed.').max(MAX_NOTE) }), req.body ?? {});
+      const { note } = parse(z.object({ note: z.string().trim().min(1, t('templates.errors.needs_note')).max(MAX_NOTE) }), req.body ?? {});
       res.json(await ctx.drafts.publish(req.params.id, note));
     }),
   );
@@ -360,12 +361,8 @@ export function modpacksRouter(ctx: AppContext): Router {
       }
       const was = ctx.manager.get(body.serverId);
       const result = await modpacks.apply(req.params.id, body.serverId);
-      const name = ctx.modpacksRepo.getById(req.params.id)?.name ?? 'a Server Template';
-      ctx.manager.event(
-        body.serverId,
-        'template',
-        was.applied_modpack_id === req.params.id ? `Follows ${name} again.` : `Server Template changed to ${name}.`,
-      );
+      const name = ctx.modpacksRepo.getById(req.params.id)?.name ?? '';
+      ctx.manager.event(body.serverId, 'template', msg(was.applied_modpack_id === req.params.id ? 'history.follows_again' : 'history.template_changed', { name }));
       await ctx.manager.maybeAutoRestart(body.serverId, true);
       res.json(result);
     }),
@@ -376,9 +373,9 @@ export function modpacksRouter(ctx: AppContext): Router {
     asyncHandler(async (req, res) => {
       const ownCopy = new Set(ctx.repo.listByModpack(req.params.id).filter((x) => x.modpack_mounted !== 1).map((x) => x.id));
       const results = await modpacks.applyToAllUsing(req.params.id);
-      const name = ctx.modpacksRepo.getById(req.params.id)?.name ?? 'its Server Template';
+      const name = ctx.modpacksRepo.getById(req.params.id)?.name ?? '';
       for (const rslt of results) {
-        if (ownCopy.has(rslt.serverId)) ctx.manager.event(rslt.serverId, 'template', `Follows ${name} again.`);
+        if (ownCopy.has(rslt.serverId)) ctx.manager.event(rslt.serverId, 'template', msg('history.follows_again', { name }));
         await ctx.manager.maybeAutoRestart(rslt.serverId, true);
       }
       res.json({ results });

@@ -1,5 +1,6 @@
+import { t } from '../i18n';
 /** "Loading…", the same everywhere. `panel` when it stands in for a whole panel. */
-export function Loading({ text = 'Loading…', panel = false, small = false }: { text?: string; panel?: boolean; small?: boolean }) {
+export function Loading({ text = t('loading.loading'), panel = false, small = false }: { text?: string; panel?: boolean; small?: boolean }) {
   return <div className={[panel && 'panel', small && 'small', 'muted'].filter(Boolean).join(' ')}>{text}</div>;
 }
 

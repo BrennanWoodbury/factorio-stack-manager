@@ -125,7 +125,7 @@ test('settings changes name what changed, and a save that changes nothing is lef
   await manager.updateSettings(id, { afk_autokick_interval: 5 });
   assert.deepEqual(lines(db, id), [
     'settings | Changed name. | Admin',
-    'settings | Changed server settings: afk autokick interval. | FSM',
+    'settings | Changed server settings: AFK autokick minutes. | FSM',
   ]);
 });
 

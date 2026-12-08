@@ -5,9 +5,11 @@ import { api } from '../api';
 import type { DraftTest } from '../types';
 import { toastError } from '../ui';
 import { Button } from './Button';
+import { t } from '../i18n';
+import { Trans } from 'react-i18next';
 
 const RESULT = {
-  running: 'Testing', passed: 'Passed', failed: 'Problems found', stopped: 'Stopped without a result',
+  get running() { return t('draft_test_panel.testing'); }, get passed() { return t('draft_test_panel.passed'); }, get failed() { return t('draft_test_panel.problems_found'); }, get stopped() { return t('draft_test_panel.stopped_without_a_result'); },
 };
 
 /** Where a test lives, and how it is described. */
@@ -28,14 +30,10 @@ export const TEMPLATE_TEST: TestSource = {
   start: (id) => api.startDraftTest(id),
   approve: (id) => api.approveDraftTest(id),
   stop: (id) => api.stopDraftTest(id),
-  label: 'Mod test',
-  button: 'Test mods',
-  notes: [
-    'Starts a temporary server to find crashes and missing mods.',
-    'Check the log for any other problems, then click Looks good.',
-    'Publishing needs a passed test when the mods, their settings or the Factorio version changed, and for a new template. World Gen Presets and config alone don\'t need one.',
-  ],
-  changed: 'The draft changed after this test. Run it again.',
+  get label() { return t('draft_test_panel.mod_test'); },
+  get button() { return t('draft_test_panel.test_mods'); },
+  get notes() { return [t('draft_test_panel.note_finds'), t('draft_test_panel.note_check_log'), t('draft_test_panel.note_when_needed')]; },
+  get changed() { return t('draft_test_panel.the_draft_changed_after_this_test'); },
 };
 
 /**
@@ -51,14 +49,14 @@ export function newServerTest(beforeStart: (id: string) => Promise<unknown>, kee
     },
     approve: (id) => api.approveNewServerTest(id),
     stop: (id) => api.stopNewServerTest(id),
-    label: 'Server test',
-    button: 'Test server',
+    label: t('draft_test_panel.server_test'),
+    button: t('draft_test_panel.test_server'),
     notes: [
-      "Starts a temporary server with this world and the template's mods.",
-      'Check the log for any problems, then click Looks good.',
-      ...(keepsWorld ? ['The tested world becomes the world of your new server.'] : []),
+      t('draft_test_panel.starts_a_temporary_server_with_this'),
+      t('draft_test_panel.check_the_log_for_any_problems'),
+      ...(keepsWorld ? [t('draft_test_panel.the_tested_world_becomes_the_world')] : []),
     ],
-    changed: 'Something changed after this test. Run it again.',
+    changed: t('draft_test_panel.something_changed_after_this_test_run'),
   };
 }
 
@@ -153,13 +151,11 @@ export function DraftTestPanel({ id, source = TEMPLATE_TEST, blocked, revision, 
             <Button
               variant="primary"
               disabled={busy || !test.ready}
-              title={test.ready ? undefined : 'Available once the server has run for 5 seconds'}
+              title={test.ready ? undefined : t('draft_test_panel.available_once_the_server_has_run')}
               onClick={() => void act(() => source.approve(id))}
-            >
-              Looks good{test.ready ? '' : ` (${left})`}
-            </Button>
+            ><Trans i18nKey="draft_test_panel.looks_good_2" values={{ value: test.ready ? '' : ` (${left})` }} /></Button>
             <Button variant="danger-ghost" disabled={busy} onClick={() => void act(() => source.stop(id))}>
-              Stop test
+              {t('draft_test_panel.stop_test')}
             </Button>
           </>
         ) : (
@@ -169,7 +165,7 @@ export function DraftTestPanel({ id, source = TEMPLATE_TEST, blocked, revision, 
             title={blocked ?? undefined}
             onClick={() => void act(() => source.start(id))}
           >
-            {passed ? <ReplayIcon fontSize="inherit" /> : <ScienceOutlined fontSize="inherit" />} {passed ? 'Test again' : source.button}
+            {passed ? <ReplayIcon fontSize="inherit" /> : <ScienceOutlined fontSize="inherit" />} {passed ? t('draft_test_panel.test_again') : source.button}
           </Button>
         )}
         {!running && blocked && <span className="small muted">{blocked}</span>}
@@ -177,7 +173,7 @@ export function DraftTestPanel({ id, source = TEMPLATE_TEST, blocked, revision, 
           <span className={tone} role="status">
             <strong>{RESULT[test.state]}</strong>
             {running ? `: ${test.step}` : ''}
-            {!running && test.factorioVersion ? ` (Factorio ${test.factorioVersion})` : ''}
+            {!running && test.factorioVersion ? t('draft_test_panel.factorio_factorioversion', { factorioVersion: test.factorioVersion }) : ''}
           </span>
         )}
       </div>
@@ -196,10 +192,10 @@ export function DraftTestPanel({ id, source = TEMPLATE_TEST, blocked, revision, 
                   size="small"
                   style={{ marginLeft: 8 }}
                   disabled={adding !== null || hasMod(p.missing)}
-                  aria-label={hasMod(p.missing) ? `${p.missing} is queued` : `Queue ${p.missing}, needed by ${p.mod}`}
+                  aria-label={hasMod(p.missing) ? t('draft_test_panel.missing_is_queued', { missing: p.missing }) : t('draft_test_panel.queue_missing_needed_by_mod', { missing: p.missing, mod: p.mod })}
                   onClick={() => void add(p.missing!)}
                 >
-                  {hasMod(p.missing) ? 'Queued' : adding === p.missing ? 'Checking…' : `Add ${p.missing}`}
+                  {hasMod(p.missing) ? t('draft_test_panel.queued') : adding === p.missing ? t('draft_test_panel.checking') : t('draft_test_panel.add_missing', { missing: p.missing })}
                 </Button>
               )}
             </li>
@@ -208,7 +204,7 @@ export function DraftTestPanel({ id, source = TEMPLATE_TEST, blocked, revision, 
       )}
       {warnings.length > 0 && (
         <details>
-          <summary className="small">{warnings.length} warning{warnings.length === 1 ? '' : 's'}</summary>
+          <summary className="small"><Trans i18nKey="draft_test_panel.warning_2" values={{ length: warnings.length, value: warnings.length === 1 ? '' : 's' }} /></summary>
           <ul className="test-problems small">
             {warnings.map((p) => <li key={p.text}>{p.mod && <strong>{p.mod}: </strong>}{p.text}</li>)}
           </ul>
@@ -246,7 +242,7 @@ function FactorioLog({ text, running }: { text: string; running: boolean }) {
         toBottom();
       }}
     >
-      <summary className="small">Factorio log</summary>
+      <summary className="small">{t('draft_test_panel.factorio_log')}</summary>
       <pre
         ref={box}
         className="test-log"

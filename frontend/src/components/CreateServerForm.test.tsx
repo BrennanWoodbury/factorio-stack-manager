@@ -29,6 +29,7 @@ const apiMocks = vi.hoisted(() => ({
   getServer: vi.fn(),
   deleteModpack: vi.fn(),
   getModpack: vi.fn(),
+  builtinMods: vi.fn(),
 }));
 vi.mock('../api', () => ({ api: apiMocks }));
 vi.mock('./ServerConfigTab', () => ({ ServerConfigTab: () => <div>server settings</div> }));
@@ -238,11 +239,17 @@ describe('CreateServerForm: Server Template', () => {
   });
 
   test('the template step lists the chosen template\'s mods with their versions', async () => {
-    apiMocks.getModpack.mockResolvedValue({ mods: [
+    apiMocks.getModpack.mockResolvedValue({ pack: { baseGame: 'space_age' }, mods: [
       { name: 'base', enabled: true, version: null },
       { name: 'Krastorio2', enabled: true, version: '1.3.24' },
       { name: 'off-mod', enabled: false, version: '1.0.0' },
       { name: 'even-distribution', enabled: true, version: null },
+      { name: 'quality', enabled: false, version: null },
+    ] });
+    apiMocks.builtinMods.mockResolvedValue({ gameVersion: '2.1.25', mods: [
+      { name: 'base', requires: [], vanilla: true, space_age: true },
+      { name: 'space-age', requires: [], vanilla: false, space_age: true },
+      { name: 'quality', requires: [], vanilla: false, space_age: true },
     ] });
     renderWizard({ flow: 'custom', step: 'template' });
     const list = within(await screen.findByRole('region', { name: 'Mods in Pack' }));
@@ -252,6 +259,12 @@ describe('CreateServerForm: Server Template', () => {
     expect(list.queryByText('base')).toBeNull();
     expect(list.queryByText('off-mod')).toBeNull();
     expect(apiMocks.getModpack).toHaveBeenCalledWith('t1');
+    // The game's own mods, on or off, under their own tab.
+    expect(list.getByRole('button', { name: 'Mods (2)', current: 'page' })).toBeTruthy();
+    fireEvent.click(list.getByRole('button', { name: 'Built-in Mods (1)' }));
+    const builtin = list.getByRole('list', { name: 'Built-in mods in Pack' }).textContent ?? '';
+    expect(builtin).toMatch(/Space Age.*On/);
+    expect(builtin).toMatch(/Quality.*Off/);
   });
 
   test('a custom server warms its template\'s preview container as soon as one is chosen', async () => {

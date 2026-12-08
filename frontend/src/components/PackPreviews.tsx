@@ -13,6 +13,7 @@ import { randomSeed } from './MapPreview';
 import { useAdvanced } from '../useAdvanced';
 import { Modal } from './Modal';
 import { Button } from './Button';
+import { t } from '../i18n';
 
 const AUTO_KEY = 'fsm.autoPreview';
 const WAIT_MS = 1000;
@@ -24,7 +25,7 @@ const savedSize = () => {
   return SIZES.includes(n) ? n : DEFAULT_SIZE;
 };
 const sizeLabel = (n: number) =>
-  `${n} × ${n}${n === DEFAULT_SIZE ? ' (game default)' : n >= 3072 ? ' (much slower)' : n >= 2048 ? ' (slower)' : ''}`;
+  t(n === DEFAULT_SIZE ? 'pack_previews.size_default' : n >= 3072 ? 'pack_previews.size_much_slower' : n >= 2048 ? 'pack_previews.size_slower' : 'pack_previews.size', { n });
 
 interface Shot {
   url?: string;
@@ -122,7 +123,7 @@ export function PackPreviews({
       // Remember the key so a failure isn't retried until something changes.
       setShots((s) => ({
         ...s,
-        [planet]: { ...s[planet], busy: false, key: stopped ? s[planet]?.key : key, error: stopped ? 'Stopped by you' : (err as Error).message },
+        [planet]: { ...s[planet], busy: false, key: stopped ? s[planet]?.key : key, error: stopped ? t('pack_previews.stopped_by_you') : (err as Error).message },
       }));
     }
   };
@@ -148,33 +149,33 @@ export function PackPreviews({
     <div>
       <div className="preview-tools">
         {forServer ? (
-          <span className="small">Map seed</span>
+          <span className="small">{t('pack_previews.map_seed')}</span>
         ) : (
           <label className="mod-check">
             <input type="checkbox" disabled={readOnly} checked={seedLocked} onChange={(e) => onSeedLocked?.(e.target.checked)} />
-            Use a specific seed
+            {t('pack_previews.use_a_specific_seed')}
           </label>
         )}
         <input
           type="number"
-          aria-label="Map seed"
+          aria-label={t('pack_previews.map_seed')}
           min={0}
           max={4294967295}
           value={seed ?? ''}
           disabled={readOnly}
           onChange={(e) => onSeed(e.target.value.trim() === '' ? null : Number(e.target.value))}
         />
-        <Button size="small" aria-label="New random seed" title="New random seed" disabled={readOnly && seedLocked} onClick={() => onSeed(randomSeed())} icon={<Casino fontSize="inherit" />}>
+        <Button size="small" aria-label={t('pack_previews.new_random_seed')} title={t('pack_previews.new_random_seed')} disabled={readOnly && seedLocked} onClick={() => onSeed(randomSeed())} icon={<Casino fontSize="inherit" />}>
                   </Button>
         <Button
           size="small"
-          aria-label="Copy seed"
-          title="Copy seed"
+          aria-label={t('pack_previews.copy_seed')}
+          title={t('pack_previews.copy_seed')}
           disabled={seed === null}
-          onClick={() => void copyText(String(seed)).then(() => toastSuccess('Copied seed'), () => toastError("Couldn't copy the seed"))} icon={<ContentCopy fontSize="inherit" />}>
+          onClick={() => void copyText(String(seed)).then(() => toastSuccess(t('pack_previews.copied_seed')), () => toastError(t('pack_previews.couldnt_copy_the_seed')))} icon={<ContentCopy fontSize="inherit" />}>
                   </Button>
         <span className="grow" />
-        <label className="mod-check" title={autoAllowed ? undefined : 'Turned off in FSM Settings → Advanced'}>
+        <label className="mod-check" title={autoAllowed ? undefined : t('pack_previews.turned_off_in_fsm_settings_advanced')}>
           <input
             type="checkbox"
             disabled={!autoAllowed}
@@ -184,17 +185,17 @@ export function PackPreviews({
               window.localStorage?.setItem(AUTO_KEY, e.target.checked ? 'on' : 'off');
             }}
           />
-          Refresh automatically
+          {t('pack_previews.refresh_automatically')}
         </label>
         <Button
           size="small"
           disabled={!ready || seed === null}
           onClick={() => shown.forEach((p) => void draw(p.key, true))} icon={<Refresh fontSize="inherit" />}>
-          Refresh
+          {t('pack_previews.refresh')}
         </Button>
       </div>
       <div className="preview-size small">
-        <label htmlFor="preview-size">Preview size</label>
+        <label htmlFor="preview-size">{t('pack_previews.preview_size')}</label>
         <FieldHelp topic="Preview size" />
         <select
           id="preview-size"
@@ -211,10 +212,10 @@ export function PackPreviews({
       </div>
       <div className="small muted mb-12">
         {forServer
-          ? 'The world is made with this seed.'
+          ? t('pack_previews.the_world_is_made_with_this')
           : seedLocked
-          ? 'Every server made from this template starts with this seed.'
-          : 'This seed is only for trying things out. Each server gets a random one.'}
+          ? t('pack_previews.every_server_made_from_this_template')
+          : t('pack_previews.this_seed_is_only_for_trying')}
       </div>
 
       {!wide && planets.length > 1 && (
@@ -237,25 +238,25 @@ export function PackPreviews({
             <figure key={p.key} className="preview-tile">
               <Button
                 className="preview-picture"
-                aria-label={`Enlarge ${p.label}`}
+                aria-label={t('pack_previews.enlarge_label', { label: p.label })}
                 disabled={!shot?.url}
                 onClick={() => setExpanded(p.key)}
               >
                 {shot?.url ? (
-                  <img src={shot.url} alt={`Map preview of ${p.label}`} className={old || shot.busy ? 'preview-old' : ''} />
+                  <img src={shot.url} alt={t('pack_previews.map_preview_of_label', { label: p.label })} className={old || shot.busy ? 'preview-old' : ''} />
                 ) : (
-                  <span className="muted small">{shot?.busy ? 'Drawing…' : ready ? 'No preview yet' : 'Waiting for mods'}</span>
+                  <span className="muted small">{shot?.busy ? t('pack_previews.drawing') : ready ? t('pack_previews.no_preview_yet') : t('pack_previews.waiting_for_mods')}</span>
                 )}
               </Button>
               <figcaption>
                 <strong>{p.label}</strong>
                 <span className="small muted">
-                  {shot?.busy ? (shot.url ? 'Updating…' : 'Drawing…') : old && !shot?.error ? 'Out of date' : ''}
+                  {shot?.busy ? (shot.url ? t('pack_previews.updating') : t('pack_previews.drawing')) : old && !shot?.error ? t('pack_previews.out_of_date') : ''}
                 </span>
                 {shot?.error && !shot.busy && (
                   <>
                     <span className="small preview-error" title={shot.error}>{shot.error}</span>
-                    <Button size="small" onClick={() => void draw(p.key, true)}>Try again</Button>
+                    <Button size="small" onClick={() => void draw(p.key, true)}>{t('pack_previews.try_again')}</Button>
                   </>
                 )}
               </figcaption>
@@ -265,8 +266,8 @@ export function PackPreviews({
       </div>
 
       {expanded && shots[expanded]?.url && (
-        <Modal bare label="Enlarged preview" onClose={() => setExpanded(null)}>
-          <div className="preview-full"><img src={shots[expanded].url} alt="Enlarged map preview" /></div>
+        <Modal bare label={t('pack_previews.enlarged_preview')} onClose={() => setExpanded(null)}>
+          <div className="preview-full"><img src={shots[expanded].url} alt={t('pack_previews.enlarged_map_preview')} /></div>
         </Modal>
       )}
     </div>
@@ -274,7 +275,7 @@ export function PackPreviews({
 }
 
 function useWide(): boolean {
-  const query = '(min-width: 1200px)';
+  const query = t('pack_previews.min_width_1200px');
   const [wide, setWide] = useState(() => window.matchMedia?.(query).matches ?? false);
   useEffect(() => {
     const m = window.matchMedia?.(query);

@@ -57,7 +57,7 @@ describe('ServerDetail overview', () => {
 
     expect(await screen.findByText('Container ID')).toBeTruthy();
     expect(screen.getByText(id)).toBeTruthy();
-    expect(screen.getByText('Disk use (saves, autosaves, backups)')).toBeTruthy();
+    expect(screen.getByText('Disk use (world, saves, autosaves)')).toBeTruthy();
     expect(screen.getByText('2 MB')).toBeTruthy();
   });
 
@@ -133,7 +133,7 @@ test('servers have no per-server image update controls', async () => {
 test('the top of a server page is the dashboard card, with its template and who is online', async () => {
   apiMocks.getServer.mockResolvedValue({ server: {
     ...server('container'), appliedModpackId: 't1', templateName: 'Trains', modpackMounted: true, maxPlayers: 8,
-    diskBytes: 1_500_000_000, playTime: { seconds: 9000, at: '2026-08-05T00:00:00Z' },
+    diskBytes: 1_500_000_000, playTime: { seconds: 9000, at: '2026-08-05T00:00:00Z' }, playing: { timeline: 'Nauvis', branch: 'West expansion' },
   } });
   apiMocks.status.mockResolvedValue({ id: 'server-1', status: 'running', running: true, factorioVersion: '2.0.99', players: { count: 2, names: ['ann', 'bo'] } });
   render(<ServerDetail id="server-1" onBack={vi.fn()} />);
@@ -146,4 +146,5 @@ test('the top of a server page is the dashboard card, with its template and who 
   expect(screen.getByRole('link', { name: 'Trains' }).getAttribute('href')).toBe('/modpacks/t1');
   expect(screen.getByText('Factorio 2.0.99')).toBeTruthy();
   expect(screen.getByText('Online: ann, bo')).toBeTruthy();
+  expect(screen.getByText('Timeline: Nauvis · West expansion')).toBeTruthy();
 });

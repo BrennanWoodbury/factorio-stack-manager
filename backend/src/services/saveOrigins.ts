@@ -1,6 +1,7 @@
 import fs from 'node:fs';
-import { kvGet, kvJson, kvSet, type DB } from '../db/index.js';
+import { kvJson, kvSet, type DB } from '../db/index.js';
 import { serverFiles } from './serverFiles.js';
+import { fileStamp, forgetPoint, recordPoint, renamePoint, savePoints, type Point, type PointKind } from './savePoints.js';
 
 type Origin = 'uploaded' | 'manual' | 'generated';
 type OriginRecord = { origin: Origin; revision: string };
@@ -26,17 +27,26 @@ export function saveRevision(id: string, name: string): string | undefined {
   return current && `${current.originRevision}:${current.birthTime}`;
 }
 
-/** A file placed on disk later under the same name must not inherit an old label. */
-export function knownSaveOrigins(db: DB, id: string): Map<string, Origin> {
-  const current = new Map<string, Origin>();
-  for (const [name, entry] of records(db, id)) {
-    if (entry.revision === fileRevision(id, name)?.originRevision) current.set(name, entry.origin);
-  }
-  return current;
+const KIND: Record<Origin, PointKind> = { uploaded: 'uploaded', manual: 'saved', generated: 'starting' };
+
+/** How the save list sorts a point: uploaded, generated (a world as made) or manual. */
+function originOf(kind: PointKind): Origin {
+  return kind === 'uploaded' ? 'uploaded' : kind === 'starting' ? 'generated' : 'manual';
 }
 
-export function recordSaveOrigin(db: DB, id: string, name: string, origin: Origin | null): void {
+/**
+ * The saves FSM labelled, by name. Labels live in the restore points list (`savePoints`), keyed
+ * by file name only: moving the data folder, or a backup of it, keeps them.
+ */
+export function knownSaveOrigins(db: DB, id: string): Map<string, Origin> {
+  return new Map([...savePoints(db, id)].map(([name, point]) => [name, originOf(point.kind)]));
+}
+
+/** Label a save (or clear its label with null). The old origins key is kept up to date for older builds. */
+export function recordSaveOrigin(db: DB, id: string, name: string, origin: Origin | null, point: Partial<Point> = {}): void {
   db.transaction(() => {
+    if (origin) recordPoint(db, id, name, { stamp: fileStamp(serverFiles.savePath(id, name)), ...point, kind: point.kind ?? KIND[origin] });
+    else forgetPoint(db, id, name);
     const values = records(db, id);
     const version = origin && fileRevision(id, name)?.originRevision;
     if (origin && version) values.set(name, { origin, revision: version });
@@ -45,9 +55,16 @@ export function recordSaveOrigin(db: DB, id: string, name: string, origin: Origi
   })();
 }
 
+/** The save is still the file it was when labelled: nothing has written over it since. */
+export function unchangedSinceLabelled(db: DB, id: string, name: string): boolean {
+  const stamp = savePoints(db, id).get(name)?.stamp;
+  return !!stamp && stamp === fileStamp(serverFiles.savePath(id, name));
+}
+
 /** A save was renamed in place (same file, new name): its label goes with it. */
 export function renameSaveOrigin(db: DB, id: string, from: string, to: string): void {
   db.transaction(() => {
+    renamePoint(db, id, from, to);
     const values = records(db, id);
     const entry = values.get(from);
     if (!entry) return;

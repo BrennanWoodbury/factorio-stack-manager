@@ -1,10 +1,11 @@
 import type { BuiltinMod, Modpack, ModpackMod } from './types';
+import { t } from './i18n';
 
 const NAMES = new Set(['base', 'space-age', 'quality', 'elevated-rails', 'recycler']);
 export const isBuiltin = (name: string): boolean => NAMES.has(name);
 
 const TITLES: Record<string, string> = {
-  base: 'Base', 'space-age': 'Space Age', quality: 'Quality', 'elevated-rails': 'Elevated Rails', recycler: 'Recycler',
+  get base() { return t('builtin_mods.base'); }, get 'space-age'() { return t('builtin_mods.space_age'); }, get quality() { return t('builtin_mods.quality'); }, get 'elevated-rails'() { return t('builtin_mods.elevated_rails'); }, get recycler() { return t('builtin_mods.recycler'); },
 };
 export const builtinTitle = (name: string): string => TITLES[name] ?? name;
 

@@ -6,6 +6,7 @@ import type { FactorioAccount } from './factorioAccount.js';
 import { NotFoundError, ValidationError } from '../lib/errors.js';
 import { getLogger } from '../lib/logger.js';
 import { isPlainObject } from '../lib/objects.js';
+import { msg, t } from '../lib/i18n.js';
 
 const log = getLogger('serverFiles');
 
@@ -191,9 +192,9 @@ export class ServerFilesService {
       auto_pause: true,
       only_admins_can_pause_the_game: true,
       autosave_only_on_server: true,
-      // Default on: on Linux the server forks to autosave, so the game doesn't freeze
-      // during a save. Factorio flags it "experimental"; toggle off in Advanced settings.
-      non_blocking_saving: true,
+      // Off: Factorio calls forking to autosave experimental, with a risk of losing saves.
+      // The game pauses for a moment during each autosave instead.
+      non_blocking_saving: false,
     };
   }
 
@@ -386,7 +387,7 @@ export class ServerFilesService {
   /** Read the PNG produced by a preview one-shot. */
   readPreview(serverId: string): Buffer {
     const p = path.join(this.previewDir(serverId), 'out.png');
-    if (!fs.existsSync(p)) throw new NotFoundError('Map preview');
+    if (!fs.existsSync(p)) throw new NotFoundError(msg('things.map_preview'));
     return fs.readFileSync(p);
   }
 
@@ -614,7 +615,7 @@ end)
    */
   backupSave(serverId: string, saveName: string, kind: BackupKind = 'manual', src = this.savePath(serverId, saveName)): string {
     this.usage.delete(serverId);
-    if (!fs.existsSync(src)) throw new NotFoundError(`Save "${saveName}"`);
+    if (!fs.existsSync(src)) throw new NotFoundError(msg('things.save', { name: saveName }));
     fs.mkdirSync(this.backupsDir(serverId), { recursive: true });
     const ts = new Date().toISOString().replace(/[:.]/g, '-');
     const name = `${sanitizeName(saveName)}__${kind}-${ts}`;
@@ -648,7 +649,7 @@ end)
 
   readBackup(serverId: string, backupName: string): Buffer {
     const p = this.backupPath(serverId, backupName);
-    if (!fs.existsSync(p)) throw new NotFoundError(`Backup "${backupName}"`);
+    if (!fs.existsSync(p)) throw new NotFoundError(msg('things.backup', { name: backupName }));
     return fs.readFileSync(p);
   }
 
@@ -682,7 +683,8 @@ end)
     if (!fs.existsSync(dir)) return [];
     return fs
       .readdirSync(dir)
-      .filter((f) => f.endsWith('.zip'))
+      // Dot files are FSM's own, such as a restore being copied into place.
+      .filter((f) => f.endsWith('.zip') && !f.startsWith('.'))
       .map((f) => {
         const stat = fs.statSync(path.join(dir, f));
         return {
@@ -710,11 +712,6 @@ end)
     fs.writeFileSync(this.savePath(serverId, saveName), data);
   }
 
-  readSave(serverId: string, saveName: string): Buffer {
-    const p = this.savePath(serverId, saveName);
-    if (!fs.existsSync(p)) throw new NotFoundError(`Save "${saveName}"`);
-    return fs.readFileSync(p);
-  }
 
   deleteSave(serverId: string, saveName: string): void {
     this.usage.delete(serverId);
@@ -735,7 +732,7 @@ end)
       const parsed = JSON.parse(fs.readFileSync(p, 'utf8')) as { mods?: ModEntry[] };
       return parsed.mods ?? [{ name: 'base', enabled: true }];
     } catch {
-      throw new ValidationError('mod-list.json is corrupt');
+      throw new ValidationError(t('servers.errors.mod_list_damaged'));
     }
   }
 
@@ -811,7 +808,7 @@ export function sanitizeName(name: string): string {
   const trimmed = name.trim().replace(/\.zip$/i, '');
   if (!/^[A-Za-z0-9 _.-]+$/.test(trimmed) || trimmed.includes('..')) {
     throw new ValidationError(
-      'Name may only contain letters, numbers, spaces, dot, dash and underscore',
+      t('errors.bad_file_name'),
     );
   }
   return trimmed;

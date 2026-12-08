@@ -1,6 +1,7 @@
 import { kvGet, kvSet, type DB } from '../db/index.js';
 import { ValidationError } from '../lib/errors.js';
 import { scheduleFromSeconds, scheduleProblem } from '../lib/schedule.js';
+import { t } from '../lib/i18n.js';
 
 const KV = 'advanced_settings_json';
 
@@ -15,6 +16,11 @@ export const ADVANCED = {
   autoPreviews: { default: 1, min: 0, max: 1 },
   modDownloadsAtOnce: { default: 3, min: 1, max: 10 },
   modDownloadAttempts: { default: 3, min: 1, max: 10 },
+  /**
+   * Archived autosaves kept for each tree of a server's saves, newest first, besides those a
+   * fork keeps. At least 5, so a tree always has a few to go back to.
+   */
+  autosavesKeptPerTree: { default: 48, min: 5, max: 1000 },
 } as const;
 
 /**
@@ -80,15 +86,15 @@ export function setAdvanced(to: DB, patch: Partial<Record<string, unknown>>): Ad
   const next = advanced(to);
   for (const [k, v] of Object.entries(patch)) {
     if (k in SCHEDULES) {
-      const problem = typeof v === 'string' ? scheduleProblem(v) : 'It must be a cron schedule.';
-      if (problem) throw new ValidationError(`${k}: ${problem}`);
+      const problem = typeof v === 'string' ? scheduleProblem(v) : t('schedules.must_be_cron');
+      if (problem) throw new ValidationError(t('settings.errors.problem', { key: k, problem }));
       next[k as ScheduleKey] = (v as string).trim();
       continue;
     }
     const d = ADVANCED[k as AdvancedKey];
-    if (!d) throw new ValidationError(`Unknown setting "${k}"`);
+    if (!d) throw new ValidationError(t('settings.errors.unknown', { key: k }));
     if (!Number.isInteger(v) || (v as number) < d.min || (v as number) > d.max) {
-      throw new ValidationError(`${k} must be a whole number from ${d.min} to ${d.max}.`);
+      throw new ValidationError(t('settings.errors.range', { key: k, min: d.min, max: d.max }));
     }
     next[k as AdvancedKey] = v as number;
   }

@@ -86,7 +86,7 @@ test('downloadMissing reports every failure rather than stopping at the first', 
     failures.map((f) => f.name),
     ['Milestones', 'RateCalculator'],
   );
-  assert.match(failures[0].error, /Factorio\.com account is required/);
+  assert.match(failures[0].error, /needs a Factorio\.com account/);
 });
 
 test('downloadMissing does nothing when there is nothing to fetch', async () => {

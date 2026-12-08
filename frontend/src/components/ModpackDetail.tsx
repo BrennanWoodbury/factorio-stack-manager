@@ -29,6 +29,8 @@ import { useLoad } from '../useLoad';
 import { Loading } from './Loading';
 import { Checkbox } from './Checkbox';
 import { Panel } from './Panel';
+import { t } from '../i18n';
+import { Trans } from 'react-i18next';
 
 /** Create (no id) or edit a shared modpack: name, description, mod list, re-apply to servers, export. */
 export type TemplateTab = 'mods' | 'templates' | 'config' | 'history';
@@ -196,9 +198,9 @@ export function ModpackDetail({
       const missed = found.unchecked.filter((n) => names.includes(n));
       if (to.size > 0) {
         await api.setModpackMods(draftId, draft.mods.map((m) => ({ ...m, version: to.get(m.name) ?? m.version })));
-        toastSuccess(`${to.size} mod${to.size === 1 ? '' : 's'} updated in the draft`);
-      } else if (missed.length === 0) toastSuccess('The draft already has these updates');
-      if (missed.length > 0) toastError(`Couldn't update: ${missed.join(', ')}`);
+        toastSuccess(t('modpack_detail.mods_updated', { count: to.size }));
+      } else if (missed.length === 0) toastSuccess(t('modpack_detail.the_draft_already_has_these_updates'));
+      if (missed.length > 0) toastError(t('modpack_detail.couldnt_update_value1', { value1: missed.join(', ') }));
     });
     if (draftId) onOpenTemplatePage?.(draftId);
   };
@@ -231,7 +233,7 @@ export function ModpackDetail({
     else switchMods([name], enabled);
   };
   const saveText =
-    (id ? 'Update draft' : 'Create draft') + (modChanges > 0 ? ` (${modChanges} mod change${modChanges === 1 ? '' : 's'})` : '');
+    (id ? t('modpack_detail.update_draft') : t('modpack_detail.create_draft')) + (modChanges > 0 ? t('modpack_detail.mod_changes', { count: modChanges }) : '');
   const sharing = (detail?.usedBy ?? []).filter((s) => s.mounted);
   const customized = !!detail && isCustomized(detail.pack);
   const copies = (detail?.usedBy ?? []).filter((s) => !s.mounted);
@@ -276,8 +278,8 @@ export function ModpackDetail({
         const made = await api.createModpack({ name: trimmed, description, baseGame, factorioTag, ignoreModUpdates, mods: finalMods });
         onCreated(made.pack.id);
       }
-      toastSuccess(id ? 'Draft updated' : 'Draft created');
-      if (id && newVersion) toast('The mods are downloading again in the releases that fit this Factorio version. The mod test opens once they are all here.');
+      toastSuccess(id ? t('modpack_detail.draft_updated') : t('modpack_detail.draft_created'));
+      if (id && newVersion) toast(t('modpack_detail.redownloading'));
       afterSave.current?.();
     });
     setSaving(false);
@@ -288,8 +290,8 @@ export function ModpackDetail({
     await run(async () => {
       const r = await api.applyModpackToAll(id);
       const errs = r.results.flatMap((x) => x.errors);
-      if (errs.length) toastError(`Re-applied with some errors (${errs.length})`);
-      else toastSuccess(`${r.results.length} server(s) now share this template's mods`);
+      if (errs.length) toastError(t('modpack_detail.re_applied_with_some_errors_length', { length: errs.length }));
+      else toastSuccess(t('modpack_detail.servers_share', { count: r.results.length }));
       await load();
     });
   };
@@ -333,62 +335,62 @@ export function ModpackDetail({
   return (
     <>
       <div className="save-bar">
-        <BackButton onClick={() => (dirty ? setLeaving(true) : onBack())}>Back to Server Templates</BackButton>
+        <BackButton onClick={() => (dirty ? setLeaving(true) : onBack())}>{t('modpack_detail.back_to_server_templates')}</BackButton>
         <TemplateState pack={detail?.pack} />
         <span className="grow small muted" role="status">
           {queued.length > 0 || removed.size > 0
-            ? `${queued.length} to add, ${removed.size} to remove`
+            ? t('modpack_detail.length_to_add_size_to_remove', { length: queued.length, size: removed.size })
             : dirty
-              ? 'Unsaved changes'
+              ? t('modpack_detail.unsaved_changes')
               : ''}
         </span>
         {id && detail && !builtin && !detail.pack.draftOf && (
           <Button variant="danger-ghost" onClick={() => setDeleting(true)}>
-            Delete
+            {t('modpack_detail.delete')}
           </Button>
         )}
         {id && detail && builtin && live && (
           <Button
             variant="danger-ghost"
             disabled={!customized}
-            title={customized ? undefined : 'It is already as it came'}
+            title={customized ? undefined : t('modpack_detail.it_is_already_as_it_came')}
             onClick={() => setResetting(true)}
           >
-            Reset
+            {t('modpack_detail.reset')}
           </Button>
         )}
         {id && (
-          <ButtonLink variant="ghost" href={api.exportModpackUrl(id)}>Export</ButtonLink>
+          <ButtonLink variant="ghost" href={api.exportModpackUrl(id)}>{t('modpack_detail.export')}</ButtonLink>
         )}
         {id && (
           <Button variant="ghost" disabled={dirty} onClick={() => setCloning(true)}>
-            Clone
+            {t('modpack_detail.clone')}
           </Button>
         )}
         {live ? (
           <Button variant="primary" onClick={() => void openDraft()}>
-            {detail?.pack.draftId ? 'Resume draft' : 'Edit in a draft'}
+            {detail?.pack.draftId ? t('modpack_detail.resume_draft') : t('modpack_detail.edit_in_a_draft')}
           </Button>
         ) : (
           <>
             {detail?.pack.draftOf && (
               <Button variant="danger-ghost" disabled={saving} onClick={() => setDiscarding(true)}>
-                Discard draft
+                {t('modpack_detail.discard_draft')}
               </Button>
             )}
             <Button disabled={!dirty || saving} onClick={() => {
                 show(detail);
                 setConfig(savedConfig?.config ?? null);
               }}>
-              Undo unsaved changes
+              {t('modpack_detail.undo_unsaved_changes')}
             </Button>
             <Button
               variant="primary"
               disabled={saving || !name.trim() || (!!id && !dirty) || (!!config && configProblem(config) !== null)}
-              title={id && !dirty ? 'Nothing has changed' : undefined}
+              title={id && !dirty ? t('modpack_detail.nothing_has_changed') : undefined}
               onClick={() => startSave()}
             >
-              {saving ? 'Updating…' : saveText}
+              {saving ? t('modpack_detail.updating') : saveText}
             </Button>
           </>
         )}
@@ -418,16 +420,16 @@ export function ModpackDetail({
       {id && bookmarks && <BookmarksPanel id={id} paused={live && !!detail?.pack.ignoreModUpdates} onDraft={() => void load()} />}
       {builtin && !bookmarks && (
         <div className="panel">
-          <strong>Built-in template</strong>
-          <div className="small muted info-note">You can change its presets and config{live ? ' in a draft' : ''}. To change its name, mods or version, clone it. Reset puts it back as it came.</div>
+          <strong>{t('modpack_detail.built_in_template')}</strong>
+          <div className="small muted info-note"><Trans i18nKey="modpack_detail.you_can_change_its_presets_and_2" values={{ value: live ? t('modpack_detail.in_a_draft') : '' }} /></div>
         </div>
       )}
       {detail?.pack.held && (
         <div className="pack-warning">
           <div className="pre-wrap">
             {detail.pack.runsVersion
-              ? `The update to Factorio ${detail.pack.held.version} is on hold because of this template's mods:`
-              : `These mods don't load in Factorio ${detail.pack.held.version}:`}
+              ? t('modpack_detail.the_update_to_factorio_version_is', { version: detail.pack.held.version })
+              : t('modpack_detail.these_mods_dont_load_in_factorio', { version: detail.pack.held.version })}
             {'\n'}{detail.pack.held.reason}
           </div>
         </div>
@@ -440,7 +442,7 @@ export function ModpackDetail({
             if (!id) return;
             await run(async () => {
               const draft = await api.openModUpdateDraft(id);
-              toastSuccess('Update draft made. Test it, then publish.');
+              toastSuccess(t('modpack_detail.update_draft_made_test_it_then'));
               onOpenTemplatePage?.(draft.pack.id);
             });
           }}
@@ -448,20 +450,20 @@ export function ModpackDetail({
       )}
       {live && !builtin && (
         <div className="panel">
-          <strong>Live version</strong>
-          <div className="small muted info-note">To change it, edit it in a draft. Servers don&apos;t change until you publish.</div>
+          <strong>{t('modpack_detail.live_version')}</strong>
+          <div className="small muted info-note">{t('modpack_detail.to_change_it_edit_it_in')}</div>
         </div>
       )}
 
-      <Panel title={id ? 'Details' : 'New Server Template'}>
+      <Panel title={id ? t('modpack_detail.details') : t('modpack_detail.new_server_template')}>
         <fieldset className="plain" disabled={live}>
         <div className="pack-fields">
           <div>
-            <label htmlFor="modpack-name">Name *</label>
+            <label htmlFor="modpack-name">{t('modpack_detail.name')}</label>
             <input id="modpack-name" disabled={builtin} maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
           </div>
           <div className="pack-description">
-            <label htmlFor="modpack-description">Description</label>
+            <label htmlFor="modpack-description">{t('modpack_detail.description')}</label>
             <input
               id="modpack-description"
               disabled={builtin}
@@ -472,36 +474,33 @@ export function ModpackDetail({
           </div>
           <fieldset className="plain" disabled={builtin}>
             <TemplateVersion key={tagPicker} value={factorioTag} onChange={setFactorioTag} />
-            {detail?.pack.runsVersion && <div className="small muted">Servers run {detail.pack.runsVersion}</div>}
+            {detail?.pack.runsVersion && <div className="small muted"><Trans i18nKey="modpack_detail.servers_run_2" values={{ runsVersion: detail.pack.runsVersion }} /></div>}
           </fieldset>
         </div>
         {(!builtin || bookmarks) && <IgnoreModUpdates ignore={ignoreModUpdates} bookmarks={bookmarks} onChange={setIgnoreModUpdates} />}
         </fieldset>
         {sharing.length > 0 && (
-          <div className="small muted mt-16">
-            Used by {sharing.map((s) => s.name).join(', ')}. They load published changes at their next start.
-          </div>
+          <div className="small muted mt-16"><Trans i18nKey="modpack_detail.used_by_they_load_published_changes" values={{ value: sharing.map((s) => s.name).join(', ') }} /></div>
         )}
         {copies.length > 0 && (
           <div className="small muted mt-16">
-            {copies.map((s) => s.name).join(', ')} {copies.length === 1 ? "isn't" : "aren't"} following it: {copies.length === 1 ? 'it has its' : 'they have their'} own
-            copy of the mods from an earlier version.{' '}
+            {copies.map((s) => s.name).join(', ')} {copies.length === 1 ? t('modpack_detail.isnt') : t('modpack_detail.arent')} {t('modpack_detail.following_it')} {copies.length === 1 ? t('modpack_detail.it_has_its') : 'they have their'} {t('modpack_detail.own_copy_of_the_mods_from')}{' '}
             <Button variant="ghost" size="small" disabled={dirty} onClick={() => void reapplyAll()}>
-              {copies.length === 1 ? 'Make it follow this template again' : 'Make them follow this template again'}
+              {copies.length === 1 ? t('modpack_detail.make_it_follow_this_template_again') : t('modpack_detail.make_them_follow_this_template_again')}
             </Button>
           </div>
         )}
       </Panel>
 
       <TabBar
-        label="Template sections"
+        label={t('modpack_detail.template_sections')}
         current={shownTab}
-        onChange={(t) => (t === 'templates' && tab === 'mods' && worldDirty ? setAskTemplates(true) : setTab(t))}
+        onChange={(next) => (next === 'templates' && tab === 'mods' && worldDirty ? setAskTemplates(true) : setTab(next))}
         tabs={[
-          ['mods', 'Mods'],
-          ['templates', 'World Gen Presets', { disabled: !id, title: id ? undefined : 'Create the draft first' }],
-          ['config', 'Config', { disabled: !id, title: id ? undefined : 'Create the draft first' }],
-          ...(id && !detail?.pack.draftOf ? [['history', 'History'] as const] : []),
+          ['mods', t('mods.tab')],
+          ['templates', t('modpack_detail.presets_tab'), { disabled: !id, title: id ? undefined : t('modpack_detail.create_the_draft_first') }],
+          ['config', t('modpack_detail.config_tab'), { disabled: !id, title: id ? undefined : t('modpack_detail.create_the_draft_first') }],
+          ...(id && !detail?.pack.draftOf ? [['history', t('modpack_detail.history_tab')] as const] : []),
         ]}
       />
 
@@ -541,7 +540,7 @@ export function ModpackDetail({
               downloads={downloads}
               tag={factorioTag}
               readOnly={live || builtin}
-              blocked={!id ? 'Create the draft first.' : dirty ? 'Update the draft first.' : null}
+              blocked={!id ? t('modpack_detail.create_the_draft_first') : dirty ? t('draft_bar.update_first') : null}
               hasMod={(n) => finalMods.some((m) => m.name === n)}
               onAddMod={(n) => {
                 setModTab('add');
@@ -572,8 +571,8 @@ export function ModpackDetail({
         <>
           <TabBar
             sub
-            label="Config sections"
-            tabs={[['factorio', 'Factorio settings'], ['fsm', 'FSM settings']] as const}
+            label={t('modpack_detail.config_sections')}
+            tabs={[['factorio', t('config.factorio_settings')], ['fsm', t('config.fsm_settings')]] as const}
             current={configTab}
             onChange={setConfigTab}
           />
@@ -590,9 +589,9 @@ export function ModpackDetail({
       {shownTab === 'history' && id && <TemplateHistory key={detail?.pack.updatedAt} id={id} />}
       {turnOff && (
         <ConfirmDialog
-          title={`Turn off ${builtinTitle(turnOff.name)}?`}
-          body={`These need it and will be turned off too: ${turnOff.also.map(builtinTitle).join(', ')}.`}
-          confirmLabel={`Turn off ${turnOff.also.length + 1} mods`}
+          title={t('modpack_detail.turn_off_value1', { value1: builtinTitle(turnOff.name) })}
+          body={t('modpack_detail.these_need_it_and_will_be', { value1: turnOff.also.map(builtinTitle).join(', ') })}
+          confirmLabel={t('modpack_detail.turn_off_value1_mods', { value1: turnOff.also.length + 1 })}
           onCancel={() => setTurnOff(null)}
           onConfirm={() => {
             switchMods([turnOff.name, ...turnOff.also], false);
@@ -610,7 +609,7 @@ export function ModpackDetail({
             readOnly={live}
             templates={detail.templates}
             defaultPresetId={detail.pack.defaultPresetId ?? null}
-            onDefault={(presetId) => void run(() => api.updateModpack(id, { defaultPresetId: presetId }), 'Default World Gen Preset set').then(() => load())}
+            onDefault={(presetId) => void run(() => api.updateModpack(id, { defaultPresetId: presetId }), t('modpack_detail.default_world_gen_preset_set')).then(() => load())}
             onOpen={onOpenTemplate}
             onOpenPreset={(pack, preset) => (pack === id ? onOpenTemplate(preset) : onOpenPreset?.(pack, preset))}
             onChanged={() => void reloadTemplates()}
@@ -620,9 +619,9 @@ export function ModpackDetail({
 
       {askTemplates && (
         <ConfirmDialog
-          title="You have unsaved mod changes"
-          body="Mods can change how worlds look. Previews use the mods from the last update, so they may not match your changes."
-          confirmLabel="Update draft and continue"
+          title={t('modpack_detail.you_have_unsaved_mod_changes')}
+          body={t('modpack_detail.mods_can_change_how_worlds_look')}
+          confirmLabel={t('modpack_detail.update_draft_and_continue')}
           danger={false}
           extra={
             <Button
@@ -631,10 +630,10 @@ export function ModpackDetail({
                 setTab('templates');
               }}
             >
-              Continue without updating
+              {t('modpack_detail.continue_without_updating')}
             </Button>
           }
-          cancelLabel="Stay here"
+          cancelLabel={t('modpack_detail.stay_here')}
           onCancel={() => setAskTemplates(false)}
           onConfirm={() => {
             setAskTemplates(false);
@@ -645,20 +644,18 @@ export function ModpackDetail({
 
       {problems && (
         <ConfirmDialog
-          title={problems.broken.length > 0 ? 'Other mods need these' : "Couldn't check every mod"}
+          title={problems.broken.length > 0 ? t('modpack_detail.other_mods_need_these') : t('modpack_detail.couldnt_check_every_mod')}
           body={
             <>
               {problems.broken.map((b) => (
-                <div key={b.mod}>
-                  <strong>{b.mod}</strong> needs {b.needs.join(', ')}
-                </div>
+                <div key={b.mod}><Trans i18nKey="modpack_detail.needs_2" values={{ mod: b.mod, value: b.needs.join(', ') }} components={{ c1: <strong /> }} /></div>
               ))}
               {problems.unchecked.length > 0 && (
-                <div>Couldn&apos;t check what these need: {problems.unchecked.join(', ')}.</div>
+                <div><Trans i18nKey="modpack_detail.couldnt_check_what_these_need_2" values={{ value: problems.unchecked.join(', ') }} /></div>
               )}
             </>
           }
-          confirmLabel={id ? 'Update anyway' : 'Create anyway'}
+          confirmLabel={id ? t('modpack_detail.update_anyway') : t('modpack_detail.create_anyway')}
           onCancel={() => setProblems(null)}
           onConfirm={() => {
             setProblems(null);
@@ -679,16 +676,16 @@ export function ModpackDetail({
       )}
       {discarding && detail?.pack.draftOf && (
         <ConfirmDialog
-          title="Discard this draft?"
-          body={'Its downloads stop and all of its changes are deleted' + (dirty ? ', including the ones not saved yet' : '') + '. The live version stays as it is.'}
-          confirmLabel="Discard draft"
+          title={t('modpack_detail.discard_this_draft')}
+          body={t('modpack_detail.its_downloads_stop_and_all_of') + (dirty ? t('modpack_detail.including_the_ones_not_saved_yet') : '') + t('modpack_detail.the_live_version_stays_as_it')}
+          confirmLabel={t('modpack_detail.discard_draft')}
           onCancel={() => setDiscarding(false)}
           onConfirm={async () => {
             const live = detail.pack.draftOf!;
             setDiscarding(false);
             await run(async () => {
               await api.discardTemplateDraft(live);
-              toastSuccess('Draft discarded');
+              toastSuccess(t('modpack_detail.draft_discarded'));
               onOpenTemplatePage?.(live);
             });
           }}
@@ -703,9 +700,9 @@ export function ModpackDetail({
       )}
       {leaving && (
         <ConfirmDialog
-          title="Leave and lose your changes?"
-          body={id ? 'The draft stays as it was when you last updated it.' : 'The template is not created.'}
-          confirmLabel="Leave"
+          title={t('modpack_detail.leave_and_lose_your_changes')}
+          body={id ? t('modpack_detail.the_draft_stays_as_it_was') : t('modpack_detail.the_template_is_not_created')}
+          confirmLabel={t('modpack_detail.leave')}
           onCancel={() => setLeaving(false)}
           onConfirm={onBack}
         />
@@ -729,15 +726,15 @@ function ModUpdatesFlag({ updates, draftExists, onMake }: {
 }) {
   const [busy, setBusy] = useState(false);
   return (
-    <div className="panel mod-updates-flag" role="region" aria-label="Mod updates">
+    <div className="panel mod-updates-flag" role="region" aria-label={t('modpack_detail.mod_updates')}>
       <div className="spread">
         <div>
-          <strong>{updates.length} mod update{updates.length === 1 ? '' : 's'} available</strong>
+          <strong><Trans i18nKey="modpack_detail.mod_update_available" values={{ length: updates.length, value: updates.length === 1 ? '' : 's' }} /></strong>
           <div className="small muted">
             {updates.map((u) => `${u.name} ${u.from} → ${u.to}`).join(', ')}
           </div>
         </div>
-        <span title={draftExists ? 'A current draft already exists' : undefined}>
+        <span title={draftExists ? t('modpack_detail.a_current_draft_already_exists') : undefined}>
           <Button
             variant="primary"
             disabled={draftExists || busy}
@@ -747,7 +744,7 @@ function ModUpdatesFlag({ updates, draftExists, onMake }: {
               setBusy(false);
             }}
           >
-            {busy ? 'Making the draft…' : 'Make an update draft'}
+            {busy ? t('modpack_detail.making_the_draft') : t('modpack_detail.make_an_update_draft')}
           </Button>
         </span>
       </div>
@@ -759,11 +756,11 @@ function ModUpdatesFlag({ updates, draftExists, onMake }: {
 function IgnoreModUpdates({ ignore, bookmarks, onChange }: { ignore: boolean; bookmarks: boolean; onChange: (ignore: boolean) => void }) {
   return (
     <div className="mt-16">
-      <Checkbox checked={ignore} onChange={onChange} label="Ignore mod updates" />
+      <Checkbox checked={ignore} onChange={onChange} label={t('modpack_detail.ignore_mod_updates')} />
       <div className="small muted mt-4">
         {bookmarks
-          ? 'Stops newer mod releases from being flagged for this template, and stops your bookmarks being checked, so new ones aren\'t added.'
-          : 'Stops newer mod releases from being flagged for this template. To also stop Factorio updates, pick an exact version instead of Stable or Experimental.'}
+          ? t('modpack_detail.stops_newer_mod_releases_from_being')
+          : t('modpack_detail.stops_newer_mod_releases_from_being_2')}
       </div>
     </div>
   );

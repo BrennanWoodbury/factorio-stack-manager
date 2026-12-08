@@ -1,5 +1,6 @@
 import { Button } from './Button';
 import Close from '@mui/icons-material/Close';
+import { t } from '../i18n';
 /** Factorio usernames, one per row, with at least one row to type into. */
 export function NameRows({ rows, onChange, addLabel, note, disabled = false }: {
   rows: string[];
@@ -17,7 +18,7 @@ export function NameRows({ rows, onChange, addLabel, note, disabled = false }: {
           <div key={i} className="row items-center">
             <input
               className="grow mono"
-              placeholder="Factorio username"
+              placeholder={t('name_rows.factorio_username')}
               disabled={disabled}
               value={name}
               onChange={(e) => onChange(shown.map((x, j) => (j === i ? e.target.value : x)))}
@@ -30,8 +31,8 @@ export function NameRows({ rows, onChange, addLabel, note, disabled = false }: {
                 variant="danger-ghost"
                 iconOnly
                 icon={<Close fontSize="small" />}
-                title="Remove"
-                aria-label={`Remove ${shown[i] || 'this name'}`}
+                title={t('name_rows.remove')}
+                aria-label={t('name_rows.remove_value1', { value1: shown[i] || 'this name' })}
                 onClick={() => onChange(shown.filter((_, j) => j !== i))}
                 style={{ flex: '0 0 auto' }}
               />

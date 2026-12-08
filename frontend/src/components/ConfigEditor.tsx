@@ -2,11 +2,13 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Visibility from '@mui/icons-material/Visibility';
 import VisibilityOff from '@mui/icons-material/VisibilityOff';
 import type { ServerConfig } from '../types';
-import { FieldHelp, hasFieldHelp } from './FieldHelp';
+import { FieldHelp, hasFieldHelp, type HelpTopic } from './FieldHelp';
 import { NameRows } from './NameRows';
 import { Button } from './Button';
 import { Loading } from './Loading';
 import { PanelHead } from './Panel';
+import { t } from '../i18n';
+import { Trans } from 'react-i18next';
 
 /** Whose config a page edits: the global defaults, a template's or a server's. */
 export type ConfigScope = 'global' | 'template' | 'server';
@@ -32,67 +34,79 @@ interface Field {
   scopes?: ConfigScope[];
 }
 
+/** A field's help topic: its English name, which stays the same in every language. */
+const helpFor = (f: Field): HelpTopic | null => {
+  const topic = HELP_TOPICS[f.key];
+  return topic && hasFieldHelp(topic) ? topic : null;
+};
+const HELP_TOPICS: Record<string, string> = {
+  get game_password() { return t('config_editor.game_password'); }, get require_user_verification() { return t('config_editor.require_factorio_com_verification'); }, get allow_commands() { return t('config_editor.allow_lua_commands'); },
+  get auto_pause() { return t('config_editor.auto_pause_when_empty'); }, get autosave_interval() { return t('config_editor.autosave_interval_min'); }, get autosave_slots() { return t('config_editor.autosave_slots'); },
+  get non_blocking_saving() { return t('config_editor.non_blocking_saving'); }, get autoRestart() { return t('config_editor.auto_restart_on_settings_change'); },
+  get autoRestartTemplates() { return t('config_editor.auto_restart_for_new_template_versions'); }, get autoRestartUpdates() { return t('config_editor.auto_restart_for_game_updates'); },
+};
+
 /** `fsm` groups are what FSM does around the game; the rest go to Factorio. */
 const GROUPS: { id: string; title: string; fields: Field[]; note?: string; fsm?: boolean }[] = [
   {
     id: 'players',
-    title: 'Players',
+    get title() { return t('config_editor.players'); },
     fields: [
-      { key: 'maxPlayers', label: 'Max players (0 = unlimited)', kind: 'number', min: 0 },
-      { key: 'game_password', label: 'Game password', game: true, kind: 'password' },
-      { key: 'require_user_verification', label: 'Require factorio.com verification', game: true, kind: 'bool' },
-      { key: 'afk_autokick_interval', label: 'AFK autokick (min, 0=off)', game: true, kind: 'number', min: 0 },
-      { key: 'visibility', label: 'Visibility', game: true, kind: 'visibility' },
+      { key: 'maxPlayers', get label() { return t('config_editor.max_players_0_unlimited'); }, kind: 'number', min: 0 },
+      { key: 'game_password', get label() { return t('config_editor.game_password'); }, game: true, kind: 'password' },
+      { key: 'require_user_verification', get label() { return t('config_editor.require_factorio_com_verification'); }, game: true, kind: 'bool' },
+      { key: 'afk_autokick_interval', get label() { return t('config_editor.afk_autokick_min_0_off'); }, game: true, kind: 'number', min: 0 },
+      { key: 'visibility', get label() { return t('config_editor.visibility'); }, game: true, kind: 'visibility' },
     ],
   },
   {
     id: 'gameplay',
-    title: 'Gameplay',
+    get title() { return t('config_editor.gameplay'); },
     fields: [
-      { key: 'allow_commands', label: 'Allow Lua commands', game: true, kind: 'commands' },
-      { key: 'auto_pause', label: 'Auto-pause when empty', game: true, kind: 'bool' },
-      { key: 'only_admins_can_pause_the_game', label: 'Only admins can pause', game: true, kind: 'bool' },
+      { key: 'allow_commands', get label() { return t('config_editor.allow_lua_commands'); }, game: true, kind: 'commands' },
+      { key: 'auto_pause', get label() { return t('config_editor.auto_pause_when_empty'); }, game: true, kind: 'bool' },
+      { key: 'only_admins_can_pause_the_game', get label() { return t('config_editor.only_admins_can_pause'); }, game: true, kind: 'bool' },
     ],
   },
   {
     id: 'autosaves',
-    title: 'Autosaves',
+    get title() { return t('config_editor.autosaves'); },
     fields: [
-      { key: 'autosave_interval', label: 'Autosave interval (min)', game: true, kind: 'number', min: 1 },
-      { key: 'autosave_slots', label: 'Autosave slots', game: true, kind: 'number', min: 1 },
-      { key: 'non_blocking_saving', label: 'Non-blocking saving', game: true, kind: 'bool' },
+      { key: 'autosave_interval', get label() { return t('config_editor.autosave_interval_min'); }, game: true, kind: 'number', min: 1 },
+      { key: 'autosave_slots', get label() { return t('config_editor.autosave_slots'); }, game: true, kind: 'number', min: 1 },
+      { key: 'non_blocking_saving', get label() { return t('config_editor.non_blocking_saving'); }, game: true, kind: 'bool' },
     ],
   },
   {
     id: 'restarts',
-    title: 'Restarts',
+    get title() { return t('config_editor.restarts'); },
     fsm: true,
     note: 'An empty server restarts right away. If players are online, they get a countdown in chat first; its length is under FSM Settings → Advanced.',
     fields: [
-      { key: 'autoRestart', label: 'Auto-restart on settings change', kind: 'bool' },
-      { key: 'autoRestartTemplates', label: 'Auto-restart for new template versions', kind: 'bool' },
-      { key: 'autoRestartUpdates', label: 'Auto-restart for game updates', kind: 'bool' },
+      { key: 'autoRestart', get label() { return t('config_editor.auto_restart_on_settings_change'); }, kind: 'bool' },
+      { key: 'autoRestartTemplates', get label() { return t('config_editor.auto_restart_for_new_template_versions'); }, kind: 'bool' },
+      { key: 'autoRestartUpdates', get label() { return t('config_editor.auto_restart_for_game_updates'); }, kind: 'bool' },
     ],
   },
 ];
 
 const LISTS = [
-  { key: 'whitelist', title: 'Player whitelist', add: 'Add user to whitelist' },
-  { key: 'adminlist', title: 'Server admins', add: 'Add user to admin list' },
+  { key: 'whitelist', get title() { return t('config_editor.player_whitelist'); }, get add() { return t('config_editor.add_user_to_whitelist'); } },
+  { key: 'adminlist', get title() { return t('config_editor.server_admins'); }, get add() { return t('config_editor.add_user_to_admin_list'); } },
 ] as const;
 
-const COMMANDS: Record<string, string> = { true: 'Anyone', false: 'Nobody', 'admins-only': 'Admins only' };
+const COMMANDS: Record<string, string> = { get true() { return t('config_editor.anyone'); }, get false() { return t('config_editor.nobody'); }, get 'admins-only'() { return t('config_editor.admins_only'); } };
 
 const INTRO: Record<ConfigScope, string> = {
-  global: 'Every server starts from these. A Server Template or a server can set its own.',
-  template: 'Settings for servers that use this template. A server can still set its own. Grey ones come from the global defaults.',
+  get global() { return t('config_editor.every_server_starts_from_these_a'); },
+  get template() { return t('config_editor.settings_for_servers_that_use_this'); },
   server: "This server's settings. Grey ones come from its Server Template or the global defaults; change one to set it for this server only. Changes apply at the next start.",
 };
 
 const LIST_NOTE: Record<ConfigScope, (n: number) => string> = {
-  global: (n) => (n === 0 ? 'Nobody yet.' : `${n} on every server.`),
-  template: (n) => (n === 0 ? 'None from this template.' : `${n} from this template.`),
-  server: (n) => (n === 0 ? 'None of its own.' : `${n} of its own.`),
+  global: (n) => (n === 0 ? t('config_editor.nobody_yet') : t('config_editor.n_on_every_server', { n })),
+  template: (n) => (n === 0 ? t('config_editor.none_from_this_template') : t('config_editor.n_from_this_template', { n })),
+  server: (n) => (n === 0 ? t('config_editor.none_of_its_own') : t('config_editor.n_of_its_own', { n })),
 };
 
 type Visibility = { public?: boolean; lan?: boolean };
@@ -105,7 +119,7 @@ export function configProblem(config: ServerConfig): string | null {
   for (const f of GROUPS.flatMap((g) => g.fields)) {
     if (f.kind !== 'number') continue;
     const v = ((f.game ? config.settings : config) as Record<string, unknown> | undefined)?.[f.key];
-    if (v !== undefined && !(Number.isInteger(v) && (v as number) >= f.min!)) return `${f.label} must be ${f.min} or more.`;
+    if (v !== undefined && !(Number.isInteger(v) && (v as number) >= f.min!)) return t('config_editor.label_must_be_min_or_more', { label: f.label, min: f.min });
   }
   return null;
 }
@@ -204,8 +218,8 @@ export function ConfigEditor({ scope, config, base, readOnly = false, raw = fals
     const v = { public: false, lan: true, ...(value as Visibility | undefined) };
     return (
       <span className="config-checks">
-        <label><input type="checkbox" disabled={readOnly} checked={v.public} onChange={(e) => set(f, { public: e.target.checked, lan: v.lan })} /> Public server list</label>
-        <label><input type="checkbox" disabled={readOnly} checked={v.lan} onChange={(e) => set(f, { public: v.public, lan: e.target.checked })} /> LAN</label>
+        <label><input type="checkbox" disabled={readOnly} checked={v.public} onChange={(e) => set(f, { public: e.target.checked, lan: v.lan })} /> {t('config_editor.public_server_list')}</label>
+        <label><input type="checkbox" disabled={readOnly} checked={v.lan} onChange={(e) => set(f, { public: v.public, lan: e.target.checked })} /> {t('config_editor.lan')}</label>
       </span>
     );
   };
@@ -223,16 +237,14 @@ export function ConfigEditor({ scope, config, base, readOnly = false, raw = fals
               <div key={f.key} className={`config-row ${inherited ? 'is-inherited' : ''}`}>
                 <span className="help-label">
                   <label htmlFor={f.kind === 'visibility' ? undefined : `config-${f.key}`}>{f.label}</label>
-                  {hasFieldHelp(f.label) && <FieldHelp topic={f.label} />}
+                  {helpFor(f) && <FieldHelp topic={helpFor(f)!} />}
                 </span>
                 <span>{control(f, inherited ? fallback(f) : mine)}</span>
                 <span className="small muted">
                   {base && (inherited
-                    ? sourceText(f) === 'template' ? 'From its template' : 'Global default'
+                    ? sourceText(f) === 'template' ? t('config_editor.from_its_template') : t('config_editor.global_default')
                     : !readOnly && (
-                      <Button variant="ghost" size="small" aria-label={`Revert ${f.label}`} onClick={() => set(f, undefined)}>
-                        Revert to {sourceText(f)} ({show(f, fallback(f))})
-                      </Button>
+                      <Button variant="ghost" size="small" aria-label={t('config_editor.revert_label', { label: f.label })} onClick={() => set(f, undefined)}><Trans i18nKey="config_editor.revert_to_2" values={{ value: sourceText(f), value2: show(f, fallback(f)) }} /></Button>
                     ))}
                 </span>
               </div>
@@ -246,8 +258,8 @@ export function ConfigEditor({ scope, config, base, readOnly = false, raw = fals
     <div ref={root}>
       {only !== 'fsm' && <div className="panel">
         <PanelHead
-          title="Factorio settings"
-          note={<>{INTRO[scope]} These go to the game in <span className="mono">server-settings.json</span>.</>}
+          title={t('config_editor.factorio_settings')}
+          note={<>{INTRO[scope]} {t('config_editor.these_go_to_the_game_in')} <span className="mono">{t('config_editor.server_settings_json')}</span>.</>}
           actions={actions}
         />
         {problem && <div className="small mod-failed" role="alert">{problem}</div>}
@@ -261,8 +273,8 @@ export function ConfigEditor({ scope, config, base, readOnly = false, raw = fals
             <strong>{l.title}</strong>
             {base && (
               <div className="small muted info-note">
-                {scope === 'template' ? 'Added to the global list' : "Added to its template's and the global lists"}
-                {added.length > 0 ? `: ${added.join(', ')}` : ', which are empty'}.
+                {scope === 'template' ? t('config_editor.added_to_the_global_list') : t('config_editor.added_to_its_templates_and_the')}
+                {added.length > 0 ? `: ${added.join(', ')}` : t('config_editor.which_are_empty')}.
               </div>
             )}
             <div className="config-names">
@@ -281,8 +293,8 @@ export function ConfigEditor({ scope, config, base, readOnly = false, raw = fals
       </div>}
       {only !== 'factorio' && <div className="panel">
         <PanelHead
-          title="FSM settings"
-          note="What FSM does around the game. Factorio never sees these."
+          title={t('config_editor.fsm_settings')}
+          note={t('config_editor.what_fsm_does_around_the_game')}
           actions={only === 'fsm' ? actions : undefined}
         />
         {problem && only === 'fsm' && <div className="small mod-failed" role="alert">{problem}</div>}
@@ -303,7 +315,7 @@ export function PasswordInput({ id, value, disabled, onChange }: {
   return (
     <span className="password-input">
       <input id={id} type={shown ? 'text' : 'password'} autoComplete="new-password" disabled={disabled} value={value} onChange={(e) => onChange(e.target.value)} />
-      <Button type="button" variant="ghost" size="small" aria-label={shown ? 'Hide password' : 'Show password'} aria-pressed={shown} onClick={() => setShown(!shown)}>
+      <Button type="button" variant="ghost" size="small" aria-label={shown ? t('config_editor.hide_password') : t('config_editor.show_password')} aria-pressed={shown} onClick={() => setShown(!shown)}>
         {shown ? <VisibilityOff fontSize="inherit" /> : <Visibility fontSize="inherit" />}
       </Button>
     </span>
@@ -318,7 +330,7 @@ function RawSettings({ config, scope, onChange }: { config: ServerConfig; scope:
   const apply = () => {
     try {
       const parsed = JSON.parse(text!) as unknown;
-      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Error('Must be a JSON object');
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Error(t('config_editor.must_be_a_json_object'));
       const next = { ...(parsed as Record<string, unknown>) };
       delete next.game_password;
       if (password !== undefined) next.game_password = password;
@@ -331,25 +343,22 @@ function RawSettings({ config, scope, onChange }: { config: ServerConfig; scope:
     }
   };
   return (
-    <section className="config-group" aria-label="Game settings as JSON">
-      <strong>Advanced</strong>
+    <section className="config-group" aria-label={t('config_editor.game_settings_as_json')}>
+      <strong>{t('config_editor.advanced')}</strong>
       {text === null ? (
         <div className="mt-8">
           <Button variant="ghost" size="small" onClick={() => setText(JSON.stringify(settings, null, 2))}>
-            Edit game settings as JSON…
+            {t('config_editor.edit_game_settings_as_json')}
           </Button>
         </div>
       ) : (
         <div className="mt-8">
-          <div className="small muted info-note">
-            {scope === 'server' ? "This server's own game settings. Anything left out is inherited." : 'The game settings every server starts from.'}{' '}
-            Written to <span className="mono">server-settings.json</span>. The password isn&apos;t shown here.
-          </div>
-          <textarea className="mono json-editor" rows={Math.min(40, Math.max(20, text.split('\n').length + 2))} aria-label="Game settings JSON" value={text} onChange={(e) => setText(e.target.value)} />
+          <div className="small muted info-note"><Trans i18nKey="config_editor.written_to_server_settings_json_the" values={{ value: scope === 'server' ? t('config_editor.this_servers_own_game_settings_anything') : t('config_editor.the_game_settings_every_server_starts') }} components={{ c1: <span className="mono" /> }} /></div>
+          <textarea className="mono json-editor" rows={Math.min(40, Math.max(20, text.split('\n').length + 2))} aria-label={t('config_editor.game_settings_json')} value={text} onChange={(e) => setText(e.target.value)} />
           {error && <div className="small text-red mt-4">{error}</div>}
           <div className="row mt-8">
-            <Button onClick={apply}>Apply to form</Button>
-            <Button variant="ghost" onClick={() => setText(null)}>Cancel</Button>
+            <Button onClick={apply}>{t('config_editor.apply_to_form')}</Button>
+            <Button variant="ghost" onClick={() => setText(null)}>{t('config_editor.cancel')}</Button>
           </div>
         </div>
       )}
@@ -378,10 +387,10 @@ export function SaveButtons({ dirty, saving, problem, onSave, onUndo }: {
 }) {
   return (
     <div className="row save-buttons">
-      <span className="small muted" role="status">{dirty ? 'Unsaved changes' : ''}</span>
-      <Button disabled={!dirty || saving} onClick={onUndo}>Undo unsaved changes</Button>
-      <Button variant="primary" disabled={!dirty || saving || !!problem} title={problem ?? (dirty ? undefined : 'Nothing has changed')} onClick={onSave}>
-        {saving ? 'Saving…' : 'Save changes'}
+      <span className="small muted" role="status">{dirty ? t('config_editor.unsaved_changes') : ''}</span>
+      <Button disabled={!dirty || saving} onClick={onUndo}>{t('config_editor.undo_unsaved_changes')}</Button>
+      <Button variant="primary" disabled={!dirty || saving || !!problem} title={problem ?? (dirty ? undefined : t('config_editor.nothing_has_changed'))} onClick={onSave}>
+        {saving ? t('config_editor.saving') : t('config_editor.save_changes')}
       </Button>
     </div>
   );

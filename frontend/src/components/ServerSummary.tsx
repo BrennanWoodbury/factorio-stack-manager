@@ -1,4 +1,3 @@
-import { useNavigate } from 'react-router-dom';
 import Group from '@mui/icons-material/Group';
 import type { Server, ServerStatus } from '../types';
 import { formatBytes, formatTime, playTime, uptime } from '../format';
@@ -11,28 +10,8 @@ import { ServerFolder } from './ServerFolder';
 import { CopyValue } from './CopyValue';
 import { ServerTemplateName } from './ServerTemplateName';
 import { FollowTemplate } from './ApplyModpack';
-import { Button } from './Button';
-
-/** Kept forks, so they aren't forgotten: opens the server's Forks tab. */
-function ForkChip({ server }: { server: Server }) {
-  const navigate = useNavigate();
-  const forks = server.forks;
-  if (!forks || forks.count === 0) return null;
-  return (
-    <Button
-      size="small"
-      variant="ghost"
-      className="badge fork-chip"
-      title={`${formatBytes(forks.bytes)} of autosaves kept by forks. Open them to release what you don't need.`}
-      onClick={(e) => {
-        e.stopPropagation();
-        navigate(`/servers/${server.id}?tab=saves&section=forks`);
-      }}
-    >
-      {forks.count === 1 ? '1 fork' : `${forks.count} forks`}
-    </Button>
-  );
-}
+import { t } from '../i18n';
+import { Trans } from 'react-i18next';
 
 /**
  * A server at a glance: its name, state, players, address, times, warnings and Start/Stop.
@@ -63,7 +42,6 @@ export function ServerSummary({ server: s, status: st, host, page = false, inTem
       <div className="server-card server-row server-collapsed" onClick={open}>
         <strong>{s.name}</strong>
         <span className="row items-center gap-12">
-          <ForkChip server={s} />
           <StatusBadge status={status} />
           <LifecycleControls id={s.id} running={false} onChanged={onChanged} small />
         </span>
@@ -77,32 +55,27 @@ export function ServerSummary({ server: s, status: st, host, page = false, inTem
         {page ? <h1 className="page-title m-0">{s.name}</h1> : <strong style={{ fontSize: 15 }}>{s.name}</strong>}
         <span className="row items-center gap-12">
           {running && st?.players && (
-            <span className="small muted inline-icon" title="Players online">
+            <span className="small muted inline-icon" title={t('server_summary.players_online')}>
               <Group fontSize="inherit" aria-hidden /> {st.players.count}
               {s.maxPlayers > 0 ? ` / ${s.maxPlayers}` : ''}
             </span>
           )}
-          <ForkChip server={s} />
           <StatusBadge status={status} />
         </span>
       </div>
       <div className="spread" style={{ alignItems: 'flex-start' }}>
         <div className="small muted server-addresses">
-          {host && s.connectHost && <CopyValue label="Subdomain" value={s.connectHost} />}
-          <span>Port: <span className="mono">{s.gamePort}</span></span>
+          {host && s.connectHost && <CopyValue label={t('server_summary.subdomain')} value={s.connectHost} />}
+          <span><Trans i18nKey="server_summary.port_2" values={{ gamePort: s.gamePort }} components={{ c1: <span className="mono" /> }} /></span>
           <ServerFolder folder={s.folder} short={!page} />
         </div>
         <div className="small muted server-times">
-          {running && uptime(st?.startedAt) && <span title="Time since it started">Up {uptime(st?.startedAt)}</span>}
+          {running && uptime(st?.startedAt) && <span title={t('server_summary.time_since_it_started')}><Trans i18nKey="server_summary.up_2" values={{ value: uptime(st?.startedAt) }} /></span>}
           {s.playTime && (
-            <span title={`In-game time, read every 10 minutes while it runs. Last read ${formatTime(s.playTime.at)}.`}>
-              Played {playTime(s.playTime.seconds)}
-            </span>
+            <span title={t('server_summary.in_game_time_read_every_10', { value1: formatTime(s.playTime.at) })}><Trans i18nKey="server_summary.played_2" values={{ value: playTime(s.playTime.seconds) }} /></span>
           )}
           {s.diskBytes != null && (
-            <span title="Space this server's own files take: its saves, autosaves and backups. Its template's mods aren't counted.">
-              Disk {formatBytes(s.diskBytes)}
-            </span>
+            <span title={t('server_summary.space_this_servers_own_files_take')}><Trans i18nKey="server_summary.disk_2" values={{ value: formatBytes(s.diskBytes) }} /></span>
           )}
         </div>
       </div>
@@ -117,12 +90,15 @@ export function ServerSummary({ server: s, status: st, host, page = false, inTem
           )}
         </div>
       )}
-      {/* A template's group already says which Factorio version it runs. */}
-      {!inTemplate && <div className="small muted">Factorio {st?.factorioVersion ?? 'unavailable'}</div>}
-      {page && running && st?.players && st.players.names.length > 0 && (
-        <div className="small muted">Online: {st.players.names.join(', ')}</div>
+      {s.playing?.timeline && (
+        <div className="small muted" title={t('server_summary.the_timeline_and_branch_on_the')}><Trans i18nKey="server_summary.timeline_2" values={{ timeline: s.playing.timeline, value: s.playing.branch ? ` · ${s.playing.branch}` : '' }} /></div>
       )}
-      {page && st?.playersError && <div className="small muted">Player list unavailable ({st.playersError})</div>}
+      {/* A template's group already says which Factorio version it runs. */}
+      {!inTemplate && <div className="small muted"><Trans i18nKey="server_summary.factorio_2" values={{ value: st?.factorioVersion ?? 'unavailable' }} /></div>}
+      {page && running && st?.players && st.players.names.length > 0 && (
+        <div className="small muted"><Trans i18nKey="server_summary.online_2" values={{ value: st.players.names.join(', ') }} /></div>
+      )}
+      {page && st?.playersError && <div className="small muted"><Trans i18nKey="server_summary.player_list_unavailable_2" values={{ playersError: st.playersError }} /></div>}
       <WorldWarning server={s} onChanged={onChanged} />
       <RestartStatus id={s.id} onChanged={onChanged} />
       <div className="row server-row-actions">

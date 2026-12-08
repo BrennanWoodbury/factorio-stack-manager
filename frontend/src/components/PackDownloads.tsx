@@ -7,15 +7,17 @@ import { Modal } from './Modal';
 import { Button } from './Button';
 import { useLoad } from '../useLoad';
 import { formatBytes } from '../format';
+import { t } from '../i18n';
+import { Trans } from 'react-i18next';
 
 /** Why this pack's previews can't be trusted yet, or null when every mod is in place. */
 export function downloadNotice(d: PackDownloads | null): string | null {
   if (!d || d.ready) return null;
-  if (d.working) return d.total > 0 ? `Downloading mods: ${d.done} of ${d.total} ready.` : 'Preparing mods…';
+  if (d.working) return d.total > 0 ? t('pack_downloads.downloading_mods_done_of_total_ready', { done: d.done, total: d.total }) : t('pack_downloads.preparing_mods');
   const failed = d.mods.filter((m) => m.state === 'failed').map((m) => m.name);
-  if (failed.length > 0) return `Couldn't download: ${failed.join(', ')}.`;
-  if (d.error) return `Couldn't prepare this template: ${d.error}`;
-  return `${d.total - d.done} of ${d.total} mods are not downloaded yet.`;
+  if (failed.length > 0) return t('pack_downloads.couldnt_download_value1', { value1: failed.join(', ') });
+  if (d.error) return t('pack_downloads.couldnt_prepare_this_template_error', { error: d.error });
+  return t('pack_downloads.value1_of_total_mods_are_not', { value1: d.total - d.done, total: d.total });
 }
 
 /** Says previews may be wrong, and stays until every mod is saved and downloaded. */
@@ -33,12 +35,12 @@ export function PreviewWarning({
   return (
     <div className="pack-warning" role="alert">
       <div>
-        {unsaved && <div>You have unsaved changes. Previews use the saved version, so they may not match.</div>}
-        {notice && <div>{notice} Previews wait until every mod is ready.</div>}
+        {unsaved && <div>{t('pack_downloads.you_have_unsaved_changes_previews_use')}</div>}
+        {notice && <div><Trans i18nKey="pack_downloads.previews_wait_until_every_mod_is_2" values={{ notice }} /></div>}
       </div>
       {downloads && !downloads.ready && !downloads.working && (
         <Button size="small" onClick={onRetry}>
-          {downloads.mods.some((m) => m.state === 'failed') || downloads.error ? 'Retry' : 'Download'}
+          {downloads.mods.some((m) => m.state === 'failed') || downloads.error ? t('pack_downloads.retry') : t('pack_downloads.download')}
         </Button>
       )}
     </div>
@@ -54,28 +56,28 @@ function fmtLeft(seconds: number): string {
 export function ModProgress({ status, onCancel }: { status: PackModStatus; onCancel: () => void }) {
   const p = status.state === 'downloading' ? status.progress : undefined;
   const parts: string[] = [];
-  if (!p) parts.push(status.state === 'waiting' ? 'Waiting…' : 'Starting…');
+  if (!p) parts.push(status.state === 'waiting' ? t('pack_downloads.waiting') : t('pack_downloads.starting'));
   else {
     parts.push(p.total ? `${formatBytes(p.received)} of ${formatBytes(p.total)}` : formatBytes(p.received));
-    if (p.stalled) parts.push('Stalled: no data coming in');
+    if (p.stalled) parts.push(t('pack_downloads.stalled'));
     else if (p.bytesPerSecond > 0) {
       parts.push(`${formatBytes(p.bytesPerSecond)}/s`);
       if (p.total) parts.push(fmtLeft((p.total - p.received) / p.bytesPerSecond));
     }
-    if (p.attempt > 1) parts.push(`try ${p.attempt} of 3`);
+    if (p.attempt > 1) parts.push(t('pack_downloads.attempt', { attempt: p.attempt, of: 3 }));
   }
   return (
     <span className={`mod-progress small${p?.stalled ? ' mod-failed' : ''}`}>
       {p && <progress aria-label={`${status.name} download`} max={p.total ?? undefined} value={p.total ? p.received : undefined} />}
       <span>{parts.join(' · ')}</span>
-      <Button size="small" aria-label={`Cancel ${status.name}`} onClick={onCancel}>
-        Cancel
+      <Button size="small" aria-label={t('pack_downloads.cancel_name', { name: status.name })} onClick={onCancel}>
+        {t('pack_downloads.cancel')}
       </Button>
     </span>
   );
 }
 
-const RESULT = { done: 'Downloaded', failed: 'Failed', canceled: 'Canceled' };
+const RESULT = { get done() { return t('pack_downloads.downloaded'); }, get failed() { return t('pack_downloads.failed'); }, get canceled() { return t('pack_downloads.canceled'); } };
 
 /** A button that shows what this template downloaded lately, and what went wrong. */
 export function DownloadHistory({ packId, working }: { packId: string; working: boolean }) {
@@ -83,7 +85,7 @@ export function DownloadHistory({ packId, working }: { packId: string; working: 
   return (
     <>
       <Button variant="ghost" onClick={() => setOpen(true)} icon={<History fontSize="inherit" />}>
-        Download history
+        {t('pack_downloads.download_history')}
       </Button>
       {open && <HistoryDialog packId={packId} working={working} onClose={() => setOpen(false)} />}
     </>
@@ -94,11 +96,11 @@ function HistoryDialog({ packId, working, onClose }: { packId: string; working: 
   const { data, error } = useLoad(() => api.packDownloadHistory(packId), [packId, working]);
   const rows: DownloadRecord[] | null = data?.history ?? null;
   return (
-    <Modal title="Download history" size="large" onClose={onClose} headerActions={<Button autoFocus onClick={onClose}>Close</Button>}>
+    <Modal title={t('pack_downloads.download_history')} size="large" onClose={onClose} headerActions={<Button autoFocus onClick={onClose}>{t('pack_downloads.close')}</Button>}>
         <HistoryList
           error={error}
-          label="Downloads"
-          empty="Nothing downloaded yet."
+          label={t('pack_downloads.downloads')}
+          empty={t('pack_downloads.nothing_downloaded_yet')}
           entries={rows && rows.map((r, i) => ({
             id: i,
             at: r.startedAt,
@@ -107,10 +109,7 @@ function HistoryDialog({ packId, working, onClose }: { packId: string; working: 
             message: (
               <>
                 <span className="mono">{r.mod} {r.version ?? ''}</span>
-                <span className="muted">
-                  {' '}· {formatBytes(r.bytes)} in {Math.max(1, Math.round((Date.parse(r.finishedAt) - Date.parse(r.startedAt)) / 1000))}s
-                  {r.attempts > 1 ? ` · ${r.attempts} tries` : ''}
-                </span>
+                <span className="muted"><Trans i18nKey="pack_downloads.in_s" values={{ value: formatBytes(r.bytes), value2: Math.max(1, Math.round((Date.parse(r.finishedAt) - Date.parse(r.startedAt)) / 1000)), value3: r.attempts > 1 ? t('pack_downloads.attempts_tries', { attempts: r.attempts }) : '' }} /></span>
                 {r.error && <div className="mod-failed">{r.error}</div>}
               </>
             ),

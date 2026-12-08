@@ -11,6 +11,7 @@ import { getLogger } from '../lib/logger.js';
 import { getHostServersDir } from '../config.js';
 import { StoppedByUserError, TempContainers, type TempHandle, type TempPurpose } from './tempContainers.js';
 import { sameName, type FactorioImage } from './imageCleanup.js';
+import { msg, t } from '../lib/i18n.js';
 
 const log = getLogger('docker');
 
@@ -208,7 +209,7 @@ export class DockerService {
       } catch {
         throw pullErr instanceof DockerError
           ? pullErr
-          : new DockerError(`image ${image} unavailable: ${(pullErr as Error).message}`);
+          : new DockerError(t('docker.image_unavailable', { image, error: (pullErr as Error).message }));
       }
     }
   }
@@ -275,11 +276,11 @@ export class DockerService {
     return new Promise<void>((resolve, reject) => {
       this.docker.pull(image, { abortSignal: signal }, (err, stream) => {
         if (err || !stream) {
-          reject(new DockerError(`pull ${image} failed: ${err?.message ?? 'no stream'}`));
+          reject(new DockerError(t('docker.pull_failed', { image, error: err?.message ?? t('docker.nothing_back') })));
           return;
         }
         this.docker.modem.followProgress(stream, (doneErr: Error | null) =>
-          doneErr ? reject(new DockerError(`pull ${image} failed: ${doneErr.message}`)) : resolve(),
+          doneErr ? reject(new DockerError(t('docker.pull_failed', { image, error: doneErr.message }))) : resolve(),
         );
       });
     });
@@ -365,7 +366,7 @@ export class DockerService {
     try {
       await this.docker.ping();
     } catch (err) {
-      throw new DockerError(`daemon unreachable: ${(err as Error).message}`);
+      throw new DockerError(t('docker.unreachable', { error: (err as Error).message }));
     }
   }
 
@@ -378,7 +379,7 @@ export class DockerService {
       await this.docker.createNetwork({ Name: name, Driver: 'bridge', CheckDuplicate: true });
       log.info(`created network ${name}`);
     } catch (err) {
-      throw new DockerError(`ensureNetwork failed: ${(err as Error).message}`);
+      throw new DockerError(t('docker.network', { error: (err as Error).message }));
     }
   }
 
@@ -548,7 +549,7 @@ export class DockerService {
       });
       return container.id;
     } catch (err) {
-      throw new DockerError(`createContainer failed: ${(err as Error).message}`);
+      throw new DockerError(t('docker.create', { error: (err as Error).message }));
     }
   }
 
@@ -604,7 +605,7 @@ export class DockerService {
       });
       await container.start();
       const started = container;
-      temp = this.temp.add({ what: 'Reading Factorio version details', why: image }, () => started.kill());
+      temp = this.temp.add({ what: t('containers.reading_version'), why: image }, () => started.kill());
       const timer = setTimeout(() => void container?.stop({ t: 2 }).catch(() => {}), timeoutMs);
       await container.wait();
       clearTimeout(timer);
@@ -612,7 +613,7 @@ export class DockerService {
       return await this.readContainerLogs(container);
     } catch (err) {
       if (err instanceof StoppedByUserError) throw err;
-      throw new DockerError(`image inspection failed: ${(err as Error).message}`);
+      throw new DockerError(t('docker.inspect', { error: (err as Error).message }));
     } finally {
       temp?.done();
       if (container) await container.remove({ force: true, v: false }).catch(() => {});
@@ -624,7 +625,7 @@ export class DockerService {
     hostDataDir: string,
     args: string[],
     timeoutMs = 120_000,
-    purpose: TempPurpose = { what: 'Background job', why: server.name ?? server.id },
+    purpose: TempPurpose = { what: t('containers.background_job'), why: server.name ?? server.id },
   ): Promise<{ exitCode: number; logs: string }> {
     const name = `${this.containerName(server.id)}-job-${randomBytes(4).toString('hex')}`;
     const image = this.imageFor(server);
@@ -654,7 +655,7 @@ export class DockerService {
       return { exitCode: result.StatusCode, logs };
     } catch (err) {
       if (err instanceof StoppedByUserError) throw err;
-      throw new DockerError(`one-shot job failed: ${(err as Error).message}`);
+      throw new DockerError(t('docker.one_shot', { error: (err as Error).message }));
     } finally {
       temp?.done();
       if (container) await container.remove({ force: true, v: false }).catch(() => {});
@@ -720,7 +721,7 @@ export class DockerService {
       await container.start();
     } catch (err) {
       await container?.remove({ force: true, v: false }).catch(() => {});
-      throw new DockerError(`could not start the preview container: ${(err as Error).message}`);
+      throw new DockerError(t('docker.preview_start', { error: (err as Error).message }));
     }
     const running = container;
     return { id: running.id, remove: () => running.remove({ force: true, v: false }).catch(() => {}) as Promise<void> };
@@ -749,7 +750,7 @@ export class DockerService {
       const { ExitCode } = await exec.inspect();
       return { exitCode: ExitCode ?? -1, logs: Buffer.concat(chunks).toString('utf8') };
     } catch (err) {
-      throw new DockerError(`preview command failed: ${(err as Error).message}`);
+      throw new DockerError(t('docker.preview_run', { error: (err as Error).message }));
     }
   }
 
@@ -789,7 +790,7 @@ export class DockerService {
     } catch (err) {
       const e = err as { statusCode?: number };
       if (e.statusCode === 404) return; // already gone
-      throw new DockerError(`remove failed: ${(err as Error).message}`);
+      throw new DockerError(t('docker.remove', { error: (err as Error).message }));
     }
   }
 
@@ -816,7 +817,7 @@ export class DockerService {
     } catch (err) {
       const e = err as { statusCode?: number };
       if (e.statusCode === 404) return { exists: false, running: false };
-      throw new DockerError(`status failed: ${(err as Error).message}`);
+      throw new DockerError(t('docker.status', { error: (err as Error).message }));
     }
   }
 
@@ -847,7 +848,7 @@ export class DockerService {
       })) as unknown as Buffer;
       return stripDockerLogHeader(buf);
     } catch (err) {
-      throw new DockerError(`logs failed: ${(err as Error).message}`);
+      throw new DockerError(t('docker.logs', { error: (err as Error).message }));
     }
   }
 
@@ -864,7 +865,7 @@ export class DockerService {
         statusCodes: { 200: true, 404: 'no such container', 500: 'server error' },
       }, (err, response) => {
         if (err && 'statusCode' in err && err.statusCode === 404) {
-          reject(new NotFoundError('Current server container'));
+          reject(new NotFoundError(msg('things.container')));
         } else if (err) {
           reject(new DockerError(err.message));
         } else {
@@ -911,7 +912,7 @@ async function* dockerLogPayloads(source: AsyncIterable<Buffer>) {
       }
     }
   }
-  if (headerBytes || payloadLeft) throw new DockerError('Incomplete container log frame');
+  if (headerBytes || payloadLeft) throw new DockerError(t('docker.log_cut'));
 }
 
 /**

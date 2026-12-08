@@ -1,4 +1,5 @@
 import { Cron } from 'croner';
+import { t } from './i18n';
 
 /*
  * Cron schedules, as the backend runs them (backend/src/lib/schedule.ts): five fields
@@ -7,12 +8,12 @@ import { Cron } from 'croner';
 
 /** Why a schedule can't be used, or null when it's fine. */
 export function scheduleProblem(expr: string): string | null {
-  if (!expr.trim()) return 'Enter a schedule.';
+  if (!expr.trim()) return t('schedule.enter_a_schedule');
   try {
     const cron = new Cron(expr.trim(), { paused: true });
     const next = cron.nextRun();
     cron.stop();
-    return next ? null : 'It never runs.';
+    return next ? null : t('schedule.it_never_runs');
   } catch (err) {
     return (err as Error).message.replace(/^CronPattern: /, '');
   }

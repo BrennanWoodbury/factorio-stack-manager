@@ -7,6 +7,7 @@ import { PackPreviews } from './PackPreviews';
 import { PreviewStarting } from './PreviewStarting';
 import { newViewer, toPlanets } from './TemplateDetail';
 import { Button } from './Button';
+import { t } from '../i18n';
 
 /** A new server's world, with the same previews and settings as a preset's page. */
 export function ServerWorld({ templateId, value, mapSettings, onChange, onSeed, onMapSettings }: {
@@ -52,14 +53,14 @@ export function ServerWorld({ templateId, value, mapSettings, onChange, onSeed, 
     return (
       <>
         <div className="small mod-failed pre-wrap mb-12">{error}</div>
-        <Button onClick={() => void load()}>Try again</Button>
+        <Button onClick={() => void load()}>{t('server_world.try_again')}</Button>
       </>
     );
   }
   if (!planets) {
     return (
       <div className="muted">
-        {downloads && !ready ? 'Waiting for mods to download…' : 'Loading planets and settings…'}
+        {downloads && !ready ? t('server_world.waiting_for_mods_to_download') : t('server_world.loading_planets_and_settings')}
         {ready && <PreviewStarting />}
       </div>
     );

@@ -8,6 +8,8 @@ import { dnsSettingsDto, getDnsSettings } from '../services/dnsSettings.js';
 import { ADVANCED, advanced, SCHEDULE_DEFAULTS, setAdvanced } from '../services/advancedSettings.js';
 import { factorioAccountDto, getFactorioAccount, setFactorioAccount, testFactorioAccount } from '../services/factorioAccount.js';
 import { playerNameSchema, parse } from '../lib/schemas.js';
+import { displayPrefs, displayPrefsSchema, setDisplayPrefs } from '../services/displayPrefs.js';
+import { LANGUAGES, t } from '../lib/i18n.js';
 import {
   getGlobalDefaults,
   globalDefaultsDto,
@@ -20,6 +22,16 @@ import {
 /** Global settings that apply across all servers (whitelist + DNS/Cloudflare). */
 export function globalRouter(ctx: AppContext): Router {
   const r = Router();
+
+  // ---- How dates and times are shown, for everyone ----
+
+  r.get('/display', (_req, res) => {
+    res.json({ prefs: displayPrefs(ctx.db), languages: LANGUAGES });
+  });
+
+  r.put('/display', (req, res) => {
+    res.json({ prefs: setDisplayPrefs(ctx.db, parse(displayPrefsSchema, req.body)), languages: LANGUAGES });
+  });
 
   // ---- DNS / Cloudflare (all configured here, nothing in env) ----
 
@@ -226,7 +238,7 @@ export function globalRouter(ctx: AppContext): Router {
   r.put(
     '/whitelist',
     asyncHandler(async (req, res) => {
-      const { whitelist } = parse(z.object({ whitelist: z.array(playerNameSchema) }), req.body, 'whitelist must be an array of names');
+      const { whitelist } = parse(z.object({ whitelist: z.array(playerNameSchema) }), req.body, t('players.errors.whitelist_list'));
       res.json({ whitelist: await ctx.manager.setGlobalWhitelist(whitelist) });
     }),
   );
@@ -241,7 +253,7 @@ export function globalRouter(ctx: AppContext): Router {
   r.put(
     '/adminlist',
     asyncHandler(async (req, res) => {
-      const { adminlist } = parse(z.object({ adminlist: z.array(playerNameSchema) }), req.body, 'adminlist must be an array of names');
+      const { adminlist } = parse(z.object({ adminlist: z.array(playerNameSchema) }), req.body, t('players.errors.admin_list'));
       res.json({ adminlist: await ctx.manager.setGlobalAdminlist(adminlist) });
     }),
   );

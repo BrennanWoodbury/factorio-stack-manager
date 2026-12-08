@@ -1,7 +1,9 @@
 # Restore points rework: implementation plan
 
-Status: **design agreed with Weston on 2026-12-07; waiting for Brennan's review** (he designed the
-original runs/forks history). Nothing in this plan is built yet, except the items marked *done*.
+Status: **phases 1-6 and the cleanup built on branch `feat/restore-points` (2026-12-07)**, with History
+links (decision 17). Left: Brennan's review. Since this plan was written
+the UI calls trees *timelines* and runs *branches*, holds are *pinned* autosaves or the autosaves of
+branches left, and the old restore routes remain as thin aliases (see README). Items marked *done* are built.
 
 The goal is a Saves area that is simple to understand and hard to lose a world with. Every server
 has one **current world** and a **tree** of points it can go back to. Uploads and new worlds start
@@ -149,7 +151,7 @@ the name fixer, the 30 s running-only scan.
 
 Each phase is its own PR to scratch-pad, green on all suites, with the version-policy check.
 
-### Phase 1: one save reader (`SaveFile`)
+### Phase 1: one save reader (`SaveFile`) (*done*)
 
 New module `backend/src/services/saveFile.ts` replacing the header and zip code in
 `saveInspect.ts` and `liveCapture.isCompleteZip`.
@@ -170,14 +172,15 @@ New module `backend/src/services/saveFile.ts` replacing the header and zip code 
 - Callers move over: `worldVersion.savedIn`, `requireFactorioSave`, `templateChange` (#64: use
   version only), `importFromSave`, `packMods.modsFromSave`, `modpackService.createFromSave`,
   `serverManager` exchange-string path, `missingMods`, `liveCapture`.
-- **Verify on real saves** whether the header carries the map tick (for decision 21). If it does,
-  expose `ticks`; if not, record that in-game time comes from RCON `/time` at capture instead.
+- **Verified on real saves** (*done*): the header carries the map tick, three times over as u64s
+  after the scenario's victory/defeat messages (2.1.25 freeplay saves at 60 s, 120 s and 139 s
+  read 3601, 7201 and 8350). `ticks` finds it by pattern and is null when it can't.
 - Downloads stream (`res.download`) instead of `readSave` + `res.send` (fixes the rest of #75).
 - Tests: port `saveInspect.test.ts` and `saveReader.test.ts`; add ZIP64, more than 500 mods,
   truncated files, a zip bomb, and a real 2.1 save fixture.
 - AGENTS.md building-blocks row: "Reading a save: `openSave` (`services/saveFile.ts`)".
 
-### Phase 2: data model and migration
+### Phase 2: data model and migration (*done*: migration v37)
 
 **Trees.** New table:
 ```sql
@@ -215,6 +218,18 @@ ALTER TABLE save_runs ADD COLUMN note TEXT;
 - `save_checkpoints.revision` and the inode-based slot identity are replaced by a slot key of
   `slot name + size + mtimeNs`, with no `dev`/`ino` (fixes #127 for the archive).
 
+As built (phase 2):
+- Slot keys are `size:mtime-seconds`, not `size + mtimeNs`: copying or restoring the data folder
+  can drop sub-second times, which would archive every slot again.
+- Labels are in `savePoints.ts`; `saveOrigins.ts` keeps its old functions on top of them (and
+  still writes `save-origins:<id>` for older builds). A label carries a `stamp` (size and
+  seconds) used only by the "upload over the current world" check, which phase 3 removes.
+- `SaveHistory` has `currentTree`, `startTree`, `switchTree`, `trees`, and notes/names on trees
+  and runs; its view adds `currentTree` and `trees`, and runs carry `treeId` and `note`.
+- Steps 3-6 of the migration (working copies, starting-world and active-save keys) are left to
+  phase 3, which removes the code that reads them; they need the files, which a migration
+  shouldn't touch.
+
 **Backups folder.** Keep `backups/` readable as points (`backup` / `old-scheduled`, parsed from
 the `__kind-ts` name). New points FSM makes go to `saves/` as named saves with labels. No files
 move.
@@ -237,7 +252,7 @@ old tables untouched so a rollback keeps working):
 8. Tests in `test/migrations.test.ts`: a main-shaped DB (schema 22 data) and a scratch-shaped DB
    both migrate; rollback to the previous build still starts.
 
-### Phase 3: behaviour
+### Phase 3: behaviour (*done*, alongside the old paths)
 
 **Restore** (any point, autosave or named), all on `withLifecycle`:
 1. Check the point: `openSave` version vs the version the server runs (refuse "Saved in X, this
@@ -307,7 +322,7 @@ override it keep their value; note it in UPGRADING).
 `keepStartingWorld`, `pending_history_restores` if unused. Keep `history_boot_intents` only if the
 new restore intent doesn't cover it.
 
-### Phase 4: API
+### Phase 4: API (*done*: new routes; the old ones go in the cleanup PR)
 
 - `GET /servers/:id/saves` → `{ current, trees: [{ id, name, origin, current, runs: [{ id, note,
   source, parent: { run, serial } | null, startedAt, autosaves: [...], points: [...] }] }],
@@ -321,7 +336,35 @@ new restore intent doesn't cover it.
 - Keep downloads; drop the holds routes and the per-kind restore routes once the UI moves.
 - Update `scripts/api-routes.test.mjs` expectations and the README API table (#108).
 
-### Phase 5: UI
+### As built (phases 3 and 4)
+
+- New operations sit beside the old ones (`restoreCheckpoint`, `restoreFromSave`,
+  `restoreBackup`, `newWorld`, holds review), which keep working until the UI moves; the cleanup
+  PR removes them with their tests. `ServerManager`: `restorePoint`, `undoRestore`/`undoInfo`,
+  `uploadPoint`, `newWorldTree`, `keepAutosave`, `branchSummary`/`deleteBranch`,
+  `treeSummary`/`deleteTree`, notes, `restorePointsView`, `recoverRestores` (called at startup).
+- A restore no longer uses working copies or boot intents: it stops gracefully, keeps the world
+  left, renames the point into place, records the run, then starts the server normally and waits
+  for it to host. A failed load says Undo puts the old world back.
+- "Nothing played since the restore" is judged by the map tick in the save header (a hash of the
+  file when the tick can't be read): Factorio rewrites the world on every stop, so file times
+  can't tell. This decides both skipping a second Before restore copy and offering Undo.
+- A label on the world file (a save picked as the world by hand, or played directly before
+  restore points) moves to a `<name>-point` copy before a restore replaces the world.
+- Retention: `autosavesKeptPerTree` in FSM Settings → Advanced, default 48, minimum 5 (the
+  floor). Factorio's `autosave_slots` no longer affects it.
+- Deleting a branch deletes its runs, all their autosaves (the holds on them were only its
+  forks), and the points made in it; it's refused if the branch holds the run being played.
+- Crash safety acts only when Docker says the last run exited non-zero or was OOM-killed.
+- Routes: `GET /:id/restore-points`, `POST /:id/restore` (`{ point: {serial}|{save}|{backup},
+  expected? }`), `POST /:id/restore/undo`, `POST /:id/restore-points/upload` (`switch`),
+  `POST /:id/restore-points/new-world`, `POST /:id/history/:serial/keep`,
+  `PATCH /:id/restore-points/:name`, `PATCH /:id/runs/:runId`, `GET|DELETE /:id/runs/:runId`
+  (`/delete-summary`), `PATCH|DELETE /:id/trees/:treeId` (`/delete-summary`).
+- Open questions settled: 48 per tree with a floor of 5; the Before restore copy is skipped when
+  nothing was played.
+
+### Phase 5: UI (*done*: `RestorePointsPanel.tsx`; History links not yet)
 
 Saves tab:
 ```
@@ -354,12 +397,12 @@ Saves tab:
 - History (`ServerEventsPanel`): restore, save and delete lines link to their row.
 - Follow AGENTS.md building blocks (Panel, Button, Modal, useLoad, format.ts).
 
-### Phase 6: export and import (after the core)
+### Phase 6: export and import (after the core) *done*
 
-- Download a tree (or one point) as a zip: the save files plus a small manifest (tree, runs,
-  provenance, notes, versions).
+- Download a tree as a zip: the save files plus a small manifest (tree, runs, provenance, notes,
+  versions, mods). One point needs nothing new: a save's Download already does it.
 - Import on another server or FSM: creates a new tree from the manifest; files are checked with
-  `openSave`.
+  `openSave`. Built in `services/timelineBundle.ts`.
 
 ---
 
@@ -379,7 +422,7 @@ Saves tab:
 - Migration tests from main-shaped and scratch-shaped databases.
 - `SaveFile` tests with real saves (2.0 and 2.1), ZIP64, many mods, truncated files.
 - Frontend: tree rendering at depth, collapse, disabled Restore reasons, Undo, upload choice.
-- A real-Factorio smoke script (optional, not CI): restore, restart, kill, start, check the world.
+- A real-Factorio smoke script (optional, not CI): `backend/scripts/smoke-saves.mjs` *done*.
 
 ## 6. Docs
 

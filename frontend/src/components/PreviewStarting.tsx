@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { t } from '../i18n';
 
 /** Why the first preview is slow. Waits a second, so nothing flashes when it is quick. */
 export function PreviewStarting() {
@@ -10,8 +11,7 @@ export function PreviewStarting() {
   if (!show) return null;
   return (
     <div className="small muted preview-starting" role="status">
-      Starting a temporary Factorio container with this template&apos;s mods. This takes a moment the first time, then
-      previews are quicker.
+      {t('preview_starting.starting_a_temporary_factorio_container_with')}
     </div>
   );
 }

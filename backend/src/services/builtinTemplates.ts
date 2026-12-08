@@ -3,19 +3,15 @@ import type { ModpackRow, ModpacksRepo } from '../db/modpacksRepo.js';
 import { KNOWN_BUNDLED_MODS } from './imageProfile.js';
 import type { MapGenTemplateService } from './mapGenTemplateService.js';
 import type { TemplateDraftService } from './templateDrafts.js';
-
-const STABLE = 'Follows the stable release.';
-const EXPERIMENTAL = 'Follows the experimental release: new versions first, and their bugs.';
-const SPACE_AGE = 'Space Age with no other mods. Players need the Space Age DLC.';
+import { t } from '../lib/i18n.js';
 
 export const BUILTINS = [
-  { key: 'base-stable', name: 'Base Game (Stable)', base: 'vanilla', tag: 'stable', was: 'Vanilla', description: `Factorio with no mods. ${STABLE}` },
-  { key: 'base-experimental', name: 'Base Game (Experimental)', base: 'vanilla', tag: 'latest', was: null, description: `Factorio with no mods. ${EXPERIMENTAL}` },
-  { key: 'space-age-stable', name: 'Space Age (Stable)', base: 'space_age', tag: 'stable', was: 'Space Age', description: `${SPACE_AGE} ${STABLE}` },
-  { key: 'space-age-experimental', name: 'Space Age (Experimental)', base: 'space_age', tag: 'latest', was: null, description: `${SPACE_AGE} ${EXPERIMENTAL}` },
+  { key: 'base-stable', base: 'vanilla', tag: 'stable', was: 'Vanilla' },
+  { key: 'base-experimental', base: 'vanilla', tag: 'latest', was: null },
+  { key: 'space-age-stable', base: 'space_age', tag: 'stable', was: 'Space Age' },
+  { key: 'space-age-experimental', base: 'space_age', tag: 'latest', was: null },
   {
-    key: 'bookmarks', name: 'Bookmarked Mods', base: 'space_age', tag: 'stable', was: null,
-    description: `Every mod you bookmarked on the mod portal (mods.factorio.com), and the mods they need. When your bookmarks change, a draft is made for you to test and publish. Players need the Space Age DLC. ${STABLE}`,
+    key: 'bookmarks', base: 'space_age', tag: 'stable', was: null,
   },
 ] as const;
 
@@ -24,7 +20,9 @@ export const BOOKMARKS = 'bookmarks';
 
 /** Make sure the built-in templates exist. The old plain packs become the Stable ones. */
 export function ensureBuiltins(packs: ModpacksRepo, _presets: MapGenTemplateService, drafts: TemplateDraftService): void {
-  for (const b of BUILTINS) {
+  for (const builtin of BUILTINS) {
+    // Its name and description in FSM's language; a change of language takes effect at the next start.
+    const b = { ...builtin, name: t(`templates.builtin.${builtin.key}.name`), description: t(`templates.builtin.${builtin.key}.description`) };
     const free = (name: string) => {
       let wanted = name;
       for (let n = 2; packs.getByName(wanted); n++) wanted = `${name} (${n})`;

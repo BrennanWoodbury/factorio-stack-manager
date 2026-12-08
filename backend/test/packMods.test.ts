@@ -385,7 +385,7 @@ test('built-in templates take their current names, with their drafts, and a temp
   assert.equal(h.packs.getById(draft.id)!.name, 'Space Age (Stable)');
   assert.equal(h.packs.getById('mine0001')!.name, 'Base Game (Stable) (yours)');
   assert.equal(h.packs.getById(base)!.name, 'Base Game (Stable)');
-  assert.equal(h.packs.getById(id)!.description, BUILTINS.find((b) => b.key === 'space-age-stable')!.description);
+  assert.equal(h.packs.getById(id)!.description, 'Space Age with no other mods. Players need the Space Age DLC. Follows the stable release.');
   assert.equal(h.packs.getById(draft.id)!.description, h.packs.getById(id)!.description);
 });
 
@@ -565,7 +565,7 @@ test('an uploaded mod is kept, never fetched or updated, and refuses a name alre
   assert.throws(() => h.packMods.upload(PACK, zip('foo', '9.0.0')), /already in this template/);
   assert.throws(() => h.packMods.upload(PACK, zip('quality', '9.0.0')), /comes with Factorio/);
   assert.throws(() => h.packMods.upload(PACK, zip('../../evil', '1.0.0')), /unusual characters/);
-  assert.throws(() => h.packMods.upload(PACK, Buffer.from('nope')), /Not a valid Factorio mod/);
+  assert.throws(() => h.packMods.upload(PACK, Buffer.from('nope')), /isn't a Factorio mod/);
   h.packMods.upload(PACK, zip('mine', '0.1.0'));
   const saved = h.modpacks.setMods(PACK, h.modpacks.get(PACK).mods.map((m) => ({ ...m })));
   assert.equal(saved.find((m) => m.name === 'mine')!.uploaded, true);
@@ -812,7 +812,7 @@ test('the Bookmarked Mods template gets a draft with the bookmarks and what they
   const job = new BookmarksJob(h.db, h.packs, {
     bookmarks: async () => answer,
     needs: async (name, have) => {
-      if (name === 'gone') throw new ValidationError('Mod "gone" not found on the mod portal');
+      if (name === 'gone') throw new ValidationError('The mod portal has no mod named "gone".');
       if (name === 'old') throw new ValidationError('Mod "old" has no release for Factorio 2.0 (newest is 1.2.0 for 1.1).');
       if (portalDown.has(name)) throw new AppError('Mod portal unreachable: timeout', 502, 'MOD_PORTAL');
       return name === 'rail' ? ['lib', 'belts'].filter((n) => !have.includes(n)) : [];
