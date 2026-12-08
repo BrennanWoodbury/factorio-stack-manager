@@ -12,13 +12,13 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "adm-zip": "^0.5.16",
+    "adm-zip": "^0.6.1",
     "cookie-parser": "^1.4.6",
     "cors": "^2.8.5",
     "dockerode": "^4.0.2",
     "express": "^4.22.3",
     "jsonwebtoken": "^9.0.2",
-    "multer": "^1.4.5-lts.1",
+    "multer": "^2.5.0",
     "rcon-client": "^4.2.5",
     "winston": "^3.19.0",
     "winston-transport": "^4.9.0",
@@ -26,13 +26,12 @@
     "zod": "^3.23.8"
   },
   "devDependencies": {
-    "@types/adm-zip": "^0.5.5",
     "@types/cookie-parser": "^1.4.7",
     "@types/cors": "^2.8.17",
     "@types/dockerode": "^3.3.31",
     "@types/express": "^4.17.21",
     "@types/jsonwebtoken": "^9.0.6",
-    "@types/multer": "^1.4.12",
+    "@types/multer": "^2.3.0",
     "@types/node": "^22.5.0",
     "@types/yazl": "^3.3.1",
     "tsx": "^4.19.0",
