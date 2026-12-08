@@ -4,8 +4,9 @@ import type { DraftSource, NewServerFlow } from '../types';
 import { toastError } from '../ui';
 import { loadPublishedTemplates, startingTemplate } from '../publishedTemplates';
 import { IconUpload, IconWorld } from './icons';
-import { Button, BackButton } from './Button';
+import { BackButton } from './Button';
 import { Panel } from './Panel';
+import { ChoiceCards } from './ChoiceCards';
 
 const WAYS: { flow: NewServerFlow; source: DraftSource; title: string; blurb: string; Icon: (p: { size?: number }) => JSX.Element }[] = [
   {
@@ -64,15 +65,10 @@ export function NewServerStart({ templateId, onStarted, onClose }: {
     <>
       <BackButton className="mb-16" onClick={onClose}>Back to Servers</BackButton>
       <Panel title="New server" note="How do you want to start?">
-        <div className="new-server-ways">
-          {WAYS.map((w) => (
-            <Button key={w.flow} variant="ghost" className="new-server-way" disabled={busy} onClick={() => void start(w)}>
-              <span style={{ color: 'var(--accent)', display: 'flex' }}><w.Icon size={26} /></span>
-              <strong>{w.title}</strong>
-              <span className="small muted">{w.blurb}</span>
-            </Button>
-          ))}
-        </div>
+        <ChoiceCards
+          disabled={busy}
+          choices={WAYS.map((w) => ({ key: w.flow, icon: <w.Icon size={26} />, title: w.title, blurb: w.blurb, onPick: () => void start(w) }))}
+        />
       </Panel>
     </>
   );

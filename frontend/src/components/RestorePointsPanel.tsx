@@ -4,6 +4,7 @@ import Download from '@mui/icons-material/Download';
 import Undo from '@mui/icons-material/Undo';
 import UploadFile from '@mui/icons-material/UploadFile';
 import Unarchive from '@mui/icons-material/Unarchive';
+import Add from '@mui/icons-material/Add';
 import Public from '@mui/icons-material/Public';
 import Save from '@mui/icons-material/Save';
 import Storage from '@mui/icons-material/Storage';
@@ -20,6 +21,7 @@ import { Button, ButtonLink } from './Button';
 import { ErrorLine, Loading } from './Loading';
 import { Modal } from './Modal';
 import { Panel } from './Panel';
+import { ChoiceCards } from './ChoiceCards';
 
 /** How often the tab reloads itself: as often as FSM checks a running server for new autosaves. */
 export const AUTO_RELOAD_MS = 30_000;
@@ -122,6 +124,7 @@ export function RestorePointsPanel({ server, running, onChanged }: { server: Ser
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [adding, setAdding] = useState(false);
   // The branch the right pane shows (the one being played until another is picked), the save whose details
   // are open, and whether the branch's settings are.
   const [selected, setSelected] = useState<Selection | null>(null);
@@ -242,11 +245,7 @@ export function RestorePointsPanel({ server, running, onChanged }: { server: Ser
           title="Branches"
           titleId="branches-title"
           className="branches-pane"
-          actions={<>
-            <Button size="small" variant="ghost" icon={<UploadFile fontSize="inherit" />} disabled={busy} onClick={() => setUploading(true)}>Upload</Button>
-            <Button size="small" variant="ghost" icon={<Public fontSize="inherit" />} disabled={busy} onClick={() => void newWorld()}>New world</Button>
-            <Button size="small" variant="ghost" icon={<Unarchive fontSize="inherit" />} disabled={busy} onClick={() => setImporting(true)}>Import</Button>
-          </>}
+          actions={<Button size="small" variant="primary" icon={<Add fontSize="inherit" />} disabled={busy} onClick={() => setAdding(true)}>Add timeline</Button>}
         >
           <BranchList view={view} selected={shown} onSelect={setSelected} />
           <div className="small muted mt-12">
@@ -258,6 +257,8 @@ export function RestorePointsPanel({ server, running, onChanged }: { server: Ser
         <BranchView
           view={view}
           selected={shown}
+          serverId={server.id}
+          running={running}
           busy={busy}
           onOpen={setItem}
           onSettings={() => setSettings(true)}
@@ -320,6 +321,18 @@ export function RestorePointsPanel({ server, running, onChanged }: { server: Ser
             void deleteWith(`the timeline ${t.name}`, () => api.treeSummary(server.id, t.id), () => api.deleteTree(server.id, t.id));
           }}
         />
+      )}
+      {adding && (
+        <Modal title="Add a timeline" size="large" onClose={() => setAdding(false)} actions={<Button variant="ghost" onClick={() => setAdding(false)}>Cancel</Button>}>
+          <ChoiceCards choices={[
+            { key: 'upload', icon: <UploadFile fontSize="inherit" />, title: 'Upload a save', blurb: 'A save from anywhere. Keep it to play later, or play it now.',
+              onPick: () => { setAdding(false); setUploading(true); } },
+            { key: 'new-world', icon: <Public fontSize="inherit" />, title: 'New world', blurb: "A fresh map from this server's map settings. The server plays it straight away.",
+              onPick: () => { setAdding(false); void newWorld(); } },
+            { key: 'import', icon: <Unarchive fontSize="inherit" />, title: 'Import a timeline', blurb: 'A timeline exported from FSM, with its branches, saves and autosaves.',
+              onPick: () => { setAdding(false); setImporting(true); } },
+          ]} />
+        </Modal>
       )}
       {importing && (
         <ImportDialog
@@ -488,8 +501,8 @@ function BranchList({ view, selected, onSelect }: { view: RestorePointsView; sel
 }
 
 /** The saves of the picked branch, newest first, each a row that opens its details. */
-function BranchView({ view, selected, busy, onOpen, onSettings, onSelect }: {
-  view: RestorePointsView; selected: Selection; busy: boolean; onOpen: (item: Item) => void; onSettings: () => void; onSelect: (s: Selection) => void;
+function BranchView({ view, serverId, running, selected, busy, onOpen, onSettings, onSelect }: {
+  view: RestorePointsView; serverId: string; running: boolean; selected: Selection; busy: boolean; onOpen: (item: Item) => void; onSettings: () => void; onSelect: (s: Selection) => void;
 }) {
   const [showAll, setShowAll] = useState<number | null>(null);
   if (selected.type === 'loose') {
@@ -511,7 +524,10 @@ function BranchView({ view, selected, busy, onOpen, onSettings, onSelect }: {
     const note = runs.length ? [ORIGIN[t.origin], `since ${formatTime(t.createdAt)}`, t.note] : [ORIGIN[t.origin], 'not played yet. Restore its save to play it', t.note];
     return (
       <Panel title={t.name} titleId="branch-title" className="branch-pane" note={note.filter(Boolean).join(' · ')}
-        actions={<Button size="small" variant="ghost" icon={<Settings fontSize="inherit" />} disabled={busy} onClick={onSettings}>Timeline settings</Button>}>
+        actions={<>
+          <ExportTimeline view={view} serverId={serverId} treeId={t.id} running={running} />
+          <Button size="small" variant="ghost" icon={<Settings fontSize="inherit" />} disabled={busy} onClick={onSettings}>Timeline settings</Button>
+        </>}>
         {runs.length > 0 && (
           <>
             <h3 className="m-0 mb-8">Branches</h3>
@@ -569,7 +585,10 @@ function BranchView({ view, selected, busy, onOpen, onSettings, onSelect }: {
         ? [ORIGIN[tree.origin], `since ${formatTime(r.startedAt)}`, playing && 'being played', tree.note]
         : [r.name && branchOrigin(r), tree && `in ${tree.name}`, `started ${formatTime(r.startedAt)}`, playing && 'being played', r.note]
       ).filter(Boolean).join(' · ')}
-      actions={<Button size="small" variant="ghost" icon={<Settings fontSize="inherit" />} disabled={busy} onClick={onSettings}>{alone ? 'Timeline settings' : 'Branch settings'}</Button>}
+      actions={<>
+        {alone && <ExportTimeline view={view} serverId={serverId} treeId={r.treeId} running={running} />}
+        <Button size="small" variant="ghost" icon={<Settings fontSize="inherit" />} disabled={busy} onClick={onSettings}>{alone ? 'Timeline settings' : 'Branch settings'}</Button>
+      </>}
     >
       {items.length === 0 ? (
         <div className="small muted">
@@ -650,7 +669,7 @@ function ItemDialog({ item, view, serverId, busy, onClose, onRestore, onPin, onR
   const at = item.type === 'autosave' ? item.autosave.createdAt : item.type === 'point' ? item.point.at : item.backup.createdAt;
   const branch = item.type === 'autosave' ? view.runs.find((r) => r.id === item.autosave.runId) : item.type === 'point' && item.point.run !== null ? view.runs.find((r) => r.id === item.point.run) : undefined;
   const rows: [string, ReactNode][] = [
-    ['Kind', item.type === 'autosave' ? <>Autosave{item.autosave.pinned && <PinIcon />}</> : item.type === 'point' ? KIND[item.point.kind] ?? item.point.kind : 'Old backup'],
+    ['Save type', item.type === 'autosave' ? <>Autosave{item.autosave.pinned && <PinIcon />}</> : item.type === 'point' ? KIND[item.point.kind] ?? item.point.kind : 'Old backup'],
     ['When', formatTime(at)],
     ...(branch ? [['Branch', branchLabel(branch)] as [string, ReactNode]] : []),
     ['Factorio', facts.version ?? 'unknown'],
@@ -707,10 +726,6 @@ function BranchDialog({ view, serverId, running, runId, treeId, busy, onClose, o
   let onPath = !r;
   for (let x: number | null | undefined = view.currentRun; r && x != null; x = parent.get(x)) if (x === r.id) { onPath = true; break; }
   const deletable = t.id !== view.currentTree;
-  // An export needs a file: a save, a kept autosave, or the world, which goes in while the server is stopped.
-  const runsHere = new Set(view.runs.filter((x) => x.treeId === t.id).map((x) => x.id));
-  const exportable = view.points.some((p) => p.tree === t.id) || view.autosaves.some((a) => a.available && runsHere.has(a.runId))
-    || (t.id === view.currentTree && !running && !!view.world);
   return (
     <Modal
       title={r ? 'Branch settings' : 'Timeline settings'}
@@ -733,9 +748,7 @@ function BranchDialog({ view, serverId, running, runId, treeId, busy, onClose, o
       <label htmlFor="timeline-note" className="mt-12">Timeline note</label>
       <input id="timeline-note" value={treeNote} maxLength={1000} onChange={(e) => setTreeNote(e.target.value)} />
       <div className="row gap-8 items-center mt-16">
-        {exportable
-          ? <ButtonLink size="small" icon={<Download fontSize="inherit" />} href={api.exportTimelineUrl(serverId, t.id)}>Export timeline</ButtonLink>
-          : <Button size="small" icon={<Download fontSize="inherit" />} disabled title="Nothing to export yet: it gets a save at its first autosave.">Export timeline</Button>}
+        <ExportTimeline view={view} serverId={serverId} treeId={t.id} running={running} variant="default" />
         <span className="small muted">One zip of its saves and autosaves, to import on another server.</span>
       </div>
       {(!onPath || deletable) && (
@@ -746,6 +759,21 @@ function BranchDialog({ view, serverId, running, runId, treeId, busy, onClose, o
       )}
     </Modal>
   );
+}
+
+/**
+ * Download a timeline as one zip. An export needs a file in it: a save, a kept autosave, or the
+ * world, which goes in while the server is stopped; until then the button is off and says why.
+ */
+function ExportTimeline({ view, serverId, treeId, running, variant = 'ghost' }: {
+  view: RestorePointsView; serverId: string; treeId: number; running: boolean; variant?: 'ghost' | 'default';
+}) {
+  const runs = new Set(view.runs.filter((x) => x.treeId === treeId).map((x) => x.id));
+  const exportable = view.points.some((p) => p.tree === treeId) || view.autosaves.some((a) => a.available && runs.has(a.runId))
+    || (treeId === view.currentTree && !running && !!view.world);
+  return exportable
+    ? <ButtonLink size="small" variant={variant} icon={<Download fontSize="inherit" />} href={api.exportTimelineUrl(serverId, treeId)}>Export timeline</ButtonLink>
+    : <Button size="small" variant={variant} icon={<Download fontSize="inherit" />} disabled title="Nothing to export yet: it gets a save at its first autosave.">Export timeline</Button>;
 }
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : one.endsWith('ch') ? 'es' : 's'}`;

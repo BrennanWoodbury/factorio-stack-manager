@@ -645,9 +645,10 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-a
 .badge.draft { background: color-mix(in srgb, var(--warn) 15%, transparent); color: var(--warn); }
 
 /* Making a new server. */
-.new-server-ways { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-@media (max-width: 900px) { .new-server-ways { grid-template-columns: 1fr; } }
-.new-server-way { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left; padding: 16px 18px; height: auto; white-space: normal; }
+.choice-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 900px) { .choice-cards { grid-template-columns: 1fr; } }
+.choice-card-icon { display: flex; color: var(--accent); font-size: 26px; }
+.choice-card { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left; padding: 16px 18px; height: auto; white-space: normal; }
 .new-server-steps { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
 .new-server-step { display: inline-flex; align-items: center; gap: 8px; border-radius: 999px; padding: 6px 14px; background: transparent; }
 .new-server-step.active { border-color: var(--accent); color: var(--accent); font-weight: 600; }
@@ -800,6 +801,9 @@ button.icon-only { display: inline-flex; align-items: center; justify-content: c
 .saves-panes { display: grid; grid-template-columns: minmax(220px, 300px) 1fr; gap: 16px; align-items: start; }
 @media (max-width: 900px) { .saves-panes { grid-template-columns: 1fr; } }
 .saves-panes > .panel { margin-bottom: 0; }
+/* The pane is narrow: its title and Add timeline share one line instead of wrapping. */
+.branches-pane .mod-header { flex-wrap: nowrap; align-items: center; }
+.branches-pane .mod-header-title { flex: 1 1 auto; min-width: 0; }
 .branch-list ul { list-style: none; margin: 0; padding: 0; }
 .branch-timeline + .branch-timeline { margin-top: 12px; }
 button.branch-item { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 4px; padding: 7px 8px;

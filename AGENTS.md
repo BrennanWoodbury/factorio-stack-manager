@@ -27,6 +27,7 @@ header comment says more.
 | Load data for a component | `useLoad(() => api.x(id), [id])` (`useLoad.ts`) | Gives `{ data, error, reload }`; ignores stale answers; `every` to poll, `onError` keep/toast/silent. Never hand-write a fetch in `useEffect` with a "stopped" flag. Show `<Loading />` (`components/Loading.tsx`) until it arrives and `<ErrorLine message={error} />` if it fails. |
 | Something to redo every few seconds | `usePoll(fn, ms, deps)` (`usePoll.ts`) | For loads that fill several pieces of state; a single value is simpler with `useLoad({ every })`. Both pause while the browser tab is hidden. Never write `setInterval` in a component. |
 | A boxed section | `Panel` / `PanelHead` (`components/Panel.tsx`) | Title, a note under it, buttons on the right. Never hand-build a `spread` row with an `<h2>`. |
+| A few ways to do one thing | `ChoiceCards` (`components/ChoiceCards.tsx`) | Cards side by side: icon, title, a line each. The new-server wizard's first step and Add timeline. Use it rather than a row of buttons that won't fit. |
 | A checkbox with a label | `Checkbox` (`components/Checkbox.tsx`) | `onChange` gets the new value. In a form table where the label is elsewhere, a plain `<input type="checkbox">` is fine. |
 | A schedule setting | `ScheduleField` (`components/ScheduleField.tsx`) | Presets, every day at a time, or custom cron, with the next run and validation (`schedule.ts`). |
 | Sizes, dates, durations, counts | `format.ts` | Dates and times follow FSM Settings → Dates and times. `formatBytes`, `formatTime`, `formatShortTime`, `formatDate`, `formatClock`, `formatDuration`, `formatCount`, `uptime`, `playTime`, `minutes`. Never call `toLocaleString()` on a date or write a size formatter inline. |
@@ -207,6 +208,10 @@ There is no Node on the host. Run checks in the dev containers:
 docker exec fsm-dev-backend-1 sh -c 'npm run typecheck; npm test'      # tests take 2+ minutes
 docker exec fsm-dev-frontend-1 sh -c 'npm run typecheck; npx vitest run; npm run build'
 ```
+
+After a change to saves, restores or timelines, also run the real-Factorio smoke test (about five
+minutes; it makes and deletes two throwaway servers):
+`docker exec -w /app fsm-dev-backend-1 node scripts/smoke-saves.mjs`.
 
 `node --test scripts/*.test.mjs` (in a `node:26` container) includes a check that every request
 in `frontend/src/api.ts` has a backend route.

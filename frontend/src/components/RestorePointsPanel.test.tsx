@@ -157,7 +157,8 @@ test('Undo shows right after a restore and puts the old world back', async () =>
 test('an upload can wait as its own timeline or be played straight away, which needs a reason', async () => {
   await show();
   api.uploadPoint.mockResolvedValue({ name: 'base', tree: 3, view: view() });
-  fireEvent.click(await screen.findByRole('button', { name: 'Upload' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Add timeline' }));
+  fireEvent.click(dialog().getByRole('button', { name: /^Upload a save/ }));
   const file = new File(['zip'], 'base.zip');
   fireEvent.change(screen.getByLabelText('Upload save ZIP'), { target: { files: [file] } });
   expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('base');
@@ -247,8 +248,9 @@ test('a timeline not played yet has its own settings: its name, note, and deleti
 test('a timeline is exported from its settings; one with no file yet can\'t be', async () => {
   await show();
   fireEvent.click(branches().getByRole('button', { name: /^Uploaded friends/ }));
+  expect(screen.getByRole('link', { name: 'Export timeline' }).getAttribute('href'), 'beside Timeline settings').toBe('/export/s1/2');
   fireEvent.click(screen.getByRole('button', { name: 'Timeline settings' }));
-  expect(dialog().getByRole('link', { name: 'Export timeline' }).getAttribute('href')).toBe('/export/s1/2');
+  expect(dialog().getByRole('link', { name: 'Export timeline' }).getAttribute('href'), 'and in them').toBe('/export/s1/2');
   cleanup();
 
   // A new world being played, before its first autosave: nothing to put in a file.
@@ -257,6 +259,7 @@ test('a timeline is exported from its settings; one with no file yet can\'t be',
     trees: [{ id: 3, name: 'Fresh', origin: 'new-world', note: '', createdAt: at(5) }, ...view().trees],
     runs: [{ id: 5, treeId: 3, name: '', note: '', startedAt: at(5), source: 'Start', sourceSerial: null, previousSerial: null }, ...view().runs],
   }));
+  expect((screen.getByRole('button', { name: 'Export timeline' }) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: 'Timeline settings' }));
   const off = dialog().getByRole('button', { name: 'Export timeline' }) as HTMLButtonElement;
   expect(off.disabled, 'running, so the world can\'t go in yet').toBe(true);
@@ -266,7 +269,9 @@ test('Import adds a timeline from an export and shows it', async () => {
   await show();
   const imported = view({ trees: [{ id: 9, name: 'From Sam', origin: 'imported', note: '', createdAt: at(5) }, ...view().trees] });
   api.importTimeline.mockResolvedValue({ tree: 9, name: 'From Sam', view: imported });
-  fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add timeline' }));
+  expect(dialog().getAllByRole('button').map((b) => b.querySelector('strong')?.textContent).filter(Boolean)).toEqual(['Upload a save', 'New world', 'Import a timeline']);
+  fireEvent.click(dialog().getByRole('button', { name: /^Import a timeline/ }));
   expect((dialog().getByRole('button', { name: 'Import' }) as HTMLButtonElement).disabled).toBe(true);
   const file = new File(['zip'], 'sam.fsm-timeline.zip');
   fireEvent.change(dialog().getByLabelText('Timeline export (.zip)'), { target: { files: [file] } });
