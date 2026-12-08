@@ -256,7 +256,7 @@ export class ModService {
       const res = await fetch(`${MOD_PORTAL_BASE}/api/mods?page_size=max&version=${encodeURIComponent(series)}`, {
         signal: AbortSignal.timeout(30_000),
       });
-      if (!res.ok) throw new AppError(`Mod portal HTTP ${res.status}`, 502, 'MOD_PORTAL');
+      if (!res.ok) throw new AppError(`The mod portal answered HTTP ${res.status}.`, 502, 'MOD_PORTAL');
       const body = (await res.json()) as { results?: { name: string }[] };
       return new Set((body.results ?? []).map((m) => m.name));
     })();
@@ -294,9 +294,9 @@ export class ModService {
           signal: AbortSignal.timeout(30_000),
         });
       } catch (err) {
-        throw new AppError(`Mod portal unreachable: ${(err as Error).message}`, 502, 'MOD_PORTAL');
+        throw new AppError(`Can't reach the mod portal: ${(err as Error).message}`, 502, 'MOD_PORTAL');
       }
-      if (!res.ok) throw new AppError(`Mod portal HTTP ${res.status}`, 502, 'MOD_PORTAL');
+      if (!res.ok) throw new AppError(`The mod portal answered HTTP ${res.status}.`, 502, 'MOD_PORTAL');
       const body = (await res.json()) as { results?: PortalListEntry[] };
       this.catalog = (body.results ?? [])
         // Drop the portal's reserved/placeholder stubs and the mods that ship with
@@ -382,9 +382,9 @@ export class ModService {
           signal: AbortSignal.timeout(15_000),
         });
       } catch (err) {
-        throw new AppError(`Mod portal unreachable: ${(err as Error).message}`, 502, 'MOD_PORTAL');
+        throw new AppError(`Can't reach the mod portal: ${(err as Error).message}`, 502, 'MOD_PORTAL');
       }
-      if (!res.ok && res.status !== 404) throw new AppError(`Mod portal HTTP ${res.status}`, 502, 'MOD_PORTAL');
+      if (!res.ok && res.status !== 404) throw new AppError(`The mod portal answered HTTP ${res.status}.`, 502, 'MOD_PORTAL');
       const entry = res.ok ? trimEntry((await res.json()) as PortalFullEntry) : undefined;
       this.fullCache.delete(name); // so it counts as the newest
       this.fullCache.set(name, { at: Date.now(), entry });
@@ -453,7 +453,7 @@ export class ModService {
     installed: readonly string[] = [],
   ): Promise<DependencyResolution> {
     const rootDeps = await this.dependenciesOf(name);
-    if (!rootDeps) throw new ValidationError(`Mod "${name}" not found on the mod portal`);
+    if (!rootDeps) throw new ValidationError(`The mod portal has no mod named "${name}".`);
 
     const catalog = await this.ensureCatalog();
     const meta = new Map(catalog.map((e) => [e.name, e]));
@@ -549,13 +549,13 @@ export class ModService {
         signal: AbortSignal.timeout(15_000),
       });
     } catch (err) {
-      throw new AppError(`Mod portal unreachable: ${(err as Error).message}`, 502, 'MOD_PORTAL');
+      throw new AppError(`Can't reach the mod portal: ${(err as Error).message}`, 502, 'MOD_PORTAL');
     }
-    if (res.status === 404) throw new ValidationError(`Mod "${name}" not found on the mod portal`);
-    if (!res.ok) throw new AppError(`Mod portal HTTP ${res.status}`, 502, 'MOD_PORTAL');
+    if (res.status === 404) throw new ValidationError(`The mod portal has no mod named "${name}".`);
+    if (!res.ok) throw new AppError(`The mod portal answered HTTP ${res.status}.`, 502, 'MOD_PORTAL');
     const info = (await res.json()) as ModInfoResponse;
     const releases = info.releases ?? [];
-    if (releases.length === 0) throw new ValidationError(`Mod "${name}" has no releases`);
+    if (releases.length === 0) throw new ValidationError(`The mod "${name}" has no releases.`);
     return releases;
   }
 
@@ -595,7 +595,7 @@ export class ModService {
     if (!version) return this.latestRelease(name, gameSeries);
     const releases = await this.releases(name);
     const match = releases.find((r) => r.version === version);
-    if (!match) throw new ValidationError(`Mod "${name}" has no release ${version}`);
+    if (!match) throw new ValidationError(`The mod "${name}" has no release ${version}.`);
     const declared = match.info_json?.factorio_version;
     if (gameSeries && declared && declared !== gameSeries) {
       throw new ValidationError(
@@ -619,7 +619,7 @@ export class ModService {
     const account = getFactorioAccount(this.db);
     if (!account.username || !account.token) {
       throw new ValidationError(
-        'A Factorio.com account is required to download mods; set it in global settings',
+        'Downloading mods needs a Factorio.com account. Set it in FSM Settings → Factorio.com account.',
       );
     }
     const release = await this.getRelease(name, version, await this.seriesFor(server));
@@ -627,7 +627,7 @@ export class ModService {
       `${MOD_PORTAL_BASE}${release.download_url}` +
       `?username=${encodeURIComponent(account.username)}` +
       `&token=${encodeURIComponent(account.token)}`;
-    if (path.basename(release.file_name) !== release.file_name) throw new ValidationError('The mod store sent an unsafe file name');
+    if (path.basename(release.file_name) !== release.file_name) throw new ValidationError('The mod portal sent an unsafe file name.');
 
     const modsDir = serverFiles.modsDir(server.id);
     fs.mkdirSync(modsDir, { recursive: true });
@@ -750,7 +750,7 @@ export class ModService {
       if (!/^\d+(\.\d+){1,3}$/.test(info.version)) throw new Error('its version is not a number like 1.0.0');
       return { name: info.name, version: info.version };
     } catch (err) {
-      throw new ValidationError(`Not a valid Factorio mod zip: ${(err as Error).message}`);
+      throw new ValidationError(`That file isn't a Factorio mod: ${(err as Error).message}`);
     }
   }
 

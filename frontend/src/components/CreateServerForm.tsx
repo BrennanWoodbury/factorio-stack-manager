@@ -246,7 +246,7 @@ export function CreateServerForm({
       if (source !== 'import') await switchSource('import');
       setExchangeString(text);
       setWorldTab('import');
-      toastSuccess(`Pulled the map exchange string from “${f.name}”`);
+      toastSuccess(`Pulled the map exchange string from "${f.name}"`);
       await decodeString(text);
     });
     setPulling(false);
@@ -259,7 +259,7 @@ export function CreateServerForm({
       setSavedSaveName(saveName);
       setTemplateName((n) => n || saveName.replace(/\.zip$/i, ''));
       setSaveInfo(gameVersion || mods ? { gameVersion, mods } : null);
-      toastSuccess(`Uploaded “${saveName}”`);
+      toastSuccess(`Uploaded "${saveName}"`);
     });
     setUploading(false);
   };
@@ -430,7 +430,7 @@ export function CreateServerForm({
         id="new-save"
         busy={uploading}
         onFile={(f) => void uploadSave(f)}
-        status={uploading ? 'Uploading…' : savedSaveName ? <span className="text-green"><OkMark ok /> Uploaded “{savedSaveName}”</span> : 'A Factorio save from your old server or your own computer.'}
+        status={uploading ? 'Uploading…' : savedSaveName ? <span className="text-green"><OkMark ok /> Uploaded "{savedSaveName}"</span> : 'A Factorio save from your old server or your own computer.'}
       />
     </>
   );

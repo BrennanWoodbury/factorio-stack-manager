@@ -155,7 +155,7 @@ export function inheritedSettings(db: DB, server: { template_config_json?: strin
 /** Reset one server setting back to what it inherits. */
 export function resetServerSetting(db: DB, serverId: string, key: string): void {
   const def = CASCADE.find((d) => d.key === key);
-  if (!def) throw new ValidationError(`Unknown setting "${key}"`);
+  if (!def) throw new ValidationError(`Unknown setting "${key}".`);
   const server = db.prepare<ServerRow>('SELECT * FROM servers WHERE id = ?').get(serverId)!;
   db.prepare(`UPDATE servers SET ${def.col} = ?, ${def.ovr} = 0 WHERE id = ?`).run(
     inheritedValue(db, def, server).value,

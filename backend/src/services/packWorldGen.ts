@@ -108,7 +108,7 @@ export class PackWorldGenService {
       collect: ({ exitCode, logs }, dir) => {
         const out = path.join(dir, 'out.png');
         if (exitCode !== 0 || !fs.existsSync(out)) {
-          throw new DockerError(`map preview failed (exit ${exitCode}): ${logs.slice(-500)}`);
+          throw new DockerError(`Factorio couldn't draw the map preview (exit ${exitCode}): ${logs.slice(-500)}`);
         }
         return fs.readFileSync(out);
       },
@@ -189,7 +189,7 @@ export class PackWorldGenService {
       },
       collect: ({ logs }) => {
         const json = /FTM_BEGIN([\s\S]*?)FTM_END/.exec(logs)?.[1];
-        if (!json) throw new DockerError(`could not read this pack's world settings: ${logs.slice(-400)}`);
+        if (!json) throw new DockerError(`Couldn't read this template's world settings: ${logs.slice(-400)}`);
         return groupWorldGen(JSON.parse(json) as RawWorldGen);
       },
     });

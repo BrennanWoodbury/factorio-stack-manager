@@ -184,7 +184,7 @@ test('branch settings name the branch and its timeline; a branch off the path to
   fireEvent.click(screen.getByRole('button', { name: 'Branch settings' }));
   fireEvent.click(dialog().getByRole('button', { name: 'Delete this branch…' }));
   expect(await screen.findByText('This deletes:')).toBeTruthy();
-  expect(screen.getByText('1 restore point: before-rails')).toBeTruthy();
+  expect(screen.getByText('1 save: before-rails')).toBeTruthy();
   fireEvent.click(dialog().getByRole('button', { name: 'Delete' }));
   await waitFor(() => expect(api.deleteBranch).toHaveBeenCalledWith('s1', 2));
 
@@ -219,7 +219,7 @@ test('on a branch, the Current world card offers to keep only it, saying what go
   fireEvent.click(card.getByRole('button', { name: 'Keep only this branch' }));
   expect(await screen.findByText(/^First the world is saved as it is now \(kept-\d{4}-\d\d-\d\d\), in this branch\. Then everything in this timeline that isn't on the path to it is deleted:$/)).toBeTruthy();
   expect(screen.getByText('3 autosaves')).toBeTruthy();
-  expect(screen.getByText('1 restore point: east-save')).toBeTruthy();
+  expect(screen.getByText('1 save: east-save')).toBeTruthy();
   expect(screen.getByText('The earlier branch on the path merges into this one, so the timeline has one branch.')).toBeTruthy();
   fireEvent.click(dialog().getByRole('button', { name: 'Keep only this branch' }));
   await waitFor(() => expect(api.keepOnlyThisBranch).toHaveBeenCalledWith('s1'));
@@ -306,10 +306,10 @@ test('the restore prompt says what happens to the branches', async () => {
 
 test('the list says when this timeline\'s autosaves start ageing out', async () => {
   await show();
-  expect(screen.getByText('This timeline keeps its newest 48 autosaves; it has 3, so none age out yet.')).toBeTruthy();
+  expect(screen.getByText('This timeline keeps its newest 48 autosaves. It has 3, so none are deleted yet.')).toBeTruthy();
   cleanup();
   await show(view({ keep: 3 }));
-  expect(screen.getByText('This timeline keeps its newest 3 autosaves. The oldest, #1, goes at the next autosave: pin it to keep it.')).toBeTruthy();
+  expect(screen.getByText('This timeline keeps its newest 3 autosaves. At the next autosave, the oldest (#1) will be deleted. Pin it to keep it.')).toBeTruthy();
 });
 
 test('a link from History opens that save in its branch', async () => {

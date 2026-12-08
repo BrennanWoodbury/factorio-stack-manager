@@ -128,7 +128,7 @@ function persistentSaveName(requested: string): string {
     throw new ValidationError('Choose a save name with at most one .zip extension and no trailing spaces.');
   }
   if (/^_autosave\d+$/.test(name)) {
-    throw new ValidationError('Rename the file to keep it outside Factorio’s rotating autosave slots.');
+    throw new ValidationError("Rename the file to keep it outside Factorio's rotating autosave slots.");
   }
   return name;
 }
@@ -392,7 +392,7 @@ export class ServerManager {
   private validateSubdomain(subdomain: string): void {
     if (!SUBDOMAIN_RE.test(subdomain)) {
       throw new ValidationError(
-        'Subdomain must be a valid DNS label: lowercase letters, digits and hyphens',
+        'A subdomain can only have lowercase letters, digits and hyphens.',
       );
     }
   }
@@ -401,7 +401,7 @@ export class ServerManager {
   private cleanTag(tag: string | undefined): string {
     const t = (tag ?? '').trim();
     if (t !== '' && !TAG_RE.test(t)) {
-      throw new ValidationError('Factorio tag must be a valid Docker image tag (e.g. stable, 2.0.55)');
+      throw new ValidationError('The Factorio tag must be a Docker image tag, such as stable or 2.0.55.');
     }
     return t;
   }
@@ -939,13 +939,13 @@ export class ServerManager {
     if (input.factorioTag !== undefined) {
       const tag = this.cleanTag(input.factorioTag);
       if (tag !== (current.factorio_tag ?? '') && current.modpack_mounted === 1)
-        throw new ValidationError('This server’s Server Template decides its Factorio version. Change it there.');
+        throw new ValidationError("This server's Server Template decides its Factorio version. Change it there.");
       if (tag !== (current.factorio_tag ?? '')) set('factorio_tag', tag, true);
     }
     if (input.gameMode !== undefined) {
       const gm = cleanGameMode(input.gameMode);
       if (gm !== current.game_mode && current.modpack_mounted === 1)
-        throw new ValidationError('This server’s Server Template decides its game mode. Change it there.');
+        throw new ValidationError("This server's Server Template decides its game mode. Change it there.");
       if (gm !== current.game_mode) set('game_mode', gm, true); // changes mods → restart-relevant
     }
     // DNS participation is a Cloudflare-only concern: the container is unaffected,
@@ -1152,7 +1152,7 @@ export class ServerManager {
       try {
         example = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)) as Record<string, unknown>;
       } catch {
-        throw new DockerError("could not read this Factorio version's default map settings");
+        throw new DockerError("Couldn't read this Factorio version's default map settings.");
       }
       this.exampleMapSettings.set(key, example);
     }
@@ -1649,7 +1649,7 @@ export class ServerManager {
     const staging = world + '.resuming';
     fs.copyFileSync(latest.file, staging);
     fs.renameSync(staging, world);
-    this.event(id, 'restore', `Started from the newest autosave (${latest.name}, ${new Date(latest.at).toISOString()}): the server stopped without saving its world.`);
+    this.event(id, 'restore', 'The server stopped without saving its world, so it started from its newest autosave.');
   }
 
   /**
@@ -1723,7 +1723,7 @@ export class ServerManager {
       const fallback = serverFiles.latestSaveName(id);
       if (!fallback) {
         throw new ValidationError(
-          `Save "${row.save_name}" not found for server "${row.name}", and no other saves exist to fall back to`,
+          `The save "${row.save_name}" isn't there, and this server has no other save to start from.`,
         );
       }
       managerLog.warn(`${id}: save "${row.save_name}" missing; falling back to latest save "${fallback}"`);
@@ -1765,7 +1765,7 @@ export class ServerManager {
     const failed = pack ? [] : await this.mods.downloadMissing(row);
     if (failed.length > 0) {
       throw new ValidationError(
-        `Could not download ${failed.length} mod(s) this server needs:\n` +
+        `Couldn't download ${failed.length} mod${failed.length === 1 ? '' : 's'} this server needs:\n` +
           failed.map((f) => `  • ${f.name}: ${f.error}`).join('\n'),
       );
     }
@@ -1908,10 +1908,10 @@ export class ServerManager {
     const row = this.get(id);
     const cs = await this.docker.status(id);
     if (cs.running) {
-      throw new ValidationError('Stop the server before creating a save');
+      throw new ValidationError('Stop the server before making a save.');
     }
     if (serverFiles.saveExists(id, name)) {
-      throw new ValidationError(`A save named "${name}" already exists`);
+      throw new ValidationError(`A save named "${name}" already exists.`);
     }
     serverFiles.ensureDirs(id);
     // The one-shot overrides the entrypoint and invokes the binary directly, so the
@@ -1931,7 +1931,7 @@ export class ServerManager {
       what: 'Creating a new save', why: row.name, loses: 'The unfinished save will be lost.',
     });
     if (exitCode !== 0 || !serverFiles.saveExists(id, name)) {
-      throw new DockerError(`save generation failed (exit ${exitCode}): ${logs.slice(-500)}`);
+      throw new DockerError(`Factorio couldn't make the new world (exit ${exitCode}): ${logs.slice(-500)}`);
     }
     this.forgetWorkingSave(id, name);
     recordSaveOrigin(this.db, id, name, 'manual');
@@ -2193,7 +2193,7 @@ export class ServerManager {
   async newWorldTree(id: string, requested: string): Promise<{ name: string; tree: number }> {
     return this.withLifecycle(id, async () => {
       const name = persistentSaveName(requested);
-      if (serverFiles.saveExists(id, name)) throw new ValidationError(`A save named "${name}" already exists`);
+      if (serverFiles.saveExists(id, name)) throw new ValidationError(`A save named "${name}" already exists.`);
       const wasRunning = (await this.docker.status(id).catch(() => null))?.running ?? false;
       await this.stopGracefully(id);
       if (wasRunning) this.repo.setStatus(id, 'stopped');
@@ -2329,7 +2329,7 @@ export class ServerManager {
       }
     }
     this.db.prepare('DELETE FROM kv WHERE key = ?').run(RESTORE_UNDO + id);
-    this.event(id, 'save', `Kept only this branch: deleted ${summary.runs} other branch${summary.runs === 1 ? '' : 'es'}, ${summary.autosaves} autosave${summary.autosaves === 1 ? '' : 's'} and ${summary.points.length} restore point${summary.points.length === 1 ? '' : 's'}` +
+    this.event(id, 'save', `Kept only this branch: deleted ${summary.runs} other branch${summary.runs === 1 ? '' : 'es'}, ${summary.autosaves} autosave${summary.autosaves === 1 ? '' : 's'} and ${summary.points.length} save${summary.points.length === 1 ? '' : 's'}` +
       (summary.merges ? `, and merged ${summary.merges} earlier branch${summary.merges === 1 ? '' : 'es'} into it.` : '.'));
     return summary;
   }
@@ -2340,7 +2340,7 @@ export class ServerManager {
     const summary = this.branchSummary(id, runId);
     this.saveHistory.deleteRuns(id, this.saveHistory.branch(id, runId));
     for (const name of summary.points) this.deletePointFile(id, name);
-    this.event(id, 'save', `Deleted a branch: ${summary.runs} branch${summary.runs === 1 ? '' : 'es'}, ${summary.autosaves} autosave${summary.autosaves === 1 ? '' : 's'} and ${summary.points.length} restore point${summary.points.length === 1 ? '' : 's'}.`);
+    this.event(id, 'save', `Deleted a branch: ${summary.runs} branch${summary.runs === 1 ? '' : 'es'}, ${summary.autosaves} autosave${summary.autosaves === 1 ? '' : 's'} and ${summary.points.length} save${summary.points.length === 1 ? '' : 's'}.`);
     return summary;
   }
 
@@ -2351,7 +2351,7 @@ export class ServerManager {
     const summary = this.treeSummary(id, tree);
     this.saveHistory.deleteTree(id, tree);
     for (const point of summary.points) this.deletePointFile(id, point);
-    this.event(id, 'save', `Deleted the timeline ${name ?? tree}, with ${summary.autosaves} autosave${summary.autosaves === 1 ? '' : 's'} and ${summary.points.length} restore point${summary.points.length === 1 ? '' : 's'}.`);
+    this.event(id, 'save', `Deleted the timeline ${name ?? tree}, with ${summary.autosaves} autosave${summary.autosaves === 1 ? '' : 's'} and ${summary.points.length} save${summary.points.length === 1 ? '' : 's'}.`);
     return summary;
   }
 
@@ -2483,7 +2483,7 @@ export class ServerManager {
     if (to === from) return { name: to };
     if (from === this.get(id).save_name) throw new ValidationError('The world being played keeps its name.');
     if (!serverFiles.saveExists(id, from)) throw new NotFoundError(`Save "${from}"`);
-    if (serverFiles.saveExists(id, to) || to === this.get(id).save_name) throw new ValidationError(`A save named "${to}" already exists`);
+    if (serverFiles.saveExists(id, to) || to === this.get(id).save_name) throw new ValidationError(`A save named "${to}" already exists.`);
     fs.renameSync(serverFiles.savePath(id, from), serverFiles.savePath(id, to));
     renameSaveOrigin(this.db, id, from, to);
     if (kvGet(this.db, RESTORE_UNDO + id) === from) kvSet(this.db, RESTORE_UNDO + id, to);
@@ -2582,7 +2582,7 @@ export class ServerManager {
     if (opts.seed !== undefined && Number.isFinite(opts.seed)) args.push('--map-gen-seed', String(Math.floor(opts.seed)));
     const { exitCode, logs } = await this.docker.runOneShot(row, serverFiles.hostDir(id), args, 90_000, { what: 'Drawing a map preview', why: row.name });
     if (exitCode !== 0) {
-      throw new DockerError(`map preview failed (exit ${exitCode}): ${logs.slice(-500)}`);
+      throw new DockerError(`Factorio couldn't draw the map preview (exit ${exitCode}): ${logs.slice(-500)}`);
     }
     return serverFiles.readPreview(id);
   }
@@ -2599,7 +2599,7 @@ export class ServerManager {
     const row = this.get(id);
     const s = exchangeString.trim();
     if (!/^>>>[A-Za-z0-9+/=\r\n]+<<<$/.test(s)) {
-      throw new ValidationError('Not a valid Factorio map exchange string (expected >>>…<<<)');
+      throw new ValidationError("That isn't a Factorio map exchange string: it should start with >>> and end with <<<.");
     }
     serverFiles.ensureDirs(id);
     serverFiles.writeDecoderScenario(id, s.replace(/[\r\n]/g, ''));
@@ -2617,10 +2617,10 @@ export class ServerManager {
           "Couldn't decode that exchange string — it may reference mods this server doesn't have, or be from a different Factorio version.",
         );
       }
-      throw new DockerError(`exchange decode failed: ${logs.slice(-400)}`);
+      throw new DockerError(`Factorio couldn't read the map exchange string: ${logs.slice(-400)}`);
     }
     const data = JSON.parse(json) as { map_gen_settings?: Record<string, unknown>; map_settings?: Record<string, unknown> };
-    if (!data.map_gen_settings) throw new DockerError('decode produced no map_gen_settings');
+    if (!data.map_gen_settings) throw new DockerError('Factorio read the map exchange string but gave back no map settings.');
     return { mapGen: data.map_gen_settings, mapSettings: data.map_settings ?? {} };
   }
 
@@ -2634,7 +2634,7 @@ export class ServerManager {
     const read = openSaveBuffer(save);
     requireSave(read);
     const version = read.version;
-    if (!version) throw new ValidationError('Not a Factorio save: its header can’t be read.');
+    if (!version) throw new ValidationError("That file isn't a Factorio save: its header can't be read.");
     serverFiles.ensureDirs(id);
     const series = version.split('.').slice(0, 2).join('.');
     const reader = serverFiles.writeSaveReader(id, save, series);
@@ -2688,9 +2688,9 @@ export class ServerManager {
       { what: 'Reading map settings', why: row.name },
     );
     const json = extractMarker(logs);
-    if (!json) throw new DockerError(`map-gen baseline failed: ${logs.slice(-400)}`);
+    if (!json) throw new DockerError(`Couldn't read Factorio's default map settings: ${logs.slice(-400)}`);
     const data = JSON.parse(json) as { map_gen_settings?: Record<string, unknown>; map_settings?: Record<string, unknown> };
-    if (!data.map_gen_settings) throw new DockerError('baseline produced no map_gen_settings');
+    if (!data.map_gen_settings) throw new DockerError('Factorio gave back no default map settings.');
     return { mapGen: data.map_gen_settings, mapSettings: data.map_settings ?? {} };
   }
 
@@ -2719,7 +2719,7 @@ export class ServerManager {
       { what: 'Making a map string', why: row.name },
     );
     const str = extractMarker(logs);
-    if (!str || !str.startsWith('>>>')) throw new DockerError(`exchange encode failed: ${logs.slice(-400)}`);
+    if (!str || !str.startsWith('>>>')) throw new DockerError(`Factorio couldn't make a map exchange string: ${logs.slice(-400)}`);
     return str.trim();
   }
 
@@ -2766,7 +2766,7 @@ export class ServerManager {
     const name = persistentSaveName(requested);
     const row = this.get(id);
     const destination = serverFiles.savePath(id, name);
-    const duplicate = () => new ValidationError(`A save named "${name}" already exists`);
+    const duplicate = () => new ValidationError(`A save named "${name}" already exists.`);
     if (fs.existsSync(destination)) throw duplicate();
     if ([row.save_name, this.activeSaveName(row)].some(reserved => reserved && serverFiles.savePath(id, reserved) === destination)) {
       throw new ValidationError('Choose a different name. This file is reserved as a server boot target.');

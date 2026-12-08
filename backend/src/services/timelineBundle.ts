@@ -74,7 +74,7 @@ export function writeBundle(out: Writable, manifest: Manifest, files: { entry: s
  * of its files now is.
  */
 export function unpackBundle(bundle: string, dir: string): { manifest: Manifest; files: Map<string, string> } {
-  const notAnExport = 'That file isn’t a timeline export from FSM.';
+  const notAnExport = "That file isn't a timeline export from FSM.";
   const entries = storedEntries(bundle);
   if (!entries) throw new ValidationError(notAnExport);
   const byName = new Map(entries.map((e) => [e.name, e]));
@@ -122,18 +122,18 @@ export function unpackBundle(bundle: string, dir: string): { manifest: Manifest;
 /** Every key the manifest refers to is one it defines, once. */
 function checkReferences(m: Manifest): void {
   const bad = (what: string) => {
-    throw new ValidationError(`That timeline export doesn’t add up: ${what}.`);
+    throw new ValidationError(`That timeline export doesn't add up: ${what}.`);
   };
   const branches = new Set(m.branches.map((b) => b.key));
   const autosaves = new Set(m.autosaves.map((a) => a.key));
   if (branches.size !== m.branches.length) bad('a branch is listed twice');
   if (autosaves.size !== m.autosaves.length) bad('an autosave is listed twice');
-  for (const b of m.branches) if (b.from !== null && !autosaves.has(b.from)) bad(`a branch starts from autosave ${b.from}, which it doesn’t list`);
-  for (const a of m.autosaves) if (!branches.has(a.branch)) bad(`an autosave belongs to branch ${a.branch}, which it doesn’t list`);
-  for (const h of m.holds) if (!autosaves.has(h.autosave) || !branches.has(h.branch)) bad('a kept autosave names something it doesn’t list');
+  for (const b of m.branches) if (b.from !== null && !autosaves.has(b.from)) bad(`a branch starts from autosave ${b.from}, which it doesn't list`);
+  for (const a of m.autosaves) if (!branches.has(a.branch)) bad(`an autosave belongs to branch ${a.branch}, which it doesn't list`);
+  for (const h of m.holds) if (!autosaves.has(h.autosave) || !branches.has(h.branch)) bad("a kept autosave names something it doesn't list");
   for (const s of m.saves) {
-    if (s.branch !== null && !branches.has(s.branch)) bad(`${s.name} belongs to a branch it doesn’t list`);
-    if (s.after !== null && !autosaves.has(s.after)) bad(`${s.name} follows an autosave it doesn’t list`);
+    if (s.branch !== null && !branches.has(s.branch)) bad(`${s.name} belongs to a branch it doesn't list`);
+    if (s.after !== null && !autosaves.has(s.after)) bad(`${s.name} follows an autosave it doesn't list`);
   }
 }
 

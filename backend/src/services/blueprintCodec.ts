@@ -99,40 +99,40 @@ export function looksLikeBlueprintString(s: string): boolean {
  */
 export function decode(input: string): BlueprintEnvelope {
   const s = input.trim().replace(/\s+/g, '');
-  if (s.length === 0) throw new ValidationError('Blueprint string is empty');
+  if (s.length === 0) throw new ValidationError('The blueprint string is empty.');
   if (s[0] !== '0') {
-    throw new ValidationError(`Unsupported blueprint string version byte '${s[0]}' (expected '0')`);
+    throw new ValidationError(`FSM can't read this blueprint string: it should start with 0, not ${s[0]}.`);
   }
 
   let raw: Buffer;
   try {
     raw = Buffer.from(s.slice(1), 'base64');
   } catch {
-    throw new ValidationError('Blueprint string is not valid base64');
+    throw new ValidationError("That isn't a blueprint string: it has characters a blueprint string can't.");
   }
-  if (raw.length === 0) throw new ValidationError('Blueprint string decoded to no data');
+  if (raw.length === 0) throw new ValidationError('The blueprint string has nothing in it.');
 
   let json: string;
   try {
     json = zlib.inflateSync(raw).toString('utf8');
   } catch {
-    throw new ValidationError('Blueprint string is not valid zlib data (truncated or corrupt?)');
+    throw new ValidationError('The blueprint string is cut off or damaged.');
   }
 
   let parsed: unknown;
   try {
     parsed = JSON.parse(json);
   } catch {
-    throw new ValidationError('Blueprint string did not contain valid JSON');
+    throw new ValidationError("The blueprint string doesn't hold a blueprint.");
   }
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new ValidationError('Blueprint payload was not a JSON object');
+    throw new ValidationError("The blueprint string doesn't hold a blueprint.");
   }
 
   const env = parsed as BlueprintEnvelope;
   if (!kindOf(env)) {
     throw new ValidationError(
-      `Blueprint payload has no recognised top-level key (expected one of: ${KINDS.join(', ')})`,
+      `The blueprint string holds something FSM doesn't recognise (expected one of: ${KINDS.join(', ')}).`,
     );
   }
   return env;
@@ -193,7 +193,7 @@ function pathSegment(label: string | undefined, index: number): string {
  */
 export function flatten(envelope: BlueprintEnvelope, basePath = ''): FlatEntry[] {
   const kind = kindOf(envelope);
-  if (!kind) throw new ValidationError('Cannot flatten an unrecognised blueprint payload');
+  if (!kind) throw new ValidationError("The blueprint string holds something FSM doesn't recognise.");
   const body = bodyOf(envelope);
   const label = labelOf(body);
   const icons = iconsOf(body);

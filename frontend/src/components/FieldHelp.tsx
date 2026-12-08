@@ -7,12 +7,12 @@ const descriptions = {
   'Auto-restart on settings change': 'Restart the server by itself when its settings, whitelist, admins or own mods change. Players get a countdown in chat first.',
   'Auto-restart for new template versions': 'Restart the server by itself when a new version of its Server Template is published. Players get a countdown in chat first.',
   'Auto-restart for game updates': 'Restart the server by itself when its Server Template moves to a new Factorio version. Players get a countdown in chat first.',
-  'List in public server browser': 'Players can find this server in Factorio’s public game list. Public listing uses the Factorio.com account under FSM Settings.',
-  'Advertise on LAN': 'Players on the same local network can find this server in Factorio’s LAN browser.',
+  'List in public server browser': "Players can find this server in Factorio's public game list. Public listing uses the Factorio.com account under FSM Settings.",
+  'Advertise on LAN': "Players on the same local network can find this server in Factorio's LAN browser.",
   'Game password': 'Players type this to join. Leave it empty for no password.',
   'Require factorio.com verification': 'Players must sign in with a valid Factorio.com account to join.',
   'Allow Lua commands': 'Choose who can run Lua commands in the in-game console. These commands can change the world and its players.',
-  'Autosave interval (min)': 'How often Factorio saves the running game. FSM keeps these autosaves as restore points on the Saves tab.',
+  'Autosave interval (min)': 'How often Factorio saves the running game. FSM keeps these autosaves on the Saves tab, where you can go back to them.',
   'Autosave slots': 'How many autosaves Factorio keeps in rotation. Once all slots are full, the next autosave replaces the oldest.',
   'Auto-pause when empty': 'Pause the simulation when the last player leaves. The server stays online so players can reconnect.',
   'Non-blocking saving': 'Do not pause the game when autosaving.',
@@ -24,7 +24,7 @@ const descriptions = {
   'Water coverage': 'Increase coverage to cover more of the map with water.',
   'Enemy bases': 'Frequency changes how many bases appear. Size changes how much ground each base covers.',
   'Preview size': 'How much of the map each preview shows, in tiles. Larger previews take substantially longer to generate, especially with many planets.',
-  'Enabled': 'Keep this mod in the template and choose whether it’s enabled when the template is applied.',
+  'Enabled': "Keep this mod in the template and choose whether it's enabled when the template is applied.",
 };
 
 export type HelpTopic = keyof typeof descriptions;

@@ -208,7 +208,7 @@ export class DockerService {
       } catch {
         throw pullErr instanceof DockerError
           ? pullErr
-          : new DockerError(`image ${image} unavailable: ${(pullErr as Error).message}`);
+          : new DockerError(`The Factorio image ${image} isn't available: ${(pullErr as Error).message}`);
       }
     }
   }
@@ -275,11 +275,11 @@ export class DockerService {
     return new Promise<void>((resolve, reject) => {
       this.docker.pull(image, { abortSignal: signal }, (err, stream) => {
         if (err || !stream) {
-          reject(new DockerError(`pull ${image} failed: ${err?.message ?? 'no stream'}`));
+          reject(new DockerError(`Couldn't download the Factorio image ${image}: ${err?.message ?? 'Docker sent nothing back'}`));
           return;
         }
         this.docker.modem.followProgress(stream, (doneErr: Error | null) =>
-          doneErr ? reject(new DockerError(`pull ${image} failed: ${doneErr.message}`)) : resolve(),
+          doneErr ? reject(new DockerError(`Couldn't download the Factorio image ${image}: ${doneErr.message}`)) : resolve(),
         );
       });
     });
@@ -365,7 +365,7 @@ export class DockerService {
     try {
       await this.docker.ping();
     } catch (err) {
-      throw new DockerError(`daemon unreachable: ${(err as Error).message}`);
+      throw new DockerError(`Can't reach Docker: ${(err as Error).message}`);
     }
   }
 
@@ -378,7 +378,7 @@ export class DockerService {
       await this.docker.createNetwork({ Name: name, Driver: 'bridge', CheckDuplicate: true });
       log.info(`created network ${name}`);
     } catch (err) {
-      throw new DockerError(`ensureNetwork failed: ${(err as Error).message}`);
+      throw new DockerError(`Couldn't set up FSM's Docker network: ${(err as Error).message}`);
     }
   }
 
@@ -548,7 +548,7 @@ export class DockerService {
       });
       return container.id;
     } catch (err) {
-      throw new DockerError(`createContainer failed: ${(err as Error).message}`);
+      throw new DockerError(`Couldn't create the server's container: ${(err as Error).message}`);
     }
   }
 
@@ -612,7 +612,7 @@ export class DockerService {
       return await this.readContainerLogs(container);
     } catch (err) {
       if (err instanceof StoppedByUserError) throw err;
-      throw new DockerError(`image inspection failed: ${(err as Error).message}`);
+      throw new DockerError(`Couldn't read the Factorio image: ${(err as Error).message}`);
     } finally {
       temp?.done();
       if (container) await container.remove({ force: true, v: false }).catch(() => {});
@@ -654,7 +654,7 @@ export class DockerService {
       return { exitCode: result.StatusCode, logs };
     } catch (err) {
       if (err instanceof StoppedByUserError) throw err;
-      throw new DockerError(`one-shot job failed: ${(err as Error).message}`);
+      throw new DockerError(`Couldn't run Factorio for a one-off job: ${(err as Error).message}`);
     } finally {
       temp?.done();
       if (container) await container.remove({ force: true, v: false }).catch(() => {});
@@ -720,7 +720,7 @@ export class DockerService {
       await container.start();
     } catch (err) {
       await container?.remove({ force: true, v: false }).catch(() => {});
-      throw new DockerError(`could not start the preview container: ${(err as Error).message}`);
+      throw new DockerError(`Couldn't start the preview container: ${(err as Error).message}`);
     }
     const running = container;
     return { id: running.id, remove: () => running.remove({ force: true, v: false }).catch(() => {}) as Promise<void> };
@@ -749,7 +749,7 @@ export class DockerService {
       const { ExitCode } = await exec.inspect();
       return { exitCode: ExitCode ?? -1, logs: Buffer.concat(chunks).toString('utf8') };
     } catch (err) {
-      throw new DockerError(`preview command failed: ${(err as Error).message}`);
+      throw new DockerError(`The preview container couldn't run Factorio: ${(err as Error).message}`);
     }
   }
 
@@ -789,7 +789,7 @@ export class DockerService {
     } catch (err) {
       const e = err as { statusCode?: number };
       if (e.statusCode === 404) return; // already gone
-      throw new DockerError(`remove failed: ${(err as Error).message}`);
+      throw new DockerError(`Couldn't remove the container: ${(err as Error).message}`);
     }
   }
 
@@ -816,7 +816,7 @@ export class DockerService {
     } catch (err) {
       const e = err as { statusCode?: number };
       if (e.statusCode === 404) return { exists: false, running: false };
-      throw new DockerError(`status failed: ${(err as Error).message}`);
+      throw new DockerError(`Couldn't read the container's status: ${(err as Error).message}`);
     }
   }
 
@@ -847,7 +847,7 @@ export class DockerService {
       })) as unknown as Buffer;
       return stripDockerLogHeader(buf);
     } catch (err) {
-      throw new DockerError(`logs failed: ${(err as Error).message}`);
+      throw new DockerError(`Couldn't read the container's logs: ${(err as Error).message}`);
     }
   }
 
@@ -911,7 +911,7 @@ async function* dockerLogPayloads(source: AsyncIterable<Buffer>) {
       }
     }
   }
-  if (headerBytes || payloadLeft) throw new DockerError('Incomplete container log frame');
+  if (headerBytes || payloadLeft) throw new DockerError("The container's log ended part way through.");
 }
 
 /**

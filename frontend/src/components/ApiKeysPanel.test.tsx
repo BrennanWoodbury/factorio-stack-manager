@@ -79,7 +79,7 @@ describe('manager API keys', () => {
 
     const revoke = await screen.findByRole('button', { name: 'Revoke Monitor' });
     fireEvent.click(revoke);
-    expect(await screen.findByText('Revoke “Monitor”?')).toBeTruthy();
+    expect(await screen.findByText(`Revoke "Monitor"?`)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(fetch).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ method: 'DELETE' }));
     fireEvent.click(revoke);

@@ -76,7 +76,7 @@ export function localInstallMatches(installDir: string | undefined, version: str
 /** Current stable/experimental versions per build, from factorio.com. */
 export async function fetchLatestReleases(fetchImpl: typeof fetch = fetch): Promise<LatestReleases> {
   const res = await fetchImpl(RELEASES_URL);
-  if (!res.ok) throw new ValidationError(`Could not read Factorio releases (HTTP ${res.status})`);
+  if (!res.ok) throw new ValidationError(`Couldn't read the list of Factorio releases (HTTP ${res.status}).`);
   return (await res.json()) as LatestReleases;
 }
 
@@ -122,22 +122,22 @@ export async function downloadFactorio(
 ): Promise<{ bytes: number; path: string }> {
   if (!opts.account.username || !opts.account.token) {
     throw new ValidationError(
-      'A factorio.com username and token are required to download game assets (Settings → Factorio account)',
+      'Downloading game files needs a Factorio.com username and token. Set them in FSM Settings → Factorio.com account.',
     );
   }
 
   const url = downloadUrl(opts.version, opts.build ?? 'expansion', opts.account, opts.distro);
   const res = await fetchImpl(url, { redirect: 'follow' });
   if (res.status === 403 || res.status === 401) {
-    throw new ValidationError('factorio.com rejected the credentials (check username/token)');
+    throw new ValidationError('Factorio.com refused the username and token. Check them in FSM Settings → Factorio.com account.');
   }
   if (res.status === 404) {
     throw new ValidationError(
-      `Factorio ${opts.version} is not downloadable — experimental builds are removed once superseded`,
+      `Factorio ${opts.version} can't be downloaded any more: experimental releases are removed once a newer one is out.`,
     );
   }
   if (!res.ok || !res.body) {
-    throw new ValidationError(`Factorio download failed (HTTP ${res.status})`);
+    throw new ValidationError(`Couldn't download Factorio (HTTP ${res.status}).`);
   }
 
   const total = Number(res.headers.get('content-length')) || undefined;

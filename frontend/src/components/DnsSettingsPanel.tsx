@@ -145,8 +145,8 @@ export function DnsSettingsPanel() {
     try {
       const { reconciliation } = await api.reconcileDns();
       setReconciliation(reconciliation);
-      if (reconciliation.ok) toastSuccess('DNS records synchronized');
-      else toastError('DNS synchronization completed with errors');
+      if (reconciliation.ok) toastSuccess('DNS records synced');
+      else toastError('DNS sync finished with errors');
     } catch (err) {
       toastError((err as Error).message);
     } finally {
@@ -176,7 +176,7 @@ export function DnsSettingsPanel() {
         <div className="panel" aria-label="DNS synchronization" role="region">
           <div className="spread items-center">
             <div>
-              <h2 style={{ display: 'inline', margin: 0 }}>DNS synchronization</h2>
+              <h2 style={{ display: 'inline', margin: 0 }}>DNS sync</h2>
               {reconciliation && (
                 <span
                   className={`badge ${reconciliation.ok ? 'running' : 'stopped'}`}
@@ -192,7 +192,7 @@ export function DnsSettingsPanel() {
           </div>
           {!reconciliation && (
             <div className="small muted mt-8">
-              No synchronization has run since the manager started.
+              DNS hasn't synced since FSM started.
             </div>
           )}
           {reconciliation && (

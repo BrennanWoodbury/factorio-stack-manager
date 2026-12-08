@@ -87,7 +87,7 @@ export function MapPreview({
       await copyText(seed);
       toastSuccess('Copied seed to clipboard');
     } catch {
-      toastError('Couldn’t copy the seed. You can select and copy it manually.');
+      toastError("Couldn't copy the seed. You can select and copy it manually.");
     }
   };
 

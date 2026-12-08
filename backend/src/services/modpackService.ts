@@ -27,7 +27,7 @@ export interface ModpackModDto {
 export const SPACE_AGE_PACK = {
   name: 'Space Age',
   description:
-    'Factorio Space Age expansion. Enables the official space-age, quality and elevated-rails mods. Requires the Space Age DLC in the server’s game data — these mods ship with the game and are not downloaded from the mod portal.',
+    "Factorio Space Age expansion. Enables the official space-age, quality and elevated-rails mods. Requires the Space Age DLC in the server's game data — these mods ship with the game and are not downloaded from the mod portal.",
   mods: [
     { name: 'space-age', enabled: true, version: null },
     { name: 'quality', enabled: true, version: null },
@@ -173,7 +173,7 @@ export class ModpackService {
   /** Create a pack, auto-deduping the name so imports never fail on a clash. */
   create(input: ModpackInput & { name: string }, dedupe = false, published = true): ModpackRow {
     const name = input.name.trim();
-    if (!name) throw new ValidationError('A Server Template needs a name');
+    if (!name) throw new ValidationError('A Server Template needs a name.');
     let finalName = name;
     if (this.repo.getByName(finalName)) {
       if (!dedupe) throw new DuplicateModpackError(finalName);
@@ -230,7 +230,7 @@ export class ModpackService {
         `${using.map((s) => s.name).join(', ')} ${using.length === 1 ? 'runs' : 'run'} on this template. Move ${using.length === 1 ? 'it' : 'them'} to another template first.`,
       );
     }
-    if (row.builtin) throw new ConflictError('Built-in templates can’t be deleted.');
+    if (row.builtin) throw new ConflictError("Built-in templates can't be deleted.");
     const draft = this.repo.draftOf(id);
     if (draft) {
       this.templates?.deleteByModpack(draft.id);
@@ -366,7 +366,7 @@ export class ModpackService {
     try {
       header = requireHeader(openSave(savePath));
     } catch (err) {
-      throw new ValidationError(`Not a Factorio save: ${(err as Error).message}`);
+      throw new ValidationError(`That file isn't a Factorio save: ${(err as Error).message}`);
     }
     const names = new Set(header.mods.map((m) => m.name));
     const spaceAge = names.has('space-age');
@@ -416,7 +416,7 @@ export class ModpackService {
   /** Create a pack from an exported manifest (name auto-deduped on clash). */
   importManifest(manifest: ModpackManifest): ModpackDto {
     if (!manifest?.name || !Array.isArray(manifest.mods)) {
-      throw new ValidationError('Not a valid Server Template file');
+      throw new ValidationError("That file isn't a Server Template export.");
     }
     const pack = this.create(
       {

@@ -57,7 +57,7 @@ function isSeed(v: unknown): v is number {
 
 function withSeedPolicy(settings: Settings, lock: boolean): Settings {
   if (!lock) return withoutSeed(settings);
-  if (!isSeed(settings.seed)) throw new ValidationError('Enter a seed from 0 to 4294967295, or turn off "Use a specific seed"');
+  if (!isSeed(settings.seed)) throw new ValidationError('Enter a seed from 0 to 4294967295, or turn off "Use a specific seed".');
   return settings;
 }
 
@@ -201,8 +201,8 @@ export class MapGenTemplateService {
     dedupe = false,
   ): MapGenTemplateDetail {
     const name = input.name.trim();
-    if (!name) throw new ValidationError('Template name is required');
-    if (!isPlainObject(input.settings)) throw new ValidationError('Template settings must be an object');
+    if (!name) throw new ValidationError('Give the World Gen Preset a name.');
+    if (!isPlainObject(input.settings)) throw new ValidationError("The World Gen Preset's settings must be an object.");
     if (input.modpackId && !this.packs.getById(input.modpackId)) throw new NotFoundError('Server Template');
     const packId = input.modpackId ?? null;
     if (packId === null && !input.builtin) throw new ValidationError(OWN_TEMPLATE);
@@ -276,7 +276,7 @@ export class MapGenTemplateService {
     const patch: Partial<Pick<MapGenTemplateRow, 'name' | 'description' | 'settings_json' | 'seed_context' | 'map_settings_json'>> = {};
     if (fields.name !== undefined) {
       const name = fields.name.trim();
-      if (!name) throw new ValidationError('Template name is required');
+      if (!name) throw new ValidationError('Give the World Gen Preset a name.');
       const existing = this.repo.getByName(name, row.modpack_id);
       if (existing && existing.id !== id) throw new DuplicateMapGenTemplateError(name);
       patch.name = name;
@@ -284,7 +284,7 @@ export class MapGenTemplateService {
     if (fields.description !== undefined) patch.description = fields.description.trim();
     if (fields.mapSettings !== undefined) patch.map_settings_json = mapSettingsJson(fields.mapSettings);
     if (fields.settings !== undefined) {
-      if (!isPlainObject(fields.settings)) throw new ValidationError('Template settings must be an object');
+      if (!isPlainObject(fields.settings)) throw new ValidationError("The World Gen Preset's settings must be an object.");
       const before = this.parseSettings(row);
       const lock = fields.lockSeed ?? isSeed(before.seed);
       const wanted =
@@ -307,7 +307,7 @@ export class MapGenTemplateService {
     if (packId === null) throw new ValidationError(OWN_TEMPLATE);
     if (!this.packs.getById(packId)) throw new NotFoundError('Server Template');
     const wanted = name.trim();
-    if (!wanted) throw new ValidationError('Template name is required');
+    if (!wanted) throw new ValidationError('Give the World Gen Preset a name.');
     if (this.repo.getByName(wanted, packId)) throw new DuplicateMapGenTemplateError(wanted);
     const copy = randomUUID().slice(0, 8);
     this.repo.insert({
@@ -347,7 +347,7 @@ export class MapGenTemplateService {
   /** Create a template from an exported manifest (name auto-deduped on clash). */
   importManifest(manifest: MapGenTemplateManifest, modpackId?: string | null): MapGenTemplateDetail {
     if (!manifest?.name || !isPlainObject(manifest.settings)) {
-      throw new ValidationError('Not a valid World Gen Preset file');
+      throw new ValidationError("That file isn't a World Gen Preset export.");
     }
     return this.create(
       {

@@ -57,7 +57,7 @@ test('an upload or new world starts its own tree; switching back plays that tree
 
   history.switchTree(id, original.currentTree);
   assert.equal(history.currentRun(id).id, original.runs[0].id);
-  assert.throws(() => history.switchTree(id, 999), /Tree/);
+  assert.throws(() => history.switchTree(id, 999), /Timeline/);
   db.close();
 });
 
@@ -70,7 +70,7 @@ test('notes and names on trees and runs', () => {
   const view = history.view(id, 5);
   assert.deepEqual({ name: view.trees[0].name, note: view.trees[0].note }, { name: 'Main base', note: 'Since launch' });
   assert.equal(view.runs[0].note, 'before biters');
-  assert.throws(() => history.setRunNote(id, 999, 'x'), /Run/);
+  assert.throws(() => history.setRunNote(id, 999, 'x'), /Branch/);
   db.close();
 });
 

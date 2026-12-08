@@ -53,7 +53,7 @@ export function PackTemplates({
         onChanged();
       }
     } catch {
-      toastError('Not a valid World Gen Preset file');
+      toastError("That file isn't a World Gen Preset export.");
     }
   };
 

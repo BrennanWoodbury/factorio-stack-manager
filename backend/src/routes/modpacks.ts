@@ -60,7 +60,7 @@ export function modpacksRouter(ctx: AppContext): Router {
   // ---- Uploaded mods, and mods listed by a save ----
 
   r.post('/save-mods', upload.single('file'), asyncHandler(async (req, res) => {
-    if (!req.file) throw new ValidationError('Expected a multipart file field named "file"');
+    if (!req.file) throw new ValidationError('Expected a multipart file field named "file".');
     const { tag } = parse(z.object({ tag: baseFields.factorioTag }), req.query);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fsm-save-'));
     try {
@@ -75,7 +75,7 @@ export function modpacksRouter(ctx: AppContext): Router {
   r.post('/:id/mods/upload', upload.single('file'), asyncHandler(async (req, res) => {
     ctx.drafts.requireEditable(req.params.id);
     ctx.drafts.requireUnlocked(req.params.id);
-    if (!req.file) throw new ValidationError('Expected a multipart file field named "file"');
+    if (!req.file) throw new ValidationError('Expected a multipart file field named "file".');
     const { replace } = parse(z.object({ replace: z.string().optional() }), req.query);
     const result = packMods.upload(req.params.id, req.file.buffer, replace);
     ctx.draftTests.clear(req.params.id);

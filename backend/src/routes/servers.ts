@@ -296,7 +296,7 @@ export function serversRouter(ctx: AppContext): Router {
     upload.single('file'),
     asyncHandler(async (req, res) => {
       manager.getDraft(req.params.id); // 404 unless a draft
-      if (!req.file) throw new ValidationError('Expected a multipart file field named "file"');
+      if (!req.file) throw new ValidationError('Expected a multipart file field named "file".');
       const filename = (req.body?.name as string) || req.file.originalname || 'save.zip';
       res.status(201).json(await manager.stageDraftSave(req.params.id, req.file.buffer, filename));
     }),
@@ -308,7 +308,7 @@ export function serversRouter(ctx: AppContext): Router {
     upload.single('file'),
     asyncHandler(async (req, res) => {
       manager.getDraft(req.params.id);
-      if (!req.file) throw new ValidationError('Expected a multipart file field named "file"');
+      if (!req.file) throw new ValidationError('Expected a multipart file field named "file".');
       res.json({ exchangeString: await manager.exchangeStringFromSave(req.params.id, req.file.buffer) });
     }),
   );
@@ -692,7 +692,7 @@ export function serversRouter(ctx: AppContext): Router {
     upload.single('file'),
     asyncHandler(async (req, res) => {
       const row = manager.get(req.params.id);
-      if (!req.file) throw new ValidationError('Expected a multipart file field named "file"');
+      if (!req.file) throw new ValidationError('Expected a multipart file field named "file".');
       const rawName = (req.body?.name as string) || req.file.originalname;
       const switchTo = req.body?.switch === 'true';
       const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
@@ -807,7 +807,7 @@ export function serversRouter(ctx: AppContext): Router {
     '/:id/trees/import',
     bigUpload.single('file'),
     asyncHandler(async (req, res) => {
-      if (!req.file) throw new ValidationError('Expected a multipart file field named "file"');
+      if (!req.file) throw new ValidationError('Expected a multipart file field named "file".');
       try {
         const result = await manager.importTimeline(req.params.id, req.file.path);
         res.status(201).json({ ...result, view: manager.restorePointsView(req.params.id) });
@@ -832,7 +832,7 @@ export function serversRouter(ctx: AppContext): Router {
     upload.single('file'),
     asyncHandler(async (req, res) => {
       const row = manager.get(req.params.id);
-      if (!req.file) throw new ValidationError('Expected a multipart file field named "file"');
+      if (!req.file) throw new ValidationError('Expected a multipart file field named "file".');
       const rawName = (req.body?.name as string) || req.file.originalname;
       // As POST /:id/restore-points/upload, kept for later: a timeline of its own.
       await manager.uploadPoint(row.id, rawName, req.file.buffer, false);

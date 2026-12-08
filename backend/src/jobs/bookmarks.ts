@@ -131,7 +131,7 @@ export class BookmarksJob {
     }
     // The portal didn't answer for any of them: keep the template as it is.
     if (bookmarked.length > 0 && unchecked.length === bookmarked.length) {
-      return { ...failed('The mod portal didn’t answer for any bookmarked mod. Try again later.'), unchecked };
+      return { ...failed("The mod portal didn't answer for any bookmarked mod. Try again later."), unchecked };
     }
 
     const result: BookmarksCheck = { checkedAt, bookmarks: bookmarked.length, skipped, unchecked, error: null, draft: null };

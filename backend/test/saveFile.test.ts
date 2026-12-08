@@ -164,12 +164,12 @@ test('a save cut short is incomplete and has nothing to read', () => {
   assert.equal(s.complete, false);
   assert.equal(s.isFactorioSave, false);
   assert.equal(s.version, null);
-  assert.throws(() => requireSave(s), /isn’t a zip archive/);
+  assert.throws(() => requireSave(s), /isn't a zip archive/);
 });
 
 test('a zip without a world, or not a zip at all, is refused as a save', () => {
   assert.throws(() => requireSave(openSaveBuffer(zip([{ name: 'notes.txt', data: Buffer.from('hi') }]))), /no world in it/);
-  assert.throws(() => requireSave(openSaveBuffer(Buffer.from('plain text'))), /isn’t a zip archive/);
+  assert.throws(() => requireSave(openSaveBuffer(Buffer.from('plain text'))), /isn't a zip archive/);
   assert.doesNotThrow(() => requireSave(openSaveBuffer(save())));
 });
 

@@ -262,7 +262,7 @@ export class PackModsService {
     const failed = now.mods.filter((m) => m.state === 'failed' || m.state === 'missing' || m.state === 'canceled');
     if (failed.length > 0) {
       throw new ValidationError(
-        `Could not download ${failed.length} mod(s) for this Server Template:\n` +
+        `Couldn't download ${failed.length} mod${failed.length === 1 ? '' : 's'} for this Server Template:\n` +
           failed.map((f) => `  • ${f.name}: ${f.error ?? 'not downloaded'}`).join('\n'),
       );
     }
@@ -317,7 +317,7 @@ export class PackModsService {
     try {
       header = requireHeader(openSave(savePath));
     } catch (err) {
-      throw new ValidationError(`Not a Factorio save: ${(err as Error).message}`);
+      throw new ValidationError(`That file isn't a Factorio save: ${(err as Error).message}`);
     }
     const profile = await this.profiles.peekServer({ factorio_tag: factorioTag } as ServerRow).catch(() => null);
     const series = profile ? gameSeries(profile.gameVersion) || null : null;

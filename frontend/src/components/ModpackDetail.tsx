@@ -289,7 +289,7 @@ export function ModpackDetail({
       const r = await api.applyModpackToAll(id);
       const errs = r.results.flatMap((x) => x.errors);
       if (errs.length) toastError(`Re-applied with some errors (${errs.length})`);
-      else toastSuccess(`${r.results.length} server(s) now share this template's mods`);
+      else toastSuccess(`${r.results.length} server${r.results.length === 1 ? '' : 's'} now share${r.results.length === 1 ? 's' : ''} this template's mods`);
       await load();
     });
   };

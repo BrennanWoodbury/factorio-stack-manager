@@ -46,7 +46,7 @@ export function FactorioAccountPanel() {
         message: result.ok ? 'Factorio.com accepted the credentials.' : result.error,
       });
     } catch {
-      setTestResult({ ok: false, message: 'Couldn’t complete the credential test. Try again.' });
+      setTestResult({ ok: false, message: "Couldn't complete the credential test. Try again." });
     } finally {
       setAction(null);
     }
@@ -66,7 +66,7 @@ export function FactorioAccountPanel() {
 
   const clearToken = async () => {
     const yes = await askConfirm({
-      title: 'Remove the Factorio.com token?', body: 'Mods can’t be downloaded until it’s set again.', confirmLabel: 'Remove token',
+      title: 'Remove the Factorio.com token?', body: "Mods can't be downloaded until it's set again.", confirmLabel: 'Remove token',
     });
     if (!yes) return;
     setAction('clear');

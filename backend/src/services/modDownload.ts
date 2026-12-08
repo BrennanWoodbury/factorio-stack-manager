@@ -114,15 +114,15 @@ async function once(url: string, part: string, attempt: number, opts: DownloadOp
         : new Retryable("Couldn't connect to the mod store.");
     }
     if (res.status === 401 || res.status === 403) {
-      throw new ValidationError('The mod store refused your Factorio.com login. Check the account in Settings.');
+      throw new ValidationError('The mod portal refused your Factorio.com login. Check it in FSM Settings → Factorio.com account.');
     }
-    if (res.status === 404) throw new ValidationError('The mod store no longer has this file.');
+    if (res.status === 404) throw new ValidationError('The mod portal no longer has this file.');
     if (res.status === 416) throw new Retryable("The download couldn't be continued.", true);
     if (res.status === 429 || res.status >= 500) throw new Retryable(`The mod store had a problem (HTTP ${res.status}).`);
-    if (!res.ok) throw new AppError(`The mod store answered HTTP ${res.status}.`, 502, 'MOD_PORTAL');
+    if (!res.ok) throw new AppError(`The mod portal answered HTTP ${res.status}.`, 502, 'MOD_PORTAL');
     // A refused login can also arrive as a normal page.
     if ((res.headers.get('content-type') ?? '').includes('text/html')) {
-      throw new ValidationError('The mod store sent a web page instead of the mod. Check the Factorio.com account in Settings.');
+      throw new ValidationError('The mod portal sent a web page instead of the mod. Check FSM Settings → Factorio.com account.');
     }
     if (res.status !== 206) have = 0; // the whole file again
     const length = Number(res.headers.get('content-length'));

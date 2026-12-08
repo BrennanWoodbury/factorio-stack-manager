@@ -134,7 +134,7 @@ describe('MapPreview copy seed', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Copy seed' }));
 
     await waitFor(() =>
-      expect(toastError).toHaveBeenCalledWith('Couldn’t copy the seed. You can select and copy it manually.'),
+      expect(toastError).toHaveBeenCalledWith("Couldn't copy the seed. You can select and copy it manually."),
     );
     expect(toastSuccess).not.toHaveBeenCalled();
     expect(document.querySelector('textarea')).toBeNull();

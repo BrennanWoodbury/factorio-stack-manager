@@ -137,7 +137,7 @@ test('no save anywhere fails loudly instead of booting a broken container', asyn
   const id = await activeServer(repo, manager);
   serverFiles.deleteSave(id, 'my-world');
 
-  await assert.rejects(() => manager.start(id), /my-world.*not found.*no other saves/s);
+  await assert.rejects(() => manager.start(id), /my-world.*isn't there.*no other save/s);
   assert.equal(createContainerCalls.length, 0);
 });
 
@@ -339,7 +339,7 @@ test('debug logs time server start and backup stages without recording dependenc
   await manager.backupNow(id, 'my-world');
   await assert.rejects(() => manager.backupNow(id, 'private-save-title'));
   serverFiles.deleteSave(id, 'my-world');
-  await assert.rejects(() => manager.start(id), /no other saves/);
+  await assert.rejects(() => manager.start(id), /no other save to start from/);
   assert.ok(lines.some(l => l.includes(id) && /server start failed.*\d+ ms/i.test(l)));
   assert.ok(lines.some(l => l.includes(id) && /start.*container.*completed.*\d+ ms/i.test(l)));
   assert.ok(lines.some(l => l.includes(id) && /backup.*completed.*\d+ ms/i.test(l)));

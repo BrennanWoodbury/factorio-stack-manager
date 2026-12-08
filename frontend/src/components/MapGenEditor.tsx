@@ -467,7 +467,7 @@ export function MapGenEditor({
           {/* Master control: when checked, every resource inherits these values. */}
           <Group title="All resources" help="Resources">
             <Checkbox className={bulk ? 'mb-12' : undefined} checked={bulk} onChange={toggleBulk} label="Set values for every resource at once" />
-            <p className="small muted">Turning this on copies the first resource’s frequency, size, and richness to every resource. Turning it off lets you edit them individually again.</p>
+            <p className="small muted">Turning this on copies the first resource's frequency, size, and richness to every resource. Turning it off lets you edit them individually again.</p>
             {resourceKeys.length > 0 && (
               <>
                 <Slider label="Frequency" disabled={!bulk} value={control(resourceKeys[0], 'frequency')} onChange={(v) => setAllResources('frequency', v)} />

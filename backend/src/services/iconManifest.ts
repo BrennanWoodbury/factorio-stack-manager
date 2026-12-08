@@ -196,7 +196,7 @@ export function buildIconManifest(
   meta: { version: string; mods?: string[] },
 ): IconManifest {
   if (dataRaw === null || typeof dataRaw !== 'object' || Array.isArray(dataRaw)) {
-    throw new ValidationError('data-raw dump was not a JSON object');
+    throw new ValidationError("Factorio's data dump wasn't a JSON object.");
   }
 
   const icons: Record<string, IconEntry> = {};

@@ -174,7 +174,7 @@ test('the bookmarks check answers only on the Bookmarked Mods template, and says
   // With an account the portal is asked; it can't be reached here, which is also said.
   await call('PUT', '/global/factorio', { username: 'someone', token: 'secret' });
   const offline = await call('POST', `/modpacks/${bookmarks.id}/bookmarks/check`);
-  assert.match(offline.body.check.error, /Couldn’t reach the Factorio mod portal/);
+  assert.match(offline.body.check.error, /Couldn't reach the Factorio mod portal/);
   assert.equal((await call('GET', `/modpacks/${bookmarks.id}`)).body.pack.draftId, null, 'a failed check makes no draft');
 });
 

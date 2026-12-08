@@ -49,7 +49,7 @@ export function ApiKeysPanel() {
   async function revoke(key: ApiKey) {
     if (!keys || busy) return;
     const yes = await askConfirm({
-      title: `Revoke “${key.name}”?`, body: 'Clients using this key will lose access immediately.', confirmLabel: 'Revoke key',
+      title: `Revoke "${key.name}"?`, body: 'Clients using this key will lose access immediately.', confirmLabel: 'Revoke key',
     });
     if (!yes) return;
     setBusy(true);
@@ -105,7 +105,7 @@ export function ApiKeysPanel() {
               <Button type="submit" variant="primary" disabled={busy || !name.trim()}>Create key</Button>
               <p id="api-key-permissions" className="small muted" style={{ flexBasis: '100%', margin: 0 }}>
                 This key can list servers, check their status, and read logs.
-                {access === 'write' && ' It can also start, stop, and restart servers, change debug capture, and edit each server’s name, description, player limit, and auto-restart setting.'}
+                {access === 'write' && " It can also start, stop, and restart servers, change debug capture, and edit each server's name, description, player limit, and auto-restart setting."}
               </p>
             </form>
           )}

@@ -219,7 +219,7 @@ test('reads the fallback when the outer level.dat0 ZIP entry cannot inflate', ()
 
 test('says the header can\'t be read when level.dat0 won\'t inflate and the fallback is missing or invalid', () => {
   for (const fallback of [undefined, Buffer.from('truncated')]) {
-    assert.throws(() => requireHeader(openSave(saveWithCorruptOuterEntry(fallback))), /header can’t be read/);
+    assert.throws(() => requireHeader(openSave(saveWithCorruptOuterEntry(fallback))), /header can't be read/);
   }
 });
 

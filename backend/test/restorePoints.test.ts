@@ -210,7 +210,7 @@ test('an upload with switch plays it at once; a name taken is refused', async ()
   await h.manager.uploadPoint(id, 'base', world('uploaded'), true);
   assert.equal(worldOf(h, id), 'uploaded');
   await assert.rejects(h.manager.uploadPoint(id, 'base', world('again'), false), /already exists/);
-  await assert.rejects(h.manager.uploadPoint(id, 'junk', Buffer.from('not a zip'), false), /isn’t a Factorio save/);
+  await assert.rejects(h.manager.uploadPoint(id, 'junk', Buffer.from('not a zip'), false), /isn't a Factorio save/);
 });
 
 test('New world plays a fresh map in a tree of its own and keeps the world it leaves', async () => {
@@ -588,12 +588,12 @@ test('a damaged or foreign export is refused and adds nothing', async () => {
   odd.updateFile(MANIFEST, Buffer.from(JSON.stringify(manifest)));
   const oddFile = file + '.odd.zip';
   fs.writeFileSync(oddFile, odd.toBuffer());
-  await assert.rejects(h.manager.importTimeline(id, oddFile), /doesn’t add up|isn’t a timeline export/);
+  await assert.rejects(h.manager.importTimeline(id, oddFile), /doesn't add up|isn't a timeline export/);
 
   // Not an export at all: a save.
   const save = path.join(process.env.DATA_DIR!, 'just-a-save.zip');
   fs.writeFileSync(save, world('day 9'));
-  await assert.rejects(h.manager.importTimeline(id, save), /isn’t a timeline export/);
+  await assert.rejects(h.manager.importTimeline(id, save), /isn't a timeline export/);
   assert.deepEqual(state(), before);
 });
 

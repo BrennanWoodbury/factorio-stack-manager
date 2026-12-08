@@ -497,8 +497,8 @@ export function openSaveBuffer(buf: Buffer): SaveFile {
  * there: reading its header can fail on a release this doesn't know yet.
  */
 export function requireSave(save: SaveFile): void {
-  if (!save.complete) throw new ValidationError('That file isn’t a Factorio save: it isn’t a zip archive.');
-  if (!save.isFactorioSave) throw new ValidationError('That file isn’t a Factorio save: the zip has no world in it.');
+  if (!save.complete) throw new ValidationError("That file isn't a Factorio save: it isn't a zip archive.");
+  if (!save.isFactorioSave) throw new ValidationError("That file isn't a Factorio save: the zip has no world in it.");
 }
 
 /** The header, or an error saying why it couldn't be read. For callers that need the mods. */
@@ -508,5 +508,5 @@ export function requireHeader(save: SaveFile): SaveHeader {
   if (!save.complete) throw new Error('not a zip archive');
   if (!save.isFactorioSave) throw new Error('not a Factorio save (no level-init.dat)');
   if (save.version) throw new Error(`could not locate the mod list in the save header (Factorio ${save.version})`);
-  throw new Error('the save’s header can’t be read');
+  throw new Error("the save's header can't be read");
 }

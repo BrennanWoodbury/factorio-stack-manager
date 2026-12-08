@@ -200,7 +200,7 @@ export function RestorePointsPanel({ server, running, onChanged }: { server: Ser
 
   const newWorld = async () => {
     const n = await name('Make a new world', 'new-world', 'Make and play it',
-      `A fresh map from this server's map settings, as a timeline of its own. ${running ? 'The server stops, then starts on it. ' : 'The server starts on it. '}The world it plays now is kept as a Before new world point.`);
+      `A fresh map from this server's map settings, as a timeline of its own. ${running ? 'The server stops, then starts on it. ' : 'The server starts on it. '}The world it plays now is kept as Left off here.`);
     if (n) await act(() => api.newWorldTree(server.id, n.trim()), `Playing the new world ${n.trim()}`);
   };
 
@@ -620,8 +620,8 @@ function AgingNote({ view, treeId }: { view: RestorePointsView; treeId: number }
   return (
     <div className="small muted mt-12">
       {room > 0
-        ? `This timeline keeps its newest ${view.keep} autosaves; it has ${counted.length}, so none age out yet.`
-        : `This timeline keeps its newest ${view.keep} autosaves. The oldest, #${oldest.serial}, goes at the next autosave: pin it to keep it.`}
+        ? `This timeline keeps its newest ${view.keep} autosaves. It has ${counted.length}, so none are deleted yet.`
+        : `This timeline keeps its newest ${view.keep} autosaves. At the next autosave, the oldest (#${oldest.serial}) will be deleted. Pin it to keep it.`}
     </div>
   );
 }
@@ -786,7 +786,7 @@ function DeleteList({ lead, summary, after }: { lead: string; summary: { runs: n
       {summary.runs + summary.autosaves + summary.points.length === 0 ? <p className="m-0 mb-8 muted">Nothing.</p> : <ul className="delete-list">
         {summary.runs > 0 && <li>{plural(summary.runs, 'branch')}</li>}
         {summary.autosaves > 0 && <li>{plural(summary.autosaves, 'autosave')}</li>}
-        {summary.points.length > 0 && <li>{plural(summary.points.length, 'restore point')}: {summary.points.join(', ')}</li>}
+        {summary.points.length > 0 && <li>{plural(summary.points.length, 'save')}: {summary.points.join(', ')}</li>}
       </ul>}
       {after && <p className="m-0 mb-8">{after}</p>}
       <p className="m-0">{formatBytes(summary.bytes)} freed. Other timelines aren't affected. This can't be undone.</p>
@@ -843,7 +843,7 @@ function UploadDialog({ running, onCancel, onUpload }: { running: boolean; onCan
       </>}
     >
       <div className="small muted mb-12">
-        An upload is a timeline of its own. Keep it to restore later, or switch to it now: {running ? 'the server stops, then starts on it' : 'the server starts on it'}, and the world it plays now is kept as a Before restore point.
+        An upload is a timeline of its own. Keep it to restore later, or switch to it now: {running ? 'the server stops, then starts on it' : 'the server starts on it'}, and the world it plays now is kept as Left off here.
       </div>
       <label htmlFor="upload-point-file">Save file (.zip)</label>
       <input

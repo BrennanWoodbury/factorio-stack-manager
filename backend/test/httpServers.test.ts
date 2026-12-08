@@ -136,7 +136,7 @@ test('saves are uploaded, listed, downloaded and deleted; other files and odd na
 
   const text = await a.upload(`/servers/${id}/saves`, Buffer.from('not a save'), 'notes.zip');
   assert.equal(text.status, 400, JSON.stringify(text.body));
-  assert.match(text.body.error.message, /isn’t a Factorio save/);
+  assert.match(text.body.error.message, /isn't a Factorio save/);
   const emptyZip = (await import('adm-zip')).default;
   const zip = new emptyZip();
   zip.addFile('readme.txt', Buffer.from('hi'));
@@ -175,7 +175,7 @@ test('a timeline is exported as one zip and imported beside the others; anything
 
   const junk = await a.upload(`/servers/${id}/trees/import`, world, 'a-save.zip');
   assert.equal(junk.status, 400);
-  assert.match(junk.body.error.message, /isn’t a timeline export/);
+  assert.match(junk.body.error.message, /isn't a timeline export/);
   assert.equal((await a.download(`/servers/${id}/trees/9999/export`)).status, 404);
   const fs = await import('node:fs');
   const path = await import('node:path');

@@ -105,7 +105,7 @@ function archivePath(id: string, serial: number): string {
 }
 
 function checkKeep(keep: number): void {
-  if (!Number.isSafeInteger(keep) || keep < 0) throw new ValidationError('Invalid checkpoint retention');
+  if (!Number.isSafeInteger(keep) || keep < 0) throw new ValidationError('Autosaves kept must be a whole number, 0 or more.');
 }
 
 export class SaveHistory {
@@ -188,7 +188,7 @@ export class SaveHistory {
   treeOf(id: string, runId: number): number {
     this.currentTree(id);
     const row = this.db.prepare<{ tree: number }>('SELECT tree_id AS tree FROM save_runs WHERE server_id = ? AND id = ?').get(id, runId);
-    if (!row) throw new NotFoundError('Run');
+    if (!row) throw new NotFoundError('Branch');
     return row.tree;
   }
 
@@ -248,7 +248,7 @@ export class SaveHistory {
 
   /** Delete runs (a branch or a whole tree): their autosaves, the holds on them, and the rows. */
   deleteRuns(id: string, runs: number[]): void {
-    if (runs.includes(this.currentRun(id).id)) throw new ValidationError('That holds the world the server plays now.');
+    if (runs.includes(this.currentRun(id).id)) throw new ValidationError('That branch holds the world the server plays now.');
     const freed = this.branchAutosaves(id, runs).map((a) => a.serial);
     const all = runs.flatMap((runId) => this.db.prepare<{ serial: number }>(
       'SELECT serial FROM save_checkpoints WHERE server_id = ? AND run_id = ?',
@@ -344,7 +344,7 @@ export class SaveHistory {
   /** Delete a tree the server doesn't play: its runs and autosaves. Its saves are the caller's. */
   deleteTree(id: string, tree: number): void {
     if (tree === this.currentTree(id)) throw new ValidationError('That is the timeline the server plays now.');
-    if (!this.db.prepare('SELECT 1 FROM save_trees WHERE server_id = ? AND id = ?').get(id, tree)) throw new NotFoundError('Tree');
+    if (!this.db.prepare('SELECT 1 FROM save_trees WHERE server_id = ? AND id = ?').get(id, tree)) throw new NotFoundError('Timeline');
     const runs = this.treeRuns(id, tree);
     if (runs.length) this.deleteRuns(id, runs);
     this.db.prepare('DELETE FROM save_trees WHERE server_id = ? AND id = ?').run(id, tree);
@@ -427,7 +427,7 @@ export class SaveHistory {
 
   /** Play another tree that already exists, as when restoring a point in it. */
   switchTree(id: string, tree: number): void {
-    if (!this.db.prepare('SELECT 1 FROM save_trees WHERE server_id = ? AND id = ?').get(id, tree)) throw new NotFoundError('Tree');
+    if (!this.db.prepare('SELECT 1 FROM save_trees WHERE server_id = ? AND id = ?').get(id, tree)) throw new NotFoundError('Timeline');
     this.db.prepare('UPDATE servers SET current_tree_id = ? WHERE id = ?').run(tree, id);
   }
 
@@ -439,19 +439,19 @@ export class SaveHistory {
   }
 
   setTreeNote(id: string, tree: number, note: string): void {
-    if (!this.db.prepare('UPDATE save_trees SET note = ? WHERE server_id = ? AND id = ?').run(note, id, tree).changes) throw new NotFoundError('Tree');
+    if (!this.db.prepare('UPDATE save_trees SET note = ? WHERE server_id = ? AND id = ?').run(note, id, tree).changes) throw new NotFoundError('Timeline');
   }
 
   setTreeName(id: string, tree: number, name: string): void {
-    if (!this.db.prepare('UPDATE save_trees SET name = ? WHERE server_id = ? AND id = ?').run(name, id, tree).changes) throw new NotFoundError('Tree');
+    if (!this.db.prepare('UPDATE save_trees SET name = ? WHERE server_id = ? AND id = ?').run(name, id, tree).changes) throw new NotFoundError('Timeline');
   }
 
   setRunName(id: string, run: number, name: string): void {
-    if (!this.db.prepare('UPDATE save_runs SET name = ? WHERE server_id = ? AND id = ?').run(name, id, run).changes) throw new NotFoundError('Run');
+    if (!this.db.prepare('UPDATE save_runs SET name = ? WHERE server_id = ? AND id = ?').run(name, id, run).changes) throw new NotFoundError('Branch');
   }
 
   setRunNote(id: string, run: number, note: string): void {
-    if (!this.db.prepare('UPDATE save_runs SET note = ? WHERE server_id = ? AND id = ?').run(note, id, run).changes) throw new NotFoundError('Run');
+    if (!this.db.prepare('UPDATE save_runs SET note = ? WHERE server_id = ? AND id = ?').run(note, id, run).changes) throw new NotFoundError('Branch');
   }
 
   /** The run being played: the newest run of the current tree, made the first time it's needed. */
@@ -587,7 +587,7 @@ export class SaveHistory {
       'SELECT available FROM save_checkpoints WHERE server_id = ? AND serial = ?',
     ).get(id, serial);
     const file = archivePath(id, serial);
-    if (!row?.available || !fs.existsSync(file)) throw new NotFoundError(`Checkpoint #${serial}`);
+    if (!row?.available || !fs.existsSync(file)) throw new NotFoundError(`Autosave #${serial}`);
     return file;
   }
 
@@ -622,7 +622,7 @@ export class SaveHistory {
     checkKeep(keep);
     this.db.transaction(() => {
       if (!this.db.prepare('SELECT 1 FROM save_runs WHERE server_id = ? AND id = ?').get(id, runId)) {
-        throw new NotFoundError('Run');
+        throw new NotFoundError('Branch');
       }
       this.requireCheckpoint(id, serial);
       this.db.prepare('DELETE FROM save_holds WHERE server_id = ? AND serial = ? AND run_id = ?').run(id, serial, runId);
@@ -634,7 +634,7 @@ export class SaveHistory {
 
   private requireCheckpoint(id: string, serial: number): void {
     if (!this.db.prepare('SELECT 1 FROM save_checkpoints WHERE server_id = ? AND serial = ?').get(id, serial)) {
-      throw new NotFoundError(`Checkpoint #${serial}`);
+      throw new NotFoundError(`Autosave #${serial}`);
     }
   }
 

@@ -731,7 +731,7 @@ end)
       const parsed = JSON.parse(fs.readFileSync(p, 'utf8')) as { mods?: ModEntry[] };
       return parsed.mods ?? [{ name: 'base', enabled: true }];
     } catch {
-      throw new ValidationError('mod-list.json is corrupt');
+      throw new ValidationError("The server's mod-list.json is damaged.");
     }
   }
 
@@ -807,7 +807,7 @@ export function sanitizeName(name: string): string {
   const trimmed = name.trim().replace(/\.zip$/i, '');
   if (!/^[A-Za-z0-9 _.-]+$/.test(trimmed) || trimmed.includes('..')) {
     throw new ValidationError(
-      'Name may only contain letters, numbers, spaces, dot, dash and underscore',
+      'A name can only have letters, numbers, spaces, dots, dashes and underscores.',
     );
   }
   return trimmed;

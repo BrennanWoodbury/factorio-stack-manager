@@ -100,7 +100,7 @@ export function requireAuth(config: AppConfig, keys?: Pick<ApiKeys, 'authenticat
     // FSM's own page. Reads are safe, and scripts use API keys.
     const from = req.get('sec-fetch-site');
     if (req.method !== 'GET' && req.method !== 'HEAD' && (from === 'cross-site' || from === 'same-site')) {
-      res.status(403).json({ error: { code: 'FORBIDDEN', message: 'Changes can only be made from FSM’s own page.' } });
+      res.status(403).json({ error: { code: 'FORBIDDEN', message: "Changes can only be made from FSM's own page." } });
       return;
     }
     actAs('Admin', next);

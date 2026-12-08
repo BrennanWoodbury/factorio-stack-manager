@@ -27,7 +27,7 @@ function useTemplateMove(serverId: string, onApplied: () => void) {
       setChange(null);
       const r = await api.applyModpack(templateId, serverId);
       if (r.errors.length > 0) {
-        toastError(`Changed, but ${r.errors.length} mod(s) failed to download: ${r.errors.map((e) => `${e.name}: ${e.error}`).join('; ')}`);
+        toastError(`Changed, but ${r.errors.length} mod${r.errors.length === 1 ? '' : 's'} failed to download: ${r.errors.map((e) => `${e.name}: ${e.error}`).join('; ')}`);
       } else toastSuccess(done);
       onApplied();
     });

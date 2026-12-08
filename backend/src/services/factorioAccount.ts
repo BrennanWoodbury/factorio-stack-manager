@@ -77,6 +77,6 @@ export async function fetchBookmarks(
       : unexpected;
   } catch (err) {
     if (err instanceof SyntaxError) return unexpected;
-    return { ok: false, error: 'Couldn’t reach the Factorio mod portal. Try again later.' };
+    return { ok: false, error: "Couldn't reach the Factorio mod portal. Try again later." };
   }
 }

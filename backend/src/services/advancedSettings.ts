@@ -91,7 +91,7 @@ export function setAdvanced(to: DB, patch: Partial<Record<string, unknown>>): Ad
       continue;
     }
     const d = ADVANCED[k as AdvancedKey];
-    if (!d) throw new ValidationError(`Unknown setting "${k}"`);
+    if (!d) throw new ValidationError(`Unknown setting "${k}".`);
     if (!Number.isInteger(v) || (v as number) < d.min || (v as number) > d.max) {
       throw new ValidationError(`${k} must be a whole number from ${d.min} to ${d.max}.`);
     }
