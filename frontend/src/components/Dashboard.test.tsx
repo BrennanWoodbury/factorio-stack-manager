@@ -151,6 +151,16 @@ test('Stop all stops every running server after asking, and says who is online',
   expect(apiMocks.stop).toHaveBeenCalledWith('server-2');
 });
 
+test('discarding a brought save from the dashboard says its template is deleted too', async () => {
+  apiMocks.listDrafts.mockResolvedValue({ drafts: [{ id: 'd1', source: 'save', name: 'Brought', templateId: null, importTemplateId: 'm1' }] });
+  apiMocks.discardDraft.mockResolvedValue(undefined);
+  render(<Dashboard onOpen={vi.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+  expect(screen.getByText(/the template made from its save are deleted/)).toBeTruthy();
+  fireEvent.click(screen.getAllByRole('button', { name: 'Discard' }).pop()!);
+  await waitFor(() => expect(apiMocks.discardDraft).toHaveBeenCalledWith('d1'));
+});
+
 test('Stop all is hidden when nothing is running', async () => {
   apiMocks.listServers.mockResolvedValue({ servers: [{ ...server, status: 'stopped' }] });
   apiMocks.status.mockResolvedValue({ id: 'server-1', status: 'stopped', running: false });

@@ -114,6 +114,8 @@ export interface DraftDto {
   gameMode: string;
   /** The Server Template it will use, once chosen. */
   templateId?: string | null;
+  /** A template made from its save, deleted with it. */
+  importTemplateId?: string | null;
   createdAt: string;
   updatedAt: string;
 }

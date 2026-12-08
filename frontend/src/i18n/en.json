@@ -432,6 +432,7 @@
     "discard": "Discard",
     "discard_name": "Discard \"{{name}}\"?",
     "this_new_server_and_what_you": "This new server and what you set up for it are deleted.",
+    "this_new_server_its_template_deleted": "This new server, what you set up for it and the template made from its save are deleted.",
     "new_world": "New world",
     "map_string": "Map string",
     "from_a_save": "From a save",

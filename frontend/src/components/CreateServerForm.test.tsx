@@ -351,18 +351,17 @@ describe('CreateServerForm: steps', () => {
     await waitFor(() => expect(next.disabled).toBe(false));
   });
 
-  test('discarding an import deletes the template made from its save', async () => {
+  test('discarding an import says its template goes too; the server deletes it with the draft', async () => {
     const onClose = vi.fn();
     apiMocks.getDraft.mockResolvedValue({ state: { ...draftState, flow: 'import', step: 'mods', source: 'save', importTemplateId: 'new', importDone: true } });
     apiMocks.packDownloads.mockResolvedValue({ mods: [] });
     apiMocks.discardDraft.mockResolvedValue({});
-    apiMocks.deleteModpack.mockResolvedValue({});
     render(<CreateServerForm onClose={onClose} onCreated={vi.fn()} dnsEnabled={false} baseDomain={null} draftId="d1" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
     expect(screen.getByText(/template made from its save is deleted too/)).toBeTruthy();
     fireEvent.click(screen.getAllByRole('button', { name: 'Discard' }).pop()!);
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(apiMocks.discardDraft).toHaveBeenCalledWith('d1');
-    expect(apiMocks.deleteModpack).toHaveBeenCalledWith('new');
+    expect(apiMocks.deleteModpack).not.toHaveBeenCalled();
   });
 });

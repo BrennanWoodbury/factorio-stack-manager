@@ -129,6 +129,8 @@ export interface DraftDto {
   gameMode: string;
   /** The Server Template it will use, once chosen. */
   templateId: string | null;
+  /** A template made from its save, deleted with it. */
+  importTemplateId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -148,6 +150,7 @@ export function toDraftDto(row: ServerRow): DraftDto {
     subdomain: (state?.subdomain ?? '').trim(),
     gameMode: state?.gameMode ?? row.game_mode ?? 'space_age',
     templateId: row.applied_modpack_id ?? null,
+    importTemplateId: state?.importTemplateId ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

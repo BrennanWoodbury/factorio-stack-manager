@@ -88,6 +88,30 @@ test('a draft with only a config change publishes without a test, and is recorde
   assert.deepEqual(history.body.events.map((e: { note: string; by: string }) => [e.note, e.by]), [['Six players', 'Admin']]);
 });
 
+test('an untouched draft runs the version its live template runs, so only a new version needs a test', async (t) => {
+  const { call, ctx } = await api(t);
+  const id = (await call('POST', '/modpacks', { name: 'Pinned', factorioTag: 'stable' })).body.pack.id;
+  ctx.modpacksRepo.update(id, { published: 1, resolved_tag: '2.1.25' });
+  ctx.packMods.learnVersion = async () => {};
+  const draftId = (await call('POST', `/modpacks/${id}/draft`)).body.pack.id;
+  await call('PATCH', `/modpacks/${draftId}`, { description: 'Just words' });
+  assert.equal((await call('GET', `/modpacks/${draftId}`)).body.pack.runsVersion, '2.1.25');
+  assert.equal((await call('GET', `/modpacks/${draftId}/draft/changes`)).body.needsTest, false);
+
+  // Another tag drops the exact version, and coming back looks it up again.
+  await call('PATCH', `/modpacks/${draftId}`, { factorioTag: 'latest' });
+  assert.equal((await call('GET', `/modpacks/${draftId}/draft/changes`)).body.needsTest, true);
+  await call('PATCH', `/modpacks/${draftId}`, { factorioTag: 'stable' });
+  assert.equal((await call('GET', `/modpacks/${draftId}`)).body.pack.runsVersion, null);
+  await call('DELETE', `/modpacks/${draftId}/draft`);
+
+  // With a newer release on hold, the draft is where its mods are fixed, so it runs that release.
+  ctx.modpacksRepo.update(id, { held_json: JSON.stringify({ version: '2.1.26', reason: 'x', folder: id }) });
+  const fixing = (await call('POST', `/modpacks/${id}/draft`)).body.pack.id;
+  assert.equal((await call('GET', `/modpacks/${fixing}`)).body.pack.runsVersion, null);
+  assert.equal((await call('GET', `/modpacks/${fixing}/draft/changes`)).body.needsTest, true);
+});
+
 test('built-in templates keep their mods and name, can be cloned, and cannot be deleted', async (t) => {
   const { call, ctx } = await api(t);
   ensureBuiltins(ctx.modpacksRepo, ctx.mapGenTemplates, ctx.drafts);

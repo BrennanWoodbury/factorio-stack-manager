@@ -207,7 +207,11 @@ export class ModpackService {
     if (fields.description !== undefined) patch.description = fields.description.trim();
     if (fields.factorioVersion !== undefined) patch.factorio_version = fields.factorioVersion;
     if (fields.baseGame !== undefined) patch.base_game = fields.baseGame;
-    if (fields.factorioTag !== undefined) patch.factorio_tag = fields.factorioTag;
+    if (fields.factorioTag !== undefined && fields.factorioTag !== row.factorio_tag) {
+      patch.factorio_tag = fields.factorioTag;
+      // The exact version came with the old tag; the new one is looked up when it runs.
+      patch.resolved_tag = null;
+    }
     if (fields.ignoreModUpdates !== undefined) patch.ignore_mod_updates = fields.ignoreModUpdates ? 1 : 0;
     if (fields.defaultPresetId !== undefined) {
       const preset = fields.defaultPresetId ? this.templates?.getById(fields.defaultPresetId) : null;
@@ -243,6 +247,14 @@ export class ModpackService {
     this.repo.delete(id);
     this.packMods?.forget(id);
     if (row.folder) serverFiles.removePackFolder(row.folder);
+  }
+
+  /** Delete a template no server and no new-server draft uses. Says whether it did. */
+  deleteIfUnused(id: string): boolean {
+    const row = this.repo.getById(id);
+    if (!row || row.builtin || this.servers.listByModpack(id).length > 0) return false;
+    this.delete(id);
+    return true;
   }
 
   setMods(id: string, mods: ModpackModDto[]): ModpackModDto[] {
