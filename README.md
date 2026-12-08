@@ -145,6 +145,11 @@ The Factorio servers it creates appear in Unraid's Docker tab without templates 
 that's expected; manage them from this app. They also survive a manager update, and are left
 running if you remove the manager (`STOP_SERVERS_ON_SHUTDOWN` changes that).
 
+Several managers can share one Docker host (a release beside a scratch build, say), each with its
+own data folder. Each labels the containers it makes with its servers folder, and stops, lists and
+cleans up only its own: `STOP_SERVERS_ON_SHUTDOWN` leaves the other's servers running, and an
+unused Factorio image is removed only if this manager used it while another is on the host.
+
 For Unraid-specific installation or runtime help, use the
 [Unraid support form](https://github.com/BrennanWoodbury/factorio-stack-manager/issues/new?template=unraid-support.yml).
 It applies the `unraid` label automatically so reports remain searchable in this repository.
@@ -180,7 +185,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
 | `FACTORIO_NETWORK`      |          | `factorio-net`                 | Shared Docker network for manager↔RCON |
 | `RCON_MODE`             |          | `network`                      | `network` (containerized) or `loopback` (local dev) |
 | `PUID` / `PGID`         |          | `845`                          | UID/GID the Factorio image runs as |
-| `STOP_SERVERS_ON_SHUTDOWN` |       | `false`                        | Stop all Factorio containers when the manager shuts down |
+| `STOP_SERVERS_ON_SHUTDOWN` |       | `false`                        | Stop this manager's Factorio containers when it shuts down |
 | `RESUME_SERVERS_ON_STARTUP` |      | `true`                         | On startup, resume servers that were running |
 | `SKIP_DB_BACKUP`        |          | `false`                        | Migrate without snapshotting the DB first (makes the upgrade one-way) |
 | `APP_VERSION`           |          | `dev`                          | Version override for source runs. Docker images report their embedded build version. |

@@ -352,7 +352,7 @@ test('a note is suggested only when every change is a mod or game update', async
   assert.equal(h.drafts.summary(draft.id).suggestedNote, '');
 });
 
-test('the four built-in templates take over the plain packs and leave changed ones alone', async () => {
+test('the four built-in templates take over the plain packs and leave changed ones alone, under their own names', async () => {
   const h = harness();
   const svc = new MapGenTemplateService(h.presets, h.servers, h.packs);
   h.packs.insert({ id: 'bbbbbbbb', name: 'Vanilla', description: '', factorio_version: '', base_game: 'vanilla' });
@@ -361,7 +361,7 @@ test('the four built-in templates take over the plain packs and leave changed on
   ensureBuiltins(h.packs, svc, h.drafts);
   ensureBuiltins(h.packs, svc, h.drafts);
   assert.equal(h.packs.getBuiltin('base-stable')!.id, 'bbbbbbbb');
-  assert.equal(h.packs.getById('cccccccc')!.name, 'Space Age (yours)');
+  assert.equal(h.packs.getById('cccccccc')!.name, 'Space Age', 'a changed pack keeps the name its owner gave it');
   assert.equal(h.packs.list().filter((p) => p.builtin).length, 5);
   for (const p of h.packs.list().filter((x) => x.builtin)) assert.equal(h.presets.listByModpack(p.id).length, 0, 'factory presets are global');
   assert.throws(() => h.modpacks.delete('bbbbbbbb'), /Built-in/);
