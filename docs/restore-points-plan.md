@@ -422,7 +422,7 @@ Saves tab:
 - Migration tests from main-shaped and scratch-shaped databases.
 - `SaveFile` tests with real saves (2.0 and 2.1), ZIP64, many mods, truncated files.
 - Frontend: tree rendering at depth, collapse, disabled Restore reasons, Undo, upload choice.
-- A real-Factorio smoke script (optional, not CI): restore, restart, kill, start, check the world.
+- A real-Factorio smoke script (optional, not CI): `backend/scripts/smoke-saves.mjs` *done*.
 
 ## 6. Docs
 
