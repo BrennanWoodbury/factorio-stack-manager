@@ -42,6 +42,30 @@ export const LEGACY_SERVER_ID_LABEL = 'factorio-manager.server-id';
 
 /** Throwaway containers, marked with the install that made them (several can share a host). */
 const TEMP_LABEL = 'factorio-stack-manager.temp';
+/**
+ * The install that made a container: its servers folder on the host, which no two installs share.
+ * Several FSMs can run on one Docker host (a release beside a scratch build); each stops, lists
+ * and cleans up only what is its own.
+ */
+export const INSTANCE_LABEL = 'factorio-stack-manager.instance';
+
+type Listed = { Labels?: Record<string, string> };
+const serverIdOf = (c: Listed) => c.Labels?.[SERVER_ID_LABEL] ?? c.Labels?.[LEGACY_SERVER_ID_LABEL];
+const isManaged = (c: Listed) => c.Labels?.[MANAGED_LABEL] === 'true' || c.Labels?.[LEGACY_MANAGED_LABEL] === 'true' || !!c.Labels?.[TEMP_LABEL];
+
+/**
+ * Whether a container belongs to this install: labelled with it, or, made before that label,
+ * a throwaway labelled with its folder or a container of one of its servers.
+ */
+export function ownedHere(c: Listed, isOurServer: (id: string) => boolean): boolean {
+  const here = getHostServersDir();
+  const install = c.Labels?.[INSTANCE_LABEL];
+  if (install !== undefined) return install === here;
+  const temp = c.Labels?.[TEMP_LABEL];
+  if (temp !== undefined) return temp === here;
+  const id = serverIdOf(c);
+  return !!id && isOurServer(id);
+}
 
 export interface ContainerStatus {
   containerId?: string;
@@ -151,7 +175,11 @@ export class DockerService {
   }
 
   private tempLabel(): Record<string, string> {
-    return { [TEMP_LABEL]: getHostServersDir() };
+    return { [TEMP_LABEL]: getHostServersDir(), ...this.instanceLabel() };
+  }
+
+  private instanceLabel(): Record<string, string> {
+    return { [INSTANCE_LABEL]: getHostServersDir() };
   }
 
   /** Remove throwaway containers left over from an earlier run of this install. */
@@ -287,12 +315,12 @@ export class DockerService {
   }
 
   /**
-   * Gracefully stop every running container this manager created (identified by
-   * the managed label). Stops happen in parallel so total time ≈ one container's
-   * stop timeout. Used on manager shutdown. Returns how many were stopped.
+   * Gracefully stop every running container of this install (see ownedHere): another FSM's
+   * servers on the same host are left alone. Stops happen in parallel so total time ≈ one
+   * container's stop timeout. Used on manager shutdown. Returns how many were stopped.
    */
-  async stopAllManaged(timeoutSecs = 30): Promise<number> {
-    const list = await this.managedContainers();
+  async stopAllManaged(isOurServer: (id: string) => boolean, timeoutSecs = 30): Promise<number> {
+    const list = (await this.managedContainers()).filter((c) => ownedHere(c, isOurServer));
     await Promise.all(
       list.map(async (c) => {
         try {
@@ -315,12 +343,22 @@ export class DockerService {
     );
   }
 
-  /** IDs of servers with a currently-running (managed) container. */
-  async runningServerIds(): Promise<string[]> {
-    const list = await this.managedContainers();
-    return list
-      .map((c) => c.Labels?.[SERVER_ID_LABEL] ?? c.Labels?.[LEGACY_SERVER_ID_LABEL])
-      .filter((id): id is string => !!id);
+  /** IDs of this install's servers with a running container. */
+  async runningServerIds(isOurServer: (id: string) => boolean): Promise<string[]> {
+    return (await this.managedContainers())
+      .filter((c) => ownedHere(c, isOurServer) && !c.Labels?.[TEMP_LABEL])
+      .map(serverIdOf)
+      .filter((id): id is string => !!id && isOurServer(id));
+  }
+
+  /** Whether another FSM install has containers on this Docker host, running or not. */
+  async otherInstallHere(isOurServer: (id: string) => boolean): Promise<boolean> {
+    return (await this.docker.listContainers({ all: true })).some((c) => isManaged(c) && !ownedHere(c, isOurServer));
+  }
+
+  /** IDs of the images this install's containers use, running or not. */
+  async imagesInOwnContainers(isOurServer: (id: string) => boolean): Promise<Set<string>> {
+    return new Set((await this.docker.listContainers({ all: true })).filter((c) => isManaged(c) && ownedHere(c, isOurServer)).map((c) => c.ImageID));
   }
 
   /**
@@ -525,6 +563,7 @@ export class DockerService {
         Labels: {
           [MANAGED_LABEL]: 'true',
           [SERVER_ID_LABEL]: server.id,
+          ...this.instanceLabel(),
         },
         // Docker's own stops (host shutdown, daemon restart) wait this long for Factorio to
         // save, the same as FSM's Stop, instead of Docker's 10 s default.

@@ -43,12 +43,9 @@ export function ensureBuiltins(packs: ModpacksRepo, _presets: MapGenTemplateServ
     if (row) {
       const extra = packs.listMods(row.id).filter((m) => !KNOWN_BUNDLED_MODS.has(m.name));
       const changed = row.factorio_tag !== b.tag || row.base_game !== b.base;
-      const name = row.name;
-      if (extra.length > 0 || changed) {
-        // Not a plain pack any more, so it stays the user's and servers keep using it.
-        packs.update(row.id, { name: free(`${name} (yours)`) });
-        row = undefined;
-      }
+      // Not a plain pack any more, so it stays the user's, with its name, and servers keep
+      // using it. Its old name ("Vanilla") is no built-in's now, so nothing needs renaming.
+      if (extra.length > 0 || changed) row = undefined;
     }
     if (row) {
       packs.update(row.id, { name: b.name, description: b.description, builtin: b.key });

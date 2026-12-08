@@ -85,6 +85,13 @@ after FSM started. An interval that doesn't divide the hour, such as 7 minutes, 
 one interval, now have a schedule each. The old intervals stay stored, so rolling back keeps
 them.
 
+**Several managers on one Docker host leave each other alone.** Each labels the containers it
+makes with its servers folder, and stops (with `STOP_SERVERS_ON_SHUTDOWN`), lists and cleans up
+only its own; containers made before this count as its own when they run one of its servers.
+While another manager is on the host, an unused Factorio image is removed only if this one used
+it. A modpack that isn't taken over by a built-in template keeps its own name (it used to gain
+"(yours)"). Nothing to do on upgrade.
+
 **Messages come from strings files, ready for translation.** A database migration (additive: an
 older build still runs) lets History lines keep a message key and values beside their text, so they
 follow FSM's language; lines already written keep their text. FSM Settings → Dates and times is now

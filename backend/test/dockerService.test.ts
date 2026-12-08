@@ -11,7 +11,9 @@ import {
   SERVER_ID_LABEL,
   LEGACY_MANAGED_LABEL,
   LEGACY_SERVER_ID_LABEL,
+  INSTANCE_LABEL,
 } from '../src/services/dockerService.js';
+import { getHostServersDir } from '../src/config.js';
 
 /**
  * Docker container labels are immutable once a container exists, so containers
@@ -67,37 +69,42 @@ test('log download streams all retained stdout and stderr as a finite text file'
   assert.equal(await text(logs), older + '  warning 🔧\n\nready');
 });
 
-test('stopAllManaged stops containers with either label generation, and nothing else', async () => {
+/** Containers on a host shared with another FSM install: this one's, older ones of its servers, and the other's. */
+const shared = () => [
+  { Id: 'labelled', ImageID: 'img-1', Labels: { [MANAGED_LABEL]: 'true', [SERVER_ID_LABEL]: 'ours-new', [INSTANCE_LABEL]: getHostServersDir() } },
+  { Id: 'older', ImageID: 'img-2', Labels: { [MANAGED_LABEL]: 'true', [SERVER_ID_LABEL]: 'ours-old' } },
+  { Id: 'legacy', ImageID: 'img-2', Labels: { [LEGACY_MANAGED_LABEL]: 'true', [LEGACY_SERVER_ID_LABEL]: 'ours-legacy' } },
+  { Id: 'theirs', ImageID: 'img-3', Labels: { [MANAGED_LABEL]: 'true', [SERVER_ID_LABEL]: 'their-server', [INSTANCE_LABEL]: '/elsewhere/servers' } },
+  { Id: 'theirs-old', ImageID: 'img-3', Labels: { [MANAGED_LABEL]: 'true', [SERVER_ID_LABEL]: 'their-old-server' } },
+  { Id: 'unmanaged', ImageID: 'img-4', Labels: {} },
+];
+const ours = (id: string) => id.startsWith('ours');
+
+test("stopAllManaged stops this install's containers, under either label generation, and never another install's", async () => {
   const service = new DockerService(fakeConfig());
   const stopped: string[] = [];
   withFakeDocker(service, {
     // Docker's own filter would want both generations' labels at once.
-    listContainers: async (opts?: { filters?: unknown }) => opts?.filters ? [] : [
-      { Id: 'new', Labels: { [MANAGED_LABEL]: 'true' } },
-      { Id: 'legacy', Labels: { [LEGACY_MANAGED_LABEL]: 'true' } },
-      { Id: 'other', Labels: {} },
-    ],
+    listContainers: async (opts?: { filters?: unknown }) => (opts?.filters ? [] : shared()),
     getContainer: (id: string) => ({ stop: async () => void stopped.push(id) }),
   });
-  assert.equal(await service.stopAllManaged(), 2);
-  assert.deepEqual(stopped.sort(), ['legacy', 'new']);
+  assert.equal(await service.stopAllManaged(ours), 3);
+  assert.deepEqual(stopped.sort(), ['labelled', 'legacy', 'older']);
 });
 
-test('runningServerIds reads the server id from either label generation', async () => {
+test("runningServerIds lists this install's servers, under either label generation, and not another install's", async () => {
   const service = new DockerService(fakeConfig());
-  withFakeDocker(service, {
-    // Docker's own filter would want both generations' labels at once.
-    listContainers: async (opts?: { filters?: unknown }) => opts?.filters ? [] : [
-      { Labels: { [MANAGED_LABEL]: 'true', [SERVER_ID_LABEL]: 'new-server' } },
-      { Labels: { [LEGACY_MANAGED_LABEL]: 'true', [LEGACY_SERVER_ID_LABEL]: 'legacy-server' } },
-      { Labels: { [SERVER_ID_LABEL]: 'not-managed' } },
-      { Labels: {} },
-    ],
-  });
+  withFakeDocker(service, { listContainers: async (opts?: { filters?: unknown }) => (opts?.filters ? [] : shared()) });
+  assert.deepEqual((await service.runningServerIds(ours)).sort(), ['ours-legacy', 'ours-new', 'ours-old']);
+});
 
-  const ids = await service.runningServerIds();
-
-  assert.deepEqual(ids.sort(), ['legacy-server', 'new-server']);
+test('another install on the same host is noticed, and the images of its containers are not counted as ours', async () => {
+  const service = new DockerService(fakeConfig());
+  withFakeDocker(service, { listContainers: async () => shared() });
+  assert.equal(await service.otherInstallHere(ours), true);
+  assert.deepEqual([...await service.imagesInOwnContainers(ours)].sort(), ['img-1', 'img-2']);
+  withFakeDocker(service, { listContainers: async () => shared().filter((c) => !c.Id.startsWith('theirs')) });
+  assert.equal(await service.otherInstallHere(ours), false, 'alone on the host');
 });
 
 test("hostPortsInUse excludes the caller's own container under either label generation", async () => {

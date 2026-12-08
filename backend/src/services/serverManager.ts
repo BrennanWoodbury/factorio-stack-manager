@@ -1021,9 +1021,12 @@ export class ServerManager {
     if (requiresRestart) this.onRestartNeeded(id);
   }
 
+  /** This install's servers with a running container; another FSM's on the same host aren't. */
   runningIds(): Promise<string[]> {
-    return this.docker.runningServerIds();
+    return this.docker.runningServerIds(this.isOurServer);
   }
+
+  private readonly isOurServer = (id: string): boolean => !!this.repo.getById(id);
 
   /**
    * What a server would start with, as hashes, so passwords and player names aren't kept
@@ -1378,7 +1381,7 @@ export class ServerManager {
   }
 
   async stopManagedOnShutdown(timeoutSecs: number): Promise<number> {
-    return this.docker.stopAllManaged(timeoutSecs);
+    return this.docker.stopAllManaged(this.isOurServer, timeoutSecs);
   }
 
 
