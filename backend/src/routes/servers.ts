@@ -229,8 +229,12 @@ export function serversRouter(ctx: AppContext): Router {
   r.delete(
     '/draft/:id',
     asyncHandler(async (req, res) => {
+      const draft = manager.listDrafts().find((d) => d.id === req.params.id);
+      const imported = draft && draftBody(draft).state.importTemplateId;
       ctx.newServerTests.clear(req.params.id);
       manager.discardDraft(req.params.id);
+      // A template made from this draft's save goes with it, unless something uses it by now.
+      if (imported) ctx.modpacks.deleteIfUnused(imported);
       res.status(204).end();
     }),
   );

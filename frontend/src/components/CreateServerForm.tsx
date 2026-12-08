@@ -313,9 +313,8 @@ export function CreateServerForm({
 
   const discard = async () => {
     setDiscarding(false);
+    // A template made from its save goes with it.
     await api.discardDraft(draftId).catch(() => {});
-    // A template made only for this import goes with it.
-    if (flow === 'import' && imported.importTemplateId) await api.deleteModpack(imported.importTemplateId).catch(() => {});
     onClose();
   };
 
