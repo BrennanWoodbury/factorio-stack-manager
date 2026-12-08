@@ -35,7 +35,7 @@ Manager log history begins with the first build that writes to `DATA_DIR/logs`. 
 same data volume when replacing the manager container to keep the active log and archives.
 Each build writes its version at startup. Existing `LOG_LEVEL` settings continue to control
 manager console output. Debug capture for the retained log starts off. You can enable it in
-**Settings → Manager config → Manager logs**. Later upgrades preserve the saved mode and
+**FSM Settings → Logs**. Later upgrades preserve the saved mode and
 expiry time. If SQLite cannot open or migrate, the container console shows the full startup
 error. FSM saves a short record of the latest failed startup, including
 its build version, in `DATA_DIR/logs/startup-failure.log` when that directory is writable.
@@ -45,19 +45,78 @@ archives keep their saved retention policy throughout recovery.
 If you used **Load next** before upgrading, the manager clears any recorded queue and
 keeps the last known active world as the startup save. When an older build recorded
 only the startup filename, the manager keeps that filename. To switch worlds, choose
-**Restore** in Saves or History when you’re ready to start or restart the server.
+**Restore** in Saves when you’re ready to start or restart the server.
 
-If you tried the preview with **Warn and restart**, the upgrade switches those
-schedules to **Wait until empty** and keeps the daily time and time zone. An
-active countdown becomes a pending update that checks for an empty server.
+Per-server image update schedules and the **Check for update** button are gone.
+Servers update through their Server Template instead: a template on **Stable** or
+**Experimental** moves to new Factorio releases on its own, and its servers restart
+according to their **Auto-restart for game updates** setting. Saved schedules are
+ignored, and nothing needs doing. To keep a server on one version, give its template
+an exact version. A server with no template stays on its current version until you
+apply one. If the manager stopped partway through an image update, FSM no longer
+finishes it: that server is left as it was, kept stopped on the next start, and shows a
+warning. Check it runs the world you expect (a copy from before the update is in Saves),
+then start it.
+
+World Gen Presets now belong to a Server Template, on its **World Gen Presets** tab, next
+to Factorio's built-in ones. **Custom presets shared by every template are deleted on
+upgrade**; to keep one, export it before upgrading and import it into a template's draft
+afterwards. The default World Gen Preset for new servers moved from FSM Settings to each
+template (**Make default**); a template keeps the old default if it was a built-in preset or
+one of its own, and otherwise starts with the built-in Default. The old `/presets` address
+opens Server Templates. After the upgrade, FSM removes Factorio images nothing
+uses on each update check; **FSM Settings → Advanced → Factorio images** lists them and can
+remove them right away. A template's **Ignore mod updates** keeps
+its value, and is now changed in a draft like the rest of the template.
+
+**Scheduled backups are removed**: autosaves and their History on the Saves tab already keep
+the world over time. Their settings are dropped from Global Config, templates and servers.
+A template's FSM settings tab now holds the restart switches, which templates can set too.
+Backups FSM already made are kept: they stay in each server's `backups/` folder and in its
+Save library as **Old scheduled backup**, to restore, download or delete. Nothing prunes them
+any more. **Back up now**, renamed **Save now** (it makes a manual save), and the copies FSM makes before a Factorio version change are
+unchanged. Rolling back brings scheduled backups back with each server's old settings; the global defaults go back to the built-in ones.
+
+**Background jobs run on cron schedules** (FSM Settings → Advanced → Schedules, and the DDNS
+schedule under DNS / Cloudflare). Your intervals carry over as the nearest schedule: every 30
+minutes becomes `*/30 * * * *`, which runs at :00 and :30 on the clock rather than 30 minutes
+after FSM started. An interval that doesn't divide the hour, such as 7 minutes, runs at :00,
+:07 … :56 and then :00 again. The template update check and the FSM version check, which shared
+one interval, now have a schedule each. The old intervals stay stored, so rolling back keeps
+them.
+
+**Several managers on one Docker host leave each other alone.** Each labels the containers it
+makes with its servers folder, and stops (with `STOP_SERVERS_ON_SHUTDOWN`), lists and cleans up
+only its own; containers made before this count as its own when they run one of its servers.
+While another manager is on the host, an unused Factorio image is removed only if this one used
+it. A modpack that isn't taken over by a built-in template keeps its own name (it used to gain
+"(yours)"). Nothing to do on upgrade.
+
+**Messages come from strings files, ready for translation.** A database migration (additive: an
+older build still runs) lets History lines keep a message key and values beside their text, so they
+follow FSM's language; lines already written keep their text. FSM Settings → Dates and times is now
+**Language and dates**, with English the only language so far. Nothing to do on upgrade.
+
+**Saves become restore points in timelines.** A database migration (additive: an older build still
+runs) puts each server's history so far in one timeline named after the server and keeps every save's
+label by name, so moving or restoring the data folder no longer drops labels or archives the
+same autosaves twice. Nothing on disk moves. After the upgrade:
+- Archived autosaves follow a new setting, **FSM Settings → Advanced → Saves → Autosaves kept for
+  each world** (48 per tree, at least 5), instead of each server's `autosave_slots`. A server
+  that kept fewer keeps more from now on; one that kept more than 48 drops the oldest at its
+  next check. Raise the setting first if you want them.
+- **Non-blocking saving** now defaults to off, since Factorio calls it experimental with a risk of
+  losing saves. Servers and templates that set it keep their value.
+- A restore copies the point over the world file instead of playing a hidden working copy. A
+  server whose world is one of its labelled saves keeps that save as `<name>-point` the first
+  time a restore replaces its world.
+- Rolling back keeps working: the older build still reads its old tables and labels, but
+  restores, uploads and new worlds made since are plain saves to it.
 
 ## Rolling back
 
-If you roll the manager back during a Factorio server image update, the older
-manager leaves a stopped replacement stopped. Returning to the newer manager
-lets it verify the replacement and the saved world. If you stop the server,
-change its image tag, restore another world, or upload a replacement for the
-selected save in the older manager, FSM honors that action on re-upgrade.
+If you roll back to a manager with per-server image updates and one is under way when
+you upgrade again, FSM handles it as above: the server stays stopped with a warning.
 
 Set the image tag to the version you want — on Unraid, edit the container's Repository
 field to e.g. `brennanwoodbury/factorio-stack-manager:1.4.2` and apply.

@@ -1,119 +1,204 @@
+import { LinkedText } from './LinkedText';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { PageHeader, TabBar } from './PageHeader';
+import AddIcon from '@mui/icons-material/Add';
 import { api } from '../api';
 import type { Modpack } from '../types';
 import { run, toastError, toastSuccess } from '../ui';
+import { CloneDialog } from './CloneDialog';
+import { ConfirmDialog } from './ConfirmDialog';
+import { DeleteTemplateDialog } from './DeleteTemplateDialog';
+import { isCustomized, ResetTemplateDialog } from './ResetTemplateDialog';
+import { Button } from './Button';
+import { t } from '../i18n';
+import { Trans } from 'react-i18next';
 
 /** The shared modpack registry: list, create, import. */
-export function ModpacksView({ onOpen }: { onOpen: (id: string) => void }) {
+export function ModpacksView({
+  onOpen,
+  onNew,
+}: {
+  onOpen: (id: string) => void;
+  onNew: () => void;
+}) {
   const [packs, setPacks] = useState<Modpack[]>([]);
-  const [newName, setNewName] = useState('');
+  const [cloning, setCloning] = useState<Modpack | null>(null);
+  const [discarding, setDiscarding] = useState<Modpack | null>(null);
+  const [removing, setRemoving] = useState<Modpack | null>(null);
+  const [resetting, setResetting] = useState<Modpack | null>(null);
+  const [tab, setTab] = useState<'builtin' | 'custom' | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
-    try {
+    await run(async () => {
       const r = await api.listModpacks();
       setPacks(r.modpacks);
-    } catch (err) {
-      toastError((err as Error).message);
-    }
+    });
   }, []);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const create = async () => {
-    const name = newName.trim();
-    if (!name) return;
-    try {
-      const r = await api.createModpack(name);
-      setNewName('');
-      await load();
-      onOpen(r.pack.id);
-    } catch (err) {
-      toastError((err as Error).message);
-    }
-  };
-
   const importFile = async (file: File) => {
     try {
       const manifest = JSON.parse(await file.text());
       const r = await api.importModpack(manifest);
-      toastSuccess(`Imported "${r.pack.name}"`);
+      toastSuccess(t('modpacks_view.imported_name', { name: r.pack.name }));
       await load();
       onOpen(r.pack.id);
     } catch (err) {
-      toastError(`Import failed: ${(err as Error).message}`);
+      toastError(t('modpacks_view.import_failed_message', { message: (err as Error).message }));
     }
   };
 
+  const lists = { custom: packs.filter((p) => !p.builtin), builtin: packs.filter((p) => p.builtin) };
+  // Your own first, once there are any.
+  const active = tab ?? (lists.custom.length > 0 ? 'custom' : 'builtin');
+  const tabs = (
+    <TabBar
+      label={t('modpacks_view.server_template_sections')}
+      tabs={[
+        ['builtin', t('lists.builtin_count', { count: lists.builtin.length })],
+        ['custom', t('lists.custom_count', { count: lists.custom.length })],
+      ] as const}
+      current={active}
+      onChange={setTab}
+    />
+  );
   return (
     <>
-      <div className="panel">
-        <div className="spread">
-          <div>
-            <h2 style={{ margin: 0 }}>Modpacks</h2>
-            <div className="small muted" style={{ marginTop: 4 }}>
-              Reusable mod collections you can apply to any server. Manifests only — servers download
-              the mods themselves.
-            </div>
-          </div>
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".json"
-            style={{ display: 'none' }}
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              e.target.value = '';
-              if (f) void importFile(f);
-            }}
-          />
-          <button onClick={() => fileRef.current?.click()}>Import…</button>
-        </div>
-        <div className="row" style={{ marginTop: 14 }}>
-          <input
-            className="grow"
-            placeholder="New modpack name…"
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && void create()}
-          />
-          <button className="primary" onClick={() => void create()}>
-            Create
-          </button>
-        </div>
-      </div>
+      <input
+        ref={fileRef}
+        type="file"
+        accept=".json"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (f) void importFile(f);
+        }}
+      />
+      <PageHeader
+        title={t('modpacks_view.server_templates')}
+        description={t('modpacks_view.each_template_holds_mods_world_gen')}
+        actions={<>
+          <Button variant="ghost" onClick={() => fileRef.current?.click()}>
+            {t('modpacks_view.import')}
+          </Button>
+          <Button variant="primary" onClick={onNew} icon={<AddIcon fontSize="inherit" />}>
+            {t('modpacks_view.new_template')}
+          </Button>
+        </>}
+      />
+      {tabs}
 
-      {packs.length === 0 && <div className="panel muted">No modpacks yet.</div>}
+      {lists[active].length === 0 && (
+        <div className="panel muted">
+          {active === 'custom' ? t('modpacks_view.no_custom_templates_yet_make_a') : t('modpacks_view.no_built_in_templates')}
+        </div>
+      )}
 
-      {packs.map((p) => (
-        <div key={p.id} className="server-card" onClick={() => onOpen(p.id)}>
+      {lists[active].map((p) => (
+        <div key={p.id} className="template-group">
+        <div className="server-card" onClick={() => onOpen(p.id)}>
           <div>
-            <div style={{ fontWeight: 600, fontSize: 15 }}>{p.name}</div>
+            <div style={{ fontWeight: 600, fontSize: 15 }}>{p.name} <span className={`small ${p.published ? 'muted' : 'mod-waiting'}`}>{p.builtin ? t('modpacks_view.built_in') : p.published ? t('modpacks_view.live') : t('modpacks_view.not_published')}{p.runsVersion ? t('modpacks_view.factorio_runsversion', { runsVersion: p.runsVersion }) : ''}</span>{p.held && <span className="small mod-waiting"> {p.runsVersion ? t('modpacks_view.factorio_version_on_hold', { version: p.held.version }) : t('modpacks_view.mods_need_attention')}</span>}{p.modUpdates && p.modUpdates.updates.length > 0 && <span className="small mod-updates-badge"><Trans i18nKey="modpacks_view.mod_update_2" values={{ length: p.modUpdates.updates.length, value: p.modUpdates.updates.length === 1 ? '' : 's' }} /></span>}</div>
             <div className="small muted">
-              {p.modCount} mod{p.modCount === 1 ? '' : 's'}
-              {p.description ? ` · ${p.description}` : ''}
+              {p.modCount} {t('modpacks_view.mod')}{p.modCount === 1 ? '' : 's'}
+              {' · '}
+              {p.templateCount} {t('modpacks_view.preset')}{p.templateCount === 1 ? '' : 's'}
+              {p.description && <> · <LinkedText text={p.description} /></>}
             </div>
           </div>
-          <div className="row" style={{ alignItems: 'center' }}>
+          <div className="row template-buttons">
+            <Button size="small" onClick={(e) => { e.stopPropagation(); onOpen(p.id); }}>
+              {p.published ? t('modpacks_view.view') : t('modpacks_view.edit')}
+            </Button>
+            <Button variant="ghost" size="small" onClick={(e) => { e.stopPropagation(); setCloning(p); }}>
+              {t('modpacks_view.clone')}
+            </Button>
             <a href={api.exportModpackUrl(p.id)} onClick={(e) => e.stopPropagation()}>
-              <button className="ghost small">Export</button>
+              <Button variant="ghost" size="small">{t('modpacks_view.export')}</Button>
             </a>
-            <button
-              className="danger ghost small"
-              onClick={async (e) => {
-                e.stopPropagation();
-                if (!confirm(`Delete modpack "${p.name}"?`)) return;
-                await run(() => api.deleteModpack(p.id), 'Modpack deleted');
-                await load();
-              }}
-            >
-              Delete
-            </button>
+            {p.builtin ? (
+              <Button
+                variant="danger-ghost" size="small"
+                disabled={!isCustomized(p)}
+                title={isCustomized(p) ? undefined : t('modpacks_view.it_is_already_as_it_came')}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setResetting(p);
+                }}
+              >
+                {t('modpacks_view.reset')}
+              </Button>
+            ) : (
+              <Button
+                variant="danger-ghost" size="small"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setRemoving(p);
+                }}
+              >
+                {t('modpacks_view.delete')}
+              </Button>
+            )}
           </div>
+        </div>
+        {p.draftId && (
+          <div className="server-card template-draft" onClick={() => onOpen(p.draftId!)}>
+            <div>
+              <strong>{t('modpacks_view.draft')}</strong>
+              <div className="small muted info-note">{t('modpacks_view.not_live_yet')}</div>
+            </div>
+            <div className="row template-buttons">
+              <Button size="small" onClick={(e) => { e.stopPropagation(); onOpen(p.draftId!); }}>
+                {t('modpacks_view.resume')}
+              </Button>
+              <Button variant="danger-ghost" size="small" onClick={(e) => { e.stopPropagation(); setDiscarding(p); }}>
+                {t('modpacks_view.discard')}
+              </Button>
+            </div>
+          </div>
+        )}
         </div>
       ))}
+
+      {cloning && <CloneDialog id={cloning.id} name={cloning.name} onCancel={() => setCloning(null)} onCloned={onOpen} />}
+      {discarding && (
+        <ConfirmDialog
+          title={t('modpacks_view.discard_the_draft_of_name', { name: discarding.name })}
+          body={t('modpacks_view.its_downloads_stop_and_all_of')}
+          confirmLabel={t('modpacks_view.discard_draft')}
+          onCancel={() => setDiscarding(null)}
+          onConfirm={() => {
+            const { id } = discarding;
+            setDiscarding(null);
+            void run(() => api.discardTemplateDraft(id), t('modpacks_view.draft_discarded')).then(load);
+          }}
+        />
+      )}
+      {resetting && (
+        <ResetTemplateDialog
+          template={resetting}
+          onCancel={() => setResetting(null)}
+          onReset={() => {
+            setResetting(null);
+            void load();
+          }}
+        />
+      )}
+      {removing && (
+        <DeleteTemplateDialog
+          template={removing}
+          onCancel={() => setRemoving(null)}
+          onDeleted={() => {
+            setRemoving(null);
+            void load();
+          }}
+        />
+      )}
     </>
   );
 }

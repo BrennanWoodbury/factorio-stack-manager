@@ -1,3 +1,9 @@
+import fs from 'node:fs';
+import { settingsProblem } from '../services/templateConfig.js';
+import path from 'node:path';
+import { config, getHostServersDir } from '../config.js';
+import { writeBundle } from '../services/timelineBundle.js';
+import { getPlayTime, playTimeFits } from '../jobs/playTime.js';
 import { Router } from 'express';
 import { pipeline } from 'node:stream/promises';
 import multer from 'multer';
@@ -5,12 +11,17 @@ import { z } from 'zod';
 import type { AppContext } from '../context.js';
 import { toDto, toDraftDto, type DraftState, type ServerRow } from '../db/models.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
-import { NotFoundError, ValidationError } from '../lib/errors.js';
+import { AppError, NotFoundError, ValidationError } from '../lib/errors.js';
 import { sanitizeName } from '../services/serverFiles.js';
 import { serverFiles } from '../services/serverFiles.js';
 import { getFactorioAccount, factorioAccountConfigured } from '../services/factorioAccount.js';
 import { getGlobalDefaults } from '../services/globalDefaults.js';
 import { getLogger } from '../lib/logger.js';
+import { serverEvents } from '../db/history.js';
+import { mountTestRoutes } from './testRoutes.js';
+import { importTemplateFromSave } from '../services/importFromSave.js';
+import { nameSchema, descriptionSchema, playerNameSchema, saveNameSchema, parse } from '../lib/schemas.js';
+import { msg, t } from '../lib/i18n.js';
 
 const createLog = getLogger('create');
 const finalizeLog = getLogger('finalize');
@@ -31,11 +42,12 @@ const GAME_MODE_VALUES = z.enum([
 ]);
 
 const createSchema = z.object({
-  name: z.string().min(1).max(100),
-  subdomain: z.string().min(1).max(63),
+  name: nameSchema,
+  // Empty or left out: no subdomain, so no DNS record.
+  subdomain: z.string().max(63).optional(),
   maxPlayers: z.number().int().min(0).max(500).optional(),
-  description: z.string().max(1000).optional(),
-  saveName: z.string().max(100).optional(),
+  description: descriptionSchema.optional(),
+  saveName: saveNameSchema.optional(),
   generateNewSave: z.boolean().optional(),
   factorioTag: z.string().max(128).optional(),
   autoRestart: z.boolean().optional(),
@@ -45,22 +57,24 @@ const createSchema = z.object({
   // Initial map generation: raw settings, or a template id to copy settings from.
   mapGen: z.record(z.string(), z.unknown()).optional(),
   mapGenTemplateId: z.string().min(1).optional(),
+  // The Server Template it uses; the default one when left out.
+  templateId: z.string().min(1).optional(),
 });
 
 const updateSchema = z.object({
-  name: z.string().min(1).max(100).optional(),
-  subdomain: z.string().min(1).max(63).optional(),
+  name: nameSchema.optional(),
+  // Empty removes the subdomain and its DNS record.
+  subdomain: z.string().max(63).optional(),
   maxPlayers: z.number().int().min(0).max(500).optional(),
-  description: z.string().max(1000).optional(),
-  saveName: z.never({ invalid_type_error: 'Use the save restore endpoint to change worlds.' }).optional(),
+  description: descriptionSchema.optional(),
+  saveName: z.never({ errorMap: () => ({ message: t('saves.errors.use_restore') }) }).optional(),
   generateNewSave: z.boolean().optional(),
   factorioTag: z.string().max(128).optional(),
   autoRestart: z.boolean().optional(),
+  autoRestartTemplates: z.boolean().optional(),
+  autoRestartUpdates: z.boolean().optional(),
   dnsEnabled: z.boolean().optional(),
   gameMode: GAME_MODE_VALUES.optional(),
-  autoBackup: z.boolean().optional(),
-  backupIntervalMinutes: z.number().int().min(5).max(10080).optional(),
-  backupKeep: z.number().int().min(1).max(1000).optional(),
   backupKeepManual: z.number().int().min(1).max(1000).optional(),
 });
 
@@ -71,7 +85,7 @@ const draftCreateSchema = z.object({
   name: z.string().max(100).optional(),
   subdomain: z.string().max(63).optional(),
   maxPlayers: z.number().int().min(0).max(500).optional(),
-  description: z.string().max(1000).optional(),
+  description: descriptionSchema.optional(),
   factorioTag: z.string().max(128).optional(),
   gameMode: GAME_MODE_VALUES.optional(),
   mapGen: z.record(z.string(), z.unknown()).optional(),
@@ -80,27 +94,22 @@ const draftCreateSchema = z.object({
 
 const draftPatchSchema = z.object({
   step: z.string().max(50).optional(),
+  flow: z.enum(['quick', 'import', 'custom']).optional(),
+  source: z.enum(['generate', 'import', 'save']).optional(),
   name: z.string().max(100).optional(),
   subdomain: z.string().max(63).optional(),
   maxPlayers: z.number().int().min(0).max(500).optional(),
-  description: z.string().max(1000).optional(),
+  description: descriptionSchema.optional(),
   factorioTag: z.string().max(128).optional(),
   gameMode: GAME_MODE_VALUES.optional(),
   mapGen: z.record(z.string(), z.unknown()).optional(),
-  mapSettings: z.record(z.string(), z.unknown()).optional(),
+  mapSettings: z.record(z.string(), z.unknown()).nullable().optional(),
   mods: z.array(modEntrySchema).optional(),
   exchangeString: z.string().max(200000).optional(),
   saveStaged: z.boolean().optional(),
   saveFileName: z.string().max(300).optional(),
 });
 
-function parse<T>(schema: z.ZodType<T>, body: unknown): T {
-  const result = schema.safeParse(body);
-  if (!result.success) {
-    throw new ValidationError(result.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '));
-  }
-  return result.data;
-}
 
 /** Draft response: the list-facing DTO plus the full resume state for the wizard. */
 function draftBody(row: ServerRow): { draft: ReturnType<typeof toDraftDto>; state: DraftState } {
@@ -118,16 +127,37 @@ export function serversRouter(ctx: AppContext): Router {
   const { manager, mods } = ctx;
 
   r.param('id', (_req, res, next, id: string) => {
-    if (res.locals?.apiKey && manager.get(id).lifecycle !== 'active') throw new NotFoundError('Server');
+    if (res.locals?.apiKey && manager.get(id).lifecycle !== 'active') throw new NotFoundError(msg('things.server'));
     next();
   });
   // Save files can be large; cap at 1 GiB and buffer in memory (single-host tool).
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 1024 * 1024 * 1024 } });
+  // A timeline export can be many saves, so it goes to a file instead, with no cap.
+  const bigUpload = multer({ dest: path.join(config.dataDir, 'tmp', 'uploads') });
+
+  // The last play time read, unless the server's save has changed since.
+  const currentPlayTime = (id: string) => {
+    const time = getPlayTime(ctx.db, id);
+    if (!time) return null;
+    let world: { name: string; file: string } | null = null;
+    try {
+      world = manager.currentWorld(id);
+    } catch {
+      return null;
+    }
+    return playTimeFits(time, world) ? { seconds: time.seconds, at: time.at } : null;
+  };
 
   const dtoOf = (row: Parameters<typeof toDto>[0]) =>
     toDto(row, manager.connectHost(row), ctx.docker.imageFor(row), {
       // Credentials are a single global setting now; the same flag applies to every server.
       hasFactorioCredentials: factorioAccountConfigured(getFactorioAccount(ctx.db)),
+      hasWorld: !!serverFiles.latestSaveName(row.id),
+      templateName: row.applied_modpack_id ? (ctx.modpacksRepo.getById(row.applied_modpack_id)?.name ?? null) : null,
+      folder: path.join(getHostServersDir(), row.id),
+      playTime: currentPlayTime(row.id),
+      playing: manager.playing(row.id),
+      diskBytes: serverFiles.diskUsage(row.id),
     });
 
   // ---- CRUD ----
@@ -142,28 +172,24 @@ export function serversRouter(ctx: AppContext): Router {
   r.post(
     '/',
     asyncHandler(async (req, res) => {
-      const { mapGenTemplateId, ...input } = parse(createSchema, req.body);
+      const { mapGenTemplateId, templateId, ...input } = parse(createSchema, req.body);
       const defaults = getGlobalDefaults(ctx.db);
-      // Map generation: an explicit template/settings wins; otherwise fall back to the
-      // global default map template (creation-time snapshot).
-      if (mapGenTemplateId) input.mapGen = ctx.mapGenTemplates.settingsOf(mapGenTemplateId);
-      else if (!input.mapGen && defaults.mapTemplateId) {
+      const template = ctx.modpacks.requirePublished(templateId ?? defaults.modpackId);
+      // Map generation: an explicit preset/settings wins; otherwise the template's default
+      // World Gen Preset (creation-time snapshot), or the built-in Default.
+      if (mapGenTemplateId) Object.assign(input, ctx.mapGenTemplates.worldOf(mapGenTemplateId));
+      else if (!input.mapGen) {
+        const preset = template.default_preset_id ?? ctx.mapGenTemplates.list().find((t) => t.builtin && t.name === 'Default')?.id;
         try {
-          input.mapGen = ctx.mapGenTemplates.settingsOf(defaults.mapTemplateId);
+          if (preset) Object.assign(input, ctx.mapGenTemplates.worldOf(preset));
         } catch {
-          /* template was deleted — ignore */
+          /* the preset was deleted — the game's defaults apply */
         }
       }
-      const row = await manager.create(input);
-      // Default modpack (creation-time): apply best-effort when the wizard didn't set
-      // its own mods. A download failure doesn't fail creation — mods can be re-applied.
-      if (!input.mods?.length && defaults.modpackId) {
-        try {
-          await ctx.modpacks.apply(defaults.modpackId, row.id);
-        } catch (err) {
-          createLog.warn(`default modpack apply failed for ${row.id}`, { error: err });
-        }
-      }
+      await ctx.packMods.ensure(template.id);
+      const { id } = await manager.create(input);
+      await ctx.modpacks.apply(template.id, id);
+      const row = manager.get(id);
       res.status(201).json({ server: dtoOf(row) });
     }),
   );
@@ -203,41 +229,26 @@ export function serversRouter(ctx: AppContext): Router {
   r.delete(
     '/draft/:id',
     asyncHandler(async (req, res) => {
+      const draft = manager.listDrafts().find((d) => d.id === req.params.id);
+      const imported = draft && draftBody(draft).state.importTemplateId;
+      ctx.newServerTests.clear(req.params.id);
       manager.discardDraft(req.params.id);
+      // A template made from this draft's save goes with it, unless something uses it by now.
+      if (imported) ctx.modpacks.deleteIfUnused(imported);
       res.status(204).end();
     }),
   );
 
-  // Finalize = turn the draft into a real server. This is the "create without
-  // testing" path today; the pre-flight boot probe wraps it in a later slice.
+  // Finalize = turn the draft into a real server, with the tested world if there is one.
   r.post(
     '/draft/:id/finalize',
     asyncHandler(async (req, res) => {
       const draft = manager.getDraft(req.params.id); // 404 unless a draft
-      let state: DraftState = { source: 'generate' };
-      try {
-        if (draft.draft_state_json) state = JSON.parse(draft.draft_state_json) as DraftState;
-      } catch {
-        /* ignore */
-      }
+      ctx.modpacks.requirePublished(draft.applied_modpack_id);
       const { start } = parse(z.object({ start: z.boolean().optional() }), req.body ?? {});
-      const row = await manager.finalize(req.params.id, {
-        // Load-from-save: fetch what the save's header says it needs, pinned to the
-        // versions the world was built with.
-        downloadMod: async (name, version) =>
-          void (await ctx.mods.downloadMod(manager.getDraft(req.params.id), name, version)),
-      });
-      // Default modpack (creation-time) when the draft chose no mods — mirrors POST /.
-      // Never for an uploaded save: its own header decides its mod set, and a pack
-      // layered on top is how a world comes up with mods it was never built with.
-      const defaults = getGlobalDefaults(ctx.db);
-      if (state.source !== 'save' && !state.mods?.length && defaults.modpackId) {
-        try {
-          await ctx.modpacks.apply(defaults.modpackId, row.id);
-        } catch (err) {
-          finalizeLog.warn(`default modpack apply failed for ${row.id}`, { error: err });
-        }
-      }
+      ctx.newServerTests.clear(req.params.id);
+      const row = await manager.finalize(req.params.id);
+      ctx.modpacks.linkNew(row.id);
       let started = false;
       if (start) {
         try {
@@ -251,115 +262,59 @@ export function serversRouter(ctx: AppContext): Router {
     }),
   );
 
-  // Test & Create: stream a pre-flight boot probe (SSE), then — only if it passes —
-  // finalize the draft into a real server. `create=0` runs the probe on its own and
-  // leaves the draft untouched, so the wizard can test without committing.
-  // Events: status | log | failed | passed (test-only) | done (created).
-  r.get(
-    '/draft/:id/test-create',
+  // The same test as a template draft's, with the world this server will have.
+  mountTestRoutes(r, '/draft/:id/test', ctx.newServerTests, (id) => !!manager.getDraft(id).applied_modpack_id);
+
+  // The Server Template a new server will use.
+  r.put(
+    '/draft/:id/template',
     asyncHandler(async (req, res) => {
-      const id = req.params.id;
-      const draft = manager.getDraft(id); // 404 unless a draft
-      const createAfter = req.query.create !== '0';
-      const start = createAfter && req.query.start === '1';
-      let mods: DraftState['mods'];
-      let source: DraftState['source'] = 'generate';
-      try {
-        if (draft.draft_state_json) {
-          const state = JSON.parse(draft.draft_state_json) as DraftState;
-          mods = state.mods;
-          source = state.source;
-        }
-      } catch {
-        /* ignore */
-      }
-
-      res.writeHead(200, {
-        'Content-Type': 'text/event-stream',
-        'Cache-Control': 'no-cache, no-transform',
-        Connection: 'keep-alive',
-        'X-Accel-Buffering': 'no',
-      });
-      const send = (event: string, data: unknown) =>
-        res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-      const heartbeat = setInterval(() => res.write(': ping\n\n'), 15_000);
-      let aborted = false;
-      req.on('close', () => {
-        aborted = true;
-      });
-
-      try {
-        send('status', { message: 'Preparing…' });
-        // Apply the default modpack up front so the probe tests the real mod set.
-        // Never for an uploaded save — its header owns its mod set (see finalize).
-        const defaults = getGlobalDefaults(ctx.db);
-        if (source !== 'save' && !mods?.length && defaults.modpackId) {
-          send('status', { message: 'Downloading default modpack…' });
-          try {
-            await ctx.modpacks.apply(defaults.modpackId, id);
-          } catch (err) {
-            send('log', { line: `Default modpack apply failed: ${(err as Error).message}` });
-          }
-        }
-
-        const result = await manager.probeDraft(
-          id,
-          {
-            line: (line) => !aborted && send('log', { line }),
-            status: (message) => !aborted && send('status', { message }),
-          },
-          // Smart-load: fetch the mods a Load-from-save draft's save requires, pinned
-          // to the versions recorded in the save header.
-          {
-            downloadMod: async (name, version) =>
-              void (await ctx.mods.downloadMod(manager.getDraft(id), name, version)),
-          },
-        );
-        if (aborted) return;
-        if (!result.ok) {
-          send('failed', { errors: result.errors });
-          return;
-        }
-
-        if (!createAfter) {
-          send('passed', { message: 'Test passed — this configuration boots.' });
-          return;
-        }
-
-        send('status', { message: 'Test passed — creating server…' });
-        const row = await manager.finalize(id, {
-          downloadMod: async (name, version) =>
-            void (await ctx.mods.downloadMod(manager.getDraft(id), name, version)),
-        });
-        let started = false;
-        if (start) {
-          send('status', { message: 'Starting server…' });
-          try {
-            await manager.start(row.id);
-            started = true;
-          } catch (err) {
-            send('log', { line: `Start failed: ${(err as Error).message}` });
-          }
-        }
-        send('done', { server: dtoOf(manager.get(row.id)), started });
-      } catch (err) {
-        send('failed', { errors: [(err as Error).message] });
-      } finally {
-        clearInterval(heartbeat);
-        res.end();
-      }
+      const draft = manager.getDraft(req.params.id);
+      const { templateId } = parse(z.object({ templateId: z.string().min(1) }), req.body);
+      await ctx.modpacks.useForDraft(templateId, draft.id);
+      if (draft.applied_modpack_id !== templateId) manager.dropTestedWorld(draft.id);
+      await manager.updateDraft(draft.id, { templateId });
+      res.json({ ...draftBody(manager.getDraft(draft.id)), missing: manager.draftMissingMods(draft.id) });
     }),
   );
 
-  // Upload a save into a Load-from-save draft; makes it the boot target.
+  // Bring a server from elsewhere: a published template made from the uploaded save. Its mods
+  // download in the background; any that can't be found are left out, and the draft is told.
+  r.post(
+    '/draft/:id/import',
+    asyncHandler(async (req, res) => {
+      const draft = manager.getDraft(req.params.id);
+      if (!serverFiles.saveExists(draft.id, draft.save_name)) throw new ValidationError(t('saves.errors.upload_first'));
+      const { name } = parse(z.object({ name: nameSchema }), req.body);
+      const { templateId } = await importTemplateFromSave(
+        { modpacks: ctx.modpacks, packs: ctx.modpacksRepo, packMods: ctx.packMods, updateDraft: (id, patch) => manager.updateDraft(id, patch) },
+        draft.id,
+        serverFiles.savePath(draft.id, draft.save_name),
+        name,
+      );
+      res.status(202).json({ templateId });
+    }),
+  );
+
   r.post(
     '/draft/:id/save',
     upload.single('file'),
     asyncHandler(async (req, res) => {
       manager.getDraft(req.params.id); // 404 unless a draft
-      if (!req.file) throw new ValidationError('Expected a multipart file field named "file"');
+      if (!req.file) throw new ValidationError(t('errors.no_file'));
       const filename = (req.body?.name as string) || req.file.originalname || 'save.zip';
       res.status(201).json(await manager.stageDraftSave(req.params.id, req.file.buffer, filename));
+    }),
+  );
+
+  // Pull a save's map exchange string for a new server's world settings. The save isn't kept.
+  r.post(
+    '/draft/:id/exchange-from-save',
+    upload.single('file'),
+    asyncHandler(async (req, res) => {
+      manager.getDraft(req.params.id);
+      if (!req.file) throw new ValidationError(t('errors.no_file'));
+      res.json({ exchangeString: await manager.exchangeStringFromSave(req.params.id, req.file.buffer) });
     }),
   );
 
@@ -390,42 +345,20 @@ export function serversRouter(ctx: AppContext): Router {
 
   // ---- Lifecycle ----
 
-  r.post(
-    '/:id/image-update/check',
-    asyncHandler(async (req, res) => {
-      res.json(await manager.checkImageUpdate(req.params.id));
-    }),
-  );
+  r.get('/:id/events', (req, res) => {
+    manager.get(req.params.id);
+    res.json({ events: serverEvents(ctx.db, req.params.id) });
+  });
 
-  r.post(
-    '/:id/image-update/apply',
-    asyncHandler(async (req, res) => {
-      const { targetId } = parse(z.object({ targetId: z.string().regex(/^sha256:[0-9a-f]{64}$/) }), req.body);
-      await manager.applyImageUpdate(req.params.id, targetId);
-      res.json({ ok: true });
-    }),
-  );
+  r.get('/:id/template-change', asyncHandler(async (req, res) => {
+    const { templateId } = parse(z.object({ templateId: z.string().min(1) }), req.query);
+    res.json(await ctx.templateChange(req.params.id, templateId));
+  }));
 
-  r.get(
-    '/:id/image-update/schedule',
-    asyncHandler(async (req, res) => {
-      res.json(ctx.serverUpdates.get(req.params.id));
-    }),
-  );
-
-  r.put(
-    '/:id/image-update/schedule',
-    asyncHandler(async (req, res) => {
-      const schedule = parse(z.object({
-        enabled: z.boolean(),
-        time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
-        timeZone: z.string().min(1).max(100),
-        players: z.enum(['wait', 'skip']),
-      }), req.body);
-      res.json(ctx.serverUpdates.configure(req.params.id, schedule));
-    }),
-  );
-
+  r.delete('/:id/world-warning', (req, res) => {
+    manager.dismissWorldWarning(req.params.id);
+    res.status(204).end();
+  });
 
   r.post(
     '/:id/start',
@@ -529,7 +462,7 @@ export function serversRouter(ctx: AppContext): Router {
         });
         if (closed) stop();
       } catch {
-        send('log', { line: "(no container logs yet — this server hasn't run)" });
+        send('log', { line: t('servers.no_logs_yet') });
         send('ended', {});
       }
     }),
@@ -548,7 +481,21 @@ export function serversRouter(ctx: AppContext): Router {
     '/:id/settings',
     asyncHandler(async (req, res) => {
       const body = parse(z.object({ settings: z.record(z.string(), z.unknown()) }), req.body);
+      const problem = settingsProblem(body.settings);
+      if (problem) throw new ValidationError(problem);
       res.json(await manager.updateSettings(req.params.id, body.settings));
+    }),
+  );
+  r.patch(
+    '/:id/settings',
+    asyncHandler(async (req, res) => {
+      const body = parse(z.object({
+        settings: z.record(z.string(), z.unknown()),
+        fields: z.array(z.string()),
+      }), req.body);
+      const problem = settingsProblem(body.settings, body.fields);
+      if (problem) throw new ValidationError(problem);
+      res.json(await manager.updateSettings(req.params.id, body.settings, body.fields));
     }),
   );
 
@@ -635,14 +582,14 @@ export function serversRouter(ctx: AppContext): Router {
   r.get(
     '/:id/whitelist',
     asyncHandler(async (req, res) => {
-      res.json({ whitelist: manager.getServerWhitelist(req.params.id) });
+      res.json({ whitelist: manager.getServerWhitelist(req.params.id), inherited: manager.inheritedNames(req.params.id, 'whitelist') });
     }),
   );
 
   r.put(
     '/:id/whitelist',
     asyncHandler(async (req, res) => {
-      const body = parse(z.object({ whitelist: z.array(z.string().max(100)) }), req.body);
+      const body = parse(z.object({ whitelist: z.array(playerNameSchema) }), req.body);
       res.json({ whitelist: await manager.setServerWhitelist(req.params.id, body.whitelist) });
     }),
   );
@@ -652,19 +599,24 @@ export function serversRouter(ctx: AppContext): Router {
   r.get(
     '/:id/adminlist',
     asyncHandler(async (req, res) => {
-      res.json({ adminlist: manager.getServerAdminlist(req.params.id) });
+      res.json({ adminlist: manager.getServerAdminlist(req.params.id), inherited: manager.inheritedNames(req.params.id, 'adminlist') });
     }),
   );
 
   r.put(
     '/:id/adminlist',
     asyncHandler(async (req, res) => {
-      const body = parse(z.object({ adminlist: z.array(z.string().max(100)) }), req.body);
+      const body = parse(z.object({ adminlist: z.array(playerNameSchema) }), req.body);
       res.json({ adminlist: await manager.setServerAdminlist(req.params.id, body.adminlist) });
     }),
   );
 
-  const restoreOptions = z.object({ preRestoreSaveName: z.string().optional() });
+  // The older restore routes stay for API clients, done the new way (see POST /:id/restore).
+  // `reason` becomes the new branch's note; their other fields (keepFork, preRestoreSaveName,
+  // the review fields) no longer change anything: the world left is always kept, and forks follow
+  // the timeline's rules.
+  const legacyRestore = z.object({ reason: z.string().trim().max(1000).optional() }).passthrough();
+  const legacyReason = (body: { reason?: string }) => body.reason || t('saves.restored_by_api');
   const historyId = z.number().int().positive().safe();
   const historyRouteId = (value: string) => parse(historyId, Number(value));
 
@@ -686,26 +638,187 @@ export function serversRouter(ctx: AppContext): Router {
   r.post(
     '/:id/history/:serial/restore',
     asyncHandler(async (req, res) => {
-      const { preRestoreSaveName, ...selection } = parse(restoreOptions.extend({
-        retain: z.array(historyId),
-        expectedRunId: historyId,
-        expectedLatest: historyId.nullable(),
-        expectedKeep: z.number().int().nonnegative().safe().optional(),
-        expectedEndpointHolds: z.array(z.object({ serial: historyId, holds: z.array(historyId) })).optional(),
+      const body = parse(legacyRestore, req.body ?? {});
+      await manager.restorePoint(req.params.id, { serial: historyRouteId(req.params.serial) }, { reason: legacyReason(body) });
+      res.json(manager.history(req.params.id));
+    }),
+  );
+
+  // Holds were released one by one when restores asked about forks. Branches are deleted whole now.
+  const holdsGone = asyncHandler(async () => {
+    throw new AppError(t('saves.errors.holds_gone'), 410, 'GONE');
+  });
+  r.delete('/:id/history/:serial/holds/:runId', holdsGone);
+  r.delete('/:id/history/runs/:runId/holds', holdsGone);
+
+  // ---- Restore points ----
+
+  r.get(
+    '/:id/restore-points',
+    asyncHandler(async (req, res) => {
+      manager.fixSaveNamesIfIdle(req.params.id);
+      res.json(manager.restorePointsView(req.params.id));
+    }),
+  );
+
+  const pointRef = z.union([
+    z.object({ serial: z.number().int().positive() }),
+    z.object({ save: saveNameSchema }),
+    z.object({ backup: saveNameSchema }),
+  ]);
+
+  // Restore any point: an autosave, a save or an old backup. `expected` is the tree and run
+  // the Saves tab showed as current, so a restore based on an old view is refused.
+  r.post(
+    '/:id/restore',
+    asyncHandler(async (req, res) => {
+      const body = parse(z.object({
+        point: pointRef,
+        // Why: it becomes the new run's note, and History says it.
+        reason: z.string().trim().min(1, t('saves.errors.say_why_restore')).max(1000),
+        expected: z.object({ tree: z.number().int(), run: z.number().int() }).optional(),
       }), req.body);
-      res.json(await manager.restoreCheckpoint(req.params.id, historyRouteId(req.params.serial), selection, preRestoreSaveName));
+      const result = await manager.restorePoint(req.params.id, body.point, { expected: body.expected, reason: body.reason });
+      res.json({ ...result, view: manager.restorePointsView(req.params.id) });
+    }),
+  );
+
+  r.post(
+    '/:id/restore/undo',
+    asyncHandler(async (req, res) => {
+      const result = await manager.undoRestore(req.params.id);
+      res.json({ ...result, view: manager.restorePointsView(req.params.id) });
+    }),
+  );
+
+  // An upload becomes a restore point in a tree of its own; `switch` plays it straight away.
+  r.post(
+    '/:id/restore-points/upload',
+    upload.single('file'),
+    asyncHandler(async (req, res) => {
+      const row = manager.get(req.params.id);
+      if (!req.file) throw new ValidationError(t('errors.no_file'));
+      const rawName = (req.body?.name as string) || req.file.originalname;
+      const switchTo = req.body?.switch === 'true';
+      const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+      if (switchTo && !reason) throw new ValidationError(t('saves.errors.say_why'));
+      const result = await manager.uploadPoint(row.id, rawName, req.file.buffer, switchTo, reason);
+      res.status(201).json({ ...result, view: manager.restorePointsView(row.id) });
+    }),
+  );
+
+  r.post(
+    '/:id/restore-points/new-world',
+    asyncHandler(async (req, res) => {
+      const body = parse(z.object({ name: nameSchema }), req.body);
+      const result = await manager.newWorldTree(req.params.id, body.name);
+      res.status(201).json({ ...result, view: manager.restorePointsView(req.params.id) });
+    }),
+  );
+
+  // Pin an autosave so it never ages out, or unpin it.
+  r.put(
+    '/:id/history/:serial/pinned',
+    asyncHandler(async (req, res) => {
+      const body = parse(z.object({ pinned: z.boolean() }), req.body);
+      manager.pinAutosave(req.params.id, Number(req.params.serial), body.pinned);
+      res.json(manager.restorePointsView(req.params.id));
+    }),
+  );
+
+  r.patch(
+    '/:id/restore-points/:name',
+    asyncHandler(async (req, res) => {
+      const body = parse(z.object({ note: descriptionSchema.optional(), name: saveNameSchema.optional() }), req.body);
+      let name = sanitizeName(req.params.name);
+      if (body.note !== undefined) manager.setPointNote(req.params.id, name, body.note.trim());
+      if (body.name !== undefined) name = manager.renameSave(req.params.id, name, body.name).name;
+      res.json(manager.restorePointsView(req.params.id));
+    }),
+  );
+
+  r.patch(
+    '/:id/runs/:runId',
+    asyncHandler(async (req, res) => {
+      // An empty name puts back what it shows by default ("Start", "Restored from …").
+      const body = parse(z.object({ note: descriptionSchema.optional(), name: z.string().max(100).optional() }), req.body);
+      manager.setRun(req.params.id, Number(req.params.runId), body);
+      res.json(manager.restorePointsView(req.params.id));
+    }),
+  );
+
+  r.get(
+    '/:id/runs/:runId/delete-summary',
+    asyncHandler(async (req, res) => {
+      res.json(manager.branchSummary(req.params.id, Number(req.params.runId)));
     }),
   );
 
   r.delete(
-    '/:id/history/:serial/holds/:runId',
+    '/:id/runs/:runId',
     asyncHandler(async (req, res) => {
-      const review = parse(z.object({
-        expectedHolds: z.array(historyId),
-        expectedLatest: historyId.nullable(),
-        expectedKeep: z.number().int().nonnegative().safe(),
-      }), req.body);
-      res.json(manager.releaseHistoryHold(req.params.id, historyRouteId(req.params.serial), historyRouteId(req.params.runId), review));
+      const summary = manager.deleteBranch(req.params.id, Number(req.params.runId));
+      res.json({ summary, view: manager.restorePointsView(req.params.id) });
+    }),
+  );
+
+  // Prune the current world to the branch being played: every other run, and the autosaves
+  // and points each earlier run made after the point the next one went back to.
+  r.post(
+    '/:id/keep-only-this-branch',
+    asyncHandler(async (req, res) => {
+      const summary = await manager.keepOnlyThisBranch(req.params.id);
+      res.json({ summary, view: manager.restorePointsView(req.params.id) });
+    }),
+  );
+
+  r.patch(
+    '/:id/trees/:treeId',
+    asyncHandler(async (req, res) => {
+      const body = parse(z.object({ name: nameSchema.optional(), note: descriptionSchema.optional() }), req.body);
+      manager.setTree(req.params.id, Number(req.params.treeId), body);
+      res.json(manager.restorePointsView(req.params.id));
+    }),
+  );
+
+  r.get(
+    '/:id/trees/:treeId/delete-summary',
+    asyncHandler(async (req, res) => {
+      res.json(manager.treeSummary(req.params.id, Number(req.params.treeId)));
+    }),
+  );
+
+  r.delete(
+    '/:id/trees/:treeId',
+    asyncHandler(async (req, res) => {
+      const summary = manager.deleteTree(req.params.id, Number(req.params.treeId));
+      res.json({ summary, view: manager.restorePointsView(req.params.id) });
+    }),
+  );
+
+  // A timeline as one zip: its saves, its kept autosaves and a timeline.json describing them.
+  r.get(
+    '/:id/trees/:treeId/export',
+    asyncHandler(async (req, res) => {
+      const { filename, manifest, files } = await manager.timelineExport(req.params.id, Number(req.params.treeId));
+      res.attachment(filename);
+      res.type('application/zip');
+      writeBundle(res, manifest, files);
+    }),
+  );
+
+  // Add a timeline from an export, beside the others. The server keeps playing what it plays.
+  r.post(
+    '/:id/trees/import',
+    bigUpload.single('file'),
+    asyncHandler(async (req, res) => {
+      if (!req.file) throw new ValidationError(t('errors.no_file'));
+      try {
+        const result = await manager.importTimeline(req.params.id, req.file.path);
+        res.status(201).json({ ...result, view: manager.restorePointsView(req.params.id) });
+      } finally {
+        fs.rmSync(req.file.path, { force: true });
+      }
     }),
   );
 
@@ -714,6 +827,7 @@ export function serversRouter(ctx: AppContext): Router {
   r.get(
     '/:id/saves',
     asyncHandler(async (req, res) => {
+      manager.fixSaveNamesIfIdle(req.params.id);
       res.json(manager.listSaves(req.params.id));
     }),
   );
@@ -723,9 +837,10 @@ export function serversRouter(ctx: AppContext): Router {
     upload.single('file'),
     asyncHandler(async (req, res) => {
       const row = manager.get(req.params.id);
-      if (!req.file) throw new ValidationError('Expected a multipart file field named "file"');
+      if (!req.file) throw new ValidationError(t('errors.no_file'));
       const rawName = (req.body?.name as string) || req.file.originalname;
-      manager.uploadSave(row.id, rawName, req.file.buffer);
+      // As POST /:id/restore-points/upload, kept for later: a timeline of its own.
+      await manager.uploadPoint(row.id, rawName, req.file.buffer, false);
       res.status(201).json(manager.listSaves(row.id));
     }),
   );
@@ -733,8 +848,19 @@ export function serversRouter(ctx: AppContext): Router {
   r.post(
     '/:id/saves/create',
     asyncHandler(async (req, res) => {
-      const body = parse(z.object({ name: z.string().min(1).max(100) }), req.body);
+      const body = parse(z.object({ name: nameSchema }), req.body);
       const result = await manager.createSave(req.params.id, body.name);
+      res.status(201).json({ ...result, ...manager.listSaves(req.params.id) });
+    }),
+  );
+
+  // A fresh world from the server's map settings and seed; `start` starts the server on it.
+  r.post(
+    '/:id/saves/new-world',
+    asyncHandler(async (req, res) => {
+      // As POST /:id/restore-points/new-world: the server always plays it, as a timeline of its own.
+      const body = parse(z.object({ name: nameSchema }).passthrough(), req.body);
+      const result = await manager.newWorldTree(req.params.id, body.name);
       res.status(201).json({ ...result, ...manager.listSaves(req.params.id) });
     }),
   );
@@ -742,7 +868,7 @@ export function serversRouter(ctx: AppContext): Router {
   r.post(
     '/:id/saves/capture',
     asyncHandler(async (req, res) => {
-      const body = parse(z.object({ name: z.string().min(1).max(100) }), req.body);
+      const body = parse(z.object({ name: nameSchema }), req.body);
       const result = await manager.captureSave(req.params.id, body.name);
       res.status(201).json({ ...result, ...manager.listSaves(req.params.id) });
     }),
@@ -753,10 +879,10 @@ export function serversRouter(ctx: AppContext): Router {
     asyncHandler(async (req, res) => {
       const row = manager.get(req.params.id);
       const name = sanitizeName(req.params.name);
-      const buf = serverFiles.readSave(row.id, name);
-      res.setHeader('Content-Type', 'application/zip');
-      res.setHeader('Content-Disposition', `attachment; filename="${name}.zip"`);
-      res.send(buf);
+      const file = serverFiles.savePath(row.id, name);
+      if (!fs.existsSync(file)) throw new NotFoundError(msg('things.save', { name }));
+      // Streamed, so a large save isn't read into memory.
+      res.download(file, `${name}.zip`, { headers: { 'Content-Type': 'application/zip' } });
     }),
   );
 
@@ -764,9 +890,9 @@ export function serversRouter(ctx: AppContext): Router {
     '/:id/saves/:name/restore',
     asyncHandler(async (req, res) => {
       const name = sanitizeName(req.params.name);
-      const body = parse(restoreOptions, req.body ?? {});
-      const row = await manager.restoreFromSave(req.params.id, name, body.preRestoreSaveName);
-      res.json({ server: dtoOf(row) });
+      const body = parse(legacyRestore, req.body ?? {});
+      await manager.restorePoint(req.params.id, { save: name }, { reason: legacyReason(body) });
+      res.json({ server: dtoOf(manager.get(req.params.id)) });
     }),
   );
 
@@ -785,6 +911,7 @@ export function serversRouter(ctx: AppContext): Router {
   r.get(
     '/:id/backups',
     asyncHandler(async (req, res) => {
+      manager.fixSaveNamesIfIdle(req.params.id);
       res.json({ backups: manager.listBackups(req.params.id) });
     }),
   );
@@ -792,7 +919,7 @@ export function serversRouter(ctx: AppContext): Router {
   r.post(
     '/:id/backups',
     asyncHandler(async (req, res) => {
-      const body = parse(z.object({ saveName: z.string().max(100).optional() }), req.body ?? {});
+      const body = parse(z.object({ saveName: saveNameSchema.optional() }), req.body ?? {});
       const result = await manager.backupNow(req.params.id, body.saveName);
       res.status(201).json({ ...result, backups: manager.listBackups(req.params.id) });
     }),
@@ -803,21 +930,21 @@ export function serversRouter(ctx: AppContext): Router {
     asyncHandler(async (req, res) => {
       manager.get(req.params.id);
       const name = sanitizeName(req.params.name);
-      const buf = serverFiles.readBackup(req.params.id, name);
-      res.setHeader('Content-Type', 'application/zip');
-      res.setHeader('Content-Disposition', `attachment; filename="${name}.zip"`);
-      res.send(buf);
+      const file = serverFiles.backupPath(req.params.id, name);
+      if (!fs.existsSync(file)) throw new NotFoundError(msg('things.backup', { name }));
+      res.download(file, `${name}.zip`, { headers: { 'Content-Type': 'application/zip' } });
     }),
   );
 
   r.post(
     '/:id/backups/:name/restore',
     asyncHandler(async (req, res) => {
-      const body = parse(restoreOptions.extend({
-        startNow: z.literal(true, { errorMap: () => ({ message: 'Backup restores start the server immediately.' }) }).optional(),
-      }), req.body ?? {});
-      const source = await manager.restoreBackup(req.params.id, sanitizeName(req.params.name), body.preRestoreSaveName);
-      res.json({ restoredTo: source });
+      const body = parse(legacyRestore, req.body ?? {});
+      const name = sanitizeName(req.params.name);
+      // Old backups become saves of their own timelines; one already moved is restored as that save.
+      const ref = fs.existsSync(serverFiles.backupPath(req.params.id, name)) ? { backup: name } : { save: name };
+      await manager.restorePoint(req.params.id, ref, { reason: legacyReason(body) });
+      res.json({ restoredTo: manager.get(req.params.id).save_name });
     }),
   );
 
@@ -836,19 +963,6 @@ export function serversRouter(ctx: AppContext): Router {
     asyncHandler(async (req, res) => {
       const row = manager.get(req.params.id);
       res.json({ mods: mods.getModList(row.id) });
-    }),
-  );
-
-  r.put(
-    '/:id/mods',
-    asyncHandler(async (req, res) => {
-      const row = manager.get(req.params.id);
-      const body = parse(z.object({ mods: z.array(modEntrySchema) }), req.body);
-      const result = await mods.applyModList(row, body.mods);
-      await manager.maybeAutoRestart(row.id, true);
-      // Reported here rather than only at start: this is where the user is standing
-      // when they create the problem, and start() refuses on the same list.
-      res.json({ mods: mods.getModList(row.id), ...result, problems: await modProblems(row.id) });
     }),
   );
 
@@ -872,48 +986,7 @@ export function serversRouter(ctx: AppContext): Router {
     }),
   );
 
-  r.post(
-    '/:id/mods/upload',
-    upload.single('file'),
-    asyncHandler(async (req, res) => {
-      const row = manager.get(req.params.id);
-      if (!req.file) throw new ValidationError('Expected a multipart file field named "file"');
-      const result = mods.uploadModZip(row.id, req.file.buffer);
-      await manager.maybeAutoRestart(row.id, true);
-      res.status(201).json({ ...result, mods: mods.getModList(row.id) });
-    }),
-  );
-
-  r.post(
-    '/:id/mods/deleteAll',
-    asyncHandler(async (req, res) => {
-      const row = manager.get(req.params.id);
-      mods.deleteAllMods(row.id);
-      await manager.maybeAutoRestart(row.id, true);
-      res.json({ mods: mods.getModList(row.id) });
-    }),
-  );
-
-  r.post(
-    '/:id/mods/update',
-    asyncHandler(async (req, res) => {
-      const row = manager.get(req.params.id);
-      const result = await mods.updateAll(row);
-      await manager.maybeAutoRestart(row.id, true);
-      res.json({ mods: mods.getModList(row.id), ...result });
-    }),
-  );
-
-  r.get(
-    '/:id/mods/export',
-    asyncHandler(async (req, res) => {
-      const row = manager.get(req.params.id);
-      const manifest = mods.exportManifest(row.id);
-      res.setHeader('Content-Type', 'application/json');
-      res.setHeader('Content-Disposition', `attachment; filename="${row.subdomain}-mods.json"`);
-      res.send(JSON.stringify(manifest, null, 2));
-    }),
-  );
+  // A server's mods come from its Server Template, and are changed there.
 
   // ---- RCON ----
 
@@ -929,3 +1002,4 @@ export function serversRouter(ctx: AppContext): Router {
 
   return r;
 }
+

@@ -337,7 +337,7 @@ test('a mod whose detail endpoint 404s resolves to no dependencies', async () =>
     assert.ok(r.required.some((d) => d.name === 'theta'));
     await assert.rejects(
       () => h.mods.resolveDependencies('hollow'),
-      /not found on the mod portal/,
+      /The mod portal has no mod named/,
       'the requested mod itself missing is an error, not an empty dialog',
     );
   } finally {

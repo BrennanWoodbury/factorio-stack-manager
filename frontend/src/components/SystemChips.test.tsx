@@ -1,0 +1,50 @@
+import { afterEach, expect, test, vi } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
+import { FsmVersion, SystemChips } from './SystemChips';
+
+const api = vi.hoisted(() => ({ systemStatus: vi.fn() }));
+vi.mock('../api', () => ({ api }));
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+const status = {
+  version: '1.4.2',
+  update: { enabled: true, updateAvailable: true, latestVersion: '1.5.0', url: 'https://example.com/release' },
+  docker: { ok: true },
+  dns: { enabled: true, baseDomain: 'games.example.com', hostRecord: 'fsm.games.example.com' },
+  ddns: { enabled: true, running: true, lastIp: '203.0.113.42', lastCheck: '2026-12-05T06:00:00Z', intervalSeconds: 300 },
+  ports: { game: { used: 0, external: 0, total: 1 }, rcon: { used: 0, external: 0, total: 1 } },
+};
+
+test('the top bar shows Docker and the public IP', async () => {
+  api.systemStatus.mockResolvedValue(status);
+  render(<SystemChips />);
+  expect((await screen.findByText(/^Docker$/)).closest('span')?.className).toMatch(/is-running/);
+  expect(screen.getByText('203.0.113.42')).toBeTruthy();
+});
+
+test('Docker down is red with the reason, and a failed IP check says so', async () => {
+  api.systemStatus.mockResolvedValue({ ...status, docker: { ok: false, error: 'socket not found' }, ddns: { ...status.ddns, lastError: 'timed out' } });
+  render(<SystemChips />);
+  const docker = (await screen.findByText(/Docker down/)).closest('span')!;
+  expect(docker.title).toMatch(/socket not found/);
+  expect(screen.getByText('203.0.113.42').title).toMatch(/check failed: timed out/);
+});
+
+test('no public IP is shown until FSM knows it', async () => {
+  api.systemStatus.mockResolvedValue({ ...status, ddns: { enabled: false, running: false, intervalSeconds: 300 } });
+  render(<SystemChips />);
+  await screen.findByText(/^Docker$/);
+  expect(screen.queryByText('203.0.113.42')).toBeNull();
+});
+
+test('FSM Settings shows the version and a newer one', async () => {
+  api.systemStatus.mockResolvedValue(status);
+  render(<FsmVersion />);
+  expect(await screen.findByText('1.4.2')).toBeTruthy();
+  expect(screen.getByText(/^Factorio Stack Manager version:/)).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'v1.5.0 is available' }).getAttribute('href')).toBe('https://example.com/release');
+});

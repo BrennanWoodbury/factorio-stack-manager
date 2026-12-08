@@ -11,7 +11,14 @@ const apiMocks = vi.hoisted(() => ({
 
 vi.mock('../api', () => ({ api: apiMocks }));
 // Toasts pull in the app's toast host; stub them so the component under test stays isolated.
-vi.mock('../ui', () => ({ toastError: vi.fn(), toastSuccess: vi.fn() }));
+const toasts = vi.hoisted(() => ({ toastError: vi.fn(), toastSuccess: vi.fn() }));
+// The real run(), reporting to the mocked toasts.
+vi.mock('../ui', () => ({
+  ...toasts,
+  run: async (fn: () => Promise<unknown>, ok?: string) => {
+    try { await fn(); if (ok) toasts.toastSuccess(ok); return true; } catch (e) { toasts.toastError((e as Error).message); return false; }
+  },
+}));
 
 /** The preview is controlled by its parent, so the harness owns the settings the app does. */
 function Harness({ initial = {} as MapGenSettings }: { initial?: MapGenSettings }) {
@@ -127,7 +134,7 @@ describe('MapPreview copy seed', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Copy seed' }));
 
     await waitFor(() =>
-      expect(toastError).toHaveBeenCalledWith('Couldn’t copy the seed. You can select and copy it manually.'),
+      expect(toastError).toHaveBeenCalledWith("Couldn't copy the seed. You can select and copy it manually."),
     );
     expect(toastSuccess).not.toHaveBeenCalled();
     expect(document.querySelector('textarea')).toBeNull();

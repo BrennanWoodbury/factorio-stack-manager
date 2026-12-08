@@ -1,9 +1,18 @@
 import type {
+  DeleteSummary,
+  PointRef,
+  RestorePointsView,
+  ServerEvent,
+  TemplateChange,
+  Restarts,
+  Inherited,
+  CascadeKey,
+  TemplateConfig,
+  TemplateConfigResult,
+  SaveMods,
   ApiKey,
   ApplyResult,
-  BackupInfo,
   CatalogEntry,
-  CheckpointRestore,
   DependencyResolution,
   DnsReconcileResult,
   DnsSettings,
@@ -13,9 +22,10 @@ import type {
   FactorioAccount,
   FactorioImageInfo,
   GlobalDefaults,
-  ImageUpdateCheck,
-  ImageUpdateSchedule,
-  ImageUpdateSettings,
+  AdvancedSettings,
+  AdvancedLimits,
+  ScheduleKey,
+  UnusedImage,
   ManagerDebugChange,
   ManagerLogRetention,
   ManagerLogStatus,
@@ -27,18 +37,29 @@ import type {
   Modpack,
   ModpackDetail,
   ModpackMod,
-  SaveInfo,
-  SaveList,
+  DownloadRecord,
+  DraftSummary,
+  TemplateEvent,
+  ModDetails,
+  BookmarksCheck,
+  BuiltinMod,
+  DraftTest,
+  PackDownloads,
+  PackWorldGen,
+  TempContainer,
   Server,
   ServerStatus,
-  ServerHistory,
   SystemStatus,
 } from './types';
+import type { DisplayPrefs } from './format';
 
 export interface AdvancedSettingsResult {
   settings: Record<string, unknown>;
   overridden: string[];
   globalDefaults: Record<string, unknown>;
+  /** Which of the inherited ones come from the server's template. */
+  fromTemplate?: string[];
+  inherited?: Record<CascadeKey, Inherited>;
 }
 
 export class ApiError extends Error {
@@ -59,6 +80,35 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   if (res.status === 204) return undefined as T;
+  const json = await res.json().catch(() => null);
+  if (!res.ok) {
+    const err = (json as { error?: { code: string; message: string } })?.error;
+    throw new ApiError(err?.message ?? `HTTP ${res.status}`, err?.code ?? 'ERROR', res.status);
+  }
+  return json as T;
+}
+
+async function postForImage(url: string, body: unknown, signal?: AbortSignal): Promise<Blob> {
+  const res = await fetch(url, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!res.ok) {
+    const err = (await res.json().catch(() => null)) as { error?: { code: string; message: string } } | null;
+    throw new ApiError(err?.error?.message ?? `HTTP ${res.status}`, err?.error?.code ?? 'ERROR', res.status);
+  }
+  return res.blob();
+}
+
+/** Upload a file as a multipart `file` field, with any other fields beside it. */
+async function sendFile<T>(path: string, file: File, fields: Record<string, string> = {}): Promise<T> {
+  const form = new FormData();
+  form.append('file', file);
+  for (const [k, v] of Object.entries(fields)) form.append(k, v);
+  const res = await fetch(`/api${path}`, { method: 'POST', credentials: 'include', body: form });
   const json = await res.json().catch(() => null);
   if (!res.ok) {
     const err = (json as { error?: { code: string; message: string } })?.error;
@@ -106,87 +156,73 @@ export const api = {
   discardDraft: (id: string) => req<void>('DELETE', `/servers/draft/${id}`),
   finalizeDraft: (id: string, start = false) =>
     req<{ server: Server; started: boolean }>('POST', `/servers/draft/${id}/finalize`, { start }),
-  uploadDraftSave: async (id: string, file: File) => {
-    const form = new FormData();
-    form.append('file', file);
-    const res = await fetch(`/api/servers/draft/${id}/save`, {
-      method: 'POST',
-      credentials: 'include',
-      body: form,
-    });
-    const json = await res.json().catch(() => null);
-    if (!res.ok) {
-      const err = (json as { error?: { code: string; message: string } })?.error;
-      throw new ApiError(err?.message ?? `HTTP ${res.status}`, err?.code ?? 'ERROR', res.status);
-    }
-    return json as {
+  /** A save's map exchange string, pulled for a new server's world settings. The save isn't kept. */
+  exchangeFromSave: (id: string, file: File) => sendFile<{ exchangeString: string }>(`/servers/draft/${id}/exchange-from-save`, file),
+  uploadDraftSave: (id: string, file: File) =>
+    sendFile<{
       saveName: string;
       gameVersion?: string;
       mods?: { name: string; version: string }[];
       /** Mode read from the save: "Vanilla + modded" or "Space Age + modded". */
       gameMode?: string;
-    };
-  },
+    }>(`/servers/draft/${id}/save`, file),
   getSettings: (id: string) =>
     req<AdvancedSettingsResult>('GET', `/servers/${id}/settings`),
-  updateSettings: (id: string, settings: Record<string, unknown>) =>
-    req<AdvancedSettingsResult>('PUT', `/servers/${id}/settings`, { settings }),
+  updateSettings: (id: string, settings: Record<string, unknown>, fields?: string[]) =>
+    req<AdvancedSettingsResult>(fields ? 'PATCH' : 'PUT', `/servers/${id}/settings`, { settings, fields }),
   getGlobalAdvancedSettings: () =>
     req<{ settings: Record<string, unknown> }>('GET', '/global/advanced-settings'),
-  setGlobalAdvancedSettings: (settings: Record<string, unknown>) =>
-    req<{ settings: Record<string, unknown> }>('PUT', '/global/advanced-settings', { settings }),
-  getRunningCount: () => req<{ count: number }>('GET', '/global/running-count'),
-  restartRunning: () =>
-    req<{ restarted: string[]; failed: { id: string; error: string }[] }>('POST', '/global/restart-running'),
+  setGlobalAdvancedSettings: (settings: Record<string, unknown>, fields?: string[]) =>
+    req<{ settings: Record<string, unknown> }>(fields ? 'PATCH' : 'PUT', '/global/advanced-settings', { settings, fields }),
 
   start: (id: string) => req<{ ok: boolean }>('POST', `/servers/${id}/start`),
   stop: (id: string) => req<{ ok: boolean }>('POST', `/servers/${id}/stop`),
   restart: (id: string) => req<{ ok: boolean }>('POST', `/servers/${id}/restart`),
-  checkImageUpdate: (id: string) =>
-    req<ImageUpdateCheck>('POST', `/servers/${id}/image-update/check`),
-  applyImageUpdate: (id: string, targetId: string) =>
-    req<{ ok: true }>('POST', `/servers/${id}/image-update/apply`, { targetId }),
-  getImageUpdateSchedule: (id: string) =>
-    req<ImageUpdateSchedule>('GET', `/servers/${id}/image-update/schedule`),
-  setImageUpdateSchedule: (id: string, settings: ImageUpdateSettings) =>
-    req<ImageUpdateSchedule>('PUT', `/servers/${id}/image-update/schedule`, settings),
   status: (id: string) => req<ServerStatus>('GET', `/servers/${id}/status`),
   logs: (id: string, tail = 200) => req<{ logs: string }>('GET', `/servers/${id}/logs?tail=${tail}`),
 
-  getHistory: (id: string) => req<ServerHistory>('GET', `/servers/${id}/history`),
   downloadCheckpointUrl: (id: string, serial: number) => `/api/servers/${id}/history/${serial}/download`,
-  restoreCheckpoint: (id: string, serial: number, selection: CheckpointRestore) =>
-    req<ServerHistory>('POST', `/servers/${id}/history/${serial}/restore`, selection),
-  releaseHold: (id: string, serial: number, runId: number, reviewed: {
-    expectedHolds: number[]; expectedLatest: number | null; expectedKeep: number;
-  }) => req<ServerHistory>('DELETE', `/servers/${id}/history/${serial}/holds/${runId}`, reviewed),
+  // how dates and times are shown, for everyone
+  displayPrefs: () => req<{ prefs: DisplayPrefs; languages: Record<string, string> }>('GET', '/global/display'),
+  saveDisplayPrefs: (prefs: DisplayPrefs) => req<{ prefs: DisplayPrefs; languages: Record<string, string> }>('PUT', '/global/display', prefs),
+
+  // restore points
+  restorePoints: (id: string) => req<RestorePointsView>('GET', `/servers/${id}/restore-points`),
+  /** `reason` becomes the new run's note; `expected` is the tree and run the Saves tab showed as current. */
+  restorePoint: (id: string, point: PointRef, reason: string, expected?: { tree: number; run: number }) =>
+    req<{ kept: string | null; run: number; view: RestorePointsView }>('POST', `/servers/${id}/restore`, { point, reason, expected }),
+  undoRestore: (id: string) => req<{ kept: string | null; run: number; view: RestorePointsView }>('POST', `/servers/${id}/restore/undo`),
+  /** An upload is a restore point in a tree of its own; `switchTo` plays it at once. */
+  uploadPoint: (id: string, file: File, name: string, switchTo: boolean, reason = '') =>
+    sendFile<{ name: string; tree: number; view: RestorePointsView }>(`/servers/${id}/restore-points/upload`, file, { name, switch: String(switchTo), reason }),
+  newWorldTree: (id: string, name: string) =>
+    req<{ name: string; tree: number; view: RestorePointsView }>('POST', `/servers/${id}/restore-points/new-world`, { name }),
+  /** Pin an autosave so it never ages out, or unpin it. */
+  pinAutosave: (id: string, serial: number, pinned: boolean) => req<RestorePointsView>('PUT', `/servers/${id}/history/${serial}/pinned`, { pinned }),
+  /** Rename a save (its file too) or change its note. */
+  updatePoint: (id: string, name: string, fields: { name?: string; note?: string }) =>
+    req<RestorePointsView>('PATCH', `/servers/${id}/restore-points/${encodeURIComponent(name)}`, fields),
+  /** A branch's name ('' puts back its default) or note. */
+  setRun: (id: string, runId: number, fields: { name?: string; note?: string }) => req<RestorePointsView>('PATCH', `/servers/${id}/runs/${runId}`, fields),
+  setTree: (id: string, treeId: number, fields: { name?: string; note?: string }) =>
+    req<RestorePointsView>('PATCH', `/servers/${id}/trees/${treeId}`, fields),
+  /** Prune the current world to the branch being played. */
+  keepOnlyThisBranch: (id: string) => req<{ summary: DeleteSummary; view: RestorePointsView }>('POST', `/servers/${id}/keep-only-this-branch`),
+  branchSummary: (id: string, runId: number) => req<DeleteSummary>('GET', `/servers/${id}/runs/${runId}/delete-summary`),
+  deleteBranch: (id: string, runId: number) => req<{ summary: DeleteSummary; view: RestorePointsView }>('DELETE', `/servers/${id}/runs/${runId}`),
+  /** A timeline as one zip: its saves, its kept autosaves and what they are. */
+  exportTimelineUrl: (id: string, treeId: number) => `/api/servers/${id}/trees/${treeId}/export`,
+  /** Add a timeline from an export, beside the others. */
+  importTimeline: (id: string, file: File) =>
+    sendFile<{ tree: number; name: string; view: RestorePointsView }>(`/servers/${id}/trees/import`, file),
+  treeSummary: (id: string, treeId: number) => req<DeleteSummary>('GET', `/servers/${id}/trees/${treeId}/delete-summary`),
+  deleteTree: (id: string, treeId: number) => req<{ summary: DeleteSummary; view: RestorePointsView }>('DELETE', `/servers/${id}/trees/${treeId}`),
 
   // saves
-  listSaves: (id: string) =>
-    req<SaveList>('GET', `/servers/${id}/saves`),
   captureSave: (id: string, name: string) =>
     req<{ name: string }>('POST', `/servers/${id}/saves/capture`, { name }),
-  restoreSave: (id: string, name: string, preRestoreSaveName?: string) =>
-    req<{ server: Server }>('POST', `/servers/${id}/saves/${encodeURIComponent(name)}/restore`,
-      preRestoreSaveName === undefined ? undefined : { preRestoreSaveName }),
   deleteSave: (id: string, name: string) =>
     req<void>('DELETE', `/servers/${id}/saves/${encodeURIComponent(name)}`),
-  uploadSave: async (id: string, file: File, name?: string) => {
-    const form = new FormData();
-    form.append('file', file);
-    if (name) form.append('name', name);
-    const res = await fetch(`/api/servers/${id}/saves`, {
-      method: 'POST',
-      credentials: 'include',
-      body: form,
-    });
-    const json = await res.json().catch(() => null);
-    if (!res.ok) {
-      const err = (json as { error?: { code: string; message: string } })?.error;
-      throw new ApiError(err?.message ?? `HTTP ${res.status}`, err?.code ?? 'ERROR', res.status);
-    }
-    return json as { saves: SaveInfo[] };
-  },
   downloadSaveUrl: (id: string, name: string) =>
     `/api/servers/${id}/saves/${encodeURIComponent(name)}/download`,
 
@@ -198,132 +234,173 @@ export const api = {
       `/servers/${id}/mapgen/import`,
       { exchangeString },
     ),
-  exportExchangeString: (id: string, mapGen?: Record<string, unknown>) =>
-    req<{ exchangeString: string }>('POST', `/servers/${id}/mapgen/export`, { mapGen }),
-  mapGenBaseline: (id: string) =>
-    req<{ mapGen: Record<string, unknown>; mapSettings: Record<string, unknown> }>(
-      'POST',
-      `/servers/${id}/mapgen/baseline`,
-    ),
-  previewMap: async (
+  previewMap: (
     id: string,
     body: { mapGen?: Record<string, unknown>; planet?: string; seed?: number; size?: number },
-  ): Promise<Blob> => {
-    const res = await fetch(`/api/servers/${id}/mapgen/preview`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-    if (!res.ok) {
-      const err = (await res.json().catch(() => null)) as { error?: { code: string; message: string } } | null;
-      throw new ApiError(err?.error?.message ?? `HTTP ${res.status}`, err?.error?.code ?? 'ERROR', res.status);
-    }
-    return res.blob();
-  },
-  setMapGen: (
-    id: string,
-    patch: { mapGen: Record<string, unknown>; mapSettings?: Record<string, unknown> | null },
-  ) => req<MapGen>('PUT', `/servers/${id}/mapgen`, patch),
+  ) => postForImage(`/api/servers/${id}/mapgen/preview`, body),
 
   // map-generation templates (shared presets)
   mapGenDefaults: () => req<{ settings: Record<string, unknown> }>('GET', '/mapgen-templates/defaults'),
   listMapGenTemplates: () => req<{ templates: MapGenTemplate[] }>('GET', '/mapgen-templates'),
   getMapGenTemplate: (id: string) => req<MapGenTemplateDetail>('GET', `/mapgen-templates/${id}`),
-  createMapGenTemplate: (input: { name: string; description?: string; settings: Record<string, unknown> }) =>
+  createMapGenTemplate: (input: {
+    name: string;
+    description?: string;
+    settings: Record<string, unknown>;
+    mapSettings?: Record<string, unknown> | null;
+    modpackId?: string;
+    gameMode?: string;
+    lockSeed?: boolean;
+  }) =>
     req<MapGenTemplateDetail>('POST', '/mapgen-templates', input),
   createMapGenTemplateFromServer: (serverId: string, name: string) =>
     req<MapGenTemplateDetail>('POST', '/mapgen-templates/from-server', { serverId, name }),
   updateMapGenTemplate: (
     id: string,
-    fields: { name?: string; description?: string; settings?: Record<string, unknown> },
+    fields: {
+      name?: string;
+      description?: string;
+      settings?: Record<string, unknown>;
+      mapSettings?: Record<string, unknown> | null;
+      lockSeed?: boolean;
+      acceptChanges?: boolean;
+    },
   ) => req<MapGenTemplateDetail>('PATCH', `/mapgen-templates/${id}`, fields),
+  /** `modpackId` null: into the global list. Left out: next to the original. */
+  cloneMapGenTemplate: (id: string, name: string, modpackId?: string | null) =>
+    req<MapGenTemplateDetail>('POST', `/mapgen-templates/${id}/clone`, { name, modpackId }),
   deleteMapGenTemplate: (id: string) => req<void>('DELETE', `/mapgen-templates/${id}`),
-  importMapGenTemplate: (manifest: unknown) =>
-    req<MapGenTemplateDetail>('POST', '/mapgen-templates/import', { manifest }),
+  importMapGenTemplate: (manifest: unknown, modpackId?: string) =>
+    req<MapGenTemplateDetail>('POST', '/mapgen-templates/import', { manifest, modpackId }),
   exportMapGenTemplateUrl: (id: string) => `/api/mapgen-templates/${id}/export`,
 
   // backups
-  listBackups: (id: string) => req<{ backups: BackupInfo[] }>('GET', `/servers/${id}/backups`),
-  restoreBackup: (id: string, name: string, preRestoreSaveName?: string) =>
-    req<{ restoredTo: string }>('POST', `/servers/${id}/backups/${encodeURIComponent(name)}/restore`,
-      preRestoreSaveName === undefined ? undefined : { preRestoreSaveName }),
-  deleteBackup: (id: string, name: string) =>
-    req<void>('DELETE', `/servers/${id}/backups/${encodeURIComponent(name)}`),
   downloadBackupUrl: (id: string, name: string) =>
     `/api/servers/${id}/backups/${encodeURIComponent(name)}/download`,
 
   // mods
   getMods: (id: string) => req<{ mods: ModEntry[] }>('GET', `/servers/${id}/mods`),
-  putMods: (id: string, mods: ModEntry[]) =>
-    req<{
-      mods: ModEntry[];
-      downloaded: { name: string; version: string }[];
-      errors: { name: string; error: string }[];
-      problems: ModProblem[];
-    }>('PUT', `/servers/${id}/mods`, { mods }),
 
   getModProblems: (id: string) =>
     req<{ problems: ModProblem[] }>('GET', `/servers/${id}/mods/problems`),
 
+  searchModsFor: (q: string, tag: string, all: boolean) =>
+    req<{ results: CatalogEntry[]; series: string | null; hidden: number; checked: boolean }>(
+      'GET',
+      `/mods/search?q=${encodeURIComponent(q)}&limit=50&tag=${encodeURIComponent(tag)}${all ? '&all=1' : ''}`,
+    ),
   searchMods: (q: string, limit = 25) =>
     req<{ results: CatalogEntry[] }>('GET', `/mods/search?q=${encodeURIComponent(q)}&limit=${limit}`),
 
+  modDetails: (name: string, tag: string, version?: string | null) =>
+    req<ModDetails>(
+      'GET',
+      `/mods/${encodeURIComponent(name)}/details?tag=${encodeURIComponent(tag)}${version ? `&version=${encodeURIComponent(version)}` : ''}`,
+    ),
   resolveModDependencies: (name: string, installed: string[]) =>
     req<DependencyResolution>('POST', '/mods/dependencies', { name, installed }),
 
   // modpacks
   listModpacks: () => req<{ modpacks: Modpack[] }>('GET', '/modpacks'),
   getModpack: (id: string) => req<ModpackDetail>('GET', `/modpacks/${id}`),
-  createModpack: (name: string, description?: string) =>
-    req<ModpackDetail>('POST', '/modpacks', { name, description }),
+  createModpack: (
+    input: Partial<Pick<Modpack, 'description' | 'baseGame' | 'factorioTag' | 'ignoreModUpdates'>> & { name: string; mods?: ModpackMod[] },
+  ) =>
+    req<ModpackDetail>('POST', '/modpacks', input),
   createModpackFromServer: (serverId: string, name: string) =>
     req<ModpackDetail>('POST', '/modpacks/from-server', { serverId, name }),
   importModpack: (manifest: unknown) => req<ModpackDetail>('POST', '/modpacks/import', { manifest }),
-  updateModpack: (id: string, fields: { name?: string; description?: string }) =>
+  updateModpack: (id: string, fields: Partial<Pick<Modpack, 'name' | 'description' | 'baseGame' | 'factorioTag' | 'ignoreModUpdates' | 'defaultPresetId'>>) =>
     req<{ pack: Modpack }>('PATCH', `/modpacks/${id}`, fields),
+  openDraft: (id: string) => req<ModpackDetail>('POST', `/modpacks/${id}/draft`),
+  /** A new draft with the mod updates found for a live template, its note filled in. */
+  openModUpdateDraft: (id: string) => req<ModpackDetail>('POST', `/modpacks/${id}/mod-updates/draft`),
+  /** The Bookmarked Mods template: its last look at the account's bookmarks, and a look now. */
+  bookmarksCheck: (id: string) => req<{ check: BookmarksCheck | null }>('GET', `/modpacks/${id}/bookmarks`),
+  checkBookmarks: (id: string) => req<{ check: BookmarksCheck | null }>('POST', `/modpacks/${id}/bookmarks/check`),
+  draftChanges: (id: string) => req<DraftSummary>('GET', `/modpacks/${id}/draft/changes`),
+  discardTemplateDraft: (id: string) => req<void>('DELETE', `/modpacks/${id}/draft`),
+  /** Put a built-in template back as it came. */
+  resetTemplate: (id: string) => req<ModpackDetail>('POST', `/modpacks/${id}/reset`),
+  publishTemplate: (id: string, note: string) =>
+    req<{ id: string; servers: string[] }>('POST', `/modpacks/${id}/publish`, { note }),
+  cloneTemplate: (id: string, name: string) => req<ModpackDetail>('POST', `/modpacks/${id}/clone`, { name }),
+  draftTest: (id: string) => req<{ test: DraftTest | null }>('GET', `/modpacks/${id}/test`),
+  startDraftTest: (id: string) => req<{ test: DraftTest }>('POST', `/modpacks/${id}/test`),
+  approveDraftTest: (id: string) => req<void>('POST', `/modpacks/${id}/test/approve`),
+  stopDraftTest: (id: string) => req<void>('DELETE', `/modpacks/${id}/test`),
+  builtinMods: (tag: string) =>
+    req<{ gameVersion: string; mods: BuiltinMod[] }>('GET', `/system/builtin-mods?tag=${encodeURIComponent(tag)}`),
+  factorioVersions: () => req<{ versions: string[] }>('GET', '/system/factorio-versions'),
+  modUpdates: (id: string) =>
+    req<{ updates: { name: string; from: string; to: string }[]; unchecked: string[]; notDownloaded: string[] }>('GET', `/modpacks/${id}/mod-updates`),
+  templateHistory: (id: string) => req<{ events: TemplateEvent[] }>('GET', `/modpacks/${id}/history`),
   deleteModpack: (id: string) => req<void>('DELETE', `/modpacks/${id}`),
   setModpackMods: (id: string, mods: ModpackMod[]) =>
     req<{ mods: ModpackMod[] }>('PUT', `/modpacks/${id}/mods`, { mods }),
-  planModpack: (id: string, serverId: string) =>
-    req<{ mods: string[]; missing: string[] }>(
-      'GET',
-      `/modpacks/${id}/plan?serverId=${encodeURIComponent(serverId)}`,
-    ),
+  templateChange: (serverId: string, templateId: string) =>
+    req<TemplateChange>('GET', `/servers/${serverId}/template-change?templateId=${encodeURIComponent(templateId)}`),
 
   applyModpack: (id: string, serverId: string) =>
     req<ApplyResult>('POST', `/modpacks/${id}/apply`, { serverId }),
   applyModpackToAll: (id: string) =>
     req<{ results: ApplyResult[] }>('POST', `/modpacks/${id}/apply-all`),
-  exportModpackUrl: (id: string) => `/api/modpacks/${id}/export`,
-
-  deleteAllMods: (id: string) => req<{ mods: ModEntry[] }>('POST', `/servers/${id}/mods/deleteAll`),
-  updateMods: (id: string) =>
-    req<{
-      mods: ModEntry[];
-      updated: { name: string; version: string }[];
-      errors: { name: string; error: string }[];
-    }>('POST', `/servers/${id}/mods/update`),
-  uploadMod: async (id: string, file: File) => {
-    const form = new FormData();
-    form.append('file', file);
-    const res = await fetch(`/api/servers/${id}/mods/upload`, {
+  packWorldGen: (id: string) => req<PackWorldGen>('GET', `/modpacks/${id}/worldgen`),
+  previewPack: (
+    id: string,
+    body: { settings: Record<string, unknown>; planet?: string; seed?: number; size?: number },
+    signal?: AbortSignal,
+  ) => postForImage(`/api/modpacks/${id}/preview`, body, signal),
+  packDownloads: (id: string) => req<PackDownloads>('GET', `/modpacks/${id}/downloads`),
+  startPackDownloads: (id: string, update = false, mod?: string) =>
+    req<PackDownloads>('POST', `/modpacks/${id}/downloads`, { update, mod }),
+  cancelPackDownload: (id: string, mod: string) =>
+    req<void>('POST', `/modpacks/${id}/downloads/${encodeURIComponent(mod)}/cancel`),
+  packDownloadHistory: (id: string) => req<{ history: DownloadRecord[] }>('GET', `/modpacks/${id}/downloads/history`),
+  openPreviewSession: (id: string, viewer: string) => req<void>('POST', `/modpacks/${id}/preview-session`, { viewer }),
+  /** Survives the page being closed. */
+  closePreviewSession: (id: string, viewer: string) =>
+    void fetch(`/api/modpacks/${id}/preview-session/close`, {
       method: 'POST',
       credentials: 'include',
-      body: form,
-    });
-    const json = await res.json().catch(() => null);
-    if (!res.ok) {
-      const err = (json as { error?: { code: string; message: string } })?.error;
-      throw new ApiError(err?.message ?? `HTTP ${res.status}`, err?.code ?? 'ERROR', res.status);
-    }
-    return json as { name: string; version: string; mods: ModEntry[] };
-  },
-  exportModsUrl: (id: string) => `/api/servers/${id}/mods/export`,
+      keepalive: true,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ viewer }),
+    }).catch(() => {}),
+  tempContainers: () => req<{ containers: TempContainer[] }>('GET', '/system/temp-containers'),
+  stopTempContainer: (id: string) => req<void>('POST', `/system/temp-containers/${id}/stop`),
+  stopIdleTempContainers: () => req<{ stopped: number }>('POST', '/system/temp-containers/stop-idle'),
+  exportModpackUrl: (id: string) => `/api/modpacks/${id}/export`,
+
+  dismissWorldWarning: (id: string) => req<void>('DELETE', `/servers/${id}/world-warning`),
+  newServerTest: (id: string) => req<{ test: DraftTest | null }>('GET', `/servers/draft/${id}/test`),
+  startNewServerTest: (id: string) => req<{ test: DraftTest }>('POST', `/servers/draft/${id}/test`),
+  approveNewServerTest: (id: string) => req<void>('POST', `/servers/draft/${id}/test/approve`),
+  stopNewServerTest: (id: string) => req<void>('DELETE', `/servers/draft/${id}/test`),
+  setDraftTemplate: (id: string, templateId: string) =>
+    req<{ missing: string[]; state: DraftState }>('PUT', `/servers/draft/${id}/template`, { templateId }),
+  /** Make and publish a template from the draft's save; its mods download in the background. */
+  importDraft: (id: string, name: string) =>
+    req<{ templateId: string }>('POST', `/servers/draft/${id}/import`, { name }),
+  serverEvents: (id: string) => req<{ events: ServerEvent[] }>('GET', `/servers/${id}/events`),
+  restarts: (opts: { after?: number; server?: string } = {}) =>
+    req<Restarts>('GET', `/restarts?after=${opts.after ?? 0}${opts.server ? `&server=${opts.server}` : ''}`),
+  restartNow: (id: string) => req<void>('POST', `/restarts/${id}/now`),
+  startRestartCountdown: (id: string) => req<void>('POST', `/restarts/${id}/countdown`),
+  delayRestart: (id: string) => req<void>('POST', `/restarts/${id}/delay`),
+  cancelRestart: (id: string) => req<void>('POST', `/restarts/${id}/cancel`),
+  restartAllPending: () => req<{ count: number }>('POST', '/restarts/all'),
+  templateConfig: (id: string) => req<TemplateConfigResult>('GET', `/modpacks/${id}/config`),
+  setTemplateConfig: (id: string, config: TemplateConfig) =>
+    req<{ config: TemplateConfig }>('PUT', `/modpacks/${id}/config`, { config }),
+  uploadTemplateMod: (id: string, file: File, replace?: string) =>
+    sendFile<{ name: string; version: string }>(`/modpacks/${id}/mods/upload${replace ? `?replace=${encodeURIComponent(replace)}` : ''}`, file),
+  uploadedModUrl: (id: string, name: string) => `/api/modpacks/${id}/mods/${encodeURIComponent(name)}/file`,
+  modsFromSave: (file: File, tag: string) => sendFile<SaveMods>(`/modpacks/save-mods?tag=${encodeURIComponent(tag)}`, file),
 
   // whitelist
   getWhitelist: (id: string) =>
-    req<{ whitelist: string[] }>('GET', `/servers/${id}/whitelist`),
+    req<{ whitelist: string[]; inherited?: string[] }>('GET', `/servers/${id}/whitelist`),
   setWhitelist: (id: string, whitelist: string[]) =>
     req<{ whitelist: string[] }>('PUT', `/servers/${id}/whitelist`, { whitelist }),
   getGlobalWhitelist: () => req<{ whitelist: string[] }>('GET', '/global/whitelist'),
@@ -331,7 +408,7 @@ export const api = {
     req<{ whitelist: string[] }>('PUT', '/global/whitelist', { whitelist }),
 
   // admin list (same shape as whitelist)
-  getAdminlist: (id: string) => req<{ adminlist: string[] }>('GET', `/servers/${id}/adminlist`),
+  getAdminlist: (id: string) => req<{ adminlist: string[]; inherited?: string[] }>('GET', `/servers/${id}/adminlist`),
   setAdminlist: (id: string, adminlist: string[]) =>
     req<{ adminlist: string[] }>('PUT', `/servers/${id}/adminlist`, { adminlist }),
   getGlobalAdminlist: () => req<{ adminlist: string[] }>('GET', '/global/adminlist'),
@@ -339,6 +416,12 @@ export const api = {
     req<{ adminlist: string[] }>('PUT', '/global/adminlist', { adminlist }),
 
   // global server defaults (cascading, per-server overridable)
+  getAdvanced: () => req<{ settings: AdvancedSettings; limits: AdvancedLimits; scheduleDefaults: Record<ScheduleKey, string> }>('GET', '/global/advanced'),
+  setAdvanced: (settings: Partial<AdvancedSettings>) =>
+    req<{ settings: AdvancedSettings; limits: AdvancedLimits; scheduleDefaults: Record<ScheduleKey, string> }>('PUT', '/global/advanced', settings),
+  getUnusedImages: () => req<{ unused: UnusedImage[] }>('GET', '/global/images'),
+  cleanUpImages: () =>
+    req<{ removed: number; freedBytes: number; failed: { image: string; error: string }[] }>('POST', '/global/images/clean-up'),
   getGlobalDefaults: () => req<{ defaults: GlobalDefaults }>('GET', '/global/defaults'),
   setGlobalDefaults: (patch: Partial<Omit<GlobalDefaults, 'modpackName' | 'mapTemplateName'>>) =>
     req<{ defaults: GlobalDefaults }>('PUT', '/global/defaults', patch),

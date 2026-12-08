@@ -1,10 +1,11 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { ValidationError } from '../lib/errors.js';
 import type { ApiKeys } from '../services/apiKeys.js';
+import { nameSchema, parse } from '../lib/schemas.js';
+import { t } from '../lib/i18n.js';
 
 const newKeySchema = z.object({
-  name: z.string().trim().min(1).max(100),
+  name: nameSchema,
   access: z.enum(['read', 'write']),
 });
 
@@ -16,11 +17,8 @@ export function apiKeysRouter(keys: ApiKeys): Router {
   });
   router.get('/', (_req, res) => res.json({ keys: keys.list() }));
   router.post('/', (req, res) => {
-    const result = newKeySchema.safeParse(req.body);
-    if (!result.success) {
-      throw new ValidationError('Provide a name between 1 and 100 characters and read or write access');
-    }
-    res.status(201).json(keys.create(result.data.name, result.data.access));
+    const { name, access } = parse(newKeySchema, req.body, t('api_keys.errors.bad_new_key'));
+    res.status(201).json(keys.create(name, access));
   });
   router.delete('/:id', (req, res) => {
     keys.revoke(req.params.id);

@@ -2,36 +2,49 @@ import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import type { Server, ServerStatus } from '../types';
-import { StatusBadge } from './StatusBadge';
 import { Console } from './Console';
 import { ContainerLogs } from './ContainerLogs';
-import { ServerHistoryPanel } from './ServerHistoryPanel';
+import { RestorePointsPanel } from './RestorePointsPanel';
 import { ModsPanel } from './ModsPanel';
-import { MapGenPanel } from './MapGenPanel';
-import { SettingsPanel } from './SettingsPanel';
-import { LifecycleControls } from './LifecycleControls';
+import { ServerConfigTab } from './ServerConfigTab';
+import { ServerGeneralTab } from './ServerGeneralTab';
+import { serverTemplateText } from './ServerTemplateName';
+import { ServerSummary } from './ServerSummary';
+import { ServerEventsPanel } from './ServerEventsPanel';
 import { toastError } from '../ui';
+import { useDnsActive, useDnsHost } from '../useDnsActive';
+import { usePoll } from '../usePoll';
+import { Panel } from './Panel';
+import { BackButton } from './Button';
+import { TabBar } from './PageHeader';
+import { Loading } from './Loading';
+import { formatBytes, formatTime } from '../format';
+import { t } from '../i18n';
 
-type Tab = 'overview' | 'console' | 'logs' | 'saves' | 'history' | 'mapgen' | 'mods' | 'settings';
-const TABS: Tab[] = ['overview', 'console', 'logs', 'saves', 'history', 'mapgen', 'mods', 'settings'];
+type Tab = 'overview' | 'general' | 'config' | 'mods' | 'saves' | 'console' | 'history';
+const TABS: Tab[] = ['overview', 'general', 'config', 'mods', 'saves', 'console', 'history'];
 const TAB_LABELS: Record<Tab, string> = {
-  overview: 'Overview',
-  console: 'Console',
-  logs: 'Logs',
-  saves: 'Saves',
-  history: 'History',
-  mapgen: 'Map gen',
-  mods: 'Mods',
-  settings: 'Settings',
+  get overview() { return t('server_detail.overview'); },
+  get general() { return t('server_detail.general'); },
+  get config() { return t('server_detail.config'); },
+  get mods() { return t('server_detail.mods'); },
+  get saves() { return t('server_detail.saves'); },
+  get console() { return t('server_detail.console'); },
+  get history() { return t('server_detail.history'); },
 };
+/** Tabs that moved: Settings is Config, and the logs are under the console. */
+const MOVED: Record<string, Tab> = { settings: 'config', logs: 'console' };
 
 export function ServerDetail({ id, onBack }: { id: string; onBack: () => void }) {
+  const dnsHost = useDnsHost();
   const [server, setServer] = useState<Server | null>(null);
   const [status, setStatus] = useState<ServerStatus | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
-  const requested = searchParams.get('tab');
-  const tab: Tab = (TABS as string[]).includes(requested ?? '') ? (requested as Tab) : 'overview';
-  const setTab = (t: Tab) => setSearchParams(t === 'overview' ? {} : { tab: t });
+  const asked = searchParams.get('tab') ?? '';
+  const requested = MOVED[asked] ?? asked;
+  const tabs = TABS;
+  const tab: Tab = (tabs as string[]).includes(requested ?? '') ? (requested as Tab) : 'overview';
+  const setTab = (next: Tab) => setSearchParams(next === 'overview' ? {} : { tab: next });
 
   const load = useCallback(async () => {
     try {
@@ -45,87 +58,61 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
 
   useEffect(() => {
     void load();
-    const t = setInterval(() => void api.status(id).then(setStatus).catch(() => {}), 4000);
-    return () => clearInterval(t);
-  }, [id, load]);
+  }, [load]);
+  usePoll(() => api.status(id).then(setStatus).catch(() => {}), 4000, [id], { now: false });
 
-  if (!server) return <div className="muted">Loading…</div>;
+  if (!server) return <Loading />;
   const running = status?.running ?? server.status === 'running';
 
   return (
     <>
-      <button className="ghost" onClick={onBack} style={{ marginBottom: 14 }}>
-        ← Back
-      </button>
+      <BackButton className="mb-16" onClick={onBack}>{t('server_detail.back_to_servers')}</BackButton>
 
-      <div className="panel">
-        <div className="spread">
-          <div>
-            <div className="row" style={{ alignItems: 'center' }}>
-              <h2 style={{ margin: 0 }}>{server.name}</h2>
-              <StatusBadge status={status?.status ?? server.status} />
-            </div>
-            <div className="small muted mono" style={{ marginTop: 4 }}>
-              {server.connectHost ? (
-                <>connect: {server.connectHost} · </>
-              ) : null}
-              game port {server.gamePort} · rcon 127.0.0.1:{server.rconPort} (loopback)
-            </div>
-          </div>
-          <LifecycleControls key={id} id={id} running={running} onChanged={load} />
-        </div>
-        {running && status?.players && (
-          <div className="small muted" style={{ marginTop: 10 }}>
-            👥 {status.players.count} online
-            {status.players.names.length > 0 ? `: ${status.players.names.join(', ')}` : ''}
-          </div>
-        )}
-        {status?.playersError && (
-          <div className="small" style={{ color: 'var(--muted)', marginTop: 8 }}>
-            Player list unavailable ({status.playersError})
-          </div>
-        )}
-      </div>
+      <ServerSummary page server={server} status={status} host={dnsHost} onChanged={() => void load()} />
 
-      <nav className="tabs server-tabs" aria-label="Server sections">
-        {TABS.map((t) => (
-          <button key={t} type="button" className={`tab ${tab === t ? 'active' : ''}`} aria-current={tab === t ? 'page' : undefined} onClick={() => setTab(t)}>
-            {TAB_LABELS[t]}
-          </button>
-        ))}
-      </nav>
+      <TabBar label={t('server_detail.server_sections')} current={tab} onChange={setTab} tabs={tabs.map((tab) => [tab, TAB_LABELS[tab]] as const)} />
 
-      {tab === 'overview' && <Overview server={server} status={status} />}
-      {tab === 'console' && <Console id={id} running={running} />}
-      {tab === 'logs' && <ContainerLogs id={id} running={running} />}
-      {(tab === 'saves' || tab === 'history') && (
-        <ServerHistoryPanel key={`${id}-${tab}`} server={server} view={tab} running={status?.status === 'running' && status.running} stopped={(status?.status ?? server.status) === 'stopped' && !running} onChanged={load} />
+      {tab === 'overview' && (
+        <Overview server={server} status={status} />
       )}
-      {tab === 'mapgen' && <MapGenPanel server={server} />}
-      {tab === 'mods' && <ModsPanel server={server} />}
-      {tab === 'settings' && <SettingsPanel server={server} section={searchParams.get('section')} onChanged={load} onDeleted={onBack} />}
+      {tab === 'console' && (
+        <>
+          <Console id={id} running={running} />
+          <ContainerLogs id={id} running={running} />
+        </>
+      )}
+      {tab === 'saves' && (
+        <RestorePointsPanel key={id} server={server} running={status?.status === 'running' && !!status.running} onChanged={load} />
+      )}
+      {tab === 'history' && <ServerEventsPanel id={id} refresh={`${status?.status ?? server.status}|${server.updatedAt ?? ''}`} />}
+      {tab === 'mods' && <ModsPanel server={server} onChanged={() => void load()} />}
+      {tab === 'config' && <ServerConfigTab key={id} tabs server={server} focus={searchParams.get('section')} onChanged={() => void load()} />}
+      {tab === 'general' && <ServerGeneralTab server={server} onChanged={() => void load()} onDeleted={onBack} />}
     </>
   );
 }
 
 function Overview({ server, status }: { server: Server; status: ServerStatus | null }) {
+  const dnsOn = useDnsActive();
   const rows: [string, string][] = [
-    ['Subdomain', server.subdomain],
-    ['Connect host', server.connectHost ?? '(DNS off — use IP:port)'],
-    ['Game port (UDP)', String(server.gamePort)],
-    ['RCON port (loopback TCP)', String(server.rconPort)],
-    ['Factorio image', server.factorioImage ?? '(default)'],
-    ['Container ID', server.containerId ?? 'not created'],
-    ['Game Version', status?.factorioVersion ?? 'unavailable'],
-    ['Selected save', server.saveName],
-    ['Generate new save on start', server.generateNewSave ? 'yes' : 'no'],
-    ['Factorio.com account (global)', server.hasFactorioCredentials ? 'set' : 'not set'],
-    ['Container state', status?.status ?? server.status],
-    ['Started at', status?.startedAt ? new Date(status.startedAt).toLocaleString() : '—'],
-    ['Created', new Date(server.createdAt).toLocaleString()],
+    [t('server_detail.server_template'), serverTemplateText(server)],
+    ...(server.folder ? [[t('server_detail.folder'), server.folder]] as [string, string][] : []),
+    ...(dnsOn ? [[t('server_detail.subdomain'), server.subdomain || t('server_detail.none')], [t('server_detail.connect_host'), server.connectHost ?? t('server_detail.not_in_dns_use_ip_port')]] as [string, string][] : []),
+    [t('server_detail.game_port_udp'), String(server.gamePort)],
+    [t('server_detail.rcon_port_loopback_tcp'), String(server.rconPort)],
+    [t('server_detail.factorio_image'), server.factorioImage ?? t('server_detail.default')],
+    [t('server_detail.container_id'), server.containerId ?? t('server_detail.not_created')],
+    [t('server_detail.game_version'), status?.factorioVersion ?? 'unavailable'],
+    [t('server_detail.selected_save'), server.saveName],
+    [t('server_detail.generate_new_save_on_start'), server.generateNewSave ? 'yes' : 'no'],
+    [t('server_detail.factorio_com_account_global'), server.hasFactorioCredentials ? 'set' : t('server_detail.not_set')],
+    [t('server_detail.container_state'), status?.status ?? server.status],
+    [t('server_detail.started_at'), status?.startedAt ? formatTime(status.startedAt) : '—'],
+    [t('server_detail.created'), formatTime(server.createdAt)],
+    ...(server.diskBytes != null ? [[t('server_detail.disk_use_world_saves_autosaves'), formatBytes(server.diskBytes)]] as [string, string][] : []),
   ];
   return (
-    <div className="panel">
+    <Panel title={t('server_detail.overview')} titleId="server-overview-title" note={server.description || undefined}>
       <table>
         <tbody>
           {rows.map(([k, v]) => (
@@ -136,7 +123,6 @@ function Overview({ server, status }: { server: Server; status: ServerStatus | n
           ))}
         </tbody>
       </table>
-      {server.description && <p className="muted" style={{ marginTop: 14 }}>{server.description}</p>}
-    </div>
+    </Panel>
   );
 }

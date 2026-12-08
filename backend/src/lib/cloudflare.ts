@@ -1,4 +1,5 @@
 import { CloudflareError } from './errors.js';
+import { t } from './i18n.js';
 
 const API_BASE = 'https://api.cloudflare.com/client/v4';
 
@@ -48,7 +49,7 @@ export class CloudflareClient {
       });
     } catch (err) {
       // Network-level failure (DNS, TLS, connection refused, ...)
-      throw new CloudflareError(`request failed: ${(err as Error).message}`);
+      throw new CloudflareError(t('dns.errors.request', { error: (err as Error).message }));
     }
     const json = (await res.json().catch(() => null)) as CfEnvelope<T> | null;
     if (!res.ok || !json || !json.success) {

@@ -2,9 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { copyText } from '../clipboard';
 import type { MapGenSettings } from '../types';
-import { toastError, toastSuccess } from '../ui';
+import { toastError, toastSuccess, run } from '../ui';
 import { getPath, isModdedMode, previewPlanetsForMode, setPath } from './MapGenEditor';
 import { ExperimentalNote } from './ExperimentalNote';
+import { Modal } from './Modal';
+import { Button } from './Button';
+import { t } from '../i18n';
+import { Trans } from 'react-i18next';
 
 /**
  * A random map seed in Factorio's full uint32 range (0 … 2^32-1), excluding 0 and 1
@@ -27,17 +31,24 @@ export function randomSeed(): number {
  */
 export function MapPreview({
   serverId,
+  render,
   mapGen,
   onChange,
   mode = 'vanilla',
+  planets: packPlanets,
 }: {
-  serverId: string;
+  /** The server to render with; its mods are used. */
+  serverId?: string;
+  /** Renders without a server (world-generation presets). Takes precedence. */
+  render?: (opts: { mapGen: MapGenSettings; planet: string; seed: number; size: number }) => Promise<Blob>;
   mapGen: MapGenSettings;
   onChange: (v: MapGenSettings) => void;
   mode?: string;
+  /** Planets reported by a modpack; replaces the built-in list. */
+  planets?: { key: string; label: string }[];
 }) {
-  const planets = previewPlanetsForMode(mode);
-  const [planet, setPlanet] = useState('nauvis');
+  const planets = packPlanets ?? previewPlanetsForMode(mode);
+  const [planet, setPlanet] = useState(planets.some((p) => p.key === 'nauvis') ? 'nauvis' : (planets[0]?.key ?? 'nauvis'));
   const [url, setUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -64,32 +75,30 @@ export function MapPreview({
     const current = typeof seedRaw === 'number' ? seedRaw : undefined;
     const effective = opts?.reroll || current === undefined ? randomSeed() : current;
     if (effective !== current) setSeed(effective);
-    try {
-      const blob = await api.previewMap(serverId, { mapGen, planet: which, seed: effective, size: 1024 });
+    await run(async () => {
+      const opts = { mapGen, planet: which, seed: effective, size: 1024 };
+      const blob = render ? await render(opts) : await api.previewMap(serverId!, opts);
       setUrl(URL.createObjectURL(blob));
       setPlanet(which);
-    } catch (err) {
-      toastError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    });
+    setBusy(false);
   };
 
   const copySeed = async () => {
     try {
       await copyText(seed);
-      toastSuccess('Copied seed to clipboard');
+      toastSuccess(t('map_preview.copied_seed_to_clipboard'));
     } catch {
-      toastError('Couldn’t copy the seed. You can select and copy it manually.');
+      toastError(t('map_preview.couldnt_copy_the_seed_you_can'));
     }
   };
 
-  const activeLabel = planets.find((p) => p.key === planet)?.label ?? 'Nauvis';
+  const activeLabel = planets.find((p) => p.key === planet)?.label ?? t('map_preview.nauvis');
 
   return (
-    <div style={{ marginBottom: 12 }}>
-      <label className="small">Map seed (blank = random)</label>
-      <div className="row" style={{ gap: 8, marginBottom: 10 }}>
+    <div className="mb-12">
+      <label className="small">{t('map_preview.map_seed_blank_random')}</label>
+      <div className="row gap-8 mb-12">
         <input
           type="number"
           value={seed}
@@ -99,52 +108,52 @@ export function MapPreview({
             setSeed(val === '' ? null : Number(val));
           }}
         />
-        <button type="button" className="small" disabled={!seed} onClick={() => void copySeed()}>
-          Copy seed
-        </button>
-        <button
+        <Button type="button" size="small" disabled={!seed} onClick={() => void copySeed()}>
+          {t('map_preview.copy_seed')}
+        </Button>
+        <Button
           type="button"
-          className="ghost small"
+          variant="ghost" size="small"
           disabled={busy}
           onClick={() => void generate(planet, { reroll: true })}
         >
-          🎲 Reroll seed
-        </button>
+          {t('map_preview.reroll_seed')}
+        </Button>
       </div>
 
       {planets.length > 1 && (
-        <div className="row" style={{ gap: 6, marginBottom: 8, flexWrap: 'wrap' }}>
+        <div className="row gap-8 mb-8 wrap">
           {planets.map((p) => (
-            <button
+            <Button
               key={p.key}
               className={p.key === planet ? 'primary small' : 'ghost small'}
               disabled={busy}
               onClick={() => void generate(p.key)}
             >
               {p.label}
-            </button>
+            </Button>
           ))}
         </div>
       )}
-      <div className="row" style={{ alignItems: 'center', gap: 10 }}>
-        <button disabled={busy} onClick={() => void generate(planet)}>
-          {busy ? 'Rendering…' : url ? 'Refresh preview' : 'Preview map'}
-        </button>
-        <span className="small muted">{activeLabel} · renders your current (unsaved) settings</span>
+      <div className="row items-center gap-12">
+        <Button disabled={busy} onClick={() => void generate(planet)}>
+          {busy ? t('map_preview.rendering') : url ? t('map_preview.refresh_preview') : t('map_preview.preview_map')}
+        </Button>
+        <span className="small muted"><Trans i18nKey="map_preview.renders_your_current_unsaved_settings_2" values={{ activeLabel }} /></span>
       </div>
 
       {isModdedMode(mode) && (
-        <ExperimentalNote style={{ marginTop: 8 }}>
-          Previews render with this server's mods loaded — some mod sets won't render.
-        </ExperimentalNote>
+        <ExperimentalNote style={{ marginTop: 8 }}><Trans i18nKey="map_preview.some_mod_sets_wont_render_2" values={{ value: render
+            ? t('map_preview.previews_render_with_the_templates_mods')
+            : t('map_preview.previews_render_with_this_servers_mods') }} /></ExperimentalNote>
       )}
 
       {url && (
-        <div style={{ marginTop: 10 }}>
+        <div className="mt-12">
           <img
             src={url}
-            alt="Map preview"
-            title="Click to expand"
+            alt={t('map_preview.map_preview')}
+            title={t('map_preview.click_to_expand')}
             onClick={() => setExpanded(true)}
             style={{
               width: 260,
@@ -161,26 +170,13 @@ export function MapPreview({
       )}
 
       {expanded && url && (
-        <div
-          onClick={() => setExpanded(false)}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(0,0,0,0.85)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 50,
-            cursor: 'zoom-out',
-            padding: 24,
-          }}
-        >
+        <Modal bare label={t('map_preview.enlarged_map_preview')} onClose={() => setExpanded(false)}>
           <img
             src={url}
-            alt="Map preview (expanded)"
+            alt={t('map_preview.map_preview_expanded')}
             style={{ maxWidth: '95vw', maxHeight: '95vh', imageRendering: 'pixelated', borderRadius: 8 }}
           />
-        </div>
+        </Modal>
       )}
     </div>
   );

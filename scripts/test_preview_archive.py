@@ -99,7 +99,7 @@ class PreviewArchiveTest(unittest.TestCase):
         raw = tar_bytes([*layout.files.items(), *extra]) + trailer
         with tempfile.TemporaryDirectory() as temp:
             artifact = Path(temp, "artifact.zip")
-            out = Path(temp, "published.tar")
+            out = Path(temp, "layout")
             with zipfile.ZipFile(artifact, "w", zipfile.ZIP_DEFLATED, compresslevel=0) as z:
                 z.writestr(zip_file, raw)
                 if extra_zip:
@@ -110,10 +110,10 @@ class PreviewArchiveTest(unittest.TestCase):
             if expected_digest:
                 self.assertEqual(run.returncode, 0, run.stderr)
                 self.assertEqual(run.stdout.strip(), expected_digest)
-                with tarfile.open(out) as sanitized:
-                    files = {i.name: sanitized.extractfile(i).read()
-                             for i in sanitized if i.isfile()}
-                    self.assertEqual(files, layout.files)
+                self.assertTrue(out.is_dir(), "Skopeo needs a validated directory layout")
+                files = {path.relative_to(out).as_posix(): path.read_bytes()
+                         for path in out.rglob("*") if path.is_file()}
+                self.assertEqual(files, layout.files)
             else:
                 self.assertEqual(run.returncode, 1, run.stderr)
                 self.assertTrue(run.stderr.startswith("Invalid preview artifact:"), run.stderr)

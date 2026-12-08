@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import type { AppContext } from '../context.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
+import { listFactorioVersions } from '../services/factorioVersions.js';
 import { gameModeIssue } from '../services/imageProfile.js';
 
 /** Game modes whose availability depends on the Factorio version. */
@@ -9,6 +10,14 @@ const CHECKED_MODES = ['vanilla', 'space_age', 'space_age_no_quality', 'modded']
 /** System-wide health/introspection for the dashboard header. */
 export function systemRouter(ctx: AppContext): Router {
   const r = Router();
+
+  r.get('/factorio-versions', asyncHandler(async (_req, res) => {
+    res.json({ versions: await listFactorioVersions(ctx.config.factorioImage) });
+  }));
+
+  r.get('/builtin-mods', asyncHandler(async (req, res) => {
+    res.json(await ctx.packMods.builtinMods(String(req.query.tag || 'stable')));
+  }));
 
   r.get(
     '/status',
@@ -50,6 +59,20 @@ export function systemRouter(ctx: AppContext): Router {
           },
         },
       });
+    }),
+  );
+
+  // Short-lived containers (previews, tests, new saves). Never game servers.
+  r.get('/temp-containers', (_req, res) => void res.json({ containers: ctx.docker.temp.list() }));
+  r.post(
+    '/temp-containers/stop-idle',
+    asyncHandler(async (_req, res) => res.json({ stopped: await ctx.docker.temp.stopIdle() })),
+  );
+  r.post(
+    '/temp-containers/:id/stop',
+    asyncHandler(async (req, res) => {
+      await ctx.docker.temp.stop(req.params.id);
+      res.status(204).end();
     }),
   );
 

@@ -1,133 +1,82 @@
 import type { ReactNode } from 'react';
-import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { api } from '../api';
-import { DefaultsView } from './DefaultsView';
-import { GlobalAdvancedSettings } from './GlobalAdvancedSettings';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { GlobalServerSettings } from './GlobalServerSettings';
+import { PageHeader, TabBar } from './PageHeader';
+import { configPart, type ConfigPart } from './ConfigEditor';
 import { ApiKeysPanel } from './ApiKeysPanel';
 import { ManagerLogsPanel } from './ManagerLogsPanel';
 import { FactorioAccountPanel } from './FactorioAccountPanel';
 import { DnsSettingsPanel } from './DnsSettingsPanel';
-import { WhitelistPanel } from './WhitelistPanel';
-import { MapGenTemplatesView } from './MapGenTemplatesView';
-import { ModpacksView } from './ModpacksView';
-import { ModpackDetail } from './ModpackDetail';
-import { Collapsible } from './Collapsible';
+import { AdvancedPanel } from './AdvancedPanel';
+import { DatesTimesPanel } from './DatesTimesPanel';
+import { NewServersPanel } from './NewServersPanel';
+import { FsmVersion } from './SystemChips';
+import { t } from '../i18n';
 
-function ModpacksSection() {
-  const { id } = useParams();
-  const navigate = useNavigate();
-  if (id) return <ModpackDetail id={id} onBack={() => navigate('/settings#settings/modpacks')} />;
-  return <ModpacksView onOpen={(id) => navigate(`/modpacks/${id}`)} />;
-}
+/** FSM's own settings, one tab each. */
+const TABS: { key: string; label: string; render: () => ReactNode }[] = [
+  { key: 'defaults', get label() { return t('settings_view.defaults'); }, render: () => <NewServersPanel /> },
+  { key: 'account', get label() { return t('settings_view.factorio_com_account'); }, render: () => <FactorioAccountPanel /> },
+  { key: 'dns', get label() { return t('settings_view.dns_cloudflare'); }, render: () => <DnsSettingsPanel /> },
+  { key: 'api-keys', get label() { return t('settings_view.api_keys'); }, render: () => <ApiKeysPanel /> },
+  { key: 'logs', get label() { return t('settings_view.logs'); }, render: () => <ManagerLogsPanel /> },
+  { key: 'dates', get label() { return t('settings_view.language_and_dates'); }, render: () => <DatesTimesPanel /> },
+  { key: 'advanced', get label() { return t('settings_view.advanced'); }, render: () => <AdvancedPanel /> },
+];
 
-function ServerDefaults() {
+/** Where links from before Global Config had its own page go now. */
+const MOVED: Record<string, string> = {
+  servers: '/config',
+  whitelist: '/config#whitelist',
+  admins: '/config#adminlist',
+  'manager-logs': '/settings#settings/logs',
+};
+
+/** FSM's own settings: defaults for new servers, the Factorio.com account, DNS, API keys, logs and advanced timings. Addresses are `#settings/<tab>`. */
+export function SettingsView() {
   const { hash } = useLocation();
+  const navigate = useNavigate();
+  const key = hash.replace(/^#settings\/?/, '').replace(/^fsm\//, '');
+  // Bookmarks from when these lived in Settings.
+  if (key === 'modpacks' || key === 'world-generation-templates') return <Navigate to="/modpacks" replace />;
+  if (MOVED[key]) return <Navigate to={MOVED[key]} replace />;
+  const current = TABS.find((tab) => tab.key === key);
+  if (!current) return <Navigate to={`/settings#settings/${TABS[0].key}`} replace />;
+
   return (
     <>
-      <DefaultsView />
-      <Collapsible title="Advanced defaults" defaultOpen={hash === '#settings/advanced'}>
-        <GlobalAdvancedSettings />
-      </Collapsible>
+      <PageHeader title={t('settings_view.fsm_settings')} description={<FsmVersion />} />
+      <TabBar
+        label={t('settings_view.fsm_settings_sections')}
+        tabs={TABS.map((tab) => [tab.key, tab.label] as const)}
+        current={current.key}
+        onChange={(key) => navigate(`/settings#settings/${key}`, { replace: true })}
+      />
+      <div key={current.key}>{current.render()}</div>
     </>
   );
 }
 
-type Group = 'shared' | 'presets' | 'manager';
-
-interface Subsection {
-  key: string;
-  label: string;
-  group: Group;
-  render: () => ReactNode;
-}
-
-const GROUPS: { id: Group; label: string; hint: string }[] = [
-  { id: 'shared', label: 'Shared across instances', hint: 'Applied to every Factorio server.' },
-  { id: 'presets', label: 'Server presets', hint: 'Reusable choices for setting up servers.' },
-  { id: 'manager', label: 'Manager config', hint: 'The manager itself.' },
-];
-
 /**
- * The settings registry. Each entry reuses an existing panel component unchanged —
- * this page only relocates and groups them. Add future manager-level settings
- * (auth, network/ports, storage) as new `manager` entries.
+ * The settings every Factorio server starts from, in two tabs like FSM Settings:
+ * `/config#factorio` and `/config#fsm`. `#<group>`, such as `#whitelist`, opens the tab it's on.
  */
-const SECTIONS: Subsection[] = [
-  { key: 'defaults', label: 'Server defaults', group: 'shared', render: () => <ServerDefaults /> },
-  {
-    key: 'whitelist',
-    label: 'Global whitelist',
-    group: 'shared',
-    render: () => (
-      <WhitelistPanel
-        title="Global whitelist"
-        description="These players can join every server. Each server can also allow its own players. The whitelist allows everyone when both lists are empty. Applies to each server on its next start/restart."
-        load={async () => (await api.getGlobalWhitelist()).whitelist}
-        save={async (names) => (await api.setGlobalWhitelist(names)).whitelist}
-      />
-    ),
-  },
-  {
-    key: 'admins',
-    label: 'Global admin list',
-    group: 'shared',
-    render: () => (
-      <WhitelistPanel
-        title="Global admins"
-        description="These Factorio usernames are admins on every server, on top of each server's own admin list. Applies to each server on its next start/restart."
-        addLabel="Add user to admin list"
-        saveLabel="Save admin list"
-        hint={(n) => (n === 0 ? 'No global admins.' : `${n} admin${n === 1 ? '' : 's'}.`)}
-        load={async () => (await api.getGlobalAdminlist()).adminlist}
-        save={async (names) => (await api.setGlobalAdminlist(names)).adminlist}
-      />
-    ),
-  },
-  { key: 'modpacks', label: 'Modpacks', group: 'presets', render: () => <ModpacksSection /> },
-  {
-    key: 'world-generation-templates',
-    label: 'World generation templates',
-    group: 'presets',
-    render: () => <MapGenTemplatesView />,
-  },
-  { key: 'account', label: 'Factorio.com account', group: 'manager', render: () => <FactorioAccountPanel /> },
-  { key: 'api-keys', label: 'API keys', group: 'manager', render: () => <ApiKeysPanel /> },
-  { key: 'manager-logs', label: 'Manager logs', group: 'manager', render: () => <ManagerLogsPanel /> },
-  { key: 'dns', label: 'DNS / Cloudflare', group: 'manager', render: () => <DnsSettingsPanel /> },
-];
-
-export function SettingsView() {
-  const { id } = useParams();
+export function GlobalConfigView() {
   const { hash } = useLocation();
   const navigate = useNavigate();
-  const key = id ? 'modpacks' : hash.replace(/^#settings\//, '');
-  const current = SECTIONS.find((s) => s.key === (key === 'advanced' ? 'defaults' : key));
-  if (!current) return <Navigate to="/settings#settings/defaults" replace />;
-
+  const key = hash.replace(/^#/, '');
+  const part: ConfigPart = key === 'fsm' || key === 'factorio' ? key : configPart(key);
+  const focus = key === 'fsm' || key === 'factorio' ? null : key || null;
   return (
-    <div className="settings-layout">
-      <nav className="settings-rail">
-        {GROUPS.map((g) => (
-          <div key={g.id} className="grp" role="group" aria-label={g.label}>
-            <div className="grp-label" title={g.hint}>
-              {g.label}
-            </div>
-            {SECTIONS.filter((s) => s.group === g.id).map((s) => (
-              <button
-                key={s.key}
-                className={`settings-nav-item${s.key === current.key ? ' active' : ''}`}
-                aria-current={s.key === current.key ? 'page' : undefined}
-                onClick={() => navigate(`/settings#settings/${s.key}`, { replace: !id })}
-              >
-                {s.label}
-              </button>
-            ))}
-          </div>
-        ))}
-      </nav>
-      <div key={current.key} className="settings-content">
-        {current.render()}
-      </div>
-    </div>
+    <>
+      <PageHeader title={t('settings_view.global_config')} description={t('settings_view.what_every_server_starts_from_game')} />
+      <TabBar
+        label={t('settings_view.global_config_sections')}
+        tabs={[['factorio', t('config.factorio_settings')], ['fsm', t('config.fsm_settings')]] as const}
+        current={part}
+        onChange={(k) => navigate(`/config#${k}`, { replace: true })}
+      />
+      <GlobalServerSettings focus={focus} only={part} />
+    </>
   );
 }

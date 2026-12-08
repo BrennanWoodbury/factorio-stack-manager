@@ -43,7 +43,7 @@ jobs:
         run: |
           dir=$(mktemp -d "$RUNNER_TEMP/preview.XXXXXXXX")
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$dir/artifact.zip"
-          digest=$(python3 scripts/validate-preview-archive.py "$dir/artifact.zip" "$ARTIFACT_DIGEST" "$REVISION" "$dir/image.tar")
+          digest=$(python3 scripts/validate-preview-archive.py "$dir/artifact.zip" "$ARTIFACT_DIGEST" "$REVISION" "$dir/layout")
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           echo "PREVIEW_DIR=$dir" >> "$GITHUB_ENV"
           echo "REGISTRY_AUTH_FILE=$dir/auth.json" >> "$GITHUB_ENV"

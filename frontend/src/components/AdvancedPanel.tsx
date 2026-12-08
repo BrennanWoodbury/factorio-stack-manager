@@ -1,0 +1,301 @@
+import { useCallback, useEffect, useState } from 'react';
+import { api } from '../api';
+import type { AdvancedLimits, AdvancedSettings, ScheduleKey, UnusedImage } from '../types';
+import { scheduleProblem } from '../schedule';
+import { ScheduleField } from './ScheduleField';
+import { formatBytes } from '../format';
+import { toastError, toastSuccess, run } from '../ui';
+import { SaveButtons } from './ConfigEditor';
+import { PanelHead } from './Panel';
+import { advancedChanged } from '../useAdvanced';
+import { Button } from './Button';
+import { Loading } from './Loading';
+import { t } from '../i18n';
+
+type Key = keyof AdvancedSettings;
+
+/**
+ * A row is a number box, a checkbox when `toggle` is set (saved as 1 for on, 0 for off),
+ * or a ScheduleField when `schedule` is set.
+ */
+const GROUPS: { title: string; note: string; rows: { key: Key; label: string; unit: string; about: string; toggle?: boolean; schedule?: boolean }[] }[] = [
+  {
+    get title() { return t('advanced_panel.schedules'); },
+    get note() { return t('advanced_panel.when_fsms_background_jobs_run_in'); },
+    rows: [
+      {
+        key: 'templateUpdateSchedule',
+        get label() { return t('advanced_panel.check_templates_for_updates'); },
+        unit: '',
+        schedule: true,
+        get about() { return t('advanced_panel.looks_for_new_factorio_releases_for'); },
+      },
+      {
+        key: 'updateCheckSchedule',
+        get label() { return t('advanced_panel.check_for_a_new_fsm_version'); },
+        unit: '',
+        schedule: true,
+        get about() { return t('advanced_panel.looks_for_a_newer_version_of'); },
+      },
+      {
+        key: 'playTimeSchedule',
+        get label() { return t('advanced_panel.read_in_game_time'); },
+        unit: '',
+        schedule: true,
+        get about() { return t('advanced_panel.asks_each_running_server_for_its'); },
+      },
+      {
+        key: 'bookmarksSchedule',
+        get label() { return t('advanced_panel.check_your_bookmarked_mods'); },
+        unit: '',
+        schedule: true,
+        get about() { return t('advanced_panel.reads_the_mods_bookmarked_on_your'); },
+      },
+    ],
+  },
+  {
+    get title() { return t('advanced_panel.restarts'); },
+    get note() { return t('advanced_panel.how_automatic_restarts_and_restart_in'); },
+    rows: [
+      {
+        key: 'restartCountdownMinutes',
+        get label() { return t('advanced_panel.countdown_before_a_restart'); },
+        unit: 'minutes',
+        get about() { return t('advanced_panel.when_a_server_restarts_with_players'); },
+      },
+      {
+        key: 'restartDelayMinutes',
+        get label() { return t('advanced_panel.delay_restart_adds'); },
+        unit: 'minutes',
+        get about() { return t('advanced_panel.how_much_later_a_countdown_ends'); },
+      },
+    ],
+  },
+  {
+    get title() { return t('advanced_panel.saves'); },
+    get note() { return t('advanced_panel.the_autosaves_fsm_keeps_so_a'); },
+    rows: [
+      {
+        key: 'autosavesKeptPerTree',
+        get label() { return t('advanced_panel.autosaves_kept_for_each_world'); },
+        unit: '',
+        get about() { return t('advanced_panel.fsm_archives_every_autosave_factorio_makes'); },
+      },
+    ],
+  },
+  {
+    get title() { return t('advanced_panel.tests_and_previews'); },
+    get note() { return t('advanced_panel.throwaway_factorio_runs_that_check_a'); },
+    rows: [
+      {
+        key: 'testRunMinutes',
+        get label() { return t('advanced_panel.a_test_server_waits_for_you'); },
+        unit: 'minutes',
+        get about() { return t('advanced_panel.once_a_test_server_reaches_the'); },
+      },
+      {
+        key: 'previewIdleMinutes',
+        get label() { return t('advanced_panel.close_an_unused_preview_after'); },
+        unit: 'minutes',
+        get about() { return t('advanced_panel.while_you_make_world_previews_fsm'); },
+      },
+      {
+        key: 'previewsAtOnce',
+        get label() { return t('advanced_panel.previews_at_once'); },
+        unit: '',
+        get about() { return t('advanced_panel.how_many_world_previews_can_be'); },
+      },
+      {
+        key: 'autoPreviews',
+        get label() { return t('advanced_panel.refresh_world_previews_automatically'); },
+        unit: '',
+        toggle: true,
+        get about() { return t('advanced_panel.world_previews_redraw_by_themselves_about'); },
+      },
+    ],
+  },
+  {
+    get title() { return t('advanced_panel.downloads'); },
+    get note() { return t('advanced_panel.mods_a_template_downloads_from_the'); },
+    rows: [
+      {
+        key: 'modDownloadsAtOnce',
+        get label() { return t('advanced_panel.mod_downloads_at_once'); },
+        unit: '',
+        get about() { return t('advanced_panel.how_many_mods_a_template_downloads'); },
+      },
+      {
+        key: 'modDownloadAttempts',
+        get label() { return t('advanced_panel.attempts_per_mod'); },
+        unit: '',
+        get about() { return t('advanced_panel.how_many_times_fsm_tries_a'); },
+      },
+    ],
+  },
+  {
+    get title() { return t('advanced_panel.factorio_images'); },
+    get note() { return t('advanced_panel.each_factorio_version_is_a_docker'); },
+    rows: [],
+  },
+];
+
+/** The Factorio images nothing uses now, and a button to remove them all. */
+function UnusedImages() {
+  const [unused, setUnused] = useState<UnusedImage[] | null>(null);
+  const [cleaning, setCleaning] = useState(false);
+  const load = useCallback(async () => {
+    await run(async () => {
+      setUnused((await api.getUnusedImages()).unused);
+    });
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const cleanUp = async () => {
+    setCleaning(true);
+    await run(async () => {
+      const r = await api.cleanUpImages();
+      if (r.failed.length > 0) toastError(t('advanced_panel.couldnt_remove_value1', { value1: r.failed.map((f) => `${f.image} (${f.error})`).join(', ') }));
+      if (r.removed > 0) toastSuccess(t('advanced_panel.removed_images', { count: r.removed, size: formatBytes(r.freedBytes) }));
+    });
+    setCleaning(false);
+    void load();
+  };
+
+  if (!unused) return <div className="small muted">{t('advanced_panel.looking_for_unused_images')}</div>;
+  const total = unused.reduce((sum, i) => sum + i.size, 0);
+  return (
+    <div className="advanced-images">
+      <div className="advanced-images-head">
+        <div>
+          <strong>{t('advanced_panel.unused_now')}</strong>
+          <div className="small muted">{unused.length === 0 ? t('advanced_panel.every_factorio_image_here_is_in') : t('advanced_panel.unused_images', { count: unused.length, size: formatBytes(total) })}</div>
+        </div>
+        <Button disabled={unused.length === 0 || cleaning} onClick={() => void cleanUp()}>
+          {cleaning ? t('advanced_panel.cleaning_up') : unused.length === 0 ? t('advanced_panel.clean_up_old_images') : t('advanced_panel.clean_up_old_images_frees_value1', { value1: formatBytes(total) })}
+        </Button>
+      </div>
+      {unused.length > 0 && (
+        <ul className="advanced-images-list small">
+          {unused.map((i) => (
+            <li key={i.id}>
+              <span>{i.tags.length > 0 ? i.tags.join(', ') : t('advanced_panel.factorio_value1_no_longer_named', { value1: i.version ?? '?' })}</span>
+              <span className="muted">{formatBytes(i.size)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** FSM's timings and limits, each with what it does and its default. */
+export function AdvancedPanel() {
+  const [saved, setSaved] = useState<AdvancedSettings | null>(null);
+  const [form, setForm] = useState<Record<Key, string> | null>(null);
+  const [limits, setLimits] = useState<AdvancedLimits | null>(null);
+  const [scheduleDefaults, setScheduleDefaults] = useState<Record<ScheduleKey, string> | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const show = (s: AdvancedSettings) => Object.fromEntries(Object.entries(s).map(([k, v]) => [k, String(v)])) as Record<Key, string>;
+  const load = useCallback(async () => {
+    await run(async () => {
+      const r = await api.getAdvanced();
+      setSaved(r.settings);
+      setForm(show(r.settings));
+      setLimits(r.limits);
+      setScheduleDefaults(r.scheduleDefaults);
+    });
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  if (!saved || !form || !limits || !scheduleDefaults) return <Loading panel />;
+
+  const isSchedule = (k: Key): k is ScheduleKey => k in scheduleDefaults;
+  const defaultOf = (k: Key) => (isSchedule(k) ? scheduleDefaults[k] : limits[k].default);
+  const problemFor = (k: Key): string | null => {
+    if (isSchedule(k)) return scheduleProblem(form[k]);
+    const v = Number(form[k]);
+    const { min, max } = limits[k];
+    return form[k].trim() !== '' && Number.isInteger(v) && v >= min && v <= max ? null : t('advanced_panel.from_min_to_max', { min, max });
+  };
+  const keys = GROUPS.flatMap((g) => g.rows.map((r) => r.key));
+  const changed = keys.filter((k) => form[k] !== String(saved[k]));
+  const problem = keys.map(problemFor).find(Boolean) ?? null;
+
+  const save = async () => {
+    setSaving(true);
+    await run(async () => {
+      const r = await api.setAdvanced(Object.fromEntries(changed.map((k) => [k, isSchedule(k) ? form[k].trim() : Number(form[k])])));
+      setSaved(r.settings);
+      setForm(show(r.settings));
+      advancedChanged();
+      toastSuccess(t('advanced_panel.advanced_settings_saved'));
+    });
+    setSaving(false);
+  };
+
+  return (
+    <>
+      {GROUPS.map((g, i) => (
+        <div key={g.title} className="panel">
+          <PanelHead
+            title={g.title}
+            note={g.note}
+            actions={i === 0 ? (
+              <SaveButtons dirty={changed.length > 0} saving={saving} problem={problem} onSave={() => void save()} onUndo={() => setForm(show(saved))} />
+            ) : undefined}
+          />
+          {g.rows.map((row) => {
+            const id = `advanced-${row.key}`;
+            const def = defaultOf(row.key);
+            const bad = problemFor(row.key);
+            return (
+              <div key={row.key} className="advanced-row">
+                <div className="advanced-row-label">
+                  <label htmlFor={id}>{row.label}</label>
+                  <div className="small muted">{row.about}</div>
+                </div>
+                <div className="advanced-row-control">
+                  {row.schedule ? (
+                    <ScheduleField id={id} label={row.label} value={form[row.key]} onChange={(cron) => setForm({ ...form, [row.key]: cron })} />
+                  ) : row.toggle ? (
+                    <input className="w-auto"
+                      id={id}
+                      type="checkbox"
+                     
+                      checked={form[row.key] === '1'}
+                      onChange={(e) => setForm({ ...form, [row.key]: e.target.checked ? '1' : '0' })}
+                    />
+                  ) : (
+                  <input
+                    id={id}
+                    type="number"
+                    min={isSchedule(row.key) ? undefined : limits[row.key].min}
+                    max={isSchedule(row.key) ? undefined : limits[row.key].max}
+                    aria-invalid={bad ? true : undefined}
+                    value={form[row.key]}
+                    onChange={(e) => setForm({ ...form, [row.key]: e.target.value })}
+                  />
+                  )}
+                  {row.unit && <span className="small muted">{row.unit}</span>}
+                </div>
+                <div className="small muted advanced-row-default">
+                  {bad && !row.schedule ? <span className="text-red">{bad}</span> : form[row.key] === String(def) ? t('advanced_panel.default') : (
+                    <Button variant="ghost" size="small" aria-label={t('advanced_panel.reset_row_to', { label: row.label, value: row.toggle ? t(def ? 'common.on' : 'common.off') : def })} onClick={() => setForm({ ...form, [row.key]: String(def) })}>
+                      {row.schedule ? t('advanced_panel.reset') : t('advanced_panel.reset_to', { value: row.toggle ? t(def ? 'common.on' : 'common.off') : def })}
+                    </Button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+          {g.title === 'Factorio images' && <UnusedImages />}
+        </div>
+      ))}
+    </>
+  );
+}

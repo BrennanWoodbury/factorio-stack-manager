@@ -1,207 +1,78 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { api } from '../api';
-import type { ModEntry, ModProblem, Server } from '../types';
-import { run, toastError, toastSuccess } from '../ui';
-import { ModSearchBox } from './ModSearchBox';
-import { ApplyModpack } from './ApplyModpack';
+import type { Server } from '../types';
+import { builtinTitle, isBuiltin } from '../builtinMods';
+import { useLoad } from '../useLoad';
+import { ButtonLink } from './Button';
+import { ErrorLine, Loading } from './Loading';
+import { ModItem, ModList } from './ModItem';
+import { PanelHead } from './Panel';
+import { TabBar } from './PageHeader';
+import { t } from '../i18n';
 
-export function ModsPanel({ server }: { server: Server }) {
-  const [mods, setMods] = useState<ModEntry[]>([]);
-  const [problems, setProblems] = useState<ModProblem[]>([]);
-  const [saving, setSaving] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
+type ModsTab = 'builtin' | 'mods';
 
-  const load = useCallback(async () => {
-    try {
-      const r = await api.getMods(server.id);
-      setMods(r.mods);
-      setProblems((await api.getModProblems(server.id).catch(() => null))?.problems ?? []);
-    } catch (err) {
-      toastError((err as Error).message);
-    }
-  }, [server.id]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  const addByName = (name: string) => {
-    if (!name || mods.some((m) => m.name === name)) return;
-    setMods((m) => [...m, { name, enabled: true }]);
-  };
-
-  const save = async () => {
-    setSaving(true);
-    try {
-      const r = await api.putMods(server.id, mods);
-      setMods(r.mods);
-      setProblems(r.problems ?? []);
-      if (r.errors.length > 0) {
-        toastError(`Some mods failed: ${r.errors.map((e) => `${e.name} (${e.error})`).join('; ')}`);
-      } else {
-        toastSuccess(
-          r.downloaded.length > 0
-            ? `Saved. Downloaded: ${r.downloaded.map((d) => `${d.name}@${d.version}`).join(', ')}`
-            : 'Mod list saved',
-        );
-      }
-    } catch (err) {
-      toastError((err as Error).message);
-    } finally {
-      setSaving(false);
-    }
-  };
+/**
+ * A server's mods, read only: they come from its Server Template. Built-in are the official
+ * mods that ship with Factorio; Mods are the ones from the mod portal or uploaded. A server
+ * still on its own copy from an earlier version, or with no template, is pointed at General
+ * to follow one.
+ */
+export function ModsPanel({ server }: { server: Server; onChanged?: () => void }) {
+  const [tab, setTab] = useState<ModsTab>('mods');
+  const mods = useLoad(() => api.getMods(server.id), [server.id, server.updatedAt]);
+  const problems = useLoad(() => api.getModProblems(server.id), [server.id, server.updatedAt], { onError: 'silent' }).data?.problems ?? [];
+  const list = mods.data?.mods ?? null;
+  const builtin = list?.filter((m) => isBuiltin(m.name)) ?? [];
+  const portal = list?.filter((m) => !isBuiltin(m.name)) ?? [];
+  const template = server.appliedModpackId && server.templateName ? { id: server.appliedModpackId, name: server.templateName } : null;
+  const tag = server.factorioTag || 'stable';
 
   return (
+    <>
+    <TabBar sub label={t('mods_panel.mod_sections')} current={tab} onChange={setTab} tabs={[
+      ['mods', t('mods.tab_count', { count: portal.length })],
+      ['builtin', t('mods.builtin_tab_count', { count: builtin.filter((m) => m.enabled).length })],
+    ]} />
     <div className="panel">
-      <div className="spread" style={{ marginBottom: 12 }}>
-        <h2 style={{ margin: 0 }}>Mods</h2>
-        <div className="row">
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".zip"
-            style={{ display: 'none' }}
-            onChange={async (e) => {
-              const f = e.target.files?.[0];
-              e.target.value = '';
-              if (!f) return;
-              const ok = await run(() => api.uploadMod(server.id, f), 'Mod uploaded');
-              if (ok) await load();
-            }}
-          />
-          <button onClick={() => fileRef.current?.click()} title="Upload a mod .zip">
-            Upload .zip
-          </button>
-          <button
-            onClick={async () => {
-              const r = await api.updateMods(server.id).catch((err) => {
-                toastError((err as Error).message);
-                return null;
-              });
-              if (r) {
-                setMods(r.mods);
-                toastSuccess(
-                  r.updated.length
-                    ? `Updated: ${r.updated.map((u) => `${u.name}@${u.version}`).join(', ')}`
-                    : 'Nothing to update',
-                );
-              }
-            }}
-            title="Re-download the latest release of every enabled mod"
-          >
-            Update all
-          </button>
-          <a href={api.exportModsUrl(server.id)}>
-            <button title="Download a shareable manifest">Export</button>
-          </a>
-          <button
-            className="danger"
-            onClick={async () => {
-              if (!confirm('Remove ALL mods (reset to base only)?')) return;
-              const r = await api.deleteAllMods(server.id).catch((err) => {
-                toastError((err as Error).message);
-                return null;
-              });
-              if (r) {
-                setMods(r.mods);
-                toastSuccess('All mods removed');
-              }
-            }}
-          >
-            Delete all
-          </button>
-          <button className="primary" disabled={saving} onClick={() => void run(save)}>
-            {saving ? 'Applying…' : 'Save & download'}
-          </button>
-        </div>
-      </div>
-
+      <PanelHead
+        title={tab === 'builtin' ? t('mods_panel.built_in_mods') : t('mods_panel.mods')}
+        note={<>
+          {tab === 'builtin'
+            ? t('mods_panel.the_official_mods_that_ship_with')
+            : t('mods_panel.mods_from_the_factorio_mod_portal')}{' '}
+          {server.modpackMounted && template
+            ? <>{t('mods_panel.set_by')} <strong>{template.name}</strong>{t('mods_panel.change_them_in_the_template_and')}</>
+            : template
+              ? <>{t('mods_panel.this_server_has_its_own_copy')} <strong>{template.name}</strong>{t('mods_panel.use')} <strong>{t('mods_panel.follow_this_template_again')}</strong> {t('mods_panel.on_general_to_use_the_templates')}</>
+              : <>{t('mods_panel.this_server_has_no_server_template')}</>}
+        </>}
+        actions={template && <ButtonLink variant="primary" href={`/modpacks/${template.id}`}>{t('mods_panel.open_template')}</ButtonLink>}
+      />
       {problems.length > 0 && (
-        <div
-          className="small"
-          style={{
-            marginBottom: 12,
-            padding: '10px 12px',
-            borderRadius: 6,
-            border: '1px solid var(--red)',
-            background: 'rgba(229,83,60,0.10)',
-          }}
-        >
-          <strong style={{ color: 'var(--red)' }}>
-            This mod set won&apos;t load — the server will refuse to start:
-          </strong>
-          <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
-            {problems.map((p, i) => (
-              <li key={`${p.mod}-${i}`}>
-                <span className="mono">{p.mod}</span> — {p.detail}
-              </li>
-            ))}
+        <div className="small mod-failed mb-12" role="alert">
+          <strong>{t('mods_panel.this_mod_set_wont_load_so')}</strong>
+          <ul className="m-0">
+            {problems.map((p, i) => <li key={`${p.mod}-${i}`}><span className="mono">{p.mod}</span>: {p.detail}</li>)}
           </ul>
         </div>
       )}
-
-      {!server.hasFactorioCredentials && (
-        <div className="small muted" style={{ marginBottom: 10 }}>
-          No global Factorio.com account set (Servers dashboard → Factorio.com account). You can still
-          edit the list, but enabled mods can't be downloaded until it's provided. Restart the server
-          to apply changes.
-        </div>
-      )}
-
-      <table>
-        <tbody>
-          {mods.map((m, i) => (
-            <tr key={m.name}>
-              <td className="mono">
-                {m.name}
-                {m.name === 'base' && <span className="small muted"> (required)</span>}
-              </td>
-              <td style={{ width: 90 }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 6, margin: 0 }}>
-                  <input
-                    type="checkbox"
-                    style={{ width: 'auto' }}
-                    checked={m.enabled}
-                    disabled={m.name === 'base'}
-                    onChange={(e) =>
-                      setMods((cur) =>
-                        cur.map((x, j) => (j === i ? { ...x, enabled: e.target.checked } : x)),
-                      )
-                    }
-                  />
-                  enabled
-                </label>
-              </td>
-              <td style={{ width: 60 }}>
-                {m.name !== 'base' && (
-                  <button
-                    className="danger ghost"
-                    onClick={() => setMods((cur) => cur.filter((_, j) => j !== i))}
-                  >
-                    ✕
-                  </button>
-                )}
-              </td>
-            </tr>
+      {mods.error ? <ErrorLine message={mods.error} /> : !list ? <Loading /> : tab === 'builtin' ? (
+        <ModList label={t('mods_panel.built_in_mods_2')} empty={t('mods_panel.only_the_base_game')}>
+          {builtin.map((m) => (
+            <ModItem key={m.name} name={m.name} title={builtinTitle(m.name)} tag={tag} version={m.version ?? null} included
+              after={<span className="small muted">{m.enabled ? t('mods_panel.on') : t('mods_panel.off')}</span>} />
           ))}
-        </tbody>
-      </table>
-
-      <div style={{ marginTop: 18, borderTop: '1px solid var(--border)', paddingTop: 14 }}>
-        <ModSearchBox onAdd={addByName} installed={mods.map((m) => m.name)} />
-      </div>
-
-      <div className="small muted" style={{ marginTop: 12 }}>
-        Added mods still need <strong>Save &amp; download</strong> above, then take effect on the
-        next server start/restart.
-      </div>
-
-      <ApplyModpack
-        serverId={server.id}
-        appliedModpackId={server.appliedModpackId}
-        onApplied={load}
-      />
+        </ModList>
+      ) : (
+        <ModList label={t('mods_panel.mods')} empty={t('mods_panel.no_mods_from_the_mod_portal')}>
+          {portal.map((m) => (
+            <ModItem key={m.name} name={m.name} tag={tag} version={m.version ?? null}
+              after={<span className="small muted">{m.enabled ? t('mods_panel.on') : t('mods_panel.off')}</span>} />
+          ))}
+        </ModList>
+      )}
     </div>
+    </>
   );
 }

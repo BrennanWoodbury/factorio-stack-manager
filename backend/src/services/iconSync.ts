@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { IconCache } from './iconCache.js';
 import { localInstallMatches } from './factorioAssets.js';
 import { getLogger } from '../lib/logger.js';
+import { Scheduled } from '../lib/schedule.js';
 
 const defaultLog = getLogger('icons');
 
@@ -174,27 +175,26 @@ export class IconSync {
   }
 }
 
+/** When the icon sync runs: nightly at 4:00. */
+const ICON_SYNC = '0 4 * * *';
+
 /**
  * Startup + nightly icon sync.
  *
  * Runs once shortly after boot and then daily. Deliberately fire-and-forget: the
  * manager must serve requests immediately, and a missing icon is a placeholder,
- * not an error. Mirrors the BackupJob/DraftPruneJob shape.
+ * not an error.
  */
 export class IconSyncJob {
-  private timer?: NodeJS.Timeout;
-  private startupTimer?: NodeJS.Timeout;
   private running = false;
-  private readonly intervalMs = 24 * 60 * 60 * 1000;
-  /** Small delay so boot is never blocked behind a dump or a copy. */
-  private readonly startupDelayMs = 10_000;
+  // Nightly; the first run waits a little so boot is never blocked behind a dump or a copy.
+  private readonly every = new Scheduled('icon sync', () => ICON_SYNC, () => this.runOnce(), { fallback: ICON_SYNC, firstAfterMs: 10_000 });
 
   constructor(private readonly sync: IconSync) {}
 
   start(): void {
-    if (this.timer) return;
-    this.startupTimer = setTimeout(() => void this.runOnce(), this.startupDelayMs);
-    this.timer = setInterval(() => void this.runOnce(), this.intervalMs);
+    if (this.every.started) return;
+    this.every.start();
     defaultLog.info('sync scheduled (startup + nightly)');
   }
 
@@ -212,10 +212,7 @@ export class IconSyncJob {
   }
 
   stop(): void {
-    if (this.startupTimer) clearTimeout(this.startupTimer);
-    if (this.timer) clearInterval(this.timer);
-    this.startupTimer = undefined;
-    this.timer = undefined;
+    this.every.stop();
   }
 }
 

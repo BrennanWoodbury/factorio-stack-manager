@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { copyText } from '../clipboard';
 import { run } from '../ui';
+import { Button, ButtonLink } from './Button';
+import { Checkbox } from './Checkbox';
+import { Panel } from './Panel';
+import { t } from '../i18n';
 
 /** Classify a log line for coloring (Factorio prefixes errors/warnings). */
 function lineClass(line: string): string | undefined {
@@ -80,8 +84,8 @@ export function ContainerLogs({ id, running }: { id: string; running: boolean })
     prevRunning.current = running;
     if (!running || live) return;
     const delay = Math.min(1000 * 2 ** attemptsRef.current, 15_000);
-    const t = setTimeout(connect, delay);
-    return () => clearTimeout(t);
+    const timer = setTimeout(connect, delay);
+    return () => clearTimeout(timer);
   }, [running, live, connect]);
 
   // Follow the tail unless the user paused it.
@@ -90,60 +94,54 @@ export function ContainerLogs({ id, running }: { id: string; running: boolean })
   }, [lines, follow]);
 
   return (
-    <div className="panel">
-      <div className="spread" style={{ marginBottom: 10 }}>
-        <div className="row" style={{ alignItems: 'center', gap: 10 }}>
+    <Panel title={t('container_logs.container_logs')}>
+      <div className="spread mb-12">
+        <div className="row items-center gap-12">
           <span className={`log-dot ${live ? 'on' : ''}`} />
-          <span className="small muted">{live ? 'Live' : 'Not streaming'}</span>
-          <span className="small muted">· container stdout / stderr</span>
+          <span className="small muted">{live ? t('container_logs.live') : t('container_logs.not_streaming')}</span>
+          <span className="small muted">{t('container_logs.container_stdout_stderr')}</span>
         </div>
-        <div className="row" style={{ alignItems: 'center' }}>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 6, margin: 0 }}>
-            <input
-              type="checkbox"
-              style={{ width: 'auto' }}
-              checked={follow}
-              onChange={(e) => setFollow(e.target.checked)}
-            />
-            <span className="small">Follow</span>
-          </label>
+        <div className="row items-center">
+          <Checkbox small checked={follow} onChange={setFollow} label={t('container_logs.follow')} />
           {!live && (
-            <button className="ghost small" onClick={reconnect}>
-              Reconnect
-            </button>
+            <Button variant="ghost" size="small" onClick={reconnect}>
+              {t('container_logs.reconnect')}
+            </Button>
           )}
-          <button className="ghost small" onClick={() => setLines([])}>
-            Clear
-          </button>
-          <button
+          <Button variant="ghost" size="small" onClick={() => setLines([])}>
+            {t('container_logs.clear')}
+          </Button>
+          <Button
             type="button"
-            className="ghost small"
+            variant="ghost" size="small"
             disabled={lines.length === 0}
-            onClick={() => void run(() => copyText(lines.join('\n')), 'Copied logs to clipboard')}
+            onClick={() => void run(() => copyText(lines.join('\n')), t('container_logs.copied_logs_to_clipboard'))}
           >
-            Copy
-          </button>
-          <a
-            className="button-link ghost small"
+            {t('container_logs.copy')}
+          </Button>
+          <ButtonLink
+            variant="ghost"
+            size="small"
             href={`/api/servers/${encodeURIComponent(id)}/logs/active`}
             target="_blank"
             rel="noopener noreferrer"
           >
-            View full log
-          </a>
-          <a
-            className="button-link ghost small"
+            {t('container_logs.view_full_log')}
+          </ButtonLink>
+          <ButtonLink
+            variant="ghost"
+            size="small"
             href={`/api/servers/${encodeURIComponent(id)}/logs/download`}
             download
-            title="Download all available logs from the current container"
+            title={t('container_logs.download_all_available_logs_from_the')}
           >
-            Download
-          </a>
+            {t('container_logs.download')}
+          </ButtonLink>
         </div>
       </div>
       <div className="console" ref={boxRef}>
         {lines.length === 0 ? (
-          <span className="muted">Waiting for output…</span>
+          <span className="muted">{t('container_logs.waiting_for_output')}</span>
         ) : (
           lines.map((l, i) => (
             <div key={i} className={lineClass(l)}>
@@ -152,6 +150,6 @@ export function ContainerLogs({ id, running }: { id: string; running: boolean })
           ))
         )}
       </div>
-    </div>
+    </Panel>
   );
 }

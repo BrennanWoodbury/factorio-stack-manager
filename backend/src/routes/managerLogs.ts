@@ -4,6 +4,7 @@ import { NotFoundError } from '../lib/errors.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
 import type { ManagerLogSettings } from '../services/managerLogSettings.js';
 import type { ManagerLogStore } from '../services/managerLogStore.js';
+import { msg, t } from '../lib/i18n.js';
 
 type LogFiles = Pick<ManagerLogStore, 'error' | 'list' | 'setRetention' | 'follow' | 'openDownload'>;
 
@@ -74,7 +75,7 @@ export function managerLogsRouter(settings: ManagerLogSettings, files: LogFiles)
   r.get('/stream', asyncHandler(async (_req, res) => streamTail(files, res)));
   async function sendLog(res: Response, name: string, disposition: 'inline' | 'attachment') {
     const file = await files.openDownload(name);
-    if (!file) throw new NotFoundError('Manager log');
+    if (!file) throw new NotFoundError(msg('things.manager_log'));
     if (disposition === 'inline') {
       res.set('Content-Disposition', 'inline; filename="manager.log"');
       res.set('X-Content-Type-Options', 'nosniff');
