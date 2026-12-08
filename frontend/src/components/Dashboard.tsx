@@ -259,7 +259,7 @@ function DraftCard({ draft: d, onResume, onChanged }: {
         <div onClick={(e) => e.stopPropagation()}>
           <ConfirmDialog
             title={t('dashboard.discard_name', { name })}
-            body={t('dashboard.this_new_server_and_what_you')}
+            body={t(d.importTemplateId ? 'dashboard.this_new_server_its_template_deleted' : 'dashboard.this_new_server_and_what_you')}
             confirmLabel={t('dashboard.discard')}
             onCancel={() => setDiscarding(false)}
             onConfirm={async () => {

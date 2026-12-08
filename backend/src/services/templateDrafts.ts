@@ -128,7 +128,12 @@ export class TemplateDraftService {
         this.presets.insert({ ...presetFields(p), id: copy, modpack_id: id, origin_id: as.draft_of ? p.id : null });
         if (p.id === defaultPreset) defaultPreset = copy;
       }
-      this.packs.update(id, { config_json: from.config_json ?? null, ignore_mod_updates: from.ignore_mod_updates ?? 0, default_preset_id: defaultPreset });
+      this.packs.update(id, {
+        config_json: from.config_json ?? null, ignore_mod_updates: from.ignore_mod_updates ?? 0, default_preset_id: defaultPreset,
+        // A draft runs the exact Factorio its live version runs, so an unchanged one needs no test.
+        // With a newer release on hold, the draft is where its mods get fixed, so it runs that one.
+        resolved_tag: as.draft_of && !from.held_json ? (from.resolved_tag ?? null) : null,
+      });
     })();
     this.packMods.copyFiles(from.id, id);
     return this.row(id);

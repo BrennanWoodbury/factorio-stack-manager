@@ -65,6 +65,30 @@ test('a discarded draft frees its ports and leaves nothing behind', async (t) =>
   assert.equal(a.ctx.db.prepare<{ n: number }>('SELECT COUNT(*) AS n FROM port_allocations').get()!.n, 0);
 });
 
+test('discarding a brought save deletes the template made from it, unless a server uses it by now', async (t) => {
+  const a = await api(t);
+  const bring = async (name: string) => {
+    const id = (await a.call('POST', '/servers/draft', { source: 'import', name })).body.draft.id;
+    const made = (await a.call('POST', '/modpacks', { name: `${name} template` })).body.pack.id;
+    a.ctx.modpacksRepo.update(made, { published: 1 });
+    await a.ctx.manager.updateDraft(id, { importTemplateId: made });
+    return { id, made };
+  };
+
+  const alone = await bring('Brought');
+  const listed = (await a.call('GET', '/servers/draft')).body.drafts.find((d: { id: string }) => d.id === alone.id);
+  assert.equal(listed.importTemplateId, alone.made, 'the list says a template goes with it');
+  assert.equal((await a.call('DELETE', `/servers/draft/${alone.id}`)).status, 204);
+  assert.equal((await a.call('GET', `/modpacks/${alone.made}`)).status, 404);
+
+  const shared = await bring('Shared');
+  const other = (await a.call('POST', '/servers/draft', { source: 'generate', name: 'Other' })).body.draft.id;
+  await a.call('PUT', `/servers/draft/${other}/template`, { templateId: shared.made });
+  await a.call('POST', `/servers/draft/${other}/finalize`, {});
+  assert.equal((await a.call('DELETE', `/servers/draft/${shared.id}`)).status, 204);
+  assert.equal((await a.call('GET', `/modpacks/${shared.made}`)).status, 200, 'a server uses it, so it stays');
+});
+
 test('a server is renamed, its settings saved and reset, and each change is in its History', async (t) => {
   const a = await api(t);
   const id = await newServer(a, 'Vulcanus');
