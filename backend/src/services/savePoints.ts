@@ -8,19 +8,22 @@ import { kvJson, setKvJson, type DB } from '../db/index.js';
  * cutoffs use, never file times. A file with no label was added by hand.
  */
 
-export type PointKind =
-  | 'saved' // Save now, or a save made before restore points had kinds
-  | 'uploaded'
-  | 'starting' // a world as it was made, before anyone played
-  | 'before-restore'
-  | 'before-new-world'
-  | 'before-update'
-  | 'too-new'
-  | 'missing-mods'
-  | 'backup'
-  | 'old-scheduled'
-  | 'autosave-kept'
-  | 'added-by-hand';
+export const POINT_KINDS = [
+  'saved', // Save now, or a save made before restore points had kinds
+  'uploaded',
+  'starting', // a world as it was made, before anyone played
+  'before-restore',
+  'before-new-world',
+  'before-update',
+  'too-new',
+  'missing-mods',
+  'backup',
+  'old-scheduled',
+  'autosave-kept',
+  'added-by-hand',
+] as const;
+
+export type PointKind = (typeof POINT_KINDS)[number];
 
 export interface Point {
   kind: PointKind;

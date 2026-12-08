@@ -43,6 +43,15 @@ export interface Tree {
 /** How a tree started: the server's own world, an upload, a new world, or an import. */
 export type TreeOrigin = 'created' | 'uploaded' | 'new-world' | 'imported';
 
+/** A tree's rows, as an export writes them. */
+export interface TreeRows {
+  tree: Tree;
+  runs: { id: number; name: string; note: string; startedAt: string; source: string; sourceSerial: number | null }[];
+  /** Every autosave record; `file` is null for one that has aged out. */
+  autosaves: { serial: number; runId: number; createdAt: string; pinned: boolean; file: string | null }[];
+  holds: { serial: number; runId: number }[];
+}
+
 export interface SaveHistoryView {
   keep: number;
   /** The tree the server plays now. */
@@ -339,6 +348,81 @@ export class SaveHistory {
     const runs = this.treeRuns(id, tree);
     if (runs.length) this.deleteRuns(id, runs);
     this.db.prepare('DELETE FROM save_trees WHERE server_id = ? AND id = ?').run(id, tree);
+  }
+
+  /**
+   * A tree's rows, for an export: its runs, every autosave record (with the file when it's still
+   * kept), and the holds between them. Call `sync` first.
+   */
+  treeRows(id: string, tree: number): TreeRows {
+    const row = this.trees(id).find((t) => t.id === tree);
+    if (!row) throw new NotFoundError('Timeline');
+    const runs = this.db.prepare<TreeRows['runs'][number]>(`
+      SELECT id, name, note, started_at AS startedAt, source, source_serial AS sourceSerial
+      FROM save_runs WHERE server_id = ? AND tree_id = ? ORDER BY id
+    `).all(id, tree);
+    const autosaves = this.db.prepare<Omit<TreeRows['autosaves'][number], 'file' | 'pinned'> & { available: number; pinned: number }>(`
+      SELECT c.serial, c.run_id AS runId, c.created_at AS createdAt, c.available, c.pinned
+      FROM save_checkpoints c JOIN save_runs r ON r.server_id = c.server_id AND r.id = c.run_id
+      WHERE c.server_id = ? AND r.tree_id = ? ORDER BY c.serial
+    `).all(id, tree).map(({ available, pinned, ...a }) => {
+      const file = archivePath(id, a.serial);
+      return { ...a, pinned: !!pinned, file: available && fs.existsSync(file) ? file : null };
+    });
+    const holds = this.db.prepare<{ serial: number; runId: number }>(`
+      SELECT h.serial, h.run_id AS runId FROM save_holds h JOIN save_runs r ON r.server_id = h.server_id AND r.id = h.run_id
+      WHERE h.server_id = ? AND r.tree_id = ?
+    `).all(id, tree);
+    return { tree: row, runs, autosaves, holds };
+  }
+
+  /**
+   * Add a tree from an export: its runs, autosave records and holds, with fresh ids and serials
+   * on this server. Each autosave's file (already checked) is moved into the archive. All or
+   * nothing: when anything fails, no row stays and the moved files are removed. Gives the new
+   * tree and how the export's runs map to the new ones.
+   */
+  importTree(id: string, opts: {
+    name: string; note: string;
+    runs: { key: number; name: string; note: string; startedAt: string; source: string; from: number | null }[];
+    autosaves: { key: number; run: number; createdAt: string; pinned: boolean; file: string | null }[];
+    holds: { autosave: number; run: number }[];
+  }): { tree: number; runs: Map<number, number>; serials: Map<number, number> } {
+    this.currentTree(id);
+    const moved: string[] = [];
+    try {
+      return this.db.transaction(() => {
+        const tree = this.addTree(id, opts.name, 'imported');
+        this.db.prepare('UPDATE save_trees SET note = ? WHERE server_id = ? AND id = ?').run(opts.note, id, tree);
+        const base = this.db.prepare<{ serial: number | null }>('SELECT MAX(serial) AS serial FROM save_checkpoints WHERE server_id = ?').get(id)?.serial ?? 0;
+        const serials = new Map([...opts.autosaves].sort((a, b) => a.key - b.key).map((a, i) => [a.key, base + i + 1]));
+        // Runs first, without their source: it names an autosave of a run that may come later.
+        const runs = new Map<number, number>();
+        const insertRun = this.db.prepare('INSERT INTO save_runs (server_id, tree_id, name, note, started_at, source) VALUES (?, ?, ?, ?, ?, ?)');
+        for (const run of opts.runs) runs.set(run.key, Number(insertRun.run(id, tree, run.name, run.note, run.startedAt, run.source).lastInsertRowid));
+        const insertAutosave = this.db.prepare(`
+          INSERT INTO save_checkpoints (server_id, serial, run_id, created_at, slot, revision, available, pinned)
+          VALUES (?, ?, ?, ?, 'imported.zip', 'imported', ?, ?)
+        `);
+        for (const a of opts.autosaves) {
+          const serial = serials.get(a.key)!;
+          insertAutosave.run(id, serial, runs.get(a.run)!, a.createdAt, a.file ? 1 : 0, a.pinned ? 1 : 0);
+          if (!a.file) continue;
+          const target = archivePath(id, serial);
+          fs.mkdirSync(path.dirname(target), { recursive: true });
+          fs.renameSync(a.file, target);
+          moved.push(target);
+        }
+        const setSource = this.db.prepare('UPDATE save_runs SET source_serial = ? WHERE server_id = ? AND id = ?');
+        for (const run of opts.runs) if (run.from !== null) setSource.run(serials.get(run.from)!, id, runs.get(run.key)!);
+        const hold = this.db.prepare('INSERT OR IGNORE INTO save_holds (server_id, serial, run_id) VALUES (?, ?, ?)');
+        for (const h of opts.holds) hold.run(id, serials.get(h.autosave)!, runs.get(h.run)!);
+        return { tree, runs, serials };
+      })();
+    } catch (err) {
+      for (const file of moved) fs.rmSync(file, { force: true });
+      throw err;
+    }
   }
 
   /** Play another tree that already exists, as when restoring a point in it. */

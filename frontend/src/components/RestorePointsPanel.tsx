@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import Download from '@mui/icons-material/Download';
 import Undo from '@mui/icons-material/Undo';
 import UploadFile from '@mui/icons-material/UploadFile';
+import Unarchive from '@mui/icons-material/Unarchive';
 import Public from '@mui/icons-material/Public';
 import Save from '@mui/icons-material/Save';
 import Storage from '@mui/icons-material/Storage';
@@ -120,6 +121,7 @@ export function RestorePointsPanel({ server, running, onChanged }: { server: Ser
   const { data, error, setData } = useLoad(() => api.restorePoints(server.id), [server.id, server.updatedAt, server.status], { every: AUTO_RELOAD_MS });
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [importing, setImporting] = useState(false);
   // The branch the right pane shows (the one being played until another is picked), the save whose details
   // are open, and whether the branch's settings are.
   const [selected, setSelected] = useState<Selection | null>(null);
@@ -243,6 +245,7 @@ export function RestorePointsPanel({ server, running, onChanged }: { server: Ser
           actions={<>
             <Button size="small" variant="ghost" icon={<UploadFile fontSize="inherit" />} disabled={busy} onClick={() => setUploading(true)}>Upload</Button>
             <Button size="small" variant="ghost" icon={<Public fontSize="inherit" />} disabled={busy} onClick={() => void newWorld()}>New world</Button>
+            <Button size="small" variant="ghost" icon={<Unarchive fontSize="inherit" />} disabled={busy} onClick={() => setImporting(true)}>Import</Button>
           </>}
         >
           <BranchList view={view} selected={shown} onSelect={setSelected} />
@@ -294,6 +297,8 @@ export function RestorePointsPanel({ server, running, onChanged }: { server: Ser
       {settings && shown.type !== 'loose' && (
         <BranchDialog
           view={view}
+          serverId={server.id}
+          running={running}
           runId={shown.type === 'run' && view.runs.filter((x) => x.treeId === view.runs.find((y) => y.id === shown.id)!.treeId).length > 1 ? shown.id : null}
           treeId={shown.type === 'run' ? view.runs.find((x) => x.id === shown.id)!.treeId : shown.id}
           busy={busy}
@@ -313,6 +318,19 @@ export function RestorePointsPanel({ server, running, onChanged }: { server: Ser
           onDeleteTimeline={(t) => {
             setSettings(false);
             void deleteWith(`the timeline ${t.name}`, () => api.treeSummary(server.id, t.id), () => api.deleteTree(server.id, t.id));
+          }}
+        />
+      )}
+      {importing && (
+        <ImportDialog
+          onCancel={() => setImporting(false)}
+          onImport={async (file) => {
+            setImporting(false);
+            await act(async () => {
+              const out = await api.importTimeline(server.id, file);
+              setSelected({ type: 'tree', id: out.tree });
+              return out;
+            }, 'Imported the timeline');
           }}
         />
       )}
@@ -673,8 +691,8 @@ function ItemDialog({ item, view, serverId, busy, onClose, onRestore, onPin, onR
  * A branch's name and note, its timeline's, and deleting them. Without a branch (a timeline not
  * played yet), just the timeline's.
  */
-function BranchDialog({ view, runId, treeId, busy, onClose, onSave, onDeleteBranch, onDeleteTimeline }: {
-  view: RestorePointsView; runId: number | null; treeId: number; busy: boolean; onClose: () => void;
+function BranchDialog({ view, serverId, running, runId, treeId, busy, onClose, onSave, onDeleteBranch, onDeleteTimeline }: {
+  view: RestorePointsView; serverId: string; running: boolean; runId: number | null; treeId: number; busy: boolean; onClose: () => void;
   onSave: (run: { name: string; note: string } | null, tree: { name: string; note: string }) => void;
   onDeleteBranch: () => void; onDeleteTimeline: (t: SaveTree) => void;
 }) {
@@ -689,6 +707,10 @@ function BranchDialog({ view, runId, treeId, busy, onClose, onSave, onDeleteBran
   let onPath = !r;
   for (let x: number | null | undefined = view.currentRun; r && x != null; x = parent.get(x)) if (x === r.id) { onPath = true; break; }
   const deletable = t.id !== view.currentTree;
+  // An export needs a file: a save, a kept autosave, or the world, which goes in while the server is stopped.
+  const runsHere = new Set(view.runs.filter((x) => x.treeId === t.id).map((x) => x.id));
+  const exportable = view.points.some((p) => p.tree === t.id) || view.autosaves.some((a) => a.available && runsHere.has(a.runId))
+    || (t.id === view.currentTree && !running && !!view.world);
   return (
     <Modal
       title={r ? 'Branch settings' : 'Timeline settings'}
@@ -710,6 +732,12 @@ function BranchDialog({ view, runId, treeId, busy, onClose, onSave, onDeleteBran
       <input id="timeline-name" value={treeName} maxLength={100} onChange={(e) => setTreeName(e.target.value)} />
       <label htmlFor="timeline-note" className="mt-12">Timeline note</label>
       <input id="timeline-note" value={treeNote} maxLength={1000} onChange={(e) => setTreeNote(e.target.value)} />
+      <div className="row gap-8 items-center mt-16">
+        {exportable
+          ? <ButtonLink size="small" icon={<Download fontSize="inherit" />} href={api.exportTimelineUrl(serverId, t.id)}>Export timeline</ButtonLink>
+          : <Button size="small" icon={<Download fontSize="inherit" />} disabled title="Nothing to export yet: it gets a save at its first autosave.">Export timeline</Button>}
+        <span className="small muted">One zip of its saves and autosaves, to import on another server.</span>
+      </div>
       {(!onPath || deletable) && (
         <div className="danger-zone-inline mt-16">
           {!onPath && <Button size="small" variant="danger-ghost" disabled={busy} onClick={onDeleteBranch}>Delete this branch…</Button>}
@@ -735,6 +763,35 @@ function DeleteList({ lead, summary, after }: { lead: string; summary: { runs: n
       {after && <p className="m-0 mb-8">{after}</p>}
       <p className="m-0">{formatBytes(summary.bytes)} freed. Other timelines aren't affected. This can't be undone.</p>
     </>
+  );
+}
+
+/** Import a timeline exported from FSM, here or on another install. */
+function ImportDialog({ onCancel, onImport }: { onCancel: () => void; onImport: (file: File) => void }) {
+  const [file, setFile] = useState<File | null>(null);
+  return (
+    <Modal
+      title="Import a timeline"
+      size="medium"
+      onClose={onCancel}
+      actions={<>
+        <Button variant="ghost" onClick={onCancel}>Cancel</Button>
+        <Button variant="primary" disabled={!file} onClick={() => file && onImport(file)}>Import</Button>
+      </>}
+    >
+      <ul className="small muted mb-12">
+        <li>A timeline exported from FSM, on this server or another.</li>
+        <li>Its branches, saves and autosaves come with it, with their names, notes and pins.</li>
+        <li>It's added beside the others. The server keeps playing what it plays now.</li>
+      </ul>
+      <label htmlFor="import-timeline-file">Timeline export (.zip)</label>
+      <input
+        id="import-timeline-file"
+        type="file"
+        accept=".zip,application/zip"
+        onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+      />
+    </Modal>
   );
 }
 

@@ -155,6 +155,34 @@ test('saves are uploaded, listed, downloaded and deleted; other files and odd na
   assert.ok(!after.includes(name), JSON.stringify(after));
 });
 
+test('a timeline is exported as one zip and imported beside the others; anything else is refused', async (t) => {
+  const { saveZip } = await import('./saveFixture.js');
+  const a = await api(t);
+  const id = await newServer(a, 'Timelines');
+  const world = saveZip([{ name: 'base', version: '2.0.77' }]);
+  assert.equal((await a.upload(`/servers/${id}/saves`, world, 'friends.zip')).status, 201);
+  const view = (await a.call('GET', `/servers/${id}/restore-points`)).body;
+  const tree = view.trees.find((x: { name: string }) => x.name === 'friends').id;
+
+  const down = await a.download(`/servers/${id}/trees/${tree}/export`);
+  assert.equal(down.status, 200);
+  assert.match(down.headers.get('content-disposition') ?? '', /friends\.fsm-timeline\.zip/);
+  const up = await a.upload(`/servers/${id}/trees/import`, down.bytes, 'friends.fsm-timeline.zip');
+  assert.equal(up.status, 201, JSON.stringify(up.body));
+  const copy = up.body.view.trees.find((x: { id: number }) => x.id === up.body.tree);
+  assert.deepEqual({ name: copy.name, origin: copy.origin }, { name: 'friends', origin: 'imported' });
+  assert.ok(up.body.view.points.some((p: { name: string; tree: number }) => p.name === 'friends-2' && p.tree === up.body.tree));
+
+  const junk = await a.upload(`/servers/${id}/trees/import`, world, 'a-save.zip');
+  assert.equal(junk.status, 400);
+  assert.match(junk.body.error.message, /isn’t a timeline export/);
+  assert.equal((await a.download(`/servers/${id}/trees/9999/export`)).status, 404);
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const uploads = path.join(process.env.DATA_DIR!, 'tmp', 'uploads');
+  assert.deepEqual(fs.existsSync(uploads) ? fs.readdirSync(uploads) : [], [], 'uploaded exports are removed afterwards');
+});
+
 test('a new server\'s save upload is checked the same way', async (t) => {
   const { saveZip } = await import('./saveFixture.js');
   const a = await api(t);

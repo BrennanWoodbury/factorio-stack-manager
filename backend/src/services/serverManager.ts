@@ -6,7 +6,8 @@ import { setImmediate } from 'node:timers/promises';
 import { createHash, randomUUID, randomBytes } from 'node:crypto';
 import type { AppConfig } from '../config.js';
 import { kvGet, kvJson, kvSet, setKvJson, type DB } from '../db/index.js';
-import { fileStamp, notePoint, recordPoint, renamePoint, savePoints, type Point, type PointKind } from './savePoints.js';
+import { fileStamp, forgetPoint, notePoint, POINT_KINDS, recordPoint, renamePoint, savePoints, type Point, type PointKind } from './savePoints.js';
+import { describeSave, unpackBundle, type Manifest } from './timelineBundle.js';
 import type { WorldWarning, ServerRow, DraftState } from '../db/models.js';
 import { ServersRepo } from '../db/serversRepo.js';
 import { PortAllocator } from './portAllocator.js';
@@ -130,6 +131,15 @@ function persistentSaveName(requested: string): string {
     throw new ValidationError('Rename the file to keep it outside Factorio’s rotating autosave slots.');
   }
   return name;
+}
+
+/** A save's name from an export, as one this server can keep; one it can't becomes "imported". */
+function importedSaveName(name: string): string {
+  try {
+    return persistentSaveName(name);
+  } catch {
+    return 'imported';
+  }
 }
 
 /** Extract the payload our decode/encode scenarios log between FTM_BEGIN…FTM_END. */
@@ -2343,6 +2353,107 @@ export class ServerManager {
     for (const point of summary.points) this.deletePointFile(id, point);
     this.event(id, 'save', `Deleted the timeline ${name ?? tree}, with ${summary.autosaves} autosave${summary.autosaves === 1 ? '' : 's'} and ${summary.points.length} restore point${summary.points.length === 1 ? '' : 's'}.`);
     return summary;
+  }
+
+  /**
+   * A timeline as an export (see timelineBundle.ts): what to write in its manifest, and its files.
+   * For the timeline being played, the world goes in as "Left off here" when the server is
+   * stopped; while it runs Factorio may be writing it, so its newest autosave stands in for it.
+   */
+  async timelineExport(id: string, tree: number): Promise<{ filename: string; manifest: Manifest; files: { entry: string; file: string }[] }> {
+    this.requireIdle(id);
+    this.saveHistory.sync(id, this.historyKeep(id));
+    const rows = this.saveHistory.treeRows(id, tree);
+    const runIds = new Set(rows.runs.map((r) => r.id));
+    const serials = new Set(rows.autosaves.map((a) => a.serial));
+    const known = (run: number | null) => (run !== null && runIds.has(run) ? run : null);
+    const knownSerial = (serial: number | null) => (serial !== null && serials.has(serial) ? serial : null);
+    const files: { entry: string; file: string }[] = [];
+    const autosaves = rows.autosaves.map((a) => {
+      const entry = a.file ? `autosaves/${a.serial}.zip` : null;
+      if (a.file && entry) files.push({ entry, file: a.file });
+      return { key: a.serial, branch: a.runId, createdAt: a.createdAt, pinned: a.pinned, file: entry, ...(a.file ? describeSave(a.file) : { factorio: null, mods: null }) };
+    });
+    const saves: Manifest['saves'] = [];
+    const addSave = (name: string, p: Pick<Point, 'kind' | 'run' | 'after' | 'note' | 'at'>) => {
+      const file = serverFiles.savePath(id, name);
+      const entry = `saves/${name}.zip`;
+      files.push({ entry, file });
+      saves.push({ name, kind: p.kind, branch: known(p.run), after: knownSerial(p.after), note: p.note, at: p.at, file: entry, ...describeSave(file) });
+    };
+    const current = tree === this.saveHistory.currentTree(id);
+    const world = current ? this.worldFile(this.get(id)) : null;
+    const points = savePoints(this.db, id);
+    for (const [name, p] of points) {
+      if (p.tree === tree && name !== world?.name && serverFiles.saveExists(id, name)) addSave(name, p);
+    }
+    if (world && !(await this.docker.status(id).catch(() => null))?.running) {
+      const run = this.saveHistory.currentRun(id);
+      addSave(world.name, {
+        kind: 'before-restore', run: run.id, after: this.saveHistory.latestSerial(id, run.id) ?? run.sourceSerial,
+        note: points.get(world.name)?.note ?? '', at: new Date().toISOString(),
+      });
+    }
+    if (!files.length) throw new ConflictError('This timeline has no saves to export yet: it gets one at its first autosave.');
+    const manifest: Manifest = {
+      format: 'fsm-timeline', version: 1, exportedAt: new Date().toISOString(),
+      timeline: { name: rows.tree.name, note: rows.tree.note },
+      branches: rows.runs.map((r) => ({ key: r.id, name: r.name, note: r.note, startedAt: r.startedAt, source: r.source, from: knownSerial(r.sourceSerial) })),
+      autosaves,
+      // A hold can be on another timeline's autosave (the one a restore left); only this one's travel.
+      holds: rows.holds.filter((h) => serials.has(h.serial)).map((h) => ({ autosave: h.serial, branch: h.runId })),
+      saves,
+    };
+    return { filename: `${sanitizeName(rows.tree.name)}.fsm-timeline.zip`, manifest, files };
+  }
+
+  /**
+   * Add a timeline from an export, beside the others; the server keeps playing what it plays.
+   * Every file is checked first, and nothing stays when anything fails. Its autosaves age out
+   * under this server's retention like any others; pinned ones stay.
+   */
+  async importTimeline(id: string, bundle: string): Promise<{ tree: number; name: string }> {
+    return this.withLifecycle(id, async () => {
+      const staging = path.join(serverFiles.localDir(id), `.import-${randomUUID()}`);
+      try {
+        const { manifest: m, files } = unpackBundle(bundle, staging);
+        const keep = this.historyKeep(id);
+        this.saveHistory.sync(id, keep, { deferPruning: true });
+        const { tree, runs, serials } = this.saveHistory.importTree(id, {
+          name: m.timeline.name, note: m.timeline.note,
+          runs: m.branches.map((b) => ({ key: b.key, name: b.name, note: b.note, startedAt: b.startedAt, source: b.source, from: b.from })),
+          autosaves: m.autosaves.map((a) => ({ key: a.key, run: a.branch, createdAt: a.createdAt, pinned: a.pinned, file: a.file ? files.get(a.file)! : null })),
+          holds: m.holds.map((h) => ({ autosave: h.autosave, run: h.branch })),
+        });
+        const placed: string[] = [];
+        try {
+          fs.mkdirSync(serverFiles.savesDir(id), { recursive: true });
+          for (const s of m.saves) {
+            const name = this.freeName(id, importedSaveName(s.name));
+            fs.renameSync(files.get(s.file)!, serverFiles.savePath(id, name));
+            placed.push(name);
+            recordPoint(this.db, id, name, {
+              kind: (POINT_KINDS as readonly string[]).includes(s.kind) ? (s.kind as PointKind) : 'saved',
+              tree, run: s.branch === null ? null : runs.get(s.branch)!, after: s.after === null ? null : serials.get(s.after)!,
+              note: s.note, at: s.at, stamp: fileStamp(serverFiles.savePath(id, name)),
+            });
+          }
+        } catch (err) {
+          for (const name of placed) {
+            this.deletePointFile(id, name);
+            forgetPoint(this.db, id, name);
+          }
+          this.saveHistory.deleteTree(id, tree);
+          throw err;
+        }
+        this.saveHistory.sync(id, keep);
+        const kept = m.autosaves.filter((a) => a.file).length;
+        this.event(id, 'save', `Imported the timeline ${m.timeline.name}: ${m.branches.length} branch${m.branches.length === 1 ? '' : 'es'}, ${kept} autosave${kept === 1 ? '' : 's'} and ${m.saves.length} save${m.saves.length === 1 ? '' : 's'}.`);
+        return { tree, name: m.timeline.name };
+      } finally {
+        fs.rmSync(staging, { recursive: true, force: true });
+      }
+    });
   }
 
   private deletePointFile(id: string, name: string): void {

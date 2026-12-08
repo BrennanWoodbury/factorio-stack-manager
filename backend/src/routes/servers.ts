@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import { settingsProblem } from '../services/templateConfig.js';
 import path from 'node:path';
-import { getHostServersDir } from '../config.js';
+import { config, getHostServersDir } from '../config.js';
+import { writeBundle } from '../services/timelineBundle.js';
 import { getPlayTime, playTimeFits } from '../jobs/playTime.js';
 import { Router } from 'express';
 import { pipeline } from 'node:stream/promises';
@@ -130,6 +131,8 @@ export function serversRouter(ctx: AppContext): Router {
   });
   // Save files can be large; cap at 1 GiB and buffer in memory (single-host tool).
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 1024 * 1024 * 1024 } });
+  // A timeline export can be many saves, so it goes to a file instead, with no cap.
+  const bigUpload = multer({ dest: path.join(config.dataDir, 'tmp', 'uploads') });
 
   // The last play time read, unless the server's save has changed since.
   const currentPlayTime = (id: string) => {
@@ -785,6 +788,32 @@ export function serversRouter(ctx: AppContext): Router {
     asyncHandler(async (req, res) => {
       const summary = manager.deleteTree(req.params.id, Number(req.params.treeId));
       res.json({ summary, view: manager.restorePointsView(req.params.id) });
+    }),
+  );
+
+  // A timeline as one zip: its saves, its kept autosaves and a timeline.json describing them.
+  r.get(
+    '/:id/trees/:treeId/export',
+    asyncHandler(async (req, res) => {
+      const { filename, manifest, files } = await manager.timelineExport(req.params.id, Number(req.params.treeId));
+      res.attachment(filename);
+      res.type('application/zip');
+      writeBundle(res, manifest, files);
+    }),
+  );
+
+  // Add a timeline from an export, beside the others. The server keeps playing what it plays.
+  r.post(
+    '/:id/trees/import',
+    bigUpload.single('file'),
+    asyncHandler(async (req, res) => {
+      if (!req.file) throw new ValidationError('Expected a multipart file field named "file"');
+      try {
+        const result = await manager.importTimeline(req.params.id, req.file.path);
+        res.status(201).json({ ...result, view: manager.restorePointsView(req.params.id) });
+      } finally {
+        fs.rmSync(req.file.path, { force: true });
+      }
     }),
   );
 

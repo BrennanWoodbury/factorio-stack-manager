@@ -1,7 +1,7 @@
 # Restore points rework: implementation plan
 
-Status: **phases 1-5 and the cleanup built on branch `feat/restore-points` (2026-12-07)**, with History
-links (decision 17). Left: phase 6 (export/import), and Brennan's review. Since this plan was written
+Status: **phases 1-6 and the cleanup built on branch `feat/restore-points` (2026-12-07)**, with History
+links (decision 17). Left: Brennan's review. Since this plan was written
 the UI calls trees *timelines* and runs *branches*, holds are *pinned* autosaves or the autosaves of
 branches left, and the old restore routes remain as thin aliases (see README). Items marked *done* are built.
 
@@ -397,12 +397,12 @@ Saves tab:
 - History (`ServerEventsPanel`): restore, save and delete lines link to their row.
 - Follow AGENTS.md building blocks (Panel, Button, Modal, useLoad, format.ts).
 
-### Phase 6: export and import (after the core)
+### Phase 6: export and import (after the core) *done*
 
-- Download a tree (or one point) as a zip: the save files plus a small manifest (tree, runs,
-  provenance, notes, versions).
+- Download a tree as a zip: the save files plus a small manifest (tree, runs, provenance, notes,
+  versions, mods). One point needs nothing new: a save's Download already does it.
 - Import on another server or FSM: creates a new tree from the manifest; files are checked with
-  `openSave`.
+  `openSave`. Built in `services/timelineBundle.ts`.
 
 ---
 

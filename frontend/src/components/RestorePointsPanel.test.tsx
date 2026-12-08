@@ -23,6 +23,8 @@ const api = vi.hoisted(() => ({
   keepOnlyThisBranch: vi.fn(),
   captureSave: vi.fn(),
   deleteSave: vi.fn(),
+  importTimeline: vi.fn(),
+  exportTimelineUrl: (id: string, tree: number) => `/export/${id}/${tree}`,
   downloadSaveUrl: (id: string, name: string) => `/saves/${id}/${name}`,
   downloadCheckpointUrl: (id: string, serial: number) => `/history/${id}/${serial}`,
   downloadBackupUrl: (id: string, name: string) => `/backups/${id}/${name}`,
@@ -240,6 +242,37 @@ test('a timeline not played yet has its own settings: its name, note, and deleti
   await waitFor(() => expect(api.setTree).toHaveBeenCalledWith('s1', 2, { name: 'Blueprints', note: '' }));
   fireEvent.click(screen.getByRole('button', { name: 'Timeline settings' }));
   expect(dialog().getByRole('button', { name: /^Delete the timeline/ })).toBeTruthy();
+});
+
+test('a timeline is exported from its settings; one with no file yet can\'t be', async () => {
+  await show();
+  fireEvent.click(branches().getByRole('button', { name: /^Uploaded friends/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Timeline settings' }));
+  expect(dialog().getByRole('link', { name: 'Export timeline' }).getAttribute('href')).toBe('/export/s1/2');
+  cleanup();
+
+  // A new world being played, before its first autosave: nothing to put in a file.
+  await show(view({
+    currentTree: 3, currentRun: 5,
+    trees: [{ id: 3, name: 'Fresh', origin: 'new-world', note: '', createdAt: at(5) }, ...view().trees],
+    runs: [{ id: 5, treeId: 3, name: '', note: '', startedAt: at(5), source: 'Start', sourceSerial: null, previousSerial: null }, ...view().runs],
+  }));
+  fireEvent.click(screen.getByRole('button', { name: 'Timeline settings' }));
+  const off = dialog().getByRole('button', { name: 'Export timeline' }) as HTMLButtonElement;
+  expect(off.disabled, 'running, so the world can\'t go in yet').toBe(true);
+});
+
+test('Import adds a timeline from an export and shows it', async () => {
+  await show();
+  const imported = view({ trees: [{ id: 9, name: 'From Sam', origin: 'imported', note: '', createdAt: at(5) }, ...view().trees] });
+  api.importTimeline.mockResolvedValue({ tree: 9, name: 'From Sam', view: imported });
+  fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+  expect((dialog().getByRole('button', { name: 'Import' }) as HTMLButtonElement).disabled).toBe(true);
+  const file = new File(['zip'], 'sam.fsm-timeline.zip');
+  fireEvent.change(dialog().getByLabelText('Timeline export (.zip)'), { target: { files: [file] } });
+  fireEvent.click(dialog().getByRole('button', { name: 'Import' }));
+  await waitFor(() => expect(api.importTimeline).toHaveBeenCalledWith('s1', file));
+  expect(await screen.findByRole('heading', { name: 'From Sam' })).toBeTruthy();
 });
 
 test('a timeline with one branch shows as the timeline itself, with timeline settings', async () => {

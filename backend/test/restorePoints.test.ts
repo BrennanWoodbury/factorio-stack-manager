@@ -20,6 +20,7 @@ const { ServerManager } = await import('../src/services/serverManager.js');
 const { serverFiles } = await import('../src/services/serverFiles.js');
 const { setAdvanced } = await import('../src/services/advancedSettings.js');
 const { savePoints } = await import('../src/services/savePoints.js');
+const { writeBundle, MANIFEST } = await import('../src/services/timelineBundle.js');
 
 /** A save Factorio 2.1.25 wrote, holding `text` where the map would be, to tell saves apart. */
 function world(text: string, version = [2, 1, 25, 0]): Buffer {
@@ -463,6 +464,140 @@ test('a labelled save picked as the world by hand keeps its label on a copy when
 });
 
 /* ------------------------------------------------------------------ *
+ * Export and import
+ * ------------------------------------------------------------------ */
+
+let exports = 0;
+/** Export a timeline to a file, as the browser downloads it. */
+async function exportTo(h: ReturnType<typeof harness>, id: string, tree: number): Promise<string> {
+  const { manifest, files } = await h.manager.timelineExport(id, tree);
+  const file = path.join(process.env.DATA_DIR!, `export-${++exports}.zip`);
+  const out = fs.createWriteStream(file);
+  writeBundle(out, manifest, files);
+  await new Promise((resolve, reject) => out.on('finish', resolve).on('error', reject));
+  return file;
+}
+
+/** A timeline's shape, without the ids a server gives: branches by name, what each holds, and where it started. */
+function shape(h: ReturnType<typeof harness>, id: string, tree: number) {
+  const view = h.manager.restorePointsView(id);
+  const runs = view.runs.filter((r) => r.treeId === tree).sort((a, b) => a.id - b.id);
+  const autosaves = view.autosaves.filter((a) => runs.some((r) => r.id === a.runId)).sort((a, b) => a.serial - b.serial);
+  const content = (serial: number | null) => {
+    if (serial === null) return null;
+    const a = view.autosaves.find((x) => x.serial === serial);
+    return a?.available ? label(h.manager.checkpointDownload(id, serial)) : `aged out #${autosaves.findIndex((x) => x.serial === serial)}`;
+  };
+  return {
+    tree: (({ name, note }) => ({ name, note }))(view.trees.find((t) => t.id === tree)!),
+    branches: runs.map((r) => ({
+      name: r.name, note: r.note, from: content(r.sourceSerial),
+      autosaves: autosaves.filter((a) => a.runId === r.id).map((a) => ({ world: content(a.serial), pinned: a.pinned, held: a.holds.length > 0 })),
+    })),
+    saves: view.points.filter((p) => p.tree === tree).map((p) => ({
+      world: label(serverFiles.savePath(id, p.name)), kind: p.kind, note: p.note,
+      branch: runs.findIndex((r) => r.id === p.run), after: content(p.after),
+    })).sort((a, b) => a.world.localeCompare(b.world)),
+  };
+}
+
+test('a timeline exported and imported on another server comes back whole: branches, autosaves, saves, pins and notes', async () => {
+  const h = harness();
+  const id = await server(h);
+  const a1 = autosave(h, id, 'day 1');
+  autosave(h, id, 'day 2');
+  await h.manager.captureSave(id, 'before the boss');
+  autosave(h, id, 'day 3');
+  await h.manager.restorePoint(id, { serial: a1 }, { reason: 'try the west route' });
+  const west = autosave(h, id, 'west day 2');
+  h.manager.pinAutosave(id, west, true);
+  const tree = h.manager.history(id).currentTree;
+  h.manager.setTree(id, tree, { name: 'Main base', note: 'since launch' });
+  h.manager.setRun(id, h.manager.restorePointsView(id).currentRun, { name: 'West' });
+  await h.manager.stop(id);
+  const before = shape(h, id, tree);
+  const file = await exportTo(h, id, tree);
+
+  const other = harness();
+  const target = await server(other, 'other');
+  const playing = other.manager.history(target).currentTree;
+  const result = await other.manager.importTimeline(target, file);
+  assert.equal(other.manager.history(target).currentTree, playing, 'the server keeps playing what it played');
+  const imported = other.manager.history(target).trees.find((t) => t.id === result.tree)!;
+  assert.equal(imported.origin, 'imported');
+  const after = shape(other, target, result.tree);
+  const left = after.saves.find((s) => s.world === 'west day 2');
+  assert.ok(left && left.kind === 'before-restore', 'the world, stopped, comes along as Left off here');
+  assert.deepEqual({ ...after, saves: after.saves.filter((s) => s !== left) }, before);
+  const said = other.db.prepare<{ message: string }>("SELECT message FROM server_events WHERE server_id = ? ORDER BY id DESC").get(target)?.message;
+  assert.equal(said, 'Imported the timeline Main base: 2 branches, 4 autosaves and 3 saves.');
+});
+
+test('while the server runs, the world it plays stays out of the export; its newest autosave stands in', async () => {
+  const h = harness();
+  const id = await server(h);
+  const tree = h.manager.history(id).currentTree;
+  await assert.rejects(h.manager.timelineExport(id, tree), /no saves to export yet/, 'nothing to export before its first autosave');
+  autosave(h, id, 'day 1');
+  const { manifest } = await h.manager.timelineExport(id, tree);
+  assert.deepEqual(manifest.saves, []);
+  assert.equal(manifest.autosaves.length, 1);
+  await h.manager.stop(id);
+  assert.deepEqual((await h.manager.timelineExport(id, tree)).manifest.saves.map((s) => s.kind), ['before-restore']);
+});
+
+test('importing on the same server keeps both; taken save names get a number', async () => {
+  const h = harness();
+  const id = await server(h);
+  await h.manager.uploadPoint(id, 'friends', world('friends base'), false);
+  const tree = h.manager.history(id).trees.find((t) => t.name === 'friends')!.id;
+  const file = await exportTo(h, id, tree);
+  const { tree: copy } = await h.manager.importTimeline(id, file);
+  const names = h.manager.restorePointsView(id).points.filter((p) => p.tree === copy).map((p) => p.name);
+  assert.deepEqual(names, ['friends-2']);
+  assert.equal(label(serverFiles.savePath(id, 'friends')), 'friends base', 'the original stays as it was');
+});
+
+test('a damaged or foreign export is refused and adds nothing', async () => {
+  const h = harness();
+  const id = await server(h);
+  autosave(h, id, 'day 1');
+  await h.manager.captureSave(id, 'kept');
+  const file = await exportTo(h, id, h.manager.history(id).currentTree);
+  const state = () => ({
+    trees: h.manager.history(id).trees.length,
+    saves: fs.readdirSync(serverFiles.savesDir(id)).sort(),
+    autosaves: h.manager.history(id).checkpoints.length,
+    folder: fs.readdirSync(serverFiles.localDir(id)).sort(),
+  });
+  const before = state();
+
+  // A save in it that isn't one.
+  const broken = new AdmZip(fs.readFileSync(file));
+  const entry = broken.getEntries().find((e) => e.entryName.startsWith('saves/'))!;
+  broken.updateFile(entry, Buffer.from('not a save'));
+  const brokenFile = file + '.broken.zip';
+  fs.writeFileSync(brokenFile, broken.toBuffer());
+  await assert.rejects(h.manager.importTimeline(id, brokenFile), /damaged|export/);
+  assert.deepEqual(state(), before);
+
+  // A manifest that names a branch it doesn't list.
+  const odd = new AdmZip(fs.readFileSync(file));
+  const manifest = JSON.parse(odd.getEntry(MANIFEST)!.getData().toString());
+  manifest.autosaves[0].branch = 999;
+  odd.updateFile(MANIFEST, Buffer.from(JSON.stringify(manifest)));
+  const oddFile = file + '.odd.zip';
+  fs.writeFileSync(oddFile, odd.toBuffer());
+  await assert.rejects(h.manager.importTimeline(id, oddFile), /doesn’t add up|isn’t a timeline export/);
+
+  // Not an export at all: a save.
+  const save = path.join(process.env.DATA_DIR!, 'just-a-save.zip');
+  fs.writeFileSync(save, world('day 9'));
+  await assert.rejects(h.manager.importTimeline(id, save), /isn’t a timeline export/);
+  assert.deepEqual(state(), before);
+});
+
+/* ------------------------------------------------------------------ *
  * Random sequences
  *
  * Seeded runs of everything a server's saves go through, with what must always hold checked
@@ -487,7 +622,7 @@ for (const seed of [1, 7, 42]) {
     let n = 0;
     for (let step = 0; step < 60; step++) {
       const view = h.manager.restorePointsView(id);
-      const op = pick(['autosave', 'autosave', 'autosave', 'restore-autosave', 'restore-point', 'save', 'upload', 'new-world', 'delete-branch', 'delete-tree', 'undo', 'crash', 'stop', 'start', 'pin']);
+      const op = pick(['autosave', 'autosave', 'autosave', 'restore-autosave', 'restore-point', 'save', 'upload', 'new-world', 'delete-branch', 'delete-tree', 'undo', 'crash', 'stop', 'start', 'pin', 'export-import']);
       if (process.env.FUZZ_LOG) console.log(`step ${step}: ${op}`);
       try {
         if (op === 'autosave') {
@@ -527,6 +662,11 @@ for (const seed of [1, 7, 42]) {
           await h.manager.stop(id);
         } else if (op === 'start') {
           await h.manager.start(id);
+        } else if (op === 'export-import') {
+          const file = await exportTo(h, id, pick(view.trees).id).catch((err: Error) => {
+            if (!/no saves to export/.test(err.message)) throw err;
+          });
+          if (file) await h.manager.importTimeline(id, file);
         } else if (op === 'pin') {
           const a = view.autosaves.filter((x) => x.available);
           if (a.length) h.manager.pinAutosave(id, pick(a).serial, true);

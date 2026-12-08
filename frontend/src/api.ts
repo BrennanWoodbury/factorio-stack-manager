@@ -103,9 +103,11 @@ async function postForImage(url: string, body: unknown, signal?: AbortSignal): P
   return res.blob();
 }
 
-async function sendFile<T>(path: string, file: File): Promise<T> {
+/** Upload a file as a multipart `file` field, with any other fields beside it. */
+async function sendFile<T>(path: string, file: File, fields: Record<string, string> = {}): Promise<T> {
   const form = new FormData();
   form.append('file', file);
+  for (const [k, v] of Object.entries(fields)) form.append(k, v);
   const res = await fetch(`/api${path}`, { method: 'POST', credentials: 'include', body: form });
   const json = await res.json().catch(() => null);
   if (!res.ok) {
@@ -155,38 +157,15 @@ export const api = {
   finalizeDraft: (id: string, start = false) =>
     req<{ server: Server; started: boolean }>('POST', `/servers/draft/${id}/finalize`, { start }),
   /** A save's map exchange string, pulled for a new server's world settings. The save isn't kept. */
-  exchangeFromSave: async (id: string, file: File) => {
-    const form = new FormData();
-    form.append('file', file);
-    const res = await fetch(`/api/servers/draft/${id}/exchange-from-save`, { method: 'POST', credentials: 'include', body: form });
-    const json = await res.json().catch(() => null);
-    if (!res.ok) {
-      const err = (json as { error?: { code: string; message: string } })?.error;
-      throw new ApiError(err?.message ?? `HTTP ${res.status}`, err?.code ?? 'ERROR', res.status);
-    }
-    return json as { exchangeString: string };
-  },
-  uploadDraftSave: async (id: string, file: File) => {
-    const form = new FormData();
-    form.append('file', file);
-    const res = await fetch(`/api/servers/draft/${id}/save`, {
-      method: 'POST',
-      credentials: 'include',
-      body: form,
-    });
-    const json = await res.json().catch(() => null);
-    if (!res.ok) {
-      const err = (json as { error?: { code: string; message: string } })?.error;
-      throw new ApiError(err?.message ?? `HTTP ${res.status}`, err?.code ?? 'ERROR', res.status);
-    }
-    return json as {
+  exchangeFromSave: (id: string, file: File) => sendFile<{ exchangeString: string }>(`/servers/draft/${id}/exchange-from-save`, file),
+  uploadDraftSave: (id: string, file: File) =>
+    sendFile<{
       saveName: string;
       gameVersion?: string;
       mods?: { name: string; version: string }[];
       /** Mode read from the save: "Vanilla + modded" or "Space Age + modded". */
       gameMode?: string;
-    };
-  },
+    }>(`/servers/draft/${id}/save`, file),
   getSettings: (id: string) =>
     req<AdvancedSettingsResult>('GET', `/servers/${id}/settings`),
   updateSettings: (id: string, settings: Record<string, unknown>, fields?: string[]) =>
@@ -214,20 +193,8 @@ export const api = {
     req<{ kept: string | null; run: number; view: RestorePointsView }>('POST', `/servers/${id}/restore`, { point, reason, expected }),
   undoRestore: (id: string) => req<{ kept: string | null; run: number; view: RestorePointsView }>('POST', `/servers/${id}/restore/undo`),
   /** An upload is a restore point in a tree of its own; `switchTo` plays it at once. */
-  uploadPoint: async (id: string, file: File, name: string, switchTo: boolean, reason = '') => {
-    const form = new FormData();
-    form.append('file', file);
-    form.append('name', name);
-    form.append('switch', String(switchTo));
-    form.append('reason', reason);
-    const res = await fetch(`/api/servers/${id}/restore-points/upload`, { method: 'POST', credentials: 'include', body: form });
-    const json = await res.json().catch(() => null);
-    if (!res.ok) {
-      const err = (json as { error?: { code: string; message: string } })?.error;
-      throw new ApiError(err?.message ?? `HTTP ${res.status}`, err?.code ?? 'ERROR', res.status);
-    }
-    return json as { name: string; tree: number; view: RestorePointsView };
-  },
+  uploadPoint: (id: string, file: File, name: string, switchTo: boolean, reason = '') =>
+    sendFile<{ name: string; tree: number; view: RestorePointsView }>(`/servers/${id}/restore-points/upload`, file, { name, switch: String(switchTo), reason }),
   newWorldTree: (id: string, name: string) =>
     req<{ name: string; tree: number; view: RestorePointsView }>('POST', `/servers/${id}/restore-points/new-world`, { name }),
   /** Pin an autosave so it never ages out, or unpin it. */
@@ -243,6 +210,11 @@ export const api = {
   keepOnlyThisBranch: (id: string) => req<{ summary: DeleteSummary; view: RestorePointsView }>('POST', `/servers/${id}/keep-only-this-branch`),
   branchSummary: (id: string, runId: number) => req<DeleteSummary>('GET', `/servers/${id}/runs/${runId}/delete-summary`),
   deleteBranch: (id: string, runId: number) => req<{ summary: DeleteSummary; view: RestorePointsView }>('DELETE', `/servers/${id}/runs/${runId}`),
+  /** A timeline as one zip: its saves, its kept autosaves and what they are. */
+  exportTimelineUrl: (id: string, treeId: number) => `/api/servers/${id}/trees/${treeId}/export`,
+  /** Add a timeline from an export, beside the others. */
+  importTimeline: (id: string, file: File) =>
+    sendFile<{ tree: number; name: string; view: RestorePointsView }>(`/servers/${id}/trees/import`, file),
   treeSummary: (id: string, treeId: number) => req<DeleteSummary>('GET', `/servers/${id}/trees/${treeId}/delete-summary`),
   deleteTree: (id: string, treeId: number) => req<{ summary: DeleteSummary; view: RestorePointsView }>('DELETE', `/servers/${id}/trees/${treeId}`),
 

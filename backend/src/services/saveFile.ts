@@ -141,6 +141,26 @@ function dataStart(src: Source, entry: Entry): number | null {
   return entry.localOffset + 30 + local.readUInt16LE(26) + local.readUInt16LE(28);
 }
 
+/**
+ * The stored (uncompressed) entries of a zip on disk, with where each one's bytes are, for
+ * copying them out without reading the whole archive: a timeline export. Null when the file
+ * isn't a whole zip. Compressed entries are left out.
+ */
+export function storedEntries(file: string): { name: string; start: number; size: number }[] | null {
+  return diskOpener(file)((src) => {
+    const dir = readDirectory(src);
+    if (!dir) return null;
+    const out: { name: string; start: number; size: number }[] = [];
+    for (const entry of dir.entries) {
+      if (entry.method !== 0) continue;
+      const start = dataStart(src, entry);
+      if (start === null || start + entry.compressedSize > src.size) return null;
+      out.push({ name: entry.name, start, size: entry.compressedSize });
+    }
+    return out;
+  });
+}
+
 /** Output larger than this from one header read means something is wrong with the file. */
 const MAX_INFLATED = 16 * 1024 * 1024;
 

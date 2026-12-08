@@ -332,6 +332,13 @@ It applies the `unraid` label automatically so reports remain searchable in this
   - An **upload** can wait as a timeline of its own or be switched to straight away. Saves dropped
     into the server's `saves` folder by hand are renamed if FSM can't use their names, and show
     under **Not in a timeline yet** with old backups; restoring one starts a timeline.
+  - **Export timeline** (in a timeline's settings) downloads it as one zip: its saves, its kept
+    autosaves, and a `timeline.json` with its branches, names, notes, pins, and each save's
+    Factorio version and mods. **Import** adds one, here or on another FSM, as a timeline of its
+    own beside the others; every file is checked first, and nothing is added if one is damaged.
+    Mods aren't in the zip: the server's template has them, and a restore says if any are missing.
+    While the server runs its world stays out of the export (its newest autosave stands in);
+    stopped, the world goes in as Left off here.
   - If a server crashed, its next start picks up the newest autosave instead of the world as of
     the last stop, and History says so.
 - **Older Factorio:** Factorio can't open a world saved in a newer version, not even a newer
@@ -806,6 +813,8 @@ operations listed above.
 | PUT | `/servers/:id/history/:serial/pinned` | pin an archived autosave so it never ages out (`{ pinned: true }`), or unpin it |
 | PATCH | `/servers/:id/{restore-points/:name,runs/:runId,trees/:treeId}` | notes on points and runs; tree name and note |
 | GET/DELETE | `/servers/:id/{runs/:runId,trees/:treeId}[/delete-summary]` | what deleting a branch or tree frees; delete it |
+| GET | `/servers/:id/trees/:treeId/export` | a timeline as one zip (`timeline.json`, `saves/`, `autosaves/`) |
+| POST | `/servers/:id/trees/import` | add a timeline from an export (multipart `file`); the server keeps playing what it plays |
 | POST | `/servers/:id/keep-only-this-branch` | delete everything in the current timeline off the path to the branch being played |
 | GET/POST/DELETE | `/servers/:id/saves[...]` | list / upload / create / download / delete saves. The older restore routes (`/saves/:name/restore`, `/history/:serial/restore`, `/backups/:name/restore`) still work and restore the new way, taking an optional `reason`; the hold-release routes answer 410 (delete the branch instead) |
 | POST | `/servers/:id/saves/capture` | Save now: capture the current world as a restore point |
