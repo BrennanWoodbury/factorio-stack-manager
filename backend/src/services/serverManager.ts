@@ -1292,7 +1292,7 @@ export class ServerManager {
     return this.sanitizeNames([...this.inheritedNames(id, 'adminlist'), ...this.getServerAdminlist(id)]);
   }
 
-  /** Archived autosaves kept per tree (FSM Settings → Advanced), not Factorio's autosave slots. */
+  /** Archived autosaves kept per timeline (FSM Settings → Advanced), not Factorio's autosave slots. */
   private historyKeep(_id: string): number {
     return advanced(this.db).autosavesKeptPerTree;
   }

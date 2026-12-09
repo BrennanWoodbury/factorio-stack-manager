@@ -72,7 +72,7 @@
     "saves": "Saves",
     "the_autosaves_fsm_keeps_so_a": "The autosaves FSM keeps so a server can go back to them.",
     "autosaves_kept_for_each_world": "Autosaves kept for each world",
-    "fsm_archives_every_autosave_factorio_makes": "FSM archives every autosave Factorio makes. It keeps this many of the newest for each tree of a server's saves (its world, and each upload or new world), besides those a fork keeps. At least 5. Lowering it deletes the older autosaves at the next check.",
+    "fsm_archives_every_autosave_factorio_makes": "FSM keeps a copy of every autosave Factorio makes. Each timeline of a server's saves (its world, and each upload or new world) keeps this many of the newest; pinned autosaves and the ones a branch starts from stay as well. At least 5. Lowering it deletes the older autosaves at the next check. Not the same as Autosave slots in Config, which is how many autosave files Factorio itself rotates through.",
     "tests_and_previews": "Tests and previews",
     "throwaway_factorio_runs_that_check_a": "Throwaway Factorio runs that check a template or show a world. They use no ports and nobody can join them.",
     "a_test_server_waits_for_you": "A test server waits for you for",

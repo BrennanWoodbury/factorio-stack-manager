@@ -28,6 +28,8 @@ function world(text: string, version = [2, 1, 25, 0]): Buffer {
   version.forEach((n, i) => head.writeUInt16LE(n, i * 2));
   const zip = new AdmZip();
   zip.addFile('world/level-init.dat', Buffer.concat([head, Buffer.from(text)]));
+  // A fixed time in the zip, so the same world is the same bytes whenever it's written.
+  zip.getEntry('world/level-init.dat')!.header.time = new Date(2026, 0, 1);
   return zip.toBuffer();
 }
 const label = (file: string) => new AdmZip(fs.readFileSync(file)).getEntry('world/level-init.dat')!.getData().subarray(8).toString();

@@ -142,7 +142,7 @@ export interface AdvancedSettings {
   autoPreviews: number;
   modDownloadsAtOnce: number;
   modDownloadAttempts: number;
-  /** Archived autosaves kept for each tree of a server's saves; at least 5. */
+  /** Archived autosaves kept for each timeline of a server's saves; at least 5. */
   autosavesKeptPerTree: number;
 }
 export type ScheduleKey = 'updateCheckSchedule' | 'templateUpdateSchedule' | 'playTimeSchedule' | 'bookmarksSchedule';
