@@ -11,6 +11,16 @@ import { getLogger } from '../lib/logger.js';
 
 const log = getLogger('docker');
 
+const previewBytes = 1024 * 1024;
+const liveLineBytes = 64 * 1024;
+
+/** Invalid values use the endpoint default. Zero asks Docker for no history. */
+export function logTail(value: unknown, fallback: number, maximum: number): number {
+  if (typeof value === 'string' && /^\d+$/.test(value)) value = Number(value);
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) return fallback;
+  return Math.min(value, maximum);
+}
+
 /**
  * Internal (container-side) RCON port. RCON is never forwarded externally, so its
  * container port is fixed and every container can share it (they're in separate
@@ -642,45 +652,40 @@ export class DockerService {
 
   /**
    * Follow a server container's logs live: emit recent scrollback (`tail`) then stream
-   * new lines to `onLine`, calling `onEnd` when the stream closes (container stopped or
-   * removed). Returns a stop() to tear down. Throws if the container doesn't exist.
+   * new lines until Docker closes or the HTTP client disconnects.
    */
-  async followLogs(
-    serverId: string,
-    opts: { tail?: number; onLine: (line: string) => void; onEnd?: () => void },
-  ): Promise<() => void> {
+  async *followLogs(serverId: string, tail: number, signal: AbortSignal): AsyncGenerator<string> {
     const container = this.docker.getContainer(this.containerName(serverId));
-    await container.inspect(); // 404s if there's no container yet
     const stream = (await container.logs({
-      follow: true,
-      stdout: true,
-      stderr: true,
-      tail: opts.tail ?? 500,
-    })) as unknown as NodeJS.ReadableStream;
-    let buf = '';
-    const sink = new Writable({
-      write: (chunk: Buffer, _enc, cb) => {
-        buf += chunk.toString('utf8');
-        let nl: number;
-        while ((nl = buf.indexOf('\n')) >= 0) {
-          // eslint-disable-next-line no-control-regex
-          const line = buf.slice(0, nl).replace(/[\r\x00-\x08]/g, '').trimEnd();
-          buf = buf.slice(nl + 1);
-          if (line) opts.onLine(line);
+      follow: true, stdout: true, stderr: true, tail: logTail(tail, 500, 5000), abortSignal: signal,
+    })) as Readable;
+    const line = Buffer.alloc(liveLineBytes);
+    let used = 0;
+    let truncated = false;
+    const currentLine = () => line.toString('utf8', 0, used).replace(/[\r\x00-\x08]/g, '').trimEnd() + (truncated ? '…' : '');
+    try {
+      for await (const chunk of dockerLogPayloads(stream)) {
+        let start = 0;
+        while (start < chunk.length) {
+          const newline = chunk.indexOf(10, start);
+          const end = newline < 0 ? chunk.length : newline;
+          const count = Math.min(end - start, line.length - used);
+          chunk.copy(line, used, start, start + count);
+          used += count;
+          truncated ||= count < end - start;
+          if (newline < 0) break;
+          const text = currentLine();
+          if (text) yield text;
+          used = 0;
+          truncated = false;
+          start = newline + 1;
         }
-        cb();
-      },
-    });
-    this.docker.modem.demuxStream(stream, sink, sink);
-    stream.on('end', () => opts.onEnd?.());
-    stream.on('error', () => opts.onEnd?.());
-    return () => {
-      try {
-        (stream as unknown as { destroy?: () => void }).destroy?.();
-      } catch {
-        /* already gone */
       }
-    };
+      const partial = currentLine();
+      if (partial) yield partial;
+    } finally {
+      stream.destroy();
+    }
   }
 
   private async readContainerLogs(container: Docker.Container): Promise<string> {
@@ -784,30 +789,51 @@ export class DockerService {
   }
 
   /** Tail recent container logs (for surfacing start failures like a bad mod). */
-  async logs(serverId: string, tail = 200, boot?: Pick<ContainerStatus, 'containerId' | 'startedAt'>): Promise<string> {
+  async logs(
+    serverId: string, tail = 200, boot?: Pick<ContainerStatus, 'containerId' | 'startedAt'>, signal?: AbortSignal,
+  ): Promise<string> {
     try {
-      const c = this.docker.getContainer(boot?.containerId ?? this.containerName(serverId));
-      const buf = (await c.logs({
-        stdout: true,
-        stderr: true,
-        tail,
-        since: boot?.startedAt ? Date.parse(boot.startedAt) / 1000 : undefined,
-        follow: false,
-      })) as unknown as Buffer;
-      return stripDockerLogHeader(buf);
+      const stream = await this.logSnapshot(
+        boot?.containerId ?? this.containerName(serverId), logTail(tail, 200, 2000),
+        boot?.startedAt ? Date.parse(boot.startedAt) / 1000 : undefined, signal,
+      );
+      // A single Docker line can exceed the whole preview. Keep only the most recent bytes.
+      // One extra byte identifies a cut first line for callers parsing boot evidence.
+      const buffer = Buffer.allocUnsafe(previewBytes + 1);
+      let next = 0;
+      let size = 0;
+      for await (const data of stream) {
+        const last = (data as Buffer).subarray(-buffer.length);
+        const first = Math.min(last.length, buffer.length - next);
+        last.copy(buffer, next, 0, first);
+        last.copy(buffer, 0, first);
+        next = (next + last.length) % buffer.length;
+        size = Math.min(buffer.length, size + last.length);
+      }
+      if (size < buffer.length) return buffer.toString('utf8', 0, size);
+      const latest = Buffer.concat([buffer.subarray(next), buffer.subarray(0, next)]);
+      if (boot && latest[0] !== 10) {
+        const newline = latest.indexOf(10, 1);
+        return newline < 0 ? '' : latest.toString('utf8', newline + 1);
+      }
+      return latest.toString('utf8', 1);
     } catch (err) {
       throw new DockerError(`logs failed: ${(err as Error).message}`);
     }
   }
 
   async openLogDownload(serverId: string, signal: AbortSignal, tail: 'all' | 0 = 'all'): Promise<NodeJS.ReadableStream> {
+    return this.logSnapshot(this.containerName(serverId), tail, undefined, signal);
+  }
+
+  private async logSnapshot(containerId: string, tail: number | 'all', since?: number, signal?: AbortSignal): Promise<NodeJS.ReadableStream> {
     // container.logs() buffers the whole response when follow is false. Request
     // the same finite snapshot as a stream so large logs can go straight to disk.
     const source = await new Promise<Readable>((resolve, reject) => {
       this.docker.modem.dial({
-        path: `/containers/${encodeURIComponent(this.containerName(serverId))}/logs?`,
+        path: `/containers/${encodeURIComponent(containerId)}/logs?`,
         method: 'GET',
-        options: { stdout: true, stderr: true, follow: false, tail },
+        options: { stdout: true, stderr: true, follow: false, tail, since },
         isStream: true,
         abortSignal: signal,
         statusCodes: { 200: true, 404: 'no such container', 500: 'server error' },
