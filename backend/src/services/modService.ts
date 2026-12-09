@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import AdmZip from 'adm-zip';
+import { randomUUID } from 'node:crypto';
+import { pipeline } from 'node:stream/promises';
+import { archiveName, MAX_MOD_BYTES, readModZipInfo, validModVersion } from './modArchive.js';
 import type { ServerRow } from '../db/models.js';
 import type { DB } from '../db/index.js';
 import { AppError, ValidationError } from '../lib/errors.js';
@@ -12,23 +14,61 @@ import {
   type ImageProfileService,
   type ModDependency,
 } from './imageProfile.js';
-import { gameSeries, installedFromInfo, type InstalledMod } from './modCompat.js';
+import { gameSeries, type InstalledMod } from './modCompat.js';
 
 const MOD_PORTAL_BASE = 'https://mods.factorio.com';
 
-/**
- * A mod zip's manifest, or undefined when it isn't one. Mod zips contain
- * `<name>_<version>/info.json`, so the shallowest info.json is the mod's own —
- * a mod that bundles another mod's zip must not be misread as that mod.
- */
-function readModZipInfo(data: Buffer): InstalledMod | undefined {
-  const zip = new AdmZip(data);
-  const infoEntry = zip
-    .getEntries()
-    .filter((e) => e.entryName.endsWith('/info.json') || e.entryName === 'info.json')
-    .sort((a, b) => a.entryName.split('/').length - b.entryName.split('/').length)[0];
-  if (!infoEntry) throw new Error('no info.json inside zip');
-  return installedFromInfo(JSON.parse(infoEntry.getData().toString('utf8')));
+/** Publish the complete archive before removing another version of exactly this mod. */
+function publishArchive(
+  dir: string, staging: string, name: string, version: string, updateList?: () => void,
+): void {
+  const filename = archiveName(name, version);
+  const dest = path.join(dir, filename);
+  const stale: string[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const file = entry.name;
+    if (!entry.isFile() || file === filename || !file.startsWith(name + '_') || !file.endsWith('.zip')) continue;
+    const oldVersion = file.slice(name.length + 1, -4);
+    if (!validModVersion(oldVersion)) continue;
+    const archive = path.join(dir, file);
+    try {
+      const old = readModZipInfo(archive);
+      if (old.name === name && old.version === oldVersion) stale.push(archive);
+    } catch {
+      // Preserve unrecognized files in a directory the operator can also manage manually.
+    }
+  }
+
+  // For a list change and a same-version reinstall, preserve the previous file
+  // until both the archive and the mod list have been published successfully.
+  const backup = staging + '.previous';
+  const prior = fs.lstatSync(dest, { throwIfNoEntry: false });
+  if (prior && !prior.isFile()) throw new ValidationError('Mod destination is not a regular file');
+  if (prior) {
+    let previous: InstalledMod | undefined;
+    try {
+      previous = readModZipInfo(dest);
+    } catch {
+      // Reinstalling can repair a corrupt archive at the exact release filename.
+    }
+    if (previous && previous.name !== name) throw new ValidationError('Mod destination belongs to a different mod');
+  }
+  try {
+    if (prior && updateList) {
+      fs.copyFileSync(dest, backup, fs.constants.COPYFILE_FICLONE | fs.constants.COPYFILE_EXCL);
+    }
+    fs.renameSync(staging, dest);
+    try {
+      updateList?.();
+    } catch (err) {
+      if (prior) fs.renameSync(backup, dest);
+      else fs.unlinkSync(dest);
+      throw err;
+    }
+    for (const file of stale) fs.unlinkSync(file);
+  } finally {
+    if (prior && updateList) fs.rmSync(backup, { force: true });
+  }
 }
 
 interface ModRelease {
@@ -481,16 +521,20 @@ export class ModService {
       );
     }
     const release = await this.getRelease(name, version, await this.seriesFor(server));
-    const url =
-      `${MOD_PORTAL_BASE}${release.download_url}` +
-      `?username=${encodeURIComponent(account.username)}` +
-      `&token=${encodeURIComponent(account.token)}`;
+    const expected = archiveName(name, release.version);
+    if (release.file_name !== expected) throw new ValidationError('Mod portal filename does not match the requested release');
+    const url = new URL(release.download_url, MOD_PORTAL_BASE);
+    if (url.origin !== MOD_PORTAL_BASE || url.username || url.password || !url.pathname.startsWith('/download/')) {
+      throw new ValidationError('Unexpected mod portal download URL');
+    }
+    url.searchParams.set('username', account.username);
+    url.searchParams.set('token', account.token);
 
     let res: Response;
     try {
       res = await fetch(url, { signal: AbortSignal.timeout(120_000) });
-    } catch (err) {
-      throw new AppError(`Mod download failed: ${(err as Error).message}`, 502, 'MOD_PORTAL');
+    } catch {
+      throw new AppError('Mod download failed', 502, 'MOD_PORTAL');
     }
     if (res.status === 403) {
       throw new ValidationError('Mod portal rejected credentials (check username/token)');
@@ -499,12 +543,30 @@ export class ModService {
 
     const modsDir = serverFiles.modsDir(server.id);
     fs.mkdirSync(modsDir, { recursive: true });
-    // Remove any previously-downloaded versions of this mod to avoid conflicts.
-    for (const f of fs.existsSync(modsDir) ? fs.readdirSync(modsDir) : []) {
-      if (f.endsWith('.zip') && f.startsWith(`${name}_`)) fs.rmSync(path.join(modsDir, f));
+    if (!res.body) throw new AppError('Empty mod download', 502, 'MOD_PORTAL');
+    const staging = path.join(modsDir, '.install-' + randomUUID());
+    try {
+      await pipeline(res.body, async function* (chunks) {
+        let bytes = 0;
+        for await (const chunk of chunks) {
+          bytes += chunk.length;
+          if (bytes > MAX_MOD_BYTES) throw new ValidationError('Mod archive exceeds 1 GiB');
+          yield chunk;
+        }
+      }, fs.createWriteStream(staging, { flags: 'wx' }));
+      let info: InstalledMod;
+      try {
+        info = readModZipInfo(staging);
+      } catch {
+        throw new AppError('Mod portal returned an invalid mod archive', 502, 'MOD_PORTAL');
+      }
+      if (info.name !== name || info.version !== release.version) {
+        throw new ValidationError('Downloaded mod does not match the requested release');
+      }
+      publishArchive(modsDir, staging, name, release.version);
+    } finally {
+      fs.rmSync(staging, { force: true });
     }
-    const buf = Buffer.from(await res.arrayBuffer());
-    fs.writeFileSync(path.join(modsDir, release.file_name), buf);
     return release.version;
   }
 
@@ -545,8 +607,8 @@ export class ModService {
     for (const file of fs.readdirSync(dir)) {
       if (!file.endsWith('.zip')) continue;
       try {
-        const info = readModZipInfo(fs.readFileSync(path.join(dir, file)));
-        if (info) out.push(info);
+        const info = readModZipInfo(path.join(dir, file));
+        if (file === archiveName(info.name, info.version)) out.push(info);
       } catch {
         /* not a readable mod zip — treated as absent */
       }
@@ -602,23 +664,28 @@ export class ModService {
     let version: string;
     try {
       const info = readModZipInfo(data);
-      if (!info) throw new Error('info.json missing name/version');
       name = info.name;
       version = info.version;
     } catch (err) {
       throw new ValidationError(`Not a valid Factorio mod zip: ${(err as Error).message}`);
     }
 
+    const list = serverFiles.readModList(serverId);
+    const current = list.find(entry => entry.name === name);
+    if (!current) list.push({ name, enabled: true });
+    // Factorio's mod-list stores enabled flags. A manual replacement keeps
+    // that setting and follows the existing writer's handling of version pins.
+    const updateList = !current || current.version !== undefined ? () => serverFiles.writeModList(serverId, list) : undefined;
     const modsDir = serverFiles.modsDir(serverId);
     fs.mkdirSync(modsDir, { recursive: true });
-    for (const f of fs.readdirSync(modsDir)) {
-      if (f.endsWith('.zip') && f.startsWith(`${name}_`)) fs.rmSync(path.join(modsDir, f));
+    const staging = path.join(modsDir, '.install-' + randomUUID());
+    try {
+      fs.writeFileSync(staging, data, { flag: 'wx' });
+      publishArchive(modsDir, staging, name, version, updateList);
+    } finally {
+      fs.rmSync(staging, { force: true });
     }
-    fs.writeFileSync(path.join(modsDir, `${name}_${version}.zip`), data);
 
-    const list = serverFiles.readModList(serverId);
-    if (!list.some((m) => m.name === name)) list.push({ name, enabled: true });
-    serverFiles.writeModList(serverId, list);
     return { name, version };
   }
 
