@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { serversDir, config, getHostServersDir } from '../config.js';
@@ -583,10 +584,14 @@ export class ServerFilesService {
     if (!mods.some((m) => m.name === 'base')) {
       mods = [{ name: 'base', enabled: true }, ...mods];
     }
-    fs.writeFileSync(
-      this.modListPath(serverId),
-      JSON.stringify({ mods: mods.map((m) => ({ name: m.name, enabled: m.enabled })) }, null, 2),
-    );
+    const dest = this.modListPath(serverId);
+    const staging = dest + '.' + randomUUID();
+    try {
+      fs.writeFileSync(staging, JSON.stringify({ mods: mods.map((m) => ({ name: m.name, enabled: m.enabled })) }, null, 2), { flag: 'wx' });
+      fs.renameSync(staging, dest);
+    } finally {
+      fs.rmSync(staging, { force: true });
+    }
   }
 }
 

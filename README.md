@@ -376,7 +376,10 @@ It applies the `unraid` label automatically so reports remain searchable in this
 - **Mods:** search the Factorio Mod Portal by keyword and add mods with one click; upload a mod
   `.zip` manually; enable/disable; update all to latest; delete all; export a shareable manifest.
   With the global Factorio.com account set, enabled mods are downloaded on save. Changes apply on
-  next start.
+  next start. The manager checks a single package-level `info.json` before replacing an installed
+  version. Keep the manifest within 1 MiB and the ZIP within 1 GiB. Place the manifest at the ZIP
+  root or directly inside the mod folder. The ZIP directory can contain up to 65,535 entries
+  within 8 MiB. The manager also checks the release name and version for portal downloads. [Factorio mod structure](https://lua-api.factorio.com/latest/auxiliary/mod-structure.html)
 - **Modpacks (Settings → Server presets):** build named, reusable mod collections once and **apply them to
   any server** (packs are manifests only — no binaries or credentials; mods are downloaded with the
   global Factorio.com account). Create a pack from scratch, snapshot one from a server, or
