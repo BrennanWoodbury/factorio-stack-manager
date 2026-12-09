@@ -241,7 +241,8 @@ It applies the `unraid` label automatically so reports remain searchable in this
 - **Container logs:** a live viewer for the container's stdout/stderr (separate from the RCON
   console), streamed over SSE with scrollback, follow-tail, error/warning highlighting,
   and automatic re-attach when the server restarts. Works on a stopped server too — you still see
-  the last container's output. **Copy** copies the viewer's buffer. **View full log** opens all
+  the last container's output. The viewer marks lines longer than 64 KiB with an ellipsis.
+  **Copy** copies the viewer's buffer. **View full log** opens all
   stdout and stderr Docker still retains for the current container as plain text in a new tab.
   **Download** saves the same snapshot, even after you clear the viewer. Scripts can read it with
   `GET /api/servers/:id/logs/active` with an API key or FSM session cookie. Refresh for newer
@@ -702,10 +703,10 @@ operations listed above.
 | POST | `/servers/:id/image-update/{check,apply}` | check the configured tag or apply the checked image ID |
 | GET/PUT | `/servers/:id/image-update/schedule` | read or configure daily server image updates |
 | GET | `/servers/:id/status` | live state + players |
-| GET | `/servers/:id/logs` | container logs (one shot) |
+| GET/HEAD | `/servers/:id/logs` | one-shot container log preview, up to 2,000 lines and the most recent 1 MiB. HEAD checks availability. |
 | GET/HEAD | `/servers/:id/logs/active` | inline plain-text snapshot of all retained current-container logs |
 | GET | `/servers/:id/logs/download` | text file of all available logs from the current container |
-| GET | `/servers/:id/logs/stream` | **SSE** — live container log stream (scrollback + follow) |
+| GET | `/servers/:id/logs/stream` | **SSE** — live container logs, up to 5,000 lines of scrollback, with individual lines truncated at 64 KiB |
 | GET/PUT/PATCH | `/servers/:id/settings` | read effective settings, replace overrides, or update selected fields |
 | POST | `/servers/:id/settings/reset` | reset a cascading server setting to its global default |
 | GET/PUT | `/servers/:id/mapgen` | this server's map-gen-settings (new-map generation) |
