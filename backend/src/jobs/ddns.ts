@@ -22,23 +22,11 @@ export class DdnsJob {
 
   constructor(private readonly dns: DnsService) {}
 
-  private async detectPublicIp(): Promise<string> {
-    const { ipCheckUrl } = this.dns.settings();
-    const res = await fetch(ipCheckUrl, { signal: AbortSignal.timeout(10_000) });
-    if (!res.ok) throw new Error(`IP check returned HTTP ${res.status}`);
-    const text = (await res.text()).trim();
-    // Accept a bare IPv4 (api.ipify.org default response).
-    if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(text)) {
-      throw new Error(`Unexpected IP check response: ${text.slice(0, 64)}`);
-    }
-    return text;
-  }
-
   async runOnce(): Promise<void> {
     if (!this.dns.enabled) return;
     this.lastCheck = new Date().toISOString();
     try {
-      const ip = await this.detectPublicIp();
+      const ip = await this.dns.detectPublicIp();
       const changed = await this.dns.ensureHostARecord(ip);
       this.lastIp = ip;
       this.lastError = undefined;

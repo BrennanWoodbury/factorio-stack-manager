@@ -193,7 +193,8 @@ It applies the `unraid` label automatically so reports remain searchable in this
 
 > **DNS / Cloudflare is not configured via env** — set the server domain, Zone ID, API token, DDNS
 > interval and IP-check URL in the dashboard (**DNS / Cloudflare settings**). The host record is
-> derived automatically; settings are stored in the database.
+> derived automatically. The IP-check service must respond directly over public HTTPS on port 443
+> with a plain-text public IPv4 address. Settings are stored in the database.
 
 > **Anonymous usage statistics.** Once at startup and nightly, the manager sends one small ping to
 > a self-hosted, privacy-first [Aptabase](https://github.com/aptabase/aptabase) instance I run —
