@@ -682,7 +682,12 @@ An invalid or revoked key returns `401`. A valid key used outside its permission
 ### REST API
 
 Paths below are relative to `/api`. The web UI uses a session cookie. API keys can access the
-operations listed above.
+operations listed above. Serve the dashboard and API on the same origin (scheme, host and
+port). TLS-terminating proxies should pass through the browser’s `Sec-Fetch-Site` header.
+On plain HTTP the fallback checks the browser’s `Origin` against the request’s `Host`,
+so proxies should preserve that host and port. Command-line clients using sessions should
+send `X-FSM-Request: 1` on writes, including login and logout. Bearer clients can use
+their usual authorization header.
 
 | Method | Path | |
 | --- | --- | --- |
@@ -695,7 +700,7 @@ operations listed above.
 | GET/POST | `/servers/draft` | list in-progress drafts / start a new one |
 | GET/PATCH/DELETE | `/servers/draft/:id` | draft state (resume) / patch wizard state / abandon |
 | POST | `/servers/draft/:id/save` | upload a save; returns its version + mods from the header |
-| GET | `/servers/draft/:id/test-create` | **SSE** — boot once and stream the result (Test & Create; `create=0` tests only) |
+| POST | `/servers/draft/:id/test-create` | Boot once and stream SSE progress in the response. Set `create=0` to test only or `create=1&start=1` to create and start after a successful test. |
 | POST | `/servers/draft/:id/finalize` | promote draft → active (allocates subdomain + SRV) |
 | GET/PATCH/DELETE | `/servers/:id` | detail / update / delete |
 | POST | `/servers/:id/{start,stop,restart}` | lifecycle |
