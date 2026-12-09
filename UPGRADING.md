@@ -51,6 +51,24 @@ If you tried the preview with **Warn and restart**, the upgrade switches those
 schedules to **Wait until empty** and keeps the daily time and time zone. An
 active countdown becomes a pending update that checks for an empty server.
 
+### Admin sessions
+
+Set a private `ADMIN_PASSWORD` before upgrading if you used a previous example
+(`dev`, `change-me`, or `change-this-password`). Remove the old example
+`JWT_SECRET=dev-secret-change-me` or replace it with a secret of your own.
+Both settings reject the published example credentials. Dev Compose also requires
+`ADMIN_PASSWORD` and publishes its ports on loopback. To keep LAN access for the
+dev stack, set `DEV_BIND_ADDRESS` to your host's LAN IP. For a backend running
+directly on the host outside production mode, use `LISTEN_HOST` to select a
+LAN address. The production image keeps its existing listener.
+
+With `JWT_SECRET` unset, sign in once after upgrading. The manager creates
+`DATA_DIR/session.key` with owner-only permissions; include this file in private
+backups to retain sessions across a restore. Changing the admin password
+invalidates sessions signed with the generated key. An existing explicit secret
+continues to work. Keep your private credentials if you roll back. An older
+build with `JWT_SECRET` unset uses its legacy signing key, so sign in again.
+
 ## Rolling back
 
 If you roll the manager back during a Factorio server image update, the older

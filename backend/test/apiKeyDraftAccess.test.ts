@@ -8,6 +8,7 @@ import { errorHandler } from '../src/middleware/errorHandler.js';
 import { ApiKeys } from '../src/services/apiKeys.js';
 
 process.env.ADMIN_PASSWORD ??= 'api-key-draft-test';
+process.env.JWT_SECRET = 'api-key-draft-test-signing-key';
 const { config } = await import('../src/config.js');
 const { buildContext } = await import('../src/context.js');
 const { serversRouter } = await import('../src/routes/servers.js');

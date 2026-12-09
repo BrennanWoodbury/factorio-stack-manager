@@ -169,7 +169,8 @@ It applies the `unraid` label automatically so reports remain searchable in this
 | ----------------------- | -------- | ------------------------------ | ------- |
 | `ADMIN_PASSWORD`        | ✅       | —                              | Web UI login password |
 | `WEB_PORT`              |          | `8080` (prod) / `5173` (dev)   | Host port for the web UI; `API_PORT` (dev only) for the backend |
-| `JWT_SECRET`            |          | derived                        | Signs session cookies; set your own (`openssl rand -hex 32`) |
+| `JWT_SECRET`            |          | generated in `DATA_DIR/session.key` | Signs session cookies. Optionally supply your own with `openssl rand -hex 32`. |
+| `FORCE_SECURE_COOKIE`   |          | `false`                        | Set to `true` for HTTPS-only session cookies. |
 | `FSM_DATA_DIR`          |          | `/opt/factorio-tools-manager`  | Data location; identity-mounted host↔container (prod compose) |
 | `FTM_DATA_DIR`          |          | `FSM_DATA_DIR`                 | Pre-rebrand name for the same variable; still honored if `FSM_DATA_DIR` is unset |
 | `DATA_DIR`              |          | `FSM_DATA_DIR`                 | In-container data path (host-mode dev defaults to `../data`) |
@@ -409,14 +410,16 @@ pinned in [`.nvmrc`](.nvmrc) — run `nvm use` / `fnm use` from the repo root fi
 The easiest path — nothing to install on the host:
 
 ```bash
-docker compose -f docker-compose.dev.yml up   # run from the repo root
+# Set ADMIN_PASSWORD in .env in the repo root. Leave WEB_PORT unset for port 5173.
+docker compose -f docker-compose.dev.yml up
 ```
 
 Both services run from bind-mounted source with live reload (backend via `tsx watch`,
 frontend via Vite HMR). The first `up` runs `npm install` into named volumes (slow once,
 fast after). The backend drives the host Docker daemon and joins `factorio-net`, so RCON
 works over the Docker network — same wiring as production. Open **http://localhost:5173**
-(default login `dev`). Run it from the repo root so the data dir resolves correctly.
+and sign in with `ADMIN_PASSWORD`. Both published ports default to loopback. To share
+the dev stack on your LAN, set `DEV_BIND_ADDRESS` to the host’s LAN IP and recreate it.
 
 ### Option 2 — On the host (no containers)
 
@@ -431,12 +434,18 @@ step (requires Node to already be on `PATH` — see `.nvmrc` above):
 # Backend (API on :8080). RCON_MODE=loopback so it reaches the published RCON ports.
 # NB: the backend reads env vars directly — it does NOT load .env; pass them inline.
 cd backend
-ADMIN_PASSWORD=dev RCON_MODE=loopback DATA_DIR=$PWD/data npm run dev
+read -rs -p "Admin password: " ADMIN_PASSWORD; echo
+export ADMIN_PASSWORD
+RCON_MODE=loopback DATA_DIR=$PWD/data npm run dev
 
 # Frontend (Vite dev server on :5173, proxies /api → :8080)
 cd frontend
 npm run dev
 ```
+
+Both listeners default to loopback in host development. Set `VITE_DEV_HOST` to
+your host's LAN address to share the UI. Set `LISTEN_HOST` if you also need
+direct access to the backend from another machine.
 
 > ⚠️ **Host mode breaks once a Factorio container has written to the data dir.** The Factorio image
 > runs as `PUID`/`PGID` `845` and chowns the files it creates (config, saves, mods) to that uid. A
@@ -802,7 +811,9 @@ Two fixes, in order of preference:
 ## Security notes
 
 - The UI can start/stop/delete infrastructure — it's gated by a single admin login. Put it behind
-  TLS (reverse proxy) and set `FORCE_SECURE_COOKIE=true` for production.
+  TLS (reverse proxy) and set `FORCE_SECURE_COOKIE=true` for production. After five failed
+  login attempts from one network peer, the manager returns HTTP 429 until the one-minute
+  window ends. Clients behind the same reverse proxy share its login budget.
 - RCON is never exposed off-host.
 - The Docker socket is mounted into the manager (root-equivalent on the host) — treat access to
   the UI accordingly.

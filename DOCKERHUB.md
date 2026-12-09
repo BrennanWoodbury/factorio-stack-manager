@@ -33,7 +33,9 @@ services:
     ports:
       - "8080:8080"
     environment:
-      ADMIN_PASSWORD: change-this-password
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
+      JWT_SECRET: ${JWT_SECRET:-}
+      FORCE_SECURE_COOKIE: ${FORCE_SECURE_COOKIE:-false}
       DATA_DIR: /data
       GAME_PORT_RANGE: 34197-34297
       RCON_PORT_RANGE: 27015-27115
@@ -56,7 +58,7 @@ networks:
     driver: bridge
 ```
 
-Then start it:
+Set `ADMIN_PASSWORD` in a `.env` file beside `compose.yml`, then start it:
 
 ```console
 docker compose up -d
@@ -123,7 +125,8 @@ want and recreate the manager container.
 | `ADMIN_PASSWORD` | Yes | — | Password for the web interface |
 | `DATA_DIR` | No | `/app/data` in the image | Persistent manager database and server data |
 | `HOST_SERVERS_DIR` | No | Auto-detected | Override the host-side source behind `DATA_DIR` only if mount detection cannot resolve it |
-| `JWT_SECRET` | No | Derived | Secret used to sign login sessions; changing it logs everyone out |
+| `JWT_SECRET` | No | Generated in `DATA_DIR/session.key` | Optional signing secret. Changing it logs everyone out. |
+| `FORCE_SECURE_COOKIE` | No | `false` | Set to `true` for HTTPS-only session cookies. |
 | `GAME_PORT_RANGE` | No | `34197-34297` | UDP game ports previously forwarded on the router |
 | `RCON_PORT_RANGE` | No | `27015-27115` | Host-loopback TCP ports used for server administration |
 | `FACTORIO_IMAGE` | No | `factoriotools/factorio:stable` | Base image repository and default tag for game servers |
