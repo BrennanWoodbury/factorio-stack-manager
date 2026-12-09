@@ -29,7 +29,7 @@ import {
   KNOWN_BUNDLED_MODS,
   type ImageProfile,
 } from './imageProfile.js';
-import { describeProblems, validateModSet, type ModProblem } from './modCompat.js';
+import { describeProblems, sameModVersion, validateModSet, type ModProblem } from './modCompat.js';
 import type { ModService } from './modService.js';
 import {
   CASCADE,
@@ -812,7 +812,8 @@ export class ServerManager {
 
     const failures: string[] = [];
     for (const mod of portal) {
-      if (installed.get(mod.name) === mod.version) {
+      const onDisk = installed.get(mod.name);
+      if (onDisk && sameModVersion(onDisk, mod.version)) {
         setEnabled(mod.name);
         continue;
       }
