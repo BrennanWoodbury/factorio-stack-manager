@@ -17,8 +17,8 @@ export const ADVANCED = {
   modDownloadsAtOnce: { default: 3, min: 1, max: 10 },
   modDownloadAttempts: { default: 3, min: 1, max: 10 },
   /**
-   * Archived autosaves kept for each tree of a server's saves, newest first, besides those a
-   * fork keeps. At least 5, so a tree always has a few to go back to.
+   * Archived autosaves kept for each timeline of a server's saves, newest first, besides pinned
+   * ones and those a branch starts from. At least 5, so a timeline always has a few to go back to.
    */
   autosavesKeptPerTree: { default: 48, min: 5, max: 1000 },
 } as const;
