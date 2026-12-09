@@ -53,6 +53,12 @@ active countdown becomes a pending update that checks for an empty server.
 
 ## Rolling back
 
+If you enabled `HOST_NETWORKING=true`, stop the games in the dashboard before
+rolling back to a manager that only supports bridge networking. Set
+`HOST_NETWORKING=false` and recreate the manager on the bridge (on Unraid,
+select **Bridge** as its network type). Start the games from the dashboard to
+recreate their containers with bridge networking.
+
 If you roll the manager back during a Factorio server image update, the older
 manager leaves a stopped replacement stopped. Returning to the newer manager
 lets it verify the replacement and the saved world. If you stop the server,

@@ -65,6 +65,7 @@ test('runtime path classification is explicit and excludes non-shipping surfaces
     ['frontend/package-lock.json', 'runtime dependency manifest'],
     ['Dockerfile', 'production image definition'],
     ['docker-compose.yml', 'production Compose configuration'],
+    ['docker-compose.networking.yml', 'production Compose configuration'],
     ['templates/factorio-stack-manager.xml', 'Unraid runtime template'],
     ['backend/test/version.test.ts', null],
     ['frontend/src/App.test.tsx', null],

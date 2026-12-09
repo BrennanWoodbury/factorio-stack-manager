@@ -52,7 +52,7 @@ export function classifyPath(file) {
   if (/^frontend\/src\/.*\.(?:[cm]?[jt]sx?|css)$/.test(file)) return 'frontend runtime source';
   if (file === 'frontend/index.html' || file.startsWith('frontend/public/')) return 'production frontend asset';
   if (file === 'Dockerfile') return 'production image definition';
-  if (file === 'docker-compose.yml') return 'production Compose configuration';
+  if (file === 'docker-compose.yml' || file === 'docker-compose.networking.yml') return 'production Compose configuration';
   if (file === 'templates/factorio-stack-manager.xml') return 'Unraid runtime template';
   return null;
 }

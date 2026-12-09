@@ -2,6 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { text } from 'node:stream/consumers';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type Docker from 'dockerode';
 import type DockerModem from 'docker-modem';
 import type { AppConfig } from '../src/config.js';
 import {
@@ -32,6 +36,54 @@ function fakeConfig(): AppConfig {
 function withFakeDocker(service: DockerService, fake: Record<string, unknown>): void {
   (service as unknown as { docker: unknown }).docker = fake;
 }
+
+test('host games use their allocated ports and a matching loopback-only launcher', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fsm-host-'));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const service = new DockerService({ ...fakeConfig(), dataDir, hostNetworking: true });
+  const launcher = t.mock.method(service, 'runImageShell', async () =>
+    '#!/bin/bash\nexec game --rcon-port "$RCON_PORT" "$@"\n');
+  const created: Docker.ContainerCreateOptions[] = [];
+  withFakeDocker(service, {
+    getImage: () => ({ inspect: async () => ({ Id: 'sha256:abc' }) }),
+    createContainer: async (options: Docker.ContainerCreateOptions) => {
+      created.push(options);
+      return { id: 'test-container' };
+    },
+  });
+  await service.ensureNetwork();
+  await service.ensureSelfOnNetwork();
+  for (const n of [0, 1]) {
+    const id = 'server-' + n;
+    await service.createContainer({ id, game_port: 34197 + n, rcon_port: 27015 + n } as never, '/host/servers/' + id, 'sha256:abc');
+    const opts = created[n];
+    assert.equal(opts.HostConfig?.NetworkMode, 'host');
+    assert.equal(opts.NetworkingConfig, undefined);
+    assert.equal(opts.HostConfig?.PortBindings, undefined);
+    assert.ok(opts.Env?.includes('PORT=' + (34197 + n)));
+    assert.ok(opts.Env?.includes('RCON_PORT=' + (27015 + n)));
+    assert.ok(opts.HostConfig?.Binds?.includes('/host/servers/.host-network/abc.sh:/docker-entrypoint.sh:ro'));
+  }
+  const script = fs.readFileSync(path.join(dataDir, 'servers/.host-network/abc.sh'), 'utf8');
+  assert.ok(script.includes('--rcon-bind "127.0.0.1:$RCON_PORT"'));
+  assert.ok(!script.includes('--rcon-port'));
+  assert.equal(launcher.mock.callCount(), 1);
+});
+
+test('bridge games use the configured network and publish RCON only on host loopback', async () => {
+  const service = new DockerService({ ...fakeConfig(), hostNetworking: false });
+  const row = { id: 'bridge-game', game_port: 34198, rcon_port: 27016 } as never;
+  withFakeDocker(service, {
+    createContainer: async (options: Docker.ContainerCreateOptions) => {
+      assert.ok(options.NetworkingConfig?.EndpointsConfig?.['factorio-net']);
+      assert.equal(options.HostConfig?.NetworkMode, undefined);
+      assert.deepEqual(options.HostConfig?.PortBindings?.['27015/tcp'], [{ HostIp: '127.0.0.1', HostPort: '27016' }]);
+      assert.ok(options.Env?.includes('RCON_PORT=27015'));
+      return { id: 'test-container' };
+    },
+  });
+  await service.createContainer(row, '/host/servers/bridge-game', 'sha256:abc');
+});
 
 test('log download streams all retained stdout and stderr as a finite text file', async () => {
   const service = new DockerService(fakeConfig());
