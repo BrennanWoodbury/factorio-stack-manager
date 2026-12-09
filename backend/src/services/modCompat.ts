@@ -83,6 +83,12 @@ export function compareVersions(a: string, b: string): number {
   return 0;
 }
 
+/** Saves store three integers, while a mod manifest or portal release can spell 0.1.1 as 0.1.01. */
+export function sameModVersion(a: string, b: string): boolean {
+  const triple = /^\d+\.\d+\.\d+$/;
+  return a === b || (triple.test(a) && triple.test(b) && compareVersions(a, b) === 0);
+}
+
 /** `>=`, `>`, `=`, `<=` or `<` followed by a version. Factorio allows only one. */
 const CONSTRAINT_RE = /^(>=|<=|=|>|<)\s*([\d.]+)$/;
 

@@ -181,7 +181,7 @@ test('mods already on disk at the version the save wants are not downloaded agai
   const { id } = await draftFromSave(manager, SA_SAVE, 'already-have-them');
   (manager as never as { mods: { installedMods: () => unknown[] } }).mods = {
     installedMods: () => [
-      { name: 'flib', version: '0.16.3' },
+      { name: 'flib', version: '0.16.03' }, // save headers store integer components
       { name: 'Krastorio2', version: '1.3.24' }, // older than the save asks for
     ],
   };
