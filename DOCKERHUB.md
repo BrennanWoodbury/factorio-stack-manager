@@ -128,6 +128,7 @@ want and recreate the manager container.
 | `RCON_PORT_RANGE` | No | `27015-27115` | Host-loopback TCP ports used for server administration |
 | `FACTORIO_IMAGE` | No | `factoriotools/factorio:stable` | Base image repository and default tag for game servers |
 | `FACTORIO_NETWORK` | No | `factorio-net` | Docker network shared by the manager and game servers |
+| `HOST_NETWORKING` | No | `false` | Set to `true` for Linux LAN discovery. Run the manager with host networking and remove its bridge attachment and port mappings. The repository's production Compose file handles this automatically. |
 | `RCON_MODE` | No | `network` in containers | How the manager reaches game-server RCON |
 | `PUID` / `PGID` | No | `845` | UID and GID used by Factorio server containers |
 | `RESUME_SERVERS_ON_STARTUP` | No | `true` | Resume servers that were running before manager shutdown |

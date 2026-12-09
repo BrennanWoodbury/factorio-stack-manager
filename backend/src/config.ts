@@ -62,6 +62,7 @@ export const config = {
   // Docker
   dockerSocket: opt('DOCKER_SOCKET', '/var/run/docker.sock'),
   factorioImage: opt('FACTORIO_IMAGE', 'factoriotools/factorio:stable'),
+  hostNetworking: opt('HOST_NETWORKING', 'false') === 'true',
   // Shared user-defined bridge network that the manager and every Factorio
   // container join, so the manager can reach RCON over the Docker network.
   factorioNetwork: opt('FACTORIO_NETWORK', 'factorio-net'),

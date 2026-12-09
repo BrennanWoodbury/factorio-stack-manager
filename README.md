@@ -47,6 +47,15 @@ and connects to `host.mydomain.com:<gamePort>` over UDP. So:
 published only on host loopback (`127.0.0.1`) and reached by the backend over the internal Docker
 network. It is **never forwarded and never appears in DNS**.
 
+For LAN discovery on Linux, set `HOST_NETWORKING=true` in the repository's `.env`
+and run `docker compose up -d`. Restart existing games from the dashboard. Games
+with LAN visibility enabled can then advertise on the host's LAN interfaces. Each
+uses its allocated UDP port and binds RCON to its own `127.0.0.1:<rconPort>`.
+The manager's web UI still uses `WEB_PORT`. To return to the default Docker
+bridge, set `HOST_NETWORKING=false`, run the same command and restart the games.
+If you copy the repository's Compose file, copy `docker-compose.networking.yml`
+alongside it.
+
 > Players on Factorio clients older than 1.1.67 don't do SRV lookups and would have to enter
 > `host.mydomain.com:<port>` manually. That's an inherent limitation of the SRV approach.
 
@@ -145,6 +154,10 @@ The Factorio servers it creates appear in Unraid's Docker tab without templates 
 that's expected; manage them from this app. They also survive a manager update, and are left
 running if you remove the manager (`STOP_SERVERS_ON_SHUTDOWN` changes that).
 
+To enable LAN discovery on Unraid, select **Host** for the manager's **Network Type**
+and set **Host Networking** to `true` in the template. Apply and restart existing
+games from the dashboard. In host mode the web UI listens on port 8080 by default.
+
 For Unraid-specific installation or runtime help, use the
 [Unraid support form](https://github.com/BrennanWoodbury/factorio-stack-manager/issues/new?template=unraid-support.yml).
 It applies the `unraid` label automatically so reports remain searchable in this repository.
@@ -178,6 +191,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
 | `RCON_PORT_RANGE`       |          | `27015-27115`                  | Loopback-only RCON port pool |
 | `FACTORIO_IMAGE`        |          | `factoriotools/factorio:stable`| Base game server image; per-server tag overrides just the tag |
 | `FACTORIO_NETWORK`      |          | `factorio-net`                 | Shared Docker network for manager↔RCON |
+| `HOST_NETWORKING`       |          | `false`                        | `true` uses the Linux host network for LAN discovery and per-server loopback RCON |
 | `RCON_MODE`             |          | `network`                      | `network` (containerized) or `loopback` (local dev) |
 | `PUID` / `PGID`         |          | `845`                          | UID/GID the Factorio image runs as |
 | `STOP_SERVERS_ON_SHUTDOWN` |       | `false`                        | Stop all Factorio containers when the manager shuts down |

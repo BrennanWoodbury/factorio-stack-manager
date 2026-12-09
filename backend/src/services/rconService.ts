@@ -25,7 +25,7 @@ export class RconService {
   constructor(private readonly config: AppConfig) {}
 
   private targetFor(server: ServerRow): Target {
-    if (this.config.rconMode === 'loopback') {
+    if (this.config.hostNetworking || this.config.rconMode === 'loopback') {
       return { host: '127.0.0.1', port: server.rcon_port, password: server.rcon_password };
     }
     // 'network': reach the container by its network alias on the internal port.

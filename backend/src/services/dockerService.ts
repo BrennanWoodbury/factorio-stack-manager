@@ -251,14 +251,39 @@ export class DockerService {
    */
   async hostPortsInUse(excludeServerId?: string): Promise<Set<number>> {
     const ports = new Set<number>();
+    const nativePorts = new Set<number>();
     try {
+      if (this.config.hostNetworking) {
+        // The manager shares the host namespace. Host-mode listeners have no
+        // Docker port mappings, including those belonging to unrelated processes.
+        for (const table of ['tcp', 'tcp6', 'udp', 'udp6']) {
+          const file = `/proc/net/${table}`;
+          if (!fs.existsSync(file)) continue;
+          for (const line of fs.readFileSync(file, 'utf8').split('\n').slice(1)) {
+            const [, local, , state] = line.trim().split(/\s+/);
+            if (state === (table.startsWith('tcp') ? '0A' : '07')) {
+              nativePorts.add(parseInt(local.split(':')[1], 16));
+            }
+          }
+        }
+      }
       for (const c of await this.docker.listContainers()) {
         if (
           excludeServerId &&
           (c.Labels?.[SERVER_ID_LABEL] === excludeServerId ||
             c.Labels?.[LEGACY_SERVER_ID_LABEL] === excludeServerId)
-        )
+        ) {
+          for (const p of c.Ports ?? []) {
+            if (typeof p.PublicPort === 'number') nativePorts.delete(p.PublicPort);
+          }
+          if (c.HostConfig?.NetworkMode === 'host') {
+            const info = await this.docker.getContainer(c.Id).inspect();
+            for (const v of info.Config.Env ?? []) {
+              if (/^(PORT|RCON_PORT)=\d+$/.test(v)) nativePorts.delete(Number(v.split('=')[1]));
+            }
+          }
           continue;
+        }
         for (const p of c.Ports ?? []) {
           if (typeof p.PublicPort === 'number') ports.add(p.PublicPort);
         }
@@ -268,7 +293,7 @@ export class DockerService {
       // authoritative check, which is the bind itself.
       log.warn('could not list published ports', { error: err });
     }
-    return ports;
+    return new Set([...ports, ...nativePorts]);
   }
 
   async ping(): Promise<void> {
@@ -282,6 +307,7 @@ export class DockerService {
   /** Create the shared bridge network if it doesn't already exist. */
   async ensureNetwork(): Promise<void> {
     const name = this.config.factorioNetwork;
+    if (this.config.hostNetworking) return;
     try {
       const networks = await this.docker.listNetworks({ filters: { name: [name] } });
       if (networks.some((n) => n.Name === name)) return;
@@ -339,6 +365,7 @@ export class DockerService {
    * works with no manual network setup.
    */
   async ensureSelfOnNetwork(): Promise<void> {
+    if (this.config.hostNetworking) return;
     const id = await this.selfContainerId();
     if (!id) return; // not containerised (host-mode dev) — RCON_MODE=loopback applies
     const name = this.config.factorioNetwork;
@@ -393,10 +420,10 @@ export class DockerService {
       LOAD_LATEST_SAVE: 'false',
       DLC_SPACE_AGE: dlcSpaceAgeFor(server.game_mode),
       // Bind Factorio inside the container to the server's own allocated game port
-      // so it matches the host/external/SRV port 1:1 (no translation). RCON stays on
-      // the fixed internal port (loopback/Docker-network only, never forwarded).
+      // so it matches the host/external/SRV port 1:1. Host-mode games share a
+      // network namespace and each needs its own loopback RCON port.
       PORT: String(server.game_port),
-      RCON_PORT: String(RCON_PORT_INTERNAL),
+      RCON_PORT: String(this.config.hostNetworking ? server.rcon_port : RCON_PORT_INTERNAL),
       RCON_PASSWORD: server.rcon_password,
       // We manage mods ourselves via the Mod Portal API, so keep the image from
       // trying to update them on boot (which would also fail without creds). Note
@@ -411,6 +438,33 @@ export class DockerService {
   }
 
   /**
+   * The stock launcher always passes --rcon-port, which Factorio forbids
+   * alongside --rcon-bind. Keep the launcher's setup and shutdown behaviour
+   * and replace just that argument in a private, read-only mount.
+   */
+  private async hostLauncher(imageId: string, hostDataDir: string): Promise<string> {
+    const dir = path.join(this.config.dataDir, 'servers', '.host-network');
+    const name = `${imageId.replace('sha256:', '')}.sh`;
+    const dest = path.join(dir, name);
+    if (!fs.existsSync(dest)) {
+      const script = await this.runImageShell(imageId, 'cat /docker-entrypoint.sh');
+      const arg = /--rcon-port[ \t]+"\$(?:RCON_PORT|\{RCON_PORT\})"/g;
+      if (!script.startsWith('#!') || !script.match(arg)) {
+        throw new DockerError('Cannot identify the RCON port argument in this game image’s /docker-entrypoint.sh');
+      }
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      const temp = `${dest}.${randomBytes(8).toString('hex')}.tmp`;
+      try {
+        fs.writeFileSync(temp, script.replace(arg, '--rcon-bind "127.0.0.1:$RCON_PORT"'), { mode: 0o555, flag: 'wx' });
+        fs.renameSync(temp, dest);
+      } finally {
+        fs.rmSync(temp, { force: true });
+      }
+    }
+    return `${path.join(path.dirname(hostDataDir), '.host-network', name)}:/docker-entrypoint.sh:ro`;
+  }
+
+  /**
    * Create (but do not start) the container for a server. `hostDataDir` must be
    * the path as the *Docker daemon* sees it (the host path), not the manager's
    * in-container view. Returns the container id.
@@ -421,11 +475,15 @@ export class DockerService {
     const image = pinnedImageId ?? this.imageFor(server);
     if (!pinnedImageId) await this.ensureImage(image);
     try {
+      const host = this.config.hostNetworking;
+      const runtimeImage = host ? (await this.docker.getImage(image).inspect()).Id : image;
+      const binds = [`${hostDataDir}:/factorio`];
+      if (host) binds.push(await this.hostLauncher(runtimeImage, hostDataDir));
       const container = await this.docker.createContainer({
         name: this.containerName(server.id),
-        Image: image,
+        Image: runtimeImage,
         Env: this.envFor(server),
-        ExposedPorts: {
+        ExposedPorts: host ? undefined : {
           [`${gamePort}/udp`]: {},
           [`${RCON_PORT_INTERNAL}/tcp`]: {},
         },
@@ -435,8 +493,9 @@ export class DockerService {
           ...(imageUpdateId && { [IMAGE_UPDATE_LABEL]: imageUpdateId }),
         },
         HostConfig: {
-          Binds: [`${hostDataDir}:/factorio`],
-          PortBindings: {
+          Binds: binds,
+          NetworkMode: host ? 'host' : undefined,
+          PortBindings: host ? undefined : {
             // 1:1 — container game port == host game port == external/SRV port.
             [`${gamePort}/udp`]: [{ HostIp: '0.0.0.0', HostPort: gamePort }],
             // RCON published on host loopback only.
@@ -444,7 +503,7 @@ export class DockerService {
           },
           RestartPolicy: { Name: 'unless-stopped' },
         },
-        NetworkingConfig: {
+        NetworkingConfig: host ? undefined : {
           EndpointsConfig: {
             [this.config.factorioNetwork]: {
               Aliases: [this.containerName(server.id)],

@@ -1,0 +1,14 @@
+# Production Compose selects one of these service definitions using HOST_NETWORKING.
+services:
+  host-networking-false:
+    networks:
+      - factorio-net
+    ports:
+      - "${WEB_PORT:-8080}:8080"
+
+  host-networking-true:
+    network_mode: host
+    environment:
+      PORT: "${WEB_PORT:-8080}"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:'+process.env.PORT+'/api/system/status').then(()=>process.exit(0)).catch(()=>process.exit(1))"]

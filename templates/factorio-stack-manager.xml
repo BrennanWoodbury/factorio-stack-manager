@@ -110,6 +110,10 @@ inside the app.
           Description="Base image for the game servers. Each server picks its own tag (stable / latest / a specific version) in the UI; this sets the repository."
           Type="Variable" Display="advanced" Required="false" Mask="false">factoriotools/factorio:stable</Config>
 
+  <Config Name="Host Networking" Target="HOST_NETWORKING" Default="false" Mode=""
+          Description="Enable LAN discovery using the host network. For true, choose Host as the manager's Network Type, apply and restart existing games in the dashboard."
+          Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
+
   <Config Name="PUID" Target="PUID" Default="845" Mode=""
           Description="User ID the Factorio containers run as, which owns the files under appdata. 845 matches the Factorio image default; set 99 for the usual Unraid 'nobody'."
           Type="Variable" Display="advanced" Required="false" Mask="false">845</Config>

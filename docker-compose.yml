@@ -1,12 +1,15 @@
 # Runs the manager. The per-server Factorio containers are created dynamically by
 # the manager itself over the mounted Docker socket (they are NOT declared here).
 #
-# The manager and every Factorio container it creates join the `factorio-net`
+# By default the manager and every Factorio container it creates join the `factorio-net`
 # bridge network, so the manager reaches each server's RCON over that network
 # (RCON is never published to the internet).
 
 services:
   manager:
+    extends:
+      file: docker-compose.networking.yml
+      service: host-networking-${HOST_NETWORKING:-false}
     # End-user installs pull the release image published by CI. Local source
     # development uses docker-compose.dev.yml instead.
     image: brennanwoodbury/factorio-stack-manager:latest
@@ -15,10 +18,6 @@ services:
     # Give the manager time to gracefully stop the Factorio containers on shutdown
     # (only matters when STOP_SERVERS_ON_SHUTDOWN=true).
     stop_grace_period: 90s
-    ports:
-      # Web UI + API on the host. Change the host side via WEB_PORT (the container
-      # always listens on 8080). Put a TLS reverse proxy in front in production.
-      - "${WEB_PORT:-8080}:8080"
     environment:
       # --- Auth (required) ---
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
@@ -47,6 +46,7 @@ services:
 
       # --- Docker / Factorio image ---
       FACTORIO_IMAGE: ${FACTORIO_IMAGE:-factoriotools/factorio:stable}
+      HOST_NETWORKING: "${HOST_NETWORKING:-false}"
       FACTORIO_NETWORK: factorio-net
       RCON_MODE: network
       PUID: ${PUID:-845}
@@ -66,9 +66,6 @@ services:
       # DATA_DIR/servers a valid host path for the Factorio containers' bind mounts,
       # so HOST_SERVERS_DIR needs no separate configuration.
       - ${FSM_DATA_DIR:-${FTM_DATA_DIR:-/opt/factorio-tools-manager}}:${FSM_DATA_DIR:-${FTM_DATA_DIR:-/opt/factorio-tools-manager}}
-    networks:
-      - factorio-net
-
 networks:
   factorio-net:
     name: factorio-net
