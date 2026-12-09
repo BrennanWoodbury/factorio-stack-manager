@@ -10,7 +10,7 @@ const observer = { id: 'key-1', name: 'Monitor', access: 'read', createdAt: '202
 
 function openKeys() {
   render(
-    <MemoryRouter initialEntries={['/settings#settings/whitelist']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <MemoryRouter initialEntries={['/settings#settings/whitelist']}>
       <SettingsView />
       <Toaster />
     </MemoryRouter>,
