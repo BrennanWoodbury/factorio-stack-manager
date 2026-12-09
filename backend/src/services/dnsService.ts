@@ -1,3 +1,4 @@
+import { detectPublicIp, ipCheckEndpoint, publicIPv4 } from './publicIp.js';
 import type { DB } from '../db/index.js';
 import { kvGet, kvSet } from '../db/index.js';
 import type { DnsRecordRow, ServerRow } from '../db/models.js';
@@ -65,7 +66,7 @@ export class DnsService {
   private lastReconciliation?: DnsReconcileResult;
   private activationTail: Promise<void> = Promise.resolve();
 
-  constructor(private readonly db: DB) {}
+  constructor(private readonly db: DB, private readonly readIp = detectPublicIp) {}
 
   /** Current settings snapshot. */
   settings(): DnsSettings {
@@ -131,18 +132,8 @@ export class DnsService {
     };
   }
 
-  private async detectPublicIp(url: string): Promise<string> {
-    const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
-    if (!response.ok) throw new Error(`IP check returned HTTP ${response.status}`);
-    const publicIp = (await response.text()).trim();
-    const octets = publicIp.split('.');
-    if (
-      octets.length !== 4 ||
-      octets.some((part) => !/^\d{1,3}$/.test(part) || Number(part) > 255)
-    ) {
-      throw new Error(`Unexpected IP check response: ${publicIp.slice(0, 64)}`);
-    }
-    return publicIp;
+  detectPublicIp(url = this.settings().ipCheckUrl): Promise<string> {
+    return this.readIp(url);
   }
 
   private srvRowFor(serverId: string): DnsRecordRow | undefined {
@@ -296,7 +287,8 @@ export class DnsService {
     let newARecordId: string;
     let ip: string;
     try {
-      ip = kvGet(this.db, KV_LAST_PUBLIC_IP) ?? (await this.detectPublicIp(s.ipCheckUrl));
+      const cached = kvGet(this.db, KV_LAST_PUBLIC_IP);
+      ip = cached && publicIPv4(cached) ? cached : await this.detectPublicIp(s.ipCheckUrl);
       const found = await cf.findRecords('A', newName);
       if (found.length > 0) {
         newARecordId = found[0].id;
@@ -622,6 +614,8 @@ export class DnsService {
       throw new DnsSettingsConflictError();
     }
     const candidate = this.candidateSettings(patch);
+    // A legacy endpoint must never prevent an operator from switching DNS off.
+    if (dnsEnabled(candidate) || candidate.ipCheckUrl !== current.ipCheckUrl) ipCheckEndpoint(candidate.ipCheckUrl);
     if (!dnsEnabled(candidate)) {
       setDnsSettings(this.db, patch);
       this.lastReconciliation = undefined;
