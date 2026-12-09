@@ -543,10 +543,12 @@ export class ServerFilesService {
     return fs.existsSync(this.savePath(serverId, saveName));
   }
 
-  /** Persist an uploaded save buffer under the given name. */
-  writeSave(serverId: string, saveName: string, data: Buffer): void {
+  /** Publish a completed upload. HTTP callers stage files on the saves filesystem. */
+  writeSave(serverId: string, saveName: string, data: Buffer | string): void {
     this.ensureDirs(serverId);
-    fs.writeFileSync(this.savePath(serverId, saveName), data);
+    const dest = this.savePath(serverId, saveName);
+    if (typeof data === 'string') fs.renameSync(data, dest);
+    else fs.writeFileSync(dest, data);
   }
 
   readSave(serverId: string, saveName: string): Buffer {
