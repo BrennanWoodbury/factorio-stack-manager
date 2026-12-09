@@ -1,25 +1,36 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import type { AppContext } from '../context.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
 import { clearSessionCookie, issueToken, setSessionCookie } from '../middleware/auth.js';
+import { LoginAttempts } from '../services/loginAttempts.js';
 
-/**
- * Minimal single-admin auth. A correct password (from ADMIN_PASSWORD) mints a
- * signed session cookie. Timing-safe-ish via constant work isn't attempted here
- * because there's a single credential and rate is human-driven; keep it simple.
- */
 export function authRouter(ctx: AppContext): Router {
   const r = Router();
+  const failures = new LoginAttempts();
+  const digest = (password: string) => createHash('sha256').update(password).digest();
+  const passwordHash = digest(ctx.config.adminPassword);
 
   r.post(
     '/login',
     asyncHandler(async (req, res) => {
+      const peer = req.socket.remoteAddress ?? 'local';
+      const now = Date.now();
+      const retry = failures.retryAfter(peer, now);
+      if (retry > 0) {
+        res.set('Retry-After', String(retry)).status(429).json({
+          error: { code: 'LOGIN_THROTTLED', message: `Too many login attempts. Try again in ${retry} seconds.` },
+        });
+        return;
+      }
       const body = z.object({ password: z.string() }).safeParse(req.body);
-      if (!body.success || body.data.password !== ctx.config.adminPassword) {
+      if (!body.success || !timingSafeEqual(digest(body.data.password), passwordHash)) {
+        failures.failed(peer, now);
         res.status(401).json({ error: { code: 'BAD_CREDENTIALS', message: 'Incorrect password' } });
         return;
       }
+      failures.succeeded(peer);
       setSessionCookie(res, issueToken(ctx.config));
       res.json({ ok: true, version: ctx.config.appVersion });
     }),
