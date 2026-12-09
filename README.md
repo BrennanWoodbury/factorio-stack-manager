@@ -233,7 +233,8 @@ It applies the `unraid` label automatically so reports remain searchable in this
   list with pinned versions**, shown as chips the moment the upload finishes. That header is then
   what decides the server's mod set, **on every path that creates it** — testing first is optional,
   not how the mods get installed. Bundled expansion mods are switched on (and off) to match it
-  exactly; mod-portal mods are downloaded **at the versions the world was last saved with**. If a
+  exactly. For other mods, the manager checks the server's installed ZIPs, then
+  `${FSM_DATA_DIR}/local_mod`, then the Mod Portal for the version recorded in the save. If a
   required mod can't be fetched, creation fails loudly — which matters because Factorio itself does
   *not* error on a save with missing mods, it silently drops them and hosts a gutted world. The
   draft also adopts its **game mode from the save** (see below), so an uploaded world is never given
@@ -377,6 +378,10 @@ It applies the `unraid` label automatically so reports remain searchable in this
   `.zip` manually; enable/disable; update all to latest; delete all; export a shareable manifest.
   With the global Factorio.com account set, enabled mods are downloaded on save. Changes apply on
   next start.
+  Place private or unpublished mod ZIPs directly in `${FSM_DATA_DIR}/local_mod/` on the host.
+  The manager reads each ZIP's `info.json` and copies a matching archive into the server's
+  `mods/` directory, just like a manual upload. Saves require the version recorded in their header.
+  Unpinned installs use the newest compatible local version.
 - **Modpacks (Settings → Server presets):** build named, reusable mod collections once and **apply them to
   any server** (packs are manifests only — no binaries or credentials; mods are downloaded with the
   global Factorio.com account). Create a pack from scratch, snapshot one from a server, or

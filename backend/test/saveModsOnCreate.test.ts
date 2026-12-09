@@ -21,6 +21,7 @@ process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ftm-save-mods-'));
 const { openDb } = await import('../src/db/index.js');
 const { ServersRepo } = await import('../src/db/serversRepo.js');
 const { ServerManager } = await import('../src/services/serverManager.js');
+const { ModService } = await import('../src/services/modService.js');
 const { serverFiles } = await import('../src/services/serverFiles.js');
 
 /** A `level-init.dat` header, in the byte layout the parser documents. */
@@ -86,7 +87,7 @@ function harness() {
     { createServerSrv: async () => {} } as never,
     undefined as never,
     undefined as never,
-    { installedMods: () => [] } as never,
+    new ModService(db, { peekServer: async () => profile } as never),
     { forServer: async () => profile } as never,
   );
   const hooks = {
@@ -109,6 +110,37 @@ async function draftFromSave(
 
 const enabledIn = (id: string) =>
   serverFiles.readModList(id).filter((m) => m.enabled).map((m) => m.name);
+
+test('a save installs the pinned shared ZIP without portal credentials', async () => {
+  const { manager } = harness();
+  const { id } = await draftFromSave(manager, [
+    ...VANILLA_SAVE, { name: 'auto_manual_mode', version: '0.1.1' },
+  ], 'private-mods');
+  const library = path.join(process.env.DATA_DIR!, 'local_mod');
+  fs.mkdirSync(library, { recursive: true });
+  function archive(name: string, version: string) {
+    const zip = new AdmZip();
+    zip.addFile(`${name}_${version}/info.json`, Buffer.from(JSON.stringify({ name, version, factorio_version: '2.0' })));
+    return zip.toBuffer();
+  }
+  const source = path.join(library, 'private-build.zip');
+  const original = archive('auto_manual_mode', '0.1.1');
+  fs.writeFileSync(source, original);
+  fs.writeFileSync(path.join(library, 'next.zip'), archive('auto_manual_mode', '0.1.2'));
+  fs.writeFileSync(path.join(library, 'auto_manual_mode_0.1.1.zip'), archive('another-mod', '0.1.1'));
+  const older = path.join(serverFiles.modsDir(id), 'auto_manual_mode_0.1.0.zip');
+  fs.writeFileSync(older, archive('auto_manual_mode', '0.1.0'));
+  const sibling = path.join(serverFiles.modsDir(id), 'auto_manual_mode_extra_1.0.0.zip');
+  fs.writeFileSync(sibling, archive('auto_manual_mode_extra', '1.0.0'));
+
+  await manager.finalize(id);
+
+  assert.deepEqual(enabledIn(id).sort(), ['auto_manual_mode', 'base']);
+  assert.deepEqual(fs.readFileSync(path.join(serverFiles.modsDir(id), 'auto_manual_mode_0.1.1.zip')), original);
+  assert.deepEqual(fs.readFileSync(source), original);
+  assert.ok(!fs.existsSync(older));
+  assert.ok(fs.existsSync(sibling));
+});
 
 test('creating without testing installs the mods the save names', async () => {
   const { manager, downloaded, hooks } = harness();

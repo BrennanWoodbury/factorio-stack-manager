@@ -1,6 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import AdmZip from 'adm-zip';
+import { config } from '../config.js';
+import { LocalModLibrary } from './localModLibrary.js';
 import type { ServerRow } from '../db/models.js';
 import type { DB } from '../db/index.js';
 import { AppError, ValidationError } from '../lib/errors.js';
@@ -15,6 +18,7 @@ import {
 import { gameSeries, installedFromInfo, type InstalledMod } from './modCompat.js';
 
 const MOD_PORTAL_BASE = 'https://mods.factorio.com';
+const modZipName = /^(.+)_(\d+\.\d+\.\d+)\.zip$/i;
 
 /**
  * A mod zip's manifest, or undefined when it isn't one. Mod zips contain
@@ -29,6 +33,25 @@ function readModZipInfo(data: Buffer): InstalledMod | undefined {
     .sort((a, b) => a.entryName.split('/').length - b.entryName.split('/').length)[0];
   if (!infoEntry) throw new Error('no info.json inside zip');
   return installedFromInfo(JSON.parse(infoEntry.getData().toString('utf8')));
+}
+
+/** Publish the complete archive before retiring older versions of this exact mod. */
+function storeModZip(serverId: string, name: string, filename: string, data: Buffer): void {
+  if (!filename.endsWith('.zip') || /[/\\\0]/.test(filename)) {
+    throw new ValidationError('Invalid mod zip filename');
+  }
+  const dir = serverFiles.modsDir(serverId);
+  fs.mkdirSync(dir, { recursive: true });
+  const tmp = path.join(dir, `.mod-${randomUUID()}.tmp`);
+  try {
+    fs.writeFileSync(tmp, data, { flag: 'wx' });
+    fs.renameSync(tmp, path.join(dir, filename));
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+  for (const old of fs.readdirSync(dir)) {
+    if (old !== filename && modZipName.exec(old)?.[1] === name) fs.unlinkSync(path.join(dir, old));
+  }
 }
 
 interface ModRelease {
@@ -469,18 +492,38 @@ export class ModService {
     return match;
   }
 
-  /**
-   * Download a mod release into the server's mods dir. `version` pins a specific
-   * release; omit for latest. Returns the downloaded version.
-   */
+  private readonly localLibrary = new LocalModLibrary(file => readModZipInfo(fs.readFileSync(file)));
+
+  private installFromLibrary(serverId: string, name: string, version?: string, series?: string): string | undefined {
+    const best = this.localLibrary.find(path.join(config.dataDir, 'local_mod'), name, version, series);
+    if (!best) return undefined;
+
+    // Check the very bytes we install in case the library changed during lookup.
+    const data = fs.readFileSync(best.file);
+    const info = readModZipInfo(data);
+    if (!info || info.name !== name || info.version !== best.info.version ||
+        info.factorioVersion !== best.info.factorioVersion) {
+      throw new ValidationError(`Local mod archive changed during installation: ${path.basename(best.file)}. Retry the operation.`);
+    }
+    storeModZip(serverId, name, `${name}_${info.version}.zip`, data);
+    return info.version;
+  }
+
+  /** Satisfy a requested mod from the shared library first, then the portal. */
   async downloadMod(server: ServerRow, name: string, version?: string): Promise<string> {
+    const series = await this.seriesFor(server);
+    return this.installFromLibrary(server.id, name, version, series) ??
+      this.downloadFromPortal(server, name, version, series);
+  }
+
+  private async downloadFromPortal(server: ServerRow, name: string, version?: string, series?: string): Promise<string> {
     const account = getFactorioAccount(this.db);
     if (!account.username || !account.token) {
       throw new ValidationError(
         'A Factorio.com account is required to download mods; set it in global settings',
       );
     }
-    const release = await this.getRelease(name, version, await this.seriesFor(server));
+    const release = await this.getRelease(name, version, series);
     const url =
       `${MOD_PORTAL_BASE}${release.download_url}` +
       `?username=${encodeURIComponent(account.username)}` +
@@ -497,14 +540,8 @@ export class ModService {
     }
     if (!res.ok) throw new AppError(`Mod download HTTP ${res.status}`, 502, 'MOD_PORTAL');
 
-    const modsDir = serverFiles.modsDir(server.id);
-    fs.mkdirSync(modsDir, { recursive: true });
-    // Remove any previously-downloaded versions of this mod to avoid conflicts.
-    for (const f of fs.existsSync(modsDir) ? fs.readdirSync(modsDir) : []) {
-      if (f.endsWith('.zip') && f.startsWith(`${name}_`)) fs.rmSync(path.join(modsDir, f));
-    }
     const buf = Buffer.from(await res.arrayBuffer());
-    fs.writeFileSync(path.join(modsDir, release.file_name), buf);
+    storeModZip(server.id, name, release.file_name, buf);
     return release.version;
   }
 
@@ -609,12 +646,7 @@ export class ModService {
       throw new ValidationError(`Not a valid Factorio mod zip: ${(err as Error).message}`);
     }
 
-    const modsDir = serverFiles.modsDir(serverId);
-    fs.mkdirSync(modsDir, { recursive: true });
-    for (const f of fs.readdirSync(modsDir)) {
-      if (f.endsWith('.zip') && f.startsWith(`${name}_`)) fs.rmSync(path.join(modsDir, f));
-    }
-    fs.writeFileSync(path.join(modsDir, `${name}_${version}.zip`), data);
+    storeModZip(serverId, name, `${name}_${version}.zip`, data);
 
     const list = serverFiles.readModList(serverId);
     if (!list.some((m) => m.name === name)) list.push({ name, enabled: true });
@@ -639,11 +671,15 @@ export class ModService {
   ): Promise<{ updated: { name: string; version: string }[]; errors: { name: string; error: string }[] }> {
     const updated: { name: string; version: string }[] = [];
     const errors: { name: string; error: string }[] = [];
-    for (const entry of serverFiles.readModList(server.id)) {
+    const entries = serverFiles.readModList(server.id);
+    const missing = new Set(this.missingMods(server.id, entries));
+    for (const entry of entries) {
       if (!entry.enabled || BUNDLED_MODS.has(entry.name)) continue;
       try {
         // Force latest: ignore any pin.
-        const version = await this.downloadMod(server, entry.name);
+        const version = missing.has(entry.name)
+          ? await this.downloadMod(server, entry.name)
+          : await this.downloadFromPortal(server, entry.name, undefined, await this.seriesFor(server));
         updated.push({ name: entry.name, version });
       } catch (err) {
         errors.push({ name: entry.name, error: (err as Error).message });
