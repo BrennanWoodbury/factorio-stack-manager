@@ -32,8 +32,7 @@ let selectedCheckpointSerial: number | null;
 let writes: { method: string; url: string; body?: unknown }[];
 
 function openTab(tab: string) {
-  return render(<MemoryRouter initialEntries={[`/servers/nauvis?tab=${tab}`]}
-    future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+  return render(<MemoryRouter initialEntries={[`/servers/nauvis?tab=${tab}`]}>
     <ServerDetail id="nauvis" onBack={vi.fn()} />
   </MemoryRouter>);
 }
@@ -102,8 +101,7 @@ describe('server history', () => {
       navigate = useNavigate();
       return <ServerDetail id="nauvis" onBack={vi.fn()} />;
     }
-    render(<MemoryRouter initialEntries={['/servers/nauvis?tab=saves']}
-      future={{ v7_relativeSplatPath: true, v7_startTransition: true }}><ServerPage /></MemoryRouter>);
+    render(<MemoryRouter initialEntries={['/servers/nauvis?tab=saves']}><ServerPage /></MemoryRouter>);
     fireEvent.click(await screen.findByRole('link', { name: 'View run history' }));
     const retained = await screen.findByRole('region', { name: 'Retained saves' });
     fireEvent.click(within(retained).getByRole('button', { name: 'Restore #2' }));
