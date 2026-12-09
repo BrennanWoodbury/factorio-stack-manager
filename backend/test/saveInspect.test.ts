@@ -60,9 +60,13 @@ function buildHeader(
 }
 
 /** Write a save zip to disk with each entry under the save's folder, as Factorio does. */
-function writeSave(entries: Record<string, Buffer>): string {
+function writeSave(entries: Record<string, Buffer>, stored = false): string {
   const zip = new AdmZip();
-  for (const [name, data] of Object.entries(entries)) zip.addFile(`my-world/${name}`, data);
+  for (const [name, data] of Object.entries(entries)) {
+    const filename = 'my-world/' + name;
+    zip.addFile(filename, data);
+    if (stored) zip.getEntry(filename)!.header.method = 0;
+  }
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'fsm-save-inspect-')), 'my-world.zip');
   zip.writeZip(file);
   return file;
@@ -153,7 +157,7 @@ test('rejects a truncated header', () => {
   assert.throws(() => parseSaveHeader(Buffer.alloc(4)), /truncated/);
 });
 
-test('reads the mods a save was last played with, not the ones its map was created with', () => {
+test('reads the mods a save was last played with, not the ones its map was created with', async () => {
   // level-init.dat is the snapshot from map creation and Factorio never rewrites it,
   // so a mod removed since then — or the game update since — would come back from it.
   // The current header opens level.dat0, the world's first zlib chunk.
@@ -174,7 +178,7 @@ test('reads the mods a save was last played with, not the ones its map was creat
       }),
     ),
   });
-  const h = readSaveHeader(file);
+  const h = await readSaveHeader(file);
   assert.equal(h.gameVersion, '2.0.77');
   assert.deepEqual(h.mods, [
     { name: 'base', version: '2.0.77' },
@@ -182,7 +186,32 @@ test('reads the mods a save was last played with, not the ones its map was creat
   ]);
 });
 
-test('falls back to level-init.dat when level.dat0 is missing or unreadable', () => {
+test('reads only the header prefix in both forms of a large world entry', async () => {
+  const header = buildHeader({ scenario: 'large-world' });
+  const world = Buffer.concat([header, Buffer.alloc(768 * 1024, 42)]);
+  for (const entries of [{ 'level.dat0': zlib.deflateSync(world) }, { 'level-init.dat': world }]) {
+    assert.deepEqual(await readSaveHeader(writeSave(entries)), parseSaveHeader(header));
+  }
+});
+
+test('reads bounded ranges from stored ZIP entries, including a partially read inner stream', async t => {
+  const header = buildHeader({ scenario: 'stored' });
+  const world = Buffer.concat([header, Buffer.alloc(768 * 1024)]);
+  for (const entries of [{ 'level.dat0': zlib.deflateSync(world, { level: 0 }) }, { 'level-init.dat': world }]) {
+    const file = writeSave(entries, true);
+    t.after(() => fs.rmSync(path.dirname(file), { recursive: true, force: true }));
+    const reads = t.mock.method(fs, 'readSync');
+    try {
+      assert.deepEqual(await readSaveHeader(file), parseSaveHeader(header));
+      const total = reads.mock.calls.reduce((n, call) => n + call.result, 0);
+      assert.ok(total > 0 && total < world.length / 2, 'header inspection should read only a prefix and directory');
+    } finally {
+      reads.mock.restore();
+    }
+  }
+});
+
+test('falls back to level-init.dat when level.dat0 is missing or unreadable', async () => {
   const init = buildHeader({
     mods: [
       { name: 'base', version: '2.0.77' },
@@ -190,7 +219,7 @@ test('falls back to level-init.dat when level.dat0 is missing or unreadable', ()
     ],
   });
   for (const extra of [{}, { 'level.dat0': Buffer.from('not a zlib stream') }]) {
-    const h = readSaveHeader(writeSave({ 'level-init.dat': init, ...extra }));
+    const h = await readSaveHeader(writeSave({ 'level-init.dat': init, ...extra }));
     assert.deepEqual(
       h.mods.map((m) => m.name),
       ['base', 'flib'],
@@ -212,21 +241,21 @@ function saveWithCorruptOuterEntry(fallback?: Buffer): string {
   return file;
 }
 
-test('reads the fallback when the outer level.dat0 ZIP entry cannot inflate', () => {
+test('reads the fallback when the outer level.dat0 ZIP entry cannot inflate', async () => {
   const init = buildHeader({ scenario: 'fallback' });
-  assert.deepEqual(readSaveHeader(saveWithCorruptOuterEntry(init)), parseSaveHeader(init));
+  assert.deepEqual(await readSaveHeader(saveWithCorruptOuterEntry(init)), parseSaveHeader(init));
 });
 
-test('reports the outer level.dat0 extraction error when the fallback is missing or invalid', () => {
+test('reports the outer level.dat0 extraction error when the fallback is missing or invalid', async () => {
   for (const fallback of [undefined, Buffer.from('truncated')]) {
-    assert.throws(() => readSaveHeader(saveWithCorruptOuterEntry(fallback)), {
+    await assert.rejects(() => readSaveHeader(saveWithCorruptOuterEntry(fallback)), {
       message: /level\.dat0.*invalid block type/,
     });
   }
 });
 
-test('rejects a zip that is not a Factorio save', () => {
-  assert.throws(
+test('rejects a zip that is not a Factorio save', async () => {
+  await assert.rejects(
     () => readSaveHeader(writeSave({ 'readme.txt': Buffer.from('hello') })),
     /not a Factorio save/,
   );

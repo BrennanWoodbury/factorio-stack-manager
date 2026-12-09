@@ -238,6 +238,9 @@ It applies the `unraid` label automatically so reports remain searchable in this
   *not* error on a save with missing mods, it silently drops them and hosts a gutted world. The
   draft also adopts its **game mode from the save** (see below), so an uploaded world is never given
   an expansion it was never built with, and the global default modpack is never layered on top of one.
+  The manager streams save uploads (up to 1 GiB each, two at a time) to the server’s saves
+  volume. Allow space for the incoming file alongside any save it replaces. A busy manager
+  returns HTTP 429 so the upload can be retried. Header inspection reads a bounded prefix.
 - **Container logs:** a live viewer for the container's stdout/stderr (separate from the RCON
   console), streamed over SSE with scrollback, follow-tail, error/warning highlighting,
   and automatic re-attach when the server restarts. Works on a stopped server too — you still see

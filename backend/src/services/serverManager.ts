@@ -555,7 +555,7 @@ export class ServerManager {
   /** Store an uploaded save into a Load-from-save draft and make it the boot target. */
   async stageDraftSave(
     id: string,
-    buffer: Buffer,
+    source: string | Buffer,
     filename: string,
   ): Promise<{
     saveName: string;
@@ -565,16 +565,18 @@ export class ServerManager {
   }> {
     this.getDraft(id);
     const name = sanitizeName(filename.replace(/\.zip$/i, '')) || 'save';
-    serverFiles.ensureDirs(id);
-    serverFiles.writeSave(id, name, buffer);
-    recordSaveOrigin(this.db, id, name, 'uploaded');
-    this.repo.update(id, { save_name: name, generate_new_save: 0 } as never);
 
     // Read what the save needs straight out of its header, so the wizard can show
     // its mods and Factorio version immediately — no container, no boot.
-    const patch: Partial<DraftState> = { saveStaged: true, saveFileName: name };
+    const patch: Partial<DraftState> = {
+      saveStaged: true,
+      saveFileName: name,
+      saveGameVersion: undefined,
+      saveScenario: undefined,
+      saveMods: undefined,
+    };
     try {
-      const header = readSaveHeader(serverFiles.savePath(id, name));
+      const header = await readSaveHeader(source);
       patch.saveGameVersion = header.gameVersion;
       patch.saveScenario = header.scenario;
       patch.saveMods = header.mods;
@@ -587,6 +589,11 @@ export class ServerManager {
       // A save we can't parse is still usable — the probe remains the backstop.
       draftLog.warn(`${id}: could not read save header`, { error: err });
     }
+    // Re-check after inspecting: a draft may have been discarded or finalized meanwhile.
+    this.getDraft(id);
+    serverFiles.writeSave(id, name, source);
+    recordSaveOrigin(this.db, id, name, 'uploaded');
+    this.repo.update(id, { save_name: name, generate_new_save: 0 } as never);
     await this.updateDraft(id, patch);
     return {
       saveName: name,
@@ -767,7 +774,7 @@ export class ServerManager {
     const id = row.id;
     let header: SaveHeader;
     try {
-      header = readSaveHeader(serverFiles.savePath(id, saveName));
+      header = await readSaveHeader(serverFiles.savePath(id, saveName));
     } catch (err) {
       // An unreadable header shouldn't block creation — fall through to the probe,
       // which still catches anything that actually stops the server booting.
@@ -1525,15 +1532,15 @@ export class ServerManager {
     };
   }
 
-  uploadSave(id: string, requested: string, bytes: Buffer): void {
+  uploadSave(id: string, requested: string, source: string | Buffer): void {
     this.requireIdle(id);
     const name = persistentSaveName(requested);
     const row = this.get(id);
     const replacesActive = name === this.activeSaveName(row) && (serverFiles.saveExists(id, name) || !!row.container_id);
     this.saveHistory.sync(id, this.historyKeep(id));
+    serverFiles.writeSave(id, name, source);
     // An upload makes this name user-owned even if it replaces a working copy.
     this.forgetWorkingSave(id, name);
-    serverFiles.writeSave(id, name, bytes);
     recordSaveOrigin(this.db, id, name, 'uploaded');
     if (replacesActive) kvSet(this.db, 'replaced-active:' + id, name);
   }
