@@ -8,6 +8,8 @@ import { Button } from './Button';
 import { Loading } from './Loading';
 import { PanelHead } from './Panel';
 import { t } from '../i18n';
+import { api } from '../api';
+import { useLoad } from '../useLoad';
 import { Trans } from 'react-i18next';
 
 /** Whose config a page edits: the global defaults, a template's or a server's. */
@@ -149,6 +151,19 @@ export function configKey(config: ServerConfig | null): string {
  * The config editor the global defaults, Server Templates and servers share: the same
  * groups and rows, each showing where an unset value comes from.
  */
+/**
+ * Whether servers with LAN ticked reach Browse LAN games: FSM relays their announcements
+ * only when it runs on the host's network.
+ */
+function LanDiscoveryNote() {
+  const { data } = useLoad(() => api.systemStatus(), [], { onError: 'silent' });
+  const lan = data?.lan;
+  if (!lan) return null;
+  const note = !lan.hostNetwork ? t('config_editor.lan_needs_host_network')
+    : lan.portBusy ? t('config_editor.lan_port_busy') : t('config_editor.lan_discovery_on');
+  return <span className="small muted lan-note">{note}</span>;
+}
+
 /** Which of the editor's two parts a group is in. */
 export function configPart(group: string): ConfigPart {
   return GROUPS.find((g) => g.id === group)?.fsm ? 'fsm' : 'factorio';
@@ -220,6 +235,7 @@ export function ConfigEditor({ scope, config, base, readOnly = false, raw = fals
       <span className="config-checks">
         <label><input type="checkbox" disabled={readOnly} checked={v.public} onChange={(e) => set(f, { public: e.target.checked, lan: v.lan })} /> {t('config_editor.public_server_list')}</label>
         <label><input type="checkbox" disabled={readOnly} checked={v.lan} onChange={(e) => set(f, { public: v.public, lan: e.target.checked })} /> {t('config_editor.lan')}</label>
+        <LanDiscoveryNote />
       </span>
     );
   };

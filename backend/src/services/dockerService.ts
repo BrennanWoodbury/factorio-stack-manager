@@ -157,6 +157,23 @@ export function conflictingHostPorts(err: unknown): number[] {
  * (containerised) manager can reach RCON at <containerName>:27015 without relying
  * on host loopback at all.
  */
+/** A container's `HostConfig.NetworkMode` means the host's own network. */
+export function isHostNetwork(networkMode: string | undefined | null): boolean {
+  return networkMode === 'host';
+}
+
+/**
+ * Container IDs that /proc/self/mountinfo or /proc/self/cgroup might name, most likely
+ * first. Docker bind-mounts /etc/hostname, /etc/hosts and /etc/resolv.conf from
+ * `.../containers/<id>/`, which names us whatever the network mode; other 64-hex strings
+ * (overlay layers) come after, for setups that only show one in the cgroup path.
+ */
+export function containerIdCandidates(text: string): string[] {
+  const named = [...text.matchAll(/\/containers\/([0-9a-f]{64})\b/g)].map((m) => m[1]);
+  const any = text.match(/[0-9a-f]{64}/g) ?? [];
+  return [...new Set([...named, ...any])];
+}
+
 export class DockerService {
   private readonly docker: Docker;
   /** Image IDs are immutable, so their Factorio-version labels are safe to retain. */
@@ -437,23 +454,46 @@ export class DockerService {
         const byHostname = await this.docker.getContainer(os.hostname()).inspect();
         return byHostname.Id;
       } catch {
-        /* hostname isn't our container ID — fall through */
+        /* hostname isn't our container ID (host networking uses the host's name) — fall through */
       }
       for (const file of ['/proc/self/mountinfo', '/proc/self/cgroup']) {
+        let text: string;
         try {
-          const match = fs.readFileSync(file, 'utf8').match(/[0-9a-f]{64}/);
-          if (match) {
-            // Confirm it really is a container we can see, not an image layer hash.
-            const c = await this.docker.getContainer(match[0]).inspect();
-            return c.Id;
-          }
+          text = fs.readFileSync(file, 'utf8');
         } catch {
-          /* try the next source */
+          continue;
+        }
+        for (const candidate of containerIdCandidates(text)) {
+          try {
+            // Confirm it really is a container we can see, not an image layer hash.
+            return (await this.docker.getContainer(candidate).inspect()).Id;
+          } catch {
+            /* try the next candidate */
+          }
         }
       }
       return null;
     })();
     return this.selfIdPromise;
+  }
+
+  /**
+   * Whether the manager's own container runs on the host's network (`--network host`,
+   * Unraid's Network Type: Host). False when it's on a bridge or isn't containerised.
+   * A container's network mode can't change without recreating it, so this is asked once.
+   */
+  private hostNetworkPromise?: Promise<boolean>;
+  onHostNetwork(): Promise<boolean> {
+    this.hostNetworkPromise ??= (async () => {
+      const id = await this.selfContainerId();
+      if (!id) return false;
+      try {
+        return isHostNetwork((await this.docker.getContainer(id).inspect()).HostConfig?.NetworkMode);
+      } catch {
+        return false;
+      }
+    })();
+    return this.hostNetworkPromise;
   }
 
   /**
@@ -470,6 +510,9 @@ export class DockerService {
   async ensureSelfOnNetwork(): Promise<void> {
     const id = await this.selfContainerId();
     if (!id) return; // not containerised (host-mode dev) — RCON_MODE=loopback applies
+    // On the host's network RCON goes to the published loopback port instead, and
+    // Docker can't attach a host-network container to a bridge anyway.
+    if (await this.onHostNetwork()) return;
     const name = this.config.factorioNetwork;
     try {
       const net = await this.docker.getNetwork(name).inspect();

@@ -13,31 +13,40 @@ interface Target {
 }
 
 /**
+ * Where to dial a server's RCON. Every game container publishes RCON on the host's
+ * 127.0.0.1:<rcon_port>, so a manager on the host's network (or a dev backend run on
+ * the host, RCON_MODE=loopback) dials that. A manager on a bridge can't reach the
+ * host's loopback and instead dials the container by name over the Factorio network.
+ */
+export function rconTarget(
+  server: Pick<ServerRow, 'id' | 'rcon_port' | 'rcon_password'>,
+  mode: AppConfig['rconMode'],
+  hostNetwork: boolean,
+): Target {
+  if (hostNetwork || mode === 'loopback') {
+    return { host: '127.0.0.1', port: server.rcon_port, password: server.rcon_password };
+  }
+  return { host: `ftm-${server.id}`, port: RCON_PORT_INTERNAL, password: server.rcon_password };
+}
+
+/**
  * Maintains RCON connections to running servers. `send` is the one way to talk to a
  * server; the methods below it read one thing each (players, in-game time) by sending a
  * command and parsing the reply with lib/factorioReplies. Add a new read the same way.
  * Connections are lazy and pooled per server; a dropped connection is transparently
  * re-established on the next call.
  *
- * RCON is never reachable from outside the host: in 'network' mode we dial the
- * Factorio container directly over the shared Docker network; in 'loopback' mode
- * (local dev) we dial 127.0.0.1 on the published RCON port.
+ * RCON is never reachable from outside the host; see rconTarget for how it's dialled.
  */
 export class RconService {
   private pool = new Map<string, Rcon>();
+  /** Set at startup when the manager runs on the host's network. */
+  hostNetwork = false;
 
   constructor(private readonly config: AppConfig) {}
 
   private targetFor(server: ServerRow): Target {
-    if (this.config.rconMode === 'loopback') {
-      return { host: '127.0.0.1', port: server.rcon_port, password: server.rcon_password };
-    }
-    // 'network': reach the container by its network alias on the internal port.
-    return {
-      host: `ftm-${server.id}`,
-      port: RCON_PORT_INTERNAL,
-      password: server.rcon_password,
-    };
+    return rconTarget(server, this.config.rconMode, this.hostNetwork);
   }
 
   private async connect(server: ServerRow): Promise<Rcon> {
