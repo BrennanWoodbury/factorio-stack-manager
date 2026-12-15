@@ -406,6 +406,7 @@ const RELEASES: Portal = {
   ahead: { releases: [['1.0.0', '2.0'], ['2.0.0', '2.1']] },
   // Ancient mod with no declared version in its release manifest.
   undeclared: { releases: [['1.0.0', undefined]] },
+  padded: { releases: [['0.1.01', '2.1']] },
 };
 
 test('the newest release for the server\'s Factorio series is chosen, not the newest overall', async () => {
@@ -457,6 +458,18 @@ test('a pin to a release built for another Factorio is refused, not honoured', a
       () => h.mods.getRelease('maintained', '9.9.9', '2.0'),
       /has no release 9\.9\.9/,
     );
+  } finally {
+    h.restore();
+  }
+});
+
+test('a numeric pin finds a zero-padded release only for the requested Factorio series', async () => {
+  const h = harness(RELEASES);
+  try {
+    assert.equal((await h.mods.getRelease('padded', '0.1.1', '2.1')).version, '0.1.01');
+    await assert.rejects(() => h.mods.getRelease('padded', '0.1.2', '2.1'), /has no release/);
+    await assert.rejects(() => h.mods.getRelease('padded', '0.1.1beta', '2.1'), /has no release/);
+    await assert.rejects(() => h.mods.getRelease('padded', '0.1.1', '2.0'), /built for Factorio 2.1/);
   } finally {
     h.restore();
   }
