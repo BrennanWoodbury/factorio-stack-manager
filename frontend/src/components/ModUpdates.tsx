@@ -4,6 +4,7 @@ import { api } from '../api';
 import { run } from '../ui';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Button } from './Button';
+import { OkMark } from './OkMark';
 import { t } from '../i18n';
 import { Trans } from 'react-i18next';
 
@@ -49,19 +50,26 @@ export function ModUpdates({ id, disabled, prompt, onPick, children }: {
     </label>
   ));
 
+  // Nothing to update and everything checked: a tick in the button says so, with nothing added below it.
+  const upToDate = !busy && found?.updates.length === 0 && found.unchecked.length === 0 && found.notDownloaded.length === 0;
+
   return (
     <>
       <div className="mod-header-buttons">
-        <Button className="mod-update-check" disabled={busy || disabled} onClick={() => void check()} icon={<UpdateIcon fontSize="inherit" />}>
+        <Button
+          className="mod-update-check"
+          disabled={busy || disabled}
+          onClick={() => void check()}
+          icon={upToDate ? <OkMark ok /> : <UpdateIcon fontSize="inherit" />}
+          title={upToDate ? t('mod_updates.all_mods_are_up_to_date') : undefined}
+        >
           {busy ? t('mod_updates.checking') : t('mod_updates.check_for_mod_updates')}
         </Button>
         {children}
       </div>
       {disabled && <div className="small muted mod-update-note">{t('mod_updates.update_the_draft_first')}</div>}
-      {found?.updates.length === 0 && <div className="small muted mod-update-note">{
-        found.unchecked.length > 0
-          ? t('mod_updates.no_updates_found_but_some_mods')
-          : found.notDownloaded.length > 0 ? t('mod_updates.no_updates_found') : t('mod_updates.all_mods_are_up_to_date')
+      {found?.updates.length === 0 && !upToDate && <div className="small muted mod-update-note">{
+        found.unchecked.length > 0 ? t('mod_updates.no_updates_found_but_some_mods') : t('mod_updates.no_updates_found')
       }</div>}
       {found && found.unchecked.length > 0 && <div className="small mod-failed mod-update-note"><Trans i18nKey="mod_updates.couldnt_check_2" values={{ value: found.unchecked.join(', ') }} /></div>}
       {found && found.notDownloaded.length > 0 && (

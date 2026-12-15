@@ -547,7 +547,8 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-a
 .mod-header h2 { display: flex; align-items: center; }
 .mod-header-actions { display: flex; flex-direction: column; align-items: flex-end; max-width: 100%; }
 .mod-header-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
-.mod-update-note { margin-top: 4px; text-align: right; }
+/* A note under the buttons wraps to their width, so it never widens the column and moves them. */
+.mod-update-note { margin-top: 4px; text-align: right; width: 0; min-width: 100%; }
 .mod-update-list { margin-top: 4px; }
 .mod-update-check { min-width: 180px; }
 
