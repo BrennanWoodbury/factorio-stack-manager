@@ -81,6 +81,20 @@ test('a pack downloads once into its own folder, and drops removed mods', async 
   assert.notEqual(h.packMods.revision(PACK), before);
 });
 
+test('a pin of 0.1.1 is met by the portal\'s 0.1.01, so it is not downloaded again', async () => {
+  const h = harness();
+  h.packs.replaceMods(PACK, [{ name: 'foo', enabled: true, version: '0.1.1' }]);
+  h.mods.downloadMod = async (row, name) => {
+    h.fetched.push(name);
+    h.mods.uploadModZip(row.id, zip(name, '0.1.01'));
+    return '0.1.01';
+  };
+  await h.packMods.sync(PACK);
+  assert.equal((await h.packMods.status(PACK)).mods.find((m) => m.name === 'foo')!.state, 'downloaded');
+  await h.packMods.sync(PACK);
+  assert.deepEqual(h.fetched, ['foo'], 'downloaded once');
+});
+
 test('a failed download keeps its reason, blocks use, and can be retried', async () => {
   const h = harness();
   h.failing.add('bar');

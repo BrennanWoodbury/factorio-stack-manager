@@ -86,6 +86,20 @@ export function compareVersions(a: string, b: string): number {
   return 0;
 }
 
+/**
+ * Whether two mod versions are the same release. Factorio reads versions as integers, so a
+ * pin of 0.1.1 is the portal's 0.1.01; anything but plain x.y.z must match exactly.
+ */
+export function sameModVersion(a: string, b: string): boolean {
+  const triple = /^\d+\.\d+\.\d+$/;
+  return a === b || (triple.test(a) && triple.test(b) && compareVersions(a, b) === 0);
+}
+
+/** The release with this version, spelled exactly the same if there is one. */
+export function findVersion<T extends { version: string }>(releases: T[], version: string): T | undefined {
+  return releases.find((r) => r.version === version) ?? releases.find((r) => sameModVersion(r.version, version));
+}
+
 /** `>=`, `>`, `=`, `<=` or `<` followed by a version. Factorio allows only one. */
 const CONSTRAINT_RE = /^(>=|<=|=|>|<)\s*([\d.]+)$/;
 

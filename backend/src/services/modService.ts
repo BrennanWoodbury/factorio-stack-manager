@@ -13,7 +13,7 @@ import {
   type ImageProfileService,
   type ModDependency,
 } from './imageProfile.js';
-import { gameSeries, installedFromInfo, type InstalledMod } from './modCompat.js';
+import { findVersion, gameSeries, installedFromInfo, type InstalledMod } from './modCompat.js';
 import { msg, t } from '../lib/i18n.js';
 
 const MOD_PORTAL_BASE = 'https://mods.factorio.com';
@@ -412,7 +412,7 @@ export class ModService {
       !opts.series || !r.info_json?.factorio_version || r.info_json.factorio_version === opts.series;
     const releases = entry.releases ?? [];
     const newest = releases.filter(fits).at(-1);
-    const about = releases.find((r) => r.version === opts.version) ?? newest ?? releases.at(-1);
+    const about = (opts.version ? findVersion(releases, opts.version) : undefined) ?? newest ?? releases.at(-1);
     return {
       name,
       title: entry.title ?? name,
@@ -594,7 +594,7 @@ export class ModService {
   async getRelease(name: string, version?: string, gameSeries?: string): Promise<ModRelease> {
     if (!version) return this.latestRelease(name, gameSeries);
     const releases = await this.releases(name);
-    const match = releases.find((r) => r.version === version);
+    const match = findVersion(releases, version);
     if (!match) throw new ValidationError(t('mods.errors.no_release', { name, version }));
     const declared = match.info_json?.factorio_version;
     if (gameSeries && declared && declared !== gameSeries) {

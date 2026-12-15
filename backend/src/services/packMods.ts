@@ -7,7 +7,7 @@ import type { ModpackRow, ModpacksRepo } from '../db/modpacksRepo.js';
 import { ConflictError, NotFoundError, ValidationError } from '../lib/errors.js';
 import { getLogger } from '../lib/logger.js';
 import { dependencyClosure, fallbackProfile, KNOWN_BUNDLED_MODS, modEnablementFor, type ImageProfile, type ImageProfileService } from './imageProfile.js';
-import { compareVersions, gameSeries, type InstalledMod } from './modCompat.js';
+import { compareVersions, gameSeries, sameModVersion, type InstalledMod } from './modCompat.js';
 import type { DownloadLog } from '../db/downloadLog.js';
 import { DownloadCancelledError, type DownloadProgress } from './modDownload.js';
 import { runTag } from './factorioVersions.js';
@@ -550,6 +550,6 @@ export class PackModsService {
 
 function needsDownload(entry: PackEntry, have: InstalledMod, series: string | null): boolean {
   if (entry.uploaded !== undefined) return false;
-  if (entry.version) return have.version !== entry.version;
+  if (entry.version) return !sameModVersion(have.version, entry.version);
   return !!(series && have.factorioVersion && have.factorioVersion !== series);
 }
