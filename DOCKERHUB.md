@@ -100,8 +100,8 @@ In Unraid, set **Admin Password** and make **Game Port Range** match the UDP ran
 forwarded on your router. The remaining fields have usable defaults.
 
 New Unraid installs use Network Type **Host**, so servers with LAN visibility show
-up in Factorio's **Browse LAN games** (see below). The web UI is on **Web UI Port
-(Host network)**, 8080 by default.
+up in Factorio's **Browse LAN games** (see below). The web UI is on port 34190, or on
+**Web UI Port (Host network)** if you set it.
 
 For Unraid-specific help, open the
 [Unraid support form](https://github.com/BrennanWoodbury/factorio-stack-manager/issues/new?template=unraid-support.yml).
@@ -112,8 +112,8 @@ Reports are tracked in this project with the `unraid` label.
 A game on a Docker bridge can't announce itself to your LAN, so other machines
 don't list it in **Browse LAN games**. Run the manager with host networking and it
 passes the announcements of servers with LAN visibility on to your LAN. In Compose,
-replace `ports:` and `networks:` with `network_mode: host`, and set `PORT` if the
-web UI shouldn't be on 8080. The manager then uses UDP port 34196 on the host, which
+replace `ports:` and `networks:` with `network_mode: host`, and the web UI moves
+to port 34190 unless you set `PORT`. The manager then uses UDP port 34196 on the host, which
 a Factorio game on the same machine also wants. See the
 [upgrade guide](https://github.com/BrennanWoodbury/factorio-stack-manager/blob/main/UPGRADING.md#lan-discovery-host-networking).
 
@@ -140,7 +140,7 @@ want and recreate the manager container.
 | Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
 | `ADMIN_PASSWORD` | Yes | — | Password for the web interface |
-| `PORT` | No | `8080` | Port the web interface listens on; with host networking, its port on the host |
+| `PORT` | No | `8080` (bridge) / `34190` (host network) | Port the web interface listens on; with host networking, its port on the host |
 | `DATA_DIR` | No | `/app/data` in the image | Persistent manager database and server data |
 | `HOST_SERVERS_DIR` | No | Auto-detected | Override the host-side source behind `DATA_DIR` only if mount detection cannot resolve it |
 | `JWT_SECRET` | No | Derived | Secret used to sign login sessions; changing it logs everyone out |

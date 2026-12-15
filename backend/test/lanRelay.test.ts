@@ -7,7 +7,7 @@ import type os from 'node:os';
 import { LanRelay, planRelay, shouldRelay } from '../src/services/lanRelay.js';
 import { rconTarget } from '../src/services/rconService.js';
 import { DockerService, containerIdCandidates, isHostNetwork } from '../src/services/dockerService.js';
-import type { AppConfig } from '../src/config.js';
+import { HOST_NETWORK_PORT, webPort, type AppConfig } from '../src/config.js';
 
 const v4 = (address: string, netmask: string, internal = false): os.NetworkInterfaceInfo => ({
   address, netmask, internal, family: 'IPv4', mac: '00:00:00:00:00:00', cidr: null,
@@ -197,4 +197,12 @@ test('starting and checking at once listens on one socket, not two', async (t) =
   relay.start(); // checks straight away
   await Promise.all([relay.check(), relay.check()]);
   assert.equal(opened, 1);
+});
+
+test('the web UI is on 8080 on a bridge and 34190 on the host network unless PORT is set', () => {
+  assert.equal(webPort({ port: 8080, portExplicit: false }, false), 8080);
+  assert.equal(webPort({ port: 8080, portExplicit: false }, true), HOST_NETWORK_PORT);
+  assert.equal(HOST_NETWORK_PORT, 34190);
+  assert.equal(webPort({ port: 9081, portExplicit: true }, true), 9081);
+  assert.equal(webPort({ port: 9081, portExplicit: true }, false), 9081);
 });

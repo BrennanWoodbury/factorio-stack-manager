@@ -31,8 +31,9 @@ ARG APP_VERSION=dev
 RUN printf '%s\n' "$APP_VERSION" > /app/backend/build-version
 EXPOSE 8080
 # Liveness: any HTTP response from the API (even 401) means the server is up.
-# Uses Node's built-in fetch so no curl/wget is needed in the image. Asks PORT,
-# which a host-network install may change from 8080.
+# Uses Node's built-in fetch so no curl/wget is needed in the image. Asks the port
+# FSM wrote at startup (8080 on a bridge, 34190 on the host's network, or PORT),
+# then PORT, then 8080.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||8080)+'/api/system/status').then(()=>process.exit(0)).catch(()=>process.exit(1))"]
+  CMD ["node", "-e", "let p;try{p=require('fs').readFileSync('/tmp/fsm-web-port','utf8').trim()}catch{}fetch('http://127.0.0.1:'+(p||process.env.PORT||8080)+'/api/system/status').then(()=>process.exit(0)).catch(()=>process.exit(1))"]
 CMD ["node", "dist/index.js"]

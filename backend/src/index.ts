@@ -2,7 +2,7 @@ import express from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { config, getHostServersDir, setHostModpacksDir, setHostServersDir } from './config.js';
+import { config, getHostServersDir, setHostModpacksDir, setHostServersDir, WEB_PORT_FILE, webPort } from './config.js';
 import { buildContext } from './context.js';
 import { createApiApp } from './app.js';
 import { SchemaTooNewError } from './db/migrations.js';
@@ -143,6 +143,7 @@ async function main() {
   // On the host's network (Unraid's Network Type: Host, compose's network_mode: host)
   // FSM dials RCON on the host's loopback and relays LAN announcements instead.
   const hostNetwork = await ctx.docker.onHostNetwork();
+  const port = webPort(config, hostNetwork);
   if (hostNetwork) {
     ctx.rcon.hostNetwork = true;
     startupLog.info('on host networking: RCON uses 127.0.0.1, LAN announcements are relayed');
@@ -211,8 +212,14 @@ async function main() {
 
   app.use(errorHandler);
 
-  const server = app.listen({ port: config.port, host: config.listenHost }, () => {
-    serverLog.info(`listening on :${config.port}`);
+  const server = app.listen({ port, host: config.listenHost }, () => {
+    serverLog.info(`listening on :${port}`);
+    // The health check reads this, since an unset PORT means different ports on a bridge and on the host's network.
+    try {
+      fs.writeFileSync(WEB_PORT_FILE, String(port));
+    } catch {
+      /* not fatal: the health check falls back to PORT, then 8080 */
+    }
     serverLog.info(`DNS ${ctx.dns.enabled ? 'enabled' : 'disabled'}, ` +
       `game ports ${config.gamePortRange.join('-')}, rcon ${config.rconPortRange.join('-')}`);
   });
@@ -220,7 +227,7 @@ async function main() {
   server.on('error', (err: NodeJS.ErrnoException) => {
     // On host networking nothing maps the port, so another program may already hold it.
     if (err.code === 'EADDRINUSE') {
-      void fatal(new Error(`port ${config.port} is already in use by another program; set PORT to a free port`));
+      void fatal(new Error(`port ${port} is already in use by another program; set PORT to a free port`));
     } else void fatal(err);
   });
 
