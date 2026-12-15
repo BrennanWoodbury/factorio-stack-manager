@@ -365,7 +365,10 @@ export class PackModsService {
     notDownloaded: string[];
   }> {
     const pack = this.pack(packId);
-    const series = gameSeries((await this.profile(pack)).gameVersion) || undefined;
+    // A background check never downloads a Factorio image: without one here, the
+    // template's recorded version says which series its mods must fit.
+    const profile = await this.profiles.peekServer(this.target(pack)).catch(() => null);
+    const series = gameSeries(profile?.gameVersion ?? runTag(pack)) || undefined;
     const have = new Map(this.installed(packId).map((m) => [m.name, m.version]));
     const updates: { name: string; from: string; to: string }[] = [];
     const unchecked: string[] = [];

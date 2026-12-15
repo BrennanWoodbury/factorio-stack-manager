@@ -889,3 +889,18 @@ test('the Bookmarked Mods template gets a draft with the bookmarks and what they
   assert.equal(lastBookmarksCheck(h.db)!.error, 'Factorio.com rejected the username or token.');
   assert.deepEqual(names(next.id), ['belts'], 'a failed check changes nothing');
 });
+
+test("the background mod check never downloads a template's Factorio image", async () => {
+  const h = harness();
+  await h.packMods.sync(PACK);
+  h.packs.update(PACK, { factorio_tag: 'latest', resolved_tag: '2.0.77' } as never);
+  const noImage = {
+    peekServer: async () => null,
+    forServer: async () => assert.fail('downloaded an image'),
+  } as never;
+  const background = new PackModsService(h.packs, h.mods, noImage);
+  const asked: (string | undefined)[] = [];
+  h.mods.latestRelease = (async (_n: string, series?: string) => (asked.push(series), { version: '1.0.0' })) as never;
+  await background.modUpdates(PACK);
+  assert.deepEqual([...new Set(asked)], ['2.0'], 'mods are checked against the recorded version');
+});

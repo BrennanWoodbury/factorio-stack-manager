@@ -10,7 +10,7 @@ import { ModpackService } from './services/modpackService.js';
 import { MapGenTemplateService } from './services/mapGenTemplateService.js';
 import { DownloadLog } from './db/downloadLog.js';
 import { TemplateUpdateJob } from './jobs/templateUpdates.js';
-import { ImageCleanup } from './services/imageCleanup.js';
+import { ImageCleanup, tagsInUse } from './services/imageCleanup.js';
 import { DraftTestService, NewServerTestService } from './services/draftTest.js';
 import { TemplateDraftService } from './services/templateDrafts.js';
 import { PackModsService } from './services/packMods.js';
@@ -122,13 +122,7 @@ export function buildContext(config: AppConfig): AppContext {
   const images = new ImageCleanup({
     images: () => docker.factorioImages(),
     imagesInContainers: () => docker.imagesInContainers(),
-    wanted: () => {
-      const tags = [
-        ...db.prepare<{ tag: string | null }>('SELECT factorio_tag AS tag FROM servers').all(),
-        ...db.prepare<{ tag: string | null }>('SELECT factorio_tag AS tag FROM modpacks UNION SELECT resolved_tag FROM modpacks').all(),
-      ];
-      return new Set([config.factorioImage, ...tags.map((t) => docker.imageFor({ factorio_tag: t.tag }))]);
-    },
+    wanted: () => new Set([config.factorioImage, ...tagsInUse(db).map((tag) => docker.imageFor({ factorio_tag: tag }))]),
     remove: (image) => docker.removeImage(image),
     otherInstallHere: () => docker.otherInstallHere(isOurServer),
     imagesInOwnContainers: () => docker.imagesInOwnContainers(isOurServer),
