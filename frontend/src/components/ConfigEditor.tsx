@@ -81,7 +81,7 @@ const GROUPS: { id: string; title: string; fields: Field[]; note?: string; fsm?:
     id: 'restarts',
     get title() { return t('config_editor.restarts'); },
     fsm: true,
-    note: 'An empty server restarts right away. If players are online, they get a countdown in chat first; its length is under FSM Settings → Advanced.',
+    get note() { return t('config_editor.restarts_note'); },
     fields: [
       { key: 'autoRestart', get label() { return t('config_editor.auto_restart_on_settings_change'); }, kind: 'bool' },
       { key: 'autoRestartTemplates', get label() { return t('config_editor.auto_restart_for_new_template_versions'); }, kind: 'bool' },

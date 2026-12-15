@@ -18,7 +18,7 @@ type Key = keyof AdvancedSettings;
  * A row is a number box, a checkbox when `toggle` is set (saved as 1 for on, 0 for off),
  * or a ScheduleField when `schedule` is set.
  */
-const GROUPS: { title: string; note: string; rows: { key: Key; label: string; unit: string; about: string; toggle?: boolean; schedule?: boolean }[] }[] = [
+const GROUPS: { id?: 'images'; title: string; note: string; rows: { key: Key; label: string; unit: string; about: string; toggle?: boolean; schedule?: boolean }[] }[] = [
   {
     get title() { return t('advanced_panel.schedules'); },
     get note() { return t('advanced_panel.when_fsms_background_jobs_run_in'); },
@@ -133,6 +133,7 @@ const GROUPS: { title: string; note: string; rows: { key: Key; label: string; un
     ],
   },
   {
+    id: 'images',
     get title() { return t('advanced_panel.factorio_images'); },
     get note() { return t('advanced_panel.each_factorio_version_is_a_docker'); },
     rows: [],
@@ -293,7 +294,7 @@ export function AdvancedPanel() {
               </div>
             );
           })}
-          {g.title === 'Factorio images' && <UnusedImages />}
+          {g.id === 'images' && <UnusedImages />}
         </div>
       ))}
     </>

@@ -65,7 +65,7 @@ export function ServerGeneralTab({ server, onChanged, onDeleted }: {
         {dnsOn && (
           <>
             <label htmlFor="server-subdomain">{t('server_general_tab.subdomain_optional_changing_it_updates_the')}</label>
-            <input id="server-subdomain" value={form.subdomain} onChange={(e) => setForm({ ...form, subdomain: e.target.value.toLowerCase() })} placeholder="none" />
+            <input id="server-subdomain" value={form.subdomain} onChange={(e) => setForm({ ...form, subdomain: e.target.value.toLowerCase() })} placeholder={t('server_general_tab.subdomain_placeholder')} />
             <DnsNamePreview subdomain={form.subdomain} baseDomain={dns?.baseDomain} enabled={dns?.enabled ?? false} />
             <Checkbox
               className="mt-12"
@@ -80,7 +80,7 @@ export function ServerGeneralTab({ server, onChanged, onDeleted }: {
             />
             <div className="small muted mt-4">
               {server.dnsEnabled
-                ? "Players connect by hostname. Turning this off removes this server's Cloudflare record right away; the server keeps running and stays reachable at its IP:port."
+                ? t('server_general_tab.players_connect_by_hostname')
                 : t('server_general_tab.this_server_is_left_out_of')}
             </div>
           </>

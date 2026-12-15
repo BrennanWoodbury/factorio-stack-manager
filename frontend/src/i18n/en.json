@@ -268,7 +268,8 @@
     "public": "public",
     "public_and_lan": "public and LAN",
     "hidden": "hidden",
-    "written_to_server_settings_json_the": "{{value}} Written to <c1>server-settings.json</c1>. The password isn't shown here."
+    "written_to_server_settings_json_the": "{{value}} Written to <c1>server-settings.json</c1>. The password isn't shown here.",
+    "restarts_note": "An empty server restarts right away. If players are online, they get a countdown in chat first; its length is under FSM Settings → Advanced."
   },
   "console": {
     "no_output": "(no output)",
@@ -849,7 +850,8 @@
     "map_preview_expanded": "Map preview (expanded)",
     "nauvis": "Nauvis",
     "renders_your_current_unsaved_settings_2": "{{activeLabel}} · renders your current (unsaved) settings",
-    "some_mod_sets_wont_render_2": "{{value}} — some mod sets won't render."
+    "some_mod_sets_wont_render_2": "{{value}} — some mod sets won't render.",
+    "seed_placeholder": "random"
   },
   "mod_dependency_dialog": {
     "add_title": "Add {{title}}",
@@ -963,7 +965,8 @@
     "queued_to_add_3": "Queued to add ({{length}})",
     "not_downloaded_yet_the_draft_to": "Not downloaded yet. {{value}} the draft to download {{value2}}.",
     "mods_you_pick_appear_here_they_2": "Mods you pick appear here. They download when you {{value}} the draft.",
-    "needed_by_2": "needed by {{neededBy}}"
+    "needed_by_2": "needed by {{neededBy}}",
+    "the_official_mods_this_built_in_template_uses": "The official mods this built-in template uses. They can't change; clone it to add or change mods."
   },
   "mod_updates": {
     "checking": "Checking…",
@@ -1238,7 +1241,8 @@
     "delete_body_default": "Servers already created from this World Gen Preset keep their settings. New servers start with the built-in Default instead.",
     "none_own": "None of its own yet. Make one, or clone one from Built-in.",
     "seed_2": "· seed {{value}}",
-    "none_builtin": "No built-in World Gen Presets."
+    "none_builtin": "No built-in World Gen Presets.",
+    "this_templates_own_world_settings_note": "This template's own world settings, made with its mods' planets and settings. A new server starts with the default; you can pick another while making it."
   },
   "preview_starting": {
     "starting_a_temporary_factorio_container_with": "Starting a temporary Factorio container with this template's mods. This takes a moment the first time, then previews are quicker."
@@ -1372,7 +1376,9 @@
     "restoring_it_starts_the_server_without_2": "Restoring it starts the server without mods this save uses, so they're dropped from the world: {{value}}.",
     "delete_the_timeline_2": "Delete the timeline {{name}}…",
     "freed_other_timelines_arent_affected_this_2": "{{value}} freed. Other timelines aren't affected. This can't be undone.",
-    "an_upload_is_a_timeline_of_2": "An upload is a timeline of its own. Keep it to restore later, or switch to it now: {{value}}, and the world it plays now is kept as Left off here."
+    "an_upload_is_a_timeline_of_2": "An upload is a timeline of its own. Keep it to restore later, or switch to it now: {{value}}, and the world it plays now is kept as Left off here.",
+    "old_scheduled_backup": "Old scheduled backup",
+    "backup": "Backup"
   },
   "save_file_input": {
     "save_file_zip": "Save file (.zip)"
@@ -1504,7 +1510,9 @@
     "factorio_version": "Factorio version",
     "danger_zone": "Danger zone",
     "permanently_delete_this_server_its_container": "Permanently delete this server, its container, DNS record, port allocation and data.",
-    "the_server_needs_a_name": "The server needs a name."
+    "the_server_needs_a_name": "The server needs a name.",
+    "players_connect_by_hostname": "Players connect by hostname. Turning this off removes this server's Cloudflare record right away; the server keeps running and stays reachable at its IP:port.",
+    "subdomain_placeholder": "none"
   },
   "server_summary": {
     "players_online": "Players online",
