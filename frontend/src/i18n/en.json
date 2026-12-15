@@ -254,6 +254,7 @@
     "nobody": "Nobody",
     "admins_only": "Admins only",
     "every_server_starts_from_these_a": "Every server starts from these. A Server Template or a server can set its own.",
+    "this_servers_settings_grey_ones_come": "This server's settings. Grey ones come from its Server Template or the global defaults; change one to set it for this server only. Changes apply at the next start.",
     "settings_for_servers_that_use_this": "Settings for servers that use this template. A server can still set its own. Grey ones come from the global defaults.",
     "nobody_yet": "Nobody yet.",
     "n_on_every_server": "{{n}} on every server.",
@@ -263,6 +264,10 @@
     "n_of_its_own": "{{n}} of its own.",
     "label_must_be_min_or_more": "{{label}} must be {{min}} or more.",
     "revert_to_2": "Revert to {{value}} ({{value2}})",
+    "none": "none",
+    "public": "public",
+    "public_and_lan": "public and LAN",
+    "hidden": "hidden",
     "written_to_server_settings_json_the": "{{value}} Written to <c1>server-settings.json</c1>. The password isn't shown here."
   },
   "console": {

@@ -100,7 +100,7 @@ const COMMANDS: Record<string, string> = { get true() { return t('config_editor.
 const INTRO: Record<ConfigScope, string> = {
   get global() { return t('config_editor.every_server_starts_from_these_a'); },
   get template() { return t('config_editor.settings_for_servers_that_use_this'); },
-  server: "This server's settings. Grey ones come from its Server Template or the global defaults; change one to set it for this server only. Changes apply at the next start.",
+  get server() { return t('config_editor.this_servers_settings_grey_ones_come'); },
 };
 
 const LIST_NOTE: Record<ConfigScope, (n: number) => string> = {
@@ -367,12 +367,15 @@ function RawSettings({ config, scope, onChange }: { config: ServerConfig; scope:
 }
 
 function show(f: Field, value: unknown): string {
-  if (f.kind === 'bool') return value === true ? 'on' : 'off';
-  if (f.kind === 'password') return value ? '••••' : 'none';
+  if (f.kind === 'bool') return t(value === true ? 'common.on' : 'common.off');
+  if (f.kind === 'password') return value ? '••••' : t('config_editor.none');
   if (f.kind === 'commands') return COMMANDS[String(value)] ?? String(value);
   if (f.kind === 'visibility') {
     const v = { public: false, lan: true, ...(value as Visibility | undefined) };
-    return [v.public && 'public', v.lan && 'LAN'].filter(Boolean).join(' and ') || 'hidden';
+    if (v.public && v.lan) return t('config_editor.public_and_lan');
+    if (v.public) return t('config_editor.public');
+    if (v.lan) return t('config_editor.lan');
+    return t('config_editor.hidden');
   }
   return String(value);
 }
