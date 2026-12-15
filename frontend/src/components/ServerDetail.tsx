@@ -103,8 +103,6 @@ function Overview({ server, status }: { server: Server; status: ServerStatus | n
     [t('server_detail.factorio_image'), server.factorioImage ?? t('server_detail.default')],
     [t('server_detail.container_id'), server.containerId ?? t('server_detail.not_created')],
     [t('server_detail.game_version'), status?.factorioVersion ?? 'unavailable'],
-    [t('server_detail.selected_save'), server.saveName],
-    [t('server_detail.generate_new_save_on_start'), server.generateNewSave ? 'yes' : 'no'],
     [t('server_detail.factorio_com_account_global'), server.hasFactorioCredentials ? 'set' : t('server_detail.not_set')],
     [t('server_detail.container_state'), status?.status ?? server.status],
     [t('server_detail.started_at'), status?.startedAt ? formatTime(status.startedAt) : '—'],

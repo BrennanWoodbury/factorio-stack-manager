@@ -1448,8 +1448,6 @@
     "container_id": "Container ID",
     "not_created": "not created",
     "game_version": "Game Version",
-    "selected_save": "Selected save",
-    "generate_new_save_on_start": "Generate new save on start",
     "factorio_com_account_global": "Factorio.com account (global)",
     "not_set": "not set",
     "container_state": "Container state",
