@@ -103,6 +103,46 @@ jobs:
       - run: git fetch --force --tags origin "${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}"
       - run: node scripts/version-policy.mjs --base "origin/${{ github.base_ref }}"
 
+  arm64-image:
+    name: Image — arm64 smoke test
+    # Builds the image natively on an arm64 runner, starts it, and checks the API
+    # answers, so an arm64-only break surfaces on the PR rather than after the
+    # multi-platform publish. Every PR, like the other checks: a native build
+    # takes a few minutes and dependency or source changes can break it as
+    # easily as a Dockerfile change.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Build the image for linux/arm64
+        run: docker build --platform linux/arm64 --build-arg APP_VERSION=arm64-smoke -t fsm-arm64-smoke .
+      - name: Check the image is arm64
+        run: test "$(docker image inspect --format '{{.Architecture}}' fsm-arm64-smoke)" = arm64
+      - name: Start it and wait for the API
+        # Any answer (401 before login) means the server is listening.
+        run: |
+          docker run -d --name fsm-arm64-smoke -p 127.0.0.1:8080:8080 \
+            -e ADMIN_PASSWORD=smoke-test -e TELEMETRY_ENABLED=false -e UPDATE_CHECK_ENABLED=false \
+            fsm-arm64-smoke
+          for i in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/system/status || true)
+            case "$code" in
+              200|401) echo "/api/system/status answered HTTP $code after ${i}s"; exit 0 ;;
+            esac
+            sleep 1
+          done
+          echo "::error::/api/system/status did not answer within 60 seconds (last HTTP ${code})"
+          exit 1
+      - name: Show the container log
+        if: always()
+        run: docker logs fsm-arm64-smoke || true
+      - name: Pull the Factorio image for linux/arm64
+        run: docker pull --platform linux/arm64 factoriotools/factorio:stable
+
   image:
     name: Build & push edge image
     needs: [backend, frontend, template]
@@ -116,6 +156,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
@@ -131,6 +172,7 @@ jobs:
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
+          platforms: linux/amd64,linux/arm64
           push: true
           build-args: |
             APP_VERSION=edge-${{ github.sha }}
@@ -152,10 +194,12 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
+          platforms: linux/amd64,linux/arm64
           outputs: type=oci,dest=${{ runner.temp }}/image.tar
           build-args: APP_VERSION=${{ env.CHANNEL }}-${{ github.sha }}
           labels: org.opencontainers.image.revision=${{ github.sha }}
