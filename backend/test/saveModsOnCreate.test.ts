@@ -110,6 +110,28 @@ async function draftFromSave(
 const enabledIn = (id: string) =>
   serverFiles.readModList(id).filter((m) => m.enabled).map((m) => m.name);
 
+test('replacing a staged draft file publishes its own metadata or clears unreadable fields', async t => {
+  const { manager } = harness();
+  const { id } = await draftFromSave(manager, SA_SAVE, 'restaged');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fsm-restage-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const uploaded = path.join(dir, 'incoming');
+  fs.writeFileSync(uploaded, saveZip(VANILLA_SAVE));
+  const result = await manager.stageDraftSave(id, uploaded, 'replacement.zip');
+  assert.deepEqual(result.mods, VANILLA_SAVE);
+  assert.equal(fs.existsSync(uploaded), false);
+  assert.equal(serverFiles.saveExists(id, 'replacement'), true);
+  const unknown = Buffer.from('save with an unreadable header');
+  fs.writeFileSync(uploaded, unknown);
+  await manager.stageDraftSave(id, uploaded, 'replacement.zip');
+  const state = JSON.parse(manager.getDraft(id).draft_state_json!);
+  assert.equal(state.saveStaged, true);
+  assert.equal(state.saveMods, undefined);
+  assert.equal(state.saveGameVersion, undefined);
+  assert.equal(state.saveScenario, undefined);
+  assert.deepEqual(serverFiles.readSave(id, 'replacement'), unknown);
+});
+
 test('creating without testing installs the mods the save names', async () => {
   const { manager, downloaded, hooks } = harness();
   const { id } = await draftFromSave(manager, SA_SAVE, 'from-save');

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { pipeline } from 'node:stream/promises';
 import multer from 'multer';
 import { z } from 'zod';
+import { SaveUploads } from '../services/saveUpload.js';
 import type { AppContext } from '../context.js';
 import { toDto, toDraftDto, type DraftState, type ServerRow } from '../db/models.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
@@ -121,8 +122,8 @@ export function serversRouter(ctx: AppContext): Router {
     if (res.locals?.apiKey && manager.get(id).lifecycle !== 'active') throw new NotFoundError('Server');
     next();
   });
-  // Save files can be large; cap at 1 GiB and buffer in memory (single-host tool).
-  const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 1024 * 1024 * 1024 } });
+  const saveUploads = new SaveUploads();
+  const modUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 1024 * 1024 * 1024 } });
 
   const dtoOf = (row: Parameters<typeof toDto>[0]) =>
     toDto(row, manager.connectHost(row), ctx.docker.imageFor(row), {
@@ -354,12 +355,11 @@ export function serversRouter(ctx: AppContext): Router {
   // Upload a save into a Load-from-save draft; makes it the boot target.
   r.post(
     '/draft/:id/save',
-    upload.single('file'),
     asyncHandler(async (req, res) => {
-      manager.getDraft(req.params.id); // 404 unless a draft
-      if (!req.file) throw new ValidationError('Expected a multipart file field named "file"');
-      const filename = (req.body?.name as string) || req.file.originalname || 'save.zip';
-      res.status(201).json(await manager.stageDraftSave(req.params.id, req.file.buffer, filename));
+      const draft = manager.getDraft(req.params.id);
+      const result = await saveUploads.withFile(req, serverFiles.savesDir(draft.id), (file, name) =>
+        manager.stageDraftSave(draft.id, file, name));
+      res.status(201).json(result);
     }),
   );
 
@@ -730,12 +730,10 @@ export function serversRouter(ctx: AppContext): Router {
 
   r.post(
     '/:id/saves',
-    upload.single('file'),
     asyncHandler(async (req, res) => {
       const row = manager.get(req.params.id);
-      if (!req.file) throw new ValidationError('Expected a multipart file field named "file"');
-      const rawName = (req.body?.name as string) || req.file.originalname;
-      manager.uploadSave(row.id, rawName, req.file.buffer);
+      await saveUploads.withFile(req, serverFiles.savesDir(row.id), (file, name) =>
+        manager.uploadSave(row.id, name, file));
       res.status(201).json(manager.listSaves(row.id));
     }),
   );
@@ -884,7 +882,7 @@ export function serversRouter(ctx: AppContext): Router {
 
   r.post(
     '/:id/mods/upload',
-    upload.single('file'),
+    modUpload.single('file'),
     asyncHandler(async (req, res) => {
       const row = manager.get(req.params.id);
       if (!req.file) throw new ValidationError('Expected a multipart file field named "file"');

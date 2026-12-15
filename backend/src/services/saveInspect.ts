@@ -37,42 +37,67 @@ export interface SaveHeader {
  * from there and inflate the raw deflate stream ourselves.
  * ------------------------------------------------------------------ */
 
-function readZipEntry(buf: Buffer, match: (name: string) => boolean): Buffer | null {
-  // End of central directory record — scan back from the end (comment may follow).
-  let eocd = -1;
-  const floor = Math.max(0, buf.length - 66_000);
-  for (let i = buf.length - 22; i >= floor; i--) {
-    if (buf.readUInt32LE(i) === 0x06054b50) {
-      eocd = i;
-      break;
-    }
+// Bound each layer separately: the ZIP directory, compressed input, intermediate
+// level.dat0 zlib data, and the actual Factorio header. Even a large valid world
+// only needs its first header bytes inspected.
+const directoryLimit = 8 * 1024 * 1024;
+const compressedPrefix = 512 * 1024;
+const innerPrefix = 256 * 1024;
+const headerPrefix = 128 * 1024;
+
+type ReadAt = (offset: number, length: number) => Buffer;
+
+function centralDirectory(size: number, read: ReadAt): Buffer {
+  const tailOffset = Math.max(0, size - (22 + 0xffff));
+  const tail = read(tailOffset, size - tailOffset);
+  for (let i = tail.length - 22; i >= 0; i--) {
+    if (tail.readUInt32LE(i) !== 0x06054b50 || i + 22 + tail.readUInt16LE(i + 20) !== tail.length) continue;
+    const length = tail.readUInt32LE(i + 12);
+    const offset = tail.readUInt32LE(i + 16);
+    if (length > directoryLimit || offset + length > tailOffset + i) throw new Error('invalid or oversized ZIP directory');
+    return read(offset, length);
   }
-  if (eocd < 0) throw new Error('not a zip archive');
+  throw new Error('not a zip archive');
+}
 
-  const count = buf.readUInt16LE(eocd + 10);
-  let p = buf.readUInt32LE(eocd + 16);
+/** Stop native decompression as soon as the prefix has been produced. */
+async function inflatePrefix(data: Buffer, raw: boolean, limit: number, partial: boolean): Promise<Buffer> {
+  const options = partial ? { finishFlush: zlib.constants.Z_SYNC_FLUSH } : {};
+  const stream = raw ? zlib.createInflateRaw(options) : zlib.createInflate(options);
+  stream.end(data);
+  const chunks: Buffer[] = [];
+  let length = 0;
+  for await (const chunk of stream) {
+    const bytes = (chunk as Buffer).subarray(0, limit - length);
+    chunks.push(bytes);
+    length += bytes.length;
+    if (length === limit) break;
+  }
+  return Buffer.concat(chunks, length);
+}
 
-  for (let i = 0; i < count; i++) {
-    if (p + 46 > buf.length || buf.readUInt32LE(p) !== 0x02014b50) {
-      throw new Error('malformed zip central directory');
+async function headerEntry(dir: Buffer, read: ReadAt, name: string, nested: boolean): Promise<SaveHeader | null> {
+  for (let p = 0; p < dir.length;) {
+    if (p + 46 > dir.length || dir.readUInt32LE(p) !== 0x02014b50) throw new Error('malformed ZIP directory');
+    const nameEnd = p + 46 + dir.readUInt16LE(p + 28);
+    const next = nameEnd + dir.readUInt16LE(p + 30) + dir.readUInt16LE(p + 32);
+    if (next > dir.length) throw new Error('truncated ZIP directory');
+    const file = dir.toString('utf8', p + 46, nameEnd);
+    if (file === name || file.endsWith('/' + name)) {
+      const method = dir.readUInt16LE(p + 10);
+      if (method !== 0 && method !== 8) throw new Error('unsupported ZIP compression');
+      const local = dir.readUInt32LE(p + 42);
+      const h = read(local, 30);
+      if (h.readUInt32LE(0) !== 0x04034b50) throw new Error('malformed local ZIP header');
+      const start = local + 30 + h.readUInt16LE(26) + h.readUInt16LE(28);
+      const size = dir.readUInt32LE(p + 20);
+      const limit = nested ? innerPrefix : headerPrefix;
+      const bytes = read(start, Math.min(size, method === 0 ? limit : compressedPrefix));
+      const entry = method === 0 ? bytes : await inflatePrefix(bytes, true, limit, bytes.length < size);
+      const partial = method === 0 ? bytes.length < size : entry.length === limit || bytes.length < size;
+      return parseSaveHeader(nested ? await inflatePrefix(entry, false, headerPrefix, partial) : entry);
     }
-    const method = buf.readUInt16LE(p + 10);
-    const compSize = buf.readUInt32LE(p + 20);
-    const nameLen = buf.readUInt16LE(p + 28);
-    const extraLen = buf.readUInt16LE(p + 30);
-    const commentLen = buf.readUInt16LE(p + 32);
-    const localOff = buf.readUInt32LE(p + 42);
-    const name = buf.toString('utf8', p + 46, p + 46 + nameLen);
-
-    if (match(name)) {
-      // The local header repeats name/extra with possibly different lengths.
-      const lNameLen = buf.readUInt16LE(localOff + 26);
-      const lExtraLen = buf.readUInt16LE(localOff + 28);
-      const start = localOff + 30 + lNameLen + lExtraLen;
-      const raw = buf.subarray(start, start + compSize);
-      return method === 0 ? raw : zlib.inflateRawSync(raw);
-    }
-    p += 46 + nameLen + extraLen + commentLen;
+    p = next;
   }
   return null;
 }
@@ -183,24 +208,38 @@ export function parseSaveHeader(dat: Buffer): SaveHeader {
  * rewrites it: a mod added or removed since, or a game update, is wrong there. It is
  * only the fallback for a save without a readable `level.dat0`.
  */
-export function readSaveHeader(savePath: string): SaveHeader {
-  const zip = fs.readFileSync(savePath);
-  const entry = (file: string) => (n: string) => n === file || n.endsWith(`/${file}`);
-
-  let currentError: Error | undefined;
+export async function readSaveHeader(source: string | Buffer): Promise<SaveHeader> {
+  const fd = typeof source === 'string' ? fs.openSync(source, 'r') : undefined;
   try {
-    const current = readZipEntry(zip, entry('level.dat0'));
-    if (current) return parseSaveHeader(zlib.inflateSync(current));
-  } catch (cause) {
-    currentError = new Error(`could not read level.dat0: ${cause instanceof Error ? cause.message : cause}`, { cause });
-  }
-
-  try {
-    const dat = readZipEntry(zip, entry('level-init.dat'));
-    if (!dat) throw new Error('not a Factorio save (no level-init.dat)');
-    return parseSaveHeader(dat);
-  } catch (fallbackError) {
-    throw currentError ?? fallbackError;
+    const size = Buffer.isBuffer(source) ? source.length : fs.fstatSync(fd!).size;
+    const read: ReadAt = (offset, length) => {
+      if (offset + length > size) throw new Error('truncated ZIP file');
+      if (Buffer.isBuffer(source)) return source.subarray(offset, offset + length);
+      const data = Buffer.allocUnsafe(length);
+      for (let filled = 0; filled < length;) {
+        const n = fs.readSync(fd!, data, filled, length - filled, offset + filled);
+        if (!n) throw new Error('truncated ZIP file');
+        filled += n;
+      }
+      return data;
+    };
+    const dir = centralDirectory(size, read);
+    let currentError: Error | undefined;
+    try {
+      const current = await headerEntry(dir, read, 'level.dat0', true);
+      if (current) return current;
+    } catch (cause) {
+      currentError = new Error(`could not read level.dat0: ${cause instanceof Error ? cause.message : cause}`, { cause });
+    }
+    try {
+      const initial = await headerEntry(dir, read, 'level-init.dat', false);
+      if (!initial) throw new Error('not a Factorio save (no level-init.dat)');
+      return initial;
+    } catch (fallbackError) {
+      throw currentError ?? fallbackError;
+    }
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
   }
 }
 
