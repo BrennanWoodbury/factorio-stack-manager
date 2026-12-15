@@ -57,7 +57,7 @@ manager runs on the host's network, it passes those announcements on, unchanged,
 other machines list the server and join it at `<host's LAN IP>:<game port>`.
 
 - **Unraid:** Network Type **Host** (the template's default for new installs). The web UI listens
-  on **Web UI Port (Host network)** (`PORT`, default 8080).
+  on **Web UI Port (Host network)** (`PORT`), 34190 when it's empty.
 - **Docker Compose:** stays on a bridge by default, and LAN games aren't announced. To opt in, see
   [UPGRADING.md](UPGRADING.md#lan-discovery-host-networking).
 
@@ -156,8 +156,8 @@ use the default — it has to match the UDP range you forwarded in step 1. Every
 a working default.
 
 New installs use Network Type **Host**, so servers with LAN ticked show up in Browse LAN games
-(see [LAN discovery](#lan-discovery-browse-lan-games)). The web UI is then on **Web UI Port (Host
-network)**, 8080 unless you change it; pick a port nothing else on the server uses. An install on
+(see [LAN discovery](#lan-discovery-browse-lan-games)). The web UI is then on port **34190**, or
+on **Web UI Port (Host network)** if you set it; pick a port nothing else on the server uses. An install on
 **Bridge** keeps working as before, without LAN discovery.
 
 Two things make this work without any manual wiring on Unraid, and are worth knowing about
@@ -206,7 +206,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
 | ----------------------- | -------- | ------------------------------ | ------- |
 | `ADMIN_PASSWORD`        | ✅       | —                              | Web UI login password |
 | `WEB_PORT`              |          | `8080` (prod) / `5173` (dev)   | Host port for the web UI; `API_PORT` (dev only) for the backend |
-| `PORT`                  |          | `8080`                         | Port the manager listens on inside its container; on host networking, the web UI's port on the host |
+| `PORT`                  |          | `8080` (bridge) / `34190` (host network) | Port the manager listens on inside its container; on host networking, the web UI's port on the host |
 | `JWT_SECRET`            |          | derived                        | Signs session cookies; set your own (`openssl rand -hex 32`) |
 | `FSM_DATA_DIR`          |          | `/opt/factorio-tools-manager`  | Data location; identity-mounted host↔container (prod compose) |
 | `FTM_DATA_DIR`          |          | `FSM_DATA_DIR`                 | Pre-rebrand name for the same variable; still honored if `FSM_DATA_DIR` is unset |

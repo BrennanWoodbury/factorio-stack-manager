@@ -44,7 +44,10 @@ const imageVersionFile = new URL('../build-version', import.meta.url);
 export const config = {
   /** Build identity, stamped into the image by CI from the release tag. */
   appVersion: existsSync(imageVersionFile) ? readFileSync(imageVersionFile, 'utf8').trim() : opt('APP_VERSION', 'dev'),
+  /** The web UI's port. Unset, it is 8080 on a bridge and HOST_NETWORK_PORT on the host's network (see webPort). */
   port: intOpt('PORT', 8080),
+  /** Whether PORT was set explicitly, so the host-network default must not override it. */
+  portExplicit: process.env.PORT !== undefined && process.env.PORT !== '',
   listenHost: process.env.LISTEN_HOST || undefined,
   dataDir: path.resolve(opt('DATA_DIR', path.resolve(process.cwd(), '../data'))),
   dbPath: opt('DB_PATH', path.resolve(opt('DATA_DIR', path.resolve(process.cwd(), '../data')), 'manager.db')),
@@ -132,6 +135,24 @@ export const config = {
 } as const;
 
 export type AppConfig = typeof config;
+
+/**
+ * The web UI's port on the host's network when PORT isn't set. On a bridge the
+ * container's own 8080 is mapped to any host port, but on the host's network FSM
+ * takes a port on the server itself, where 8080 is often taken (SABnzbd,
+ * qBittorrent, UniFi). 34190 sits just below Factorio's 34197 and clear of FSM's
+ * default game, RCON and LAN ports.
+ */
+export const HOST_NETWORK_PORT = 34190;
+
+/** The port the web UI listens on: PORT when set, else 8080 on a bridge or HOST_NETWORK_PORT on the host's network. */
+export function webPort(cfg: Pick<AppConfig, 'port' | 'portExplicit'>, hostNetwork: boolean): number {
+  if (cfg.portExplicit || !hostNetwork) return cfg.port;
+  return HOST_NETWORK_PORT;
+}
+
+/** Where FSM writes the port it listens on, for the image's health check. */
+export const WEB_PORT_FILE = '/tmp/fsm-web-port';
 
 /**
  * Startup can improve on the configured host servers dir by reading the manager's

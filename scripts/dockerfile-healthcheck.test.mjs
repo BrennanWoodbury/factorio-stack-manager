@@ -19,6 +19,7 @@ function runCheck(env) {
 }
 
 test('the health check asks the port FSM listens on, set by PORT for a host-network install', async () => {
+  fs.rmSync('/tmp/fsm-web-port', { force: true });
   const server = http.createServer((_req, res) => res.writeHead(401).end());
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const { port } = server.address();
@@ -27,4 +28,20 @@ test('the health check asks the port FSM listens on, set by PORT for a host-netw
   server.close();
   await new Promise((r) => server.once('close', r));
   assert.notEqual(await runCheck({ PORT: String(port) }), 0, 'unhealthy when nothing answers on PORT');
+});
+
+test('the health check asks the port FSM wrote at startup before PORT', async () => {
+  const file = '/tmp/fsm-web-port';
+  const server = http.createServer((_req, res) => res.writeHead(401).end());
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address();
+  fs.writeFileSync(file, String(port));
+  try {
+    // PORT unset on the host's network: FSM listens on 34190 and says so in the file.
+    assert.equal(await runCheck({ PORT: '' }), 0, 'healthy on the port in the file');
+    assert.equal(await runCheck({ PORT: '1' }), 0, 'the file wins over PORT');
+  } finally {
+    fs.rmSync(file, { force: true });
+    server.close();
+  }
 });

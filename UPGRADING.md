@@ -121,14 +121,15 @@ an install on a bridge keeps working as before, and the Visibility row in Config
 it on. No server is recreated and running games keep going; the manager reaches their RCON on
 `127.0.0.1` once it's on the host's network.
 
-**Unraid:** edit the container, set Network Type to **Host**, and apply. The web UI stays at the
-same address on port 8080; to use another port, set **Web UI Port (Host network)** (`PORT`). An
-older template may not show that field: add a Variable with key `PORT`.
+**Unraid:** edit the container, set Network Type to **Host**, and apply. The web UI moves to port
+**34190** on the same address. To keep the port you had mapped on Bridge (or use any other), set
+**Web UI Port (Host network)** (`PORT`) to it. An older template may not show that field: add a
+Variable with key `PORT`.
 
 **Docker Compose:** in `docker-compose.yml`, under `manager`:
 - add `network_mode: host`;
 - remove the `ports:` and `networks:` entries (host networking takes neither);
-- if you set a custom `WEB_PORT`, set `PORT` to that value under `environment:` instead;
+- the web UI moves to port 34190; to keep a custom `WEB_PORT` (or 8080), set `PORT` to it under `environment:`;
 - `RCON_MODE` and `FACTORIO_NETWORK` can stay: the games still use `factorio-net`.
 
 Then `docker compose up -d`. A reverse proxy that reached the manager by its container name on

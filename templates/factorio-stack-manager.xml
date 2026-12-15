@@ -8,7 +8,7 @@
   <Privileged>true</Privileged>
 
   <Icon>https://raw.githubusercontent.com/BrennanWoodbury/factorio-stack-manager/main/icon.png</Icon>
-  <WebUI>http://[IP]:[PORT:8080]</WebUI>
+  <WebUI>http://[IP]:[PORT:34190]</WebUI>
 
   <Support>https://github.com/BrennanWoodbury/factorio-stack-manager/issues/new?template=unraid-support.yml</Support>
   <Project>https://github.com/BrennanWoodbury/factorio-stack-manager</Project>
@@ -79,10 +79,11 @@ inside the app.
   <License>MIT</License>
 
   <!-- Web UI. On Network Type Host there is no port mapping, so the app listens
-       on PORT directly. On Bridge it listens on 8080 and WebUI Port maps the host side. -->
-  <Config Name="Web UI Port (Host network)" Target="PORT" Default="8080" Mode=""
-          Description="The port the web UI listens on with Network Type Host. Pick a free port on this server. Put a TLS reverse proxy in front if you expose it beyond your LAN. On Bridge, leave this at 8080 and change WebUI Port instead."
-          Type="Variable" Display="always" Required="false" Mask="false">8080</Config>
+       on PORT directly, 34190 when it's empty. On Bridge it listens on 8080 inside
+       the container and WebUI Port maps the host side. -->
+  <Config Name="Web UI Port (Host network)" Target="PORT" Default="" Mode=""
+          Description="The port the web UI listens on with Network Type Host. Leave empty for 34190, or set a free port on this server. Put a TLS reverse proxy in front if you expose it beyond your LAN. On Bridge, leave this empty and change WebUI Port instead."
+          Type="Variable" Display="always" Required="false" Mask="false"></Config>
 
   <Config Name="WebUI Port" Target="8080" Default="8080" Mode="tcp"
           Description="Only used with Network Type Bridge: the host port for the web UI. Host networking ignores port mappings; use Web UI Port (Host network) there."
