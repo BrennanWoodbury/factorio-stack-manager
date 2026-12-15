@@ -102,7 +102,7 @@ export function MapPreview({
         <input
           type="number"
           value={seed}
-          placeholder="random"
+          placeholder={t('map_preview.seed_placeholder')}
           onChange={(e) => {
             const val = e.target.value.trim();
             setSeed(val === '' ? null : Number(val));

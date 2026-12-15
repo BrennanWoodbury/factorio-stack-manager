@@ -108,7 +108,7 @@ export function PackTemplates({
       <PanelHead
         title={tab === 'custom' ? t('pack_templates.world_gen_presets') : t('pack_templates.built_in_world_gen_presets')}
         note={tab === 'custom'
-          ? "This template's own world settings, made with its mods' planets and settings. A new server starts with the default; you can pick another while making it."
+          ? t('pack_templates.this_templates_own_world_settings_note')
           : t('pack_templates.factorios_own_presets_clone_one_into')}
         actions={!readOnly && (
           <>

@@ -359,7 +359,7 @@ export function ModListBuilder({
   );
 
   const description = onlyBuiltin
-    ? "The official mods this built-in template uses. They can't change; clone it to add or change mods."
+    ? t('mod_list_builder.the_official_mods_this_built_in_template_uses')
     : t('mod_list_builder.mods_for_this_template_servers_that');
   return (
     <div className="mod-list-builder">

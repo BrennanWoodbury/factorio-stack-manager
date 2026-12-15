@@ -493,7 +493,7 @@ function BranchView({ view, serverId, running, selected, busy, onOpen, onSetting
       <Panel title={t('restore_points_panel.not_in_a_timeline_yet')} titleId="branch-title" className="branch-pane" note={t('restore_points_panel.saves_added_by_hand_and_old')}>
         <ul className="save-list" aria-label={t('restore_points_panel.saves')}>
           {loose.map((p) => <SaveRow key={p.name} title={p.name} kind={tagFor(p.kind)} at={p.at} facts={p} onOpen={() => onOpen({ type: 'point', point: p })} />)}
-          {view.backups.map((b) => <SaveRow key={b.name} title={b.name} kind={b.kind === 'scheduled' ? 'Old scheduled backup' : 'Backup'} at={b.createdAt} facts={b} onOpen={() => onOpen({ type: 'backup', backup: b })} />)}
+          {view.backups.map((b) => <SaveRow key={b.name} title={b.name} kind={b.kind === 'scheduled' ? t('restore_points_panel.old_scheduled_backup') : t('restore_points_panel.backup')} at={b.createdAt} facts={b} onOpen={() => onOpen({ type: 'backup', backup: b })} />)}
         </ul>
       </Panel>
     );
