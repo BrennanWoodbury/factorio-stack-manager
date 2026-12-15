@@ -15,6 +15,10 @@ services:
     # Give the manager time to gracefully stop the Factorio containers on shutdown
     # (only matters when STOP_SERVERS_ON_SHUTDOWN=true).
     stop_grace_period: 90s
+    # For LAN discovery (servers showing up in Factorio's Browse LAN games), run the
+    # manager on the host's network instead: add `network_mode: host`, remove `ports:`
+    # and `networks:`, and set PORT under environment: in place of WEB_PORT.
+    # See UPGRADING.md.
     ports:
       # Web UI + API on the host. Change the host side via WEB_PORT (the container
       # always listens on 8080). Put a TLS reverse proxy in front in production.

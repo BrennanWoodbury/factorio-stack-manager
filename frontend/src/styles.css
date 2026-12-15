@@ -570,7 +570,8 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-a
 .config-row input[type='number'], .config-row select { width: 160px; }
 .config-row input[type='checkbox'] { width: auto; }
 .config-row.is-inherited input, .config-row.is-inherited select { opacity: .55; }
-.config-checks { display: flex; gap: 16px; }
+.config-checks { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.config-checks .lan-note { flex-basis: 100%; }
 .dns-step { padding: 14px 0; border-top: 1px solid var(--border); margin-top: 14px; }
 .dns-step h3 { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; font-size: 15px; }
 .dns-step-n {

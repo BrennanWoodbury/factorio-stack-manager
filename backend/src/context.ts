@@ -21,6 +21,7 @@ import { PackWorldGenService } from './services/packWorldGen.js';
 import { DockerService } from './services/dockerService.js';
 import { DnsService } from './services/dnsService.js';
 import { RconService } from './services/rconService.js';
+import { LanRelay } from './services/lanRelay.js';
 import { ServerManager } from './services/serverManager.js';
 import { ModService } from './services/modService.js';
 import { ImageProfileService } from './services/imageProfile.js';
@@ -65,6 +66,8 @@ export interface AppContext {
   updateCheck: UpdateCheckJob;
   telemetry: TelemetryJob;
   bookmarks: BookmarksJob;
+  /** Relays LAN announcements when FSM is on the host's network; started by index.ts. */
+  lanRelay: LanRelay;
 }
 
 export function buildContext(config: AppConfig): AppContext {
@@ -185,5 +188,5 @@ export function buildContext(config: AppConfig): AppContext {
   });
   const updateCheck = new UpdateCheckJob(config);
   const telemetry = new TelemetryJob(config, db, repo);
-  return { config, db, repo, allocator, docker, dns, rcon, mods, modpacks, modpacksRepo, templateUpdates, images, draftTests, newServerTests, drafts, mapGenTemplates, packMods, previews, packWorldGen, manager, ddns, playTime, restarts, templateChange, updateCheck, telemetry, bookmarks };
+  return { config, db, repo, allocator, docker, dns, rcon, mods, modpacks, modpacksRepo, templateUpdates, images, draftTests, newServerTests, drafts, mapGenTemplates, packMods, previews, packWorldGen, manager, ddns, playTime, restarts, templateChange, updateCheck, telemetry, bookmarks, lanRelay: new LanRelay() };
 }

@@ -139,6 +139,14 @@ async function main() {
   // server: it tells us the host path behind DATA_DIR (so sibling containers get
   // valid bind mounts without an identity mount or HOST_SERVERS_DIR), and lets us
   // join the Factorio network ourselves so RCON works on a plain bridge install.
+  //
+  // On the host's network (Unraid's Network Type: Host, compose's network_mode: host)
+  // FSM dials RCON on the host's loopback and relays LAN announcements instead.
+  const hostNetwork = await ctx.docker.onHostNetwork();
+  if (hostNetwork) {
+    ctx.rcon.hostNetwork = true;
+    startupLog.info('on host networking: RCON uses 127.0.0.1, LAN announcements are relayed');
+  }
   await ctx.docker
     .ensureNetwork()
     .then(() => ctx.docker.ensureSelfOnNetwork())
@@ -186,6 +194,7 @@ async function main() {
   ctx.bookmarks.start();
   ctx.updateCheck.start();
   ctx.telemetry.start();
+  if (hostNetwork) ctx.lanRelay.start();
 
   const app = createApiApp(ctx, { settings, store });
 
@@ -208,7 +217,12 @@ async function main() {
       `game ports ${config.gamePortRange.join('-')}, rcon ${config.rconPortRange.join('-')}`);
   });
 
-  server.on('error', fatal);
+  server.on('error', (err: NodeJS.ErrnoException) => {
+    // On host networking nothing maps the port, so another program may already hold it.
+    if (err.code === 'EADDRINUSE') {
+      void fatal(new Error(`port ${config.port} is already in use by another program; set PORT to a free port`));
+    } else void fatal(err);
+  });
 
   // Resume servers that were running before the manager stopped. In the background
   // (may pull images / take a while) so the API is available immediately.
@@ -231,6 +245,7 @@ async function main() {
     ctx.restarts.stop();
     ctx.updateCheck.stop();
     ctx.telemetry.stop();
+    ctx.lanRelay.stop();
     if (config.stopServersOnShutdown) {
       try {
         const n = await ctx.manager.stopManagedOnShutdown(config.shutdownStopTimeoutSecs);

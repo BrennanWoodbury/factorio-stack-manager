@@ -3,7 +3,7 @@
   <Name>factorio-stack-manager</Name>
   <Repository>brennanwoodbury/factorio-stack-manager:latest</Repository>
   <Registry>https://hub.docker.com/r/brennanwoodbury/factorio-stack-manager</Registry>
-  <Network>bridge</Network>
+  <Network>host</Network>
   <Shell>sh</Shell>
   <Privileged>true</Privileged>
 
@@ -50,6 +50,13 @@ containers. Treat access to its web UI as equivalent to host administrator acces
 and do not expose it directly to the internet.[/li]
 [li]Game ports are published by the individual server containers, not by this one,
 so there are no game ports to map here.[/li]
+[li]Network Type Host (the default) lets servers with LAN visibility show up in
+Factorio's Browse LAN games on other machines: the manager passes their LAN
+announcements on to your network. It uses UDP port 34196 on this server, the
+port a Factorio game also uses, so a Factorio game running on this same machine
+finds that port taken until the manager stops (or starts first and the manager
+waits). On Bridge everything else works the same; LAN games just aren't
+announced.[/li]
 [li]The Factorio servers it creates appear in the Docker tab without their own
 templates. That is expected — manage them from this app's UI.[/li]
 [li]RCON is never exposed off the host and never appears in DNS.[/li]
@@ -67,14 +74,19 @@ inside the app.
 
   <Changes>Release history: https://github.com/BrennanWoodbury/factorio-stack-manager/releases</Changes>
 
-  <Date>2026-07-25</Date>
+  <Date>2026-12-15</Date>
   <MinVer>6.12</MinVer>
   <License>MIT</License>
 
-  <!-- Web UI. The container always listens on 8080; change the host side only. -->
+  <!-- Web UI. On Network Type Host there is no port mapping, so the app listens
+       on PORT directly. On Bridge it listens on 8080 and WebUI Port maps the host side. -->
+  <Config Name="Web UI Port (Host network)" Target="PORT" Default="8080" Mode=""
+          Description="The port the web UI listens on with Network Type Host. Pick a free port on this server. Put a TLS reverse proxy in front if you expose it beyond your LAN. On Bridge, leave this at 8080 and change WebUI Port instead."
+          Type="Variable" Display="always" Required="false" Mask="false">8080</Config>
+
   <Config Name="WebUI Port" Target="8080" Default="8080" Mode="tcp"
-          Description="Host port for the web UI. Put a TLS reverse proxy in front if you expose it beyond your LAN."
-          Type="Port" Display="always" Required="true" Mask="false">8080</Config>
+          Description="Only used with Network Type Bridge: the host port for the web UI. Host networking ignores port mappings; use Web UI Port (Host network) there."
+          Type="Port" Display="advanced" Required="false" Mask="false">8080</Config>
 
   <!-- Persistent data: SQLite DB plus every server's saves, mods and config. -->
   <Config Name="Appdata" Target="/data" Default="/mnt/user/appdata/factorio-stack-manager" Mode="rw"

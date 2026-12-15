@@ -113,6 +113,35 @@ same autosaves twice. Nothing on disk moves. After the upgrade:
 - Rolling back keeps working: the older build still reads its old tables and labels, but
   restores, uploads and new worlds made since are plain saves to it.
 
+### LAN discovery (host networking)
+
+Servers with **LAN** ticked under Config → Visibility can show up in Factorio's **Browse LAN
+games** on other machines, when the manager runs on the host's network. Nothing changes on upgrade:
+an install on a bridge keeps working as before, and the Visibility row in Config says how to turn
+it on. No server is recreated and running games keep going; the manager reaches their RCON on
+`127.0.0.1` once it's on the host's network.
+
+**Unraid:** edit the container, set Network Type to **Host**, and apply. The web UI stays at the
+same address on port 8080; to use another port, set **Web UI Port (Host network)** (`PORT`). An
+older template may not show that field: add a Variable with key `PORT`.
+
+**Docker Compose:** in `docker-compose.yml`, under `manager`:
+- add `network_mode: host`;
+- remove the `ports:` and `networks:` entries (host networking takes neither);
+- if you set a custom `WEB_PORT`, set `PORT` to that value under `environment:` instead;
+- `RCON_MODE` and `FACTORIO_NETWORK` can stay: the games still use `factorio-net`.
+
+Then `docker compose up -d`. A reverse proxy that reached the manager by its container name on
+`factorio-net` must now point at the host's IP and that port.
+
+The manager and a Factorio game both use UDP port 34196. If you play Factorio on the machine that
+runs the manager, whichever starts first gets the port: if it's the manager, the game can't browse
+LAN games ("binding IPV4 socket failed, already in use"); if it's the game, the manager waits for
+the port and the game hears the servers itself.
+
+**Rolling back:** switch back to Bridge (or restore the `ports:` and `networks:` entries). There
+are no data changes.
+
 ## Rolling back
 
 If you roll back to a manager with per-server image updates and one is under way when

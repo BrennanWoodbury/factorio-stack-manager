@@ -45,7 +45,33 @@ and connects to `host.mydomain.com:<gamePort>` over UDP. So:
 
 **RCON** (server admin protocol) is treated completely separately: allocated from its own range,
 published only on host loopback (`127.0.0.1`) and reached by the backend over the internal Docker
-network. It is **never forwarded and never appears in DNS**.
+network (or on `127.0.0.1` when the manager runs on host networking). It is **never forwarded and
+never appears in DNS**.
+
+### LAN discovery (Browse LAN games)
+
+A server with **LAN** ticked under Config → Visibility announces itself on UDP port 34196
+every couple of seconds, and Factorio's **Browse LAN games** lists what it hears. A game on a
+Docker bridge only announces inside the bridge, so other machines never hear it. When the
+manager runs on the host's network, it passes those announcements on, unchanged, to your LAN, and
+other machines list the server and join it at `<host's LAN IP>:<game port>`.
+
+- **Unraid:** Network Type **Host** (the template's default for new installs). The web UI listens
+  on **Web UI Port (Host network)** (`PORT`, default 8080).
+- **Docker Compose:** stays on a bridge by default, and LAN games aren't announced. To opt in, see
+  [UPGRADING.md](UPGRADING.md#lan-discovery-host-networking).
+
+Only real LAN interfaces get the announcements: not Docker's (`docker*`, `br-*`, `veth*`), VM NAT
+bridges (`virbr*`) or point-to-point tunnels such as WireGuard. Unraid's `br0` counts, and
+`shim-br0` on the same subnet isn't announced on twice. The Visibility row in Config says whether
+it's on. Nothing changes for the games themselves: they stay on `factorio-net` with their ports
+published as before.
+
+> **A Factorio game on the FSM machine.** The manager and a Factorio game both use UDP 34196. If
+> the game starts first, the manager logs it once and tries again every 30 seconds; the game
+> already hears the servers itself. If the manager has the port, that game reports "binding IPV4
+> socket failed, already in use" and can't browse LAN games; play from another machine, or switch
+> the manager back to bridge networking.
 
 > Players on Factorio clients older than 1.1.67 don't do SRV lookups and would have to enter
 > `host.mydomain.com:<port>` manually. That's an inherent limitation of the SRV approach.
@@ -129,13 +155,19 @@ Only two things need setting: **Admin Password**, and the **Game Port Range** if
 use the default — it has to match the UDP range you forwarded in step 1. Everything else has
 a working default.
 
-Two things make this work without any manual wiring on Unraid, and are worth knowing about
-because they're what a plain `bridge` install would otherwise get wrong:
+New installs use Network Type **Host**, so servers with LAN ticked show up in Browse LAN games
+(see [LAN discovery](#lan-discovery-browse-lan-games)). The web UI is then on **Web UI Port (Host
+network)**, 8080 unless you change it; pick a port nothing else on the server uses. An install on
+**Bridge** keeps working as before, without LAN discovery.
 
-- **The manager attaches itself to `factorio-net` at startup.** It has to be on that network
-  to reach each server's RCON, but the network doesn't exist until the manager first runs, so
-  it can't be selected at install time. Getting this wrong fails *quietly* — servers run and
-  play fine while the console and player list report `ENOTFOUND`.
+Two things make this work without any manual wiring on Unraid, and are worth knowing about
+because they're what a plain install would otherwise get wrong:
+
+- **On Bridge, the manager attaches itself to `factorio-net` at startup.** It has to be on that
+  network to reach each server's RCON, but the network doesn't exist until the manager first runs,
+  so it can't be selected at install time. Getting this wrong fails *quietly* — servers run and
+  play fine while the console and player list report `ENOTFOUND`. On Host it reaches RCON on
+  `127.0.0.1` instead.
 - **The host path behind the data mount is detected from the manager's own mount table.** The
   Factorio containers are siblings on the host daemon, so their bind mounts have to be host
   paths. That means the appdata mount can be an ordinary `/mnt/user/appdata/… → /data`, with no
@@ -174,6 +206,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
 | ----------------------- | -------- | ------------------------------ | ------- |
 | `ADMIN_PASSWORD`        | ✅       | —                              | Web UI login password |
 | `WEB_PORT`              |          | `8080` (prod) / `5173` (dev)   | Host port for the web UI; `API_PORT` (dev only) for the backend |
+| `PORT`                  |          | `8080`                         | Port the manager listens on inside its container; on host networking, the web UI's port on the host |
 | `JWT_SECRET`            |          | derived                        | Signs session cookies; set your own (`openssl rand -hex 32`) |
 | `FSM_DATA_DIR`          |          | `/opt/factorio-tools-manager`  | Data location; identity-mounted host↔container (prod compose) |
 | `FTM_DATA_DIR`          |          | `FSM_DATA_DIR`                 | Pre-rebrand name for the same variable; still honored if `FSM_DATA_DIR` is unset |
@@ -183,7 +216,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
 | `RCON_PORT_RANGE`       |          | `27015-27115`                  | Loopback-only RCON port pool |
 | `FACTORIO_IMAGE`        |          | `factoriotools/factorio:stable`| Base game server image; a Server Template's version overrides just the tag |
 | `FACTORIO_NETWORK`      |          | `factorio-net`                 | Shared Docker network for manager↔RCON |
-| `RCON_MODE`             |          | `network`                      | `network` (containerized) or `loopback` (local dev) |
+| `RCON_MODE`             |          | `network`                      | `network` (containerized) or `loopback` (local dev); on host networking the manager always uses `127.0.0.1` |
 | `PUID` / `PGID`         |          | `845`                          | UID/GID the Factorio image runs as |
 | `STOP_SERVERS_ON_SHUTDOWN` |       | `false`                        | Stop this manager's Factorio containers when it shuts down |
 | `RESUME_SERVERS_ON_STARTUP` |      | `true`                         | On startup, resume servers that were running |
