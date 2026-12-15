@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import {
   analyzeMigrations,
   breakingContracts,
@@ -146,4 +150,42 @@ test('runtime, schema, and docs changes map to patch, minor, and no release', ()
   const docs = evaluatePolicy({ changedFiles: ['README.md', '.github/workflows/ci.yml'], baseMajor: 1, declaredMajor: 1, previous: firstRelease, migrations: noMigrations });
   assert.equal(docs.releaseClass, 'none');
   assert.equal(docs.version, null);
+});
+
+test('only release reconciliation rejects patch predictions that collide with published tags', t => {
+  const cwd = mkdtempSync(path.join(tmpdir(), 'version-policy-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, { cwd });
+  git('init', '-q', '-b', 'main');
+  git('config', 'user.name', 'Release test');
+  git('config', 'user.email', 'release@example.org');
+  writeFileSync(path.join(cwd, '.version'), 'MAJOR=2\n');
+  git('add', '.version');
+  git('commit', '-qm', 'Previous release');
+  git('tag', 'v2.3.1');
+  git('commit', '-qm', 'New release on main', '--allow-empty');
+  git('switch', '-qc', 'scratch-pad', 'v2.3.1');
+  writeFileSync(path.join(cwd, 'Dockerfile'), 'FROM scratch\n');
+  git('add', 'Dockerfile');
+  git('commit', '-qm', 'Patch on scratch-pad');
+
+  mkdirSync(path.join(cwd, 'scripts'));
+  const script = path.join(cwd, 'scripts/version-policy.mjs');
+  copyFileSync(new URL('./version-policy.mjs', import.meta.url), script);
+  const policy = (...args) => spawnSync(process.execPath, [script, '--json', ...args], {
+    cwd, encoding: 'utf8', env: { ...process.env, GITHUB_STEP_SUMMARY: '', GITHUB_OUTPUT: '' },
+  });
+
+  for (const [tag, violation] of [
+    ['v2.3.2', /refusing a duplicate release/],
+    ['v2.3.3', /refusing an untagged stale release/],
+  ]) {
+    git('tag', tag, 'main');
+    const preview = policy('--base', 'v2.3.1');
+    const release = policy('--reconcile');
+    assert.equal(preview.status, 0, preview.stdout + preview.stderr);
+    assert.equal(JSON.parse(preview.stdout).tag, 'v2.3.2');
+    assert.equal(release.status, 1, release.stdout + release.stderr);
+    assert.match(JSON.parse(release.stdout).violations.join(' '), violation);
+  }
 });
