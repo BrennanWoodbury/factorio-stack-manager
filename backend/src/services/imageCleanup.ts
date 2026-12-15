@@ -1,3 +1,4 @@
+import type { DB } from '../db/index.js';
 import { getLogger } from '../lib/logger.js';
 
 const log = getLogger('images');
@@ -21,7 +22,7 @@ interface Deps {
   images(): Promise<FactorioImage[]>;
   /** IDs of the images any container uses, running or not. */
   imagesInContainers(): Promise<Set<string>>;
-  /** The image names servers, templates and drafts use. */
+  /** The image names servers and template drafts use (see tagsInUse). */
   wanted(): Set<string>;
   remove(image: FactorioImage): Promise<void>;
   /** Whether another FSM install has containers on this Docker host. */
@@ -33,14 +34,32 @@ interface Deps {
   remember(ids: string[]): void;
 }
 
+/**
+ * The Factorio tags something here needs: every server's, and the versions of template
+ * drafts being edited and tested. A published template's version isn't one on its own:
+ * its servers name it, and with none, its image is fetched again when a server is made
+ * from it or it's tested. So an unused template (a built-in Experimental one) doesn't
+ * keep a large image on the host.
+ */
+export function tagsInUse(db: DB): (string | null)[] {
+  return [
+    ...db.prepare<{ tag: string | null }>('SELECT factorio_tag AS tag FROM servers').all(),
+    ...db
+      .prepare<{ tag: string | null }>(
+        'SELECT factorio_tag AS tag FROM modpacks WHERE draft_of IS NOT NULL UNION SELECT resolved_tag FROM modpacks WHERE draft_of IS NOT NULL',
+      )
+      .all(),
+  ].map((r) => r.tag);
+}
+
 /** Docker Hub names show up with and without their registry. */
 export const sameName = (name: string) => name.replace(/^docker\.io\//, '').replace(/^library\//, '');
 
 /**
  * Removes Factorio images nothing uses any more. Each new Stable or Experimental
  * release leaves the old one behind, and one that lost its last name shows as orphaned
- * on the host. An image counts as used while a server, template or draft names it, or
- * any container runs from it. The rest are removed on each update check, and Clean up
+ * on the host. An image counts as used while a server or template draft names it
+ * (`tagsInUse`), or any container runs from it. The rest are removed on each update check, and Clean up
  * removes them right away.
  *
  * Another FSM on the same Docker host may want an image this one doesn't name. So this

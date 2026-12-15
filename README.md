@@ -469,8 +469,9 @@ It applies the `unraid` label automatically so reports remain searchable in this
     the rest of the template, it's changed in a draft and takes effect when the draft is published.
   - **Factorio images:** each version is a Docker image of about 400 MB, and each new Stable or
     Experimental release leaves the old one behind (one that loses its last name shows as orphaned
-    on the host). An image is unused once no server, Server Template or draft names it and no
-    container runs from it. FSM removes unused images on each update check, and **Clean up old
+    on the host). An image is unused once no server or template draft names it and no container
+    runs from it, so a Server Template nobody uses (such as a built-in Experimental one) doesn't
+    keep its image; it downloads again when a server is made from it or it's tested. FSM removes unused images on each update check, and **Clean up old
     images** (FSM Settings → Advanced → **Factorio images**) removes them right away and shows
     the space it frees. Before naming an image after an exact Factorio
     version, FSM checks the version stored in it, so a pinned template never runs another one.

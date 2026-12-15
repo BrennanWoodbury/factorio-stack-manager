@@ -60,3 +60,19 @@ test('clean up removes every unused image now and reports the space freed and an
   assert.equal(r.freedBytes, 420);
   assert.deepEqual(r.failed.map((f) => f.image), ['x:2']);
 });
+
+test('a template no server uses keeps no image, but servers and template drafts do', async () => {
+  const { openDb } = await import('../src/db/index.js');
+  const { tagsInUse } = await import('../src/services/imageCleanup.js');
+  const db = openDb(':memory:');
+  const { ModpacksRepo } = await import('../src/db/modpacksRepo.js');
+  const packs = new ModpacksRepo(db);
+  const pack = (id: string, tag: string, resolved: string | null, draftOf: string | null) => {
+    packs.insert({ id, name: id, description: '', factorio_version: tag, base_game: 'vanilla' });
+    db.prepare('UPDATE modpacks SET factorio_tag = ?, resolved_tag = ?, draft_of = ? WHERE id = ?').run(tag, resolved, draftOf, id);
+  };
+  pack('experimental', 'latest', '2.1.26', null);
+  pack('stable', 'stable', '2.1.25', null);
+  pack('draft', '2.1.27', null, 'stable');
+  assert.deepEqual(tagsInUse(db).filter(Boolean).sort(), ['2.1.27'], 'only the draft being edited counts');
+});
