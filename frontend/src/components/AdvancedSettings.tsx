@@ -1,7 +1,7 @@
 import { FieldHelp, hasFieldHelp } from './FieldHelp';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { api } from '../api';
-import { run, toastError } from '../ui';
+import { useRef, useState } from 'react';
+import type { FactorioSettings } from '../useFactorioSettings';
+import { run } from '../ui';
 
 type Settings = Record<string, unknown>;
 
@@ -11,37 +11,14 @@ type Settings = Record<string, unknown>;
  * overridden fields (those differing from the global default) are persisted, so the
  * rest keep tracking the global. A raw-JSON escape hatch covers everything else.
  */
-export function AdvancedSettings({ serverId, focusAutosaves }: { serverId: string; focusAutosaves?: boolean }) {
-  const [settings, setSettings] = useState<Settings | null>(null);
-  const [globalDefaults, setGlobalDefaults] = useState<Settings>({});
-  const [saving, setSaving] = useState(false);
+export function AdvancedSettings({ factorio }: { factorio: FactorioSettings }) {
+  const { values: settings, set } = factorio.advanced;
+  const globalDefaults = factorio.globalDefaults ?? {};
+  const rawOriginal = useRef<Record<string, unknown>>({});
   const [rawOpen, setRawOpen] = useState(false);
   const [rawText, setRawText] = useState('');
   const [rawError, setRawError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    try {
-      const r = await api.getSettings(serverId);
-      setSettings(r.settings);
-      setGlobalDefaults(r.globalDefaults);
-    } catch (err) {
-      toastError((err as Error).message);
-    }
-  }, [serverId]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  const interval = useRef<HTMLInputElement>(null);
-  const settingsLoaded = settings != null;
-  useEffect(() => {
-    if (focusAutosaves && settingsLoaded) interval.current?.focus();
-  }, [focusAutosaves, settingsLoaded]);
-
-  if (!settings) return null;
-
-  const set = (key: string, value: unknown) => setSettings((s) => ({ ...(s ?? {}), [key]: value }));
   const num = (key: string) => {
     const value = settings[key];
     return typeof value === 'number' ? value : '';
@@ -50,34 +27,22 @@ export function AdvancedSettings({ serverId, focusAutosaves }: { serverId: strin
   const str = (key: string) => (typeof settings[key] === 'string' ? (settings[key] as string) : '');
   const visibility = (settings.visibility ?? {}) as { public?: boolean; lan?: boolean };
 
-  // A field is overridden when it differs from the global default.
-  const isOverridden = (key: string) => JSON.stringify(settings[key]) !== JSON.stringify(globalDefaults[key]);
   const fmt = (v: unknown) =>
     typeof v === 'boolean' ? (v ? 'on' : 'off') : v == null ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v);
   /** Inherit indicator / reset-to-global control for a field. */
   const State = ({ k }: { k: string }) =>
-    isOverridden(k) ? (
-      <button type="button" className="ghost small" onClick={() => set(k, globalDefaults[k])} title="Reset to the global default">
+    factorio.isOverridden(factorio.advanced, k) ? (
+      <button type="button" className="ghost small" onClick={() => factorio.advanced.reset(k)} title="Reset to the global default">
         ↺ global: {fmt(globalDefaults[k])}
       </button>
     ) : (
       <span className="small muted">inherited</span>
     );
 
-  const save = async () => {
-    setSaving(true);
-    // Send only the fields that differ from the global default (sparse overrides).
-    const sparse: Settings = {};
-    for (const k of Object.keys(settings)) if (isOverridden(k)) sparse[k] = settings[k];
-    await run(async () => {
-      const r = await api.updateSettings(serverId, sparse);
-      setSettings(r.settings);
-      setGlobalDefaults(r.globalDefaults);
-    }, 'Advanced settings saved');
-    setSaving(false);
-  };
+  const save = () => run(() => factorio.save(factorio.advanced), 'Advanced settings saved');
 
   const openRaw = () => {
+    rawOriginal.current = settings;
     setRawText(JSON.stringify(settings, null, 2));
     setRawError(null);
     setRawOpen(true);
@@ -86,7 +51,7 @@ export function AdvancedSettings({ serverId, focusAutosaves }: { serverId: strin
     try {
       const parsed = JSON.parse(rawText) as Settings;
       if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Error('Must be a JSON object');
-      setSettings(parsed);
+      factorio.advanced.applyRaw(rawOriginal.current, parsed);
       setRawError(null);
       setRawOpen(false);
     } catch (err) {
@@ -111,8 +76,8 @@ export function AdvancedSettings({ serverId, focusAutosaves }: { serverId: strin
     <div className="panel">
       <div className="spread">
         <h2 style={{ margin: 0 }}>Advanced server settings</h2>
-        <button className="primary" disabled={saving} onClick={() => void save()}>
-          {saving ? 'Saving…' : 'Save advanced settings'}
+        <button className="primary" disabled={factorio.saving} onClick={() => void save()}>
+          {factorio.saving ? 'Saving…' : 'Save advanced settings'}
         </button>
       </div>
       <div className="small muted" style={{ marginTop: 4 }}>
@@ -162,8 +127,6 @@ export function AdvancedSettings({ serverId, focusAutosaves }: { serverId: strin
       </div>
 
       <div className="row" style={{ marginTop: 6, gap: 20, flexWrap: 'wrap' }}>
-        {row('Autosave interval (min)', 'autosave_interval', <input ref={interval} aria-label="Autosave interval (min)" type="number" min={1} value={num('autosave_interval')} onChange={(e) => set('autosave_interval', Number(e.target.value))} />)}
-        {row('Autosave slots', 'autosave_slots', <input type="number" min={1} value={num('autosave_slots')} onChange={(e) => set('autosave_slots', Number(e.target.value))} />)}
         {row('AFK autokick (min, 0=off)', 'afk_autokick_interval', <input type="number" min={0} value={num('afk_autokick_interval')} onChange={(e) => set('afk_autokick_interval', Number(e.target.value))} />)}
       </div>
 

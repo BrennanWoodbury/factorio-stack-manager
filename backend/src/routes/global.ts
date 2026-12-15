@@ -115,6 +115,17 @@ export function globalRouter(ctx: AppContext): Router {
       res.json({ settings: getGlobalAdvancedSettings(ctx.db) });
     }),
   );
+  r.patch(
+    '/advanced-settings',
+    asyncHandler(async (req, res) => {
+      const body = parse(z.object({
+        settings: z.record(z.string(), z.unknown()),
+        fields: z.array(z.string()),
+      }), req.body);
+      setGlobalAdvancedSettings(ctx.db, body.settings, body.fields);
+      res.json({ settings: getGlobalAdvancedSettings(ctx.db) });
+    }),
+  );
 
   // Global settings such as server-settings.json defaults only take effect on a
   // server's next (re)start, so the UI offers to restart running instances right

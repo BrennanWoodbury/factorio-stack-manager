@@ -2,7 +2,6 @@ import type { ReactNode } from 'react';
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { DefaultsView } from './DefaultsView';
-import { GlobalAdvancedSettings } from './GlobalAdvancedSettings';
 import { ApiKeysPanel } from './ApiKeysPanel';
 import { ManagerLogsPanel } from './ManagerLogsPanel';
 import { FactorioAccountPanel } from './FactorioAccountPanel';
@@ -11,7 +10,6 @@ import { WhitelistPanel } from './WhitelistPanel';
 import { MapGenTemplatesView } from './MapGenTemplatesView';
 import { ModpacksView } from './ModpacksView';
 import { ModpackDetail } from './ModpackDetail';
-import { Collapsible } from './Collapsible';
 
 function ModpacksSection() {
   const { id } = useParams();
@@ -22,14 +20,7 @@ function ModpacksSection() {
 
 function ServerDefaults() {
   const { hash } = useLocation();
-  return (
-    <>
-      <DefaultsView />
-      <Collapsible title="Advanced defaults" defaultOpen={hash === '#settings/advanced'}>
-        <GlobalAdvancedSettings />
-      </Collapsible>
-    </>
-  );
+  return <DefaultsView advancedOpen={hash === '#settings/advanced'} />;
 }
 
 type Group = 'shared' | 'presets' | 'manager';

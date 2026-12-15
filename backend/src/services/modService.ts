@@ -12,7 +12,7 @@ import {
   type ImageProfileService,
   type ModDependency,
 } from './imageProfile.js';
-import { gameSeries, installedFromInfo, type InstalledMod } from './modCompat.js';
+import { gameSeries, installedFromInfo, sameModVersion, type InstalledMod } from './modCompat.js';
 
 const MOD_PORTAL_BASE = 'https://mods.factorio.com';
 
@@ -457,7 +457,7 @@ export class ModService {
   async getRelease(name: string, version?: string, gameSeries?: string): Promise<ModRelease> {
     if (!version) return this.latestRelease(name, gameSeries);
     const releases = await this.releases(name);
-    const match = releases.find((r) => r.version === version);
+    const match = releases.find((r) => sameModVersion(r.version, version));
     if (!match) throw new ValidationError(`Mod "${name}" has no release ${version}`);
     const declared = match.info_json?.factorio_version;
     if (gameSeries && declared && declared !== gameSeries) {

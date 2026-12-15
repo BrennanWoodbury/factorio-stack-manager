@@ -127,7 +127,7 @@ function publish() {
       check(ref.ref === `refs/heads/${BRANCH}` && ref.object?.type === 'commit', 'Unexpected branch tip response');
       return ref.object.sha;
     },
-    upload() { copy('--all', `oci-archive:${join(PREVIEW_DIR, 'image.tar')}`, immutable); },
+    upload() { copy('--all', `oci:${join(PREVIEW_DIR, 'layout')}`, immutable); },
     currentDigest() {
       return digestFromInspection(spawnSync('skopeo', ['inspect', '--raw', rolling], { maxBuffer: 4 * 1024**2 }));
     },

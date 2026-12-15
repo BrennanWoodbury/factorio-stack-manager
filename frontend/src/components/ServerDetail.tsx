@@ -101,9 +101,9 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
       {(tab === 'saves' || tab === 'history') && (
         <ServerHistoryPanel key={`${id}-${tab}`} server={server} view={tab} running={status?.status === 'running' && status.running} stopped={(status?.status ?? server.status) === 'stopped' && !running} onChanged={load} />
       )}
-      {tab === 'mapgen' && <MapGenPanel server={server} />}
+      {tab === 'mapgen' && <MapGenPanel key={server.id} server={server} />}
       {tab === 'mods' && <ModsPanel server={server} />}
-      {tab === 'settings' && <SettingsPanel server={server} section={searchParams.get('section')} onChanged={load} onDeleted={onBack} />}
+      {tab === 'settings' && <SettingsPanel key={server.id} server={server} section={searchParams.get('section')} onChanged={load} onDeleted={onBack} />}
     </>
   );
 }

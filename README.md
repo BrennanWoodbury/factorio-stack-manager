@@ -337,7 +337,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
 - **Map exchange strings:** paste a `>>>…<<<` string from Factorio's in-game map generator to
   **import** it — decoded to JSON by Factorio's own parser in a one-shot (needs the same version +
   mods), which populates the sliders and attaches version-correct map settings — or **export** the
-  current settings as a shareable string on demand. An **Advanced** section edits the raw
+  current settings and use **Copy exchange string** to share the full export. An **Advanced** section edits the raw
   map-gen-settings JSON directly.
 - **World Generation Templates:** save a map-gen configuration as a named, reusable **template**
   (e.g. "all ores at 300%") and pick it when creating a server. A template is just a JSON manifest +
@@ -346,10 +346,9 @@ It applies the `unraid` label automatically so reports remain searchable in this
   template" is available from any map-gen editor.
 - **Server settings:** edit the full `server-settings.json` (visibility, game password, autosave,
   `allow_commands`, AFK kick, pause rules, non-blocking saving, …) via a structured form plus a
-  raw-JSON escape hatch. Each field **inherits the global default** (set in the
-  **Settings → Server defaults → Advanced defaults** drawer)
-  until you change it; a changed field shows a **reset-to-global** button, and only the overridden
-  fields are stored — so untouched fields keep tracking the global default.
+  raw-JSON escape hatch. Set the global values under **Settings → Server defaults**. Autosave interval
+  and slots appear below scheduled backups. The other Factorio fields are under **Advanced defaults**.
+  Each server inherits a field until you override it. Use **reset to global** to resume tracking the default.
 - **Auto-restart on change:** an optional per-server toggle — when on, saving a change that only
   takes effect at start (version/tag, server settings, mods, whitelist) automatically restarts the
   server in the background if it's running (only when a value actually changed); otherwise changes
@@ -707,14 +706,16 @@ operations listed above.
 | GET/HEAD | `/servers/:id/logs/active` | inline plain-text snapshot of all retained current-container logs |
 | GET | `/servers/:id/logs/download` | text file of all available logs from the current container |
 | GET | `/servers/:id/logs/stream` | **SSE** — live container log stream (scrollback + follow) |
-| GET/PUT | `/servers/:id/settings` · POST `/settings/reset` | full server-settings.json body / reset a field to global |
+| GET/PUT/PATCH | `/servers/:id/settings` | read effective settings, replace overrides, or update selected fields |
+| POST | `/servers/:id/settings/reset` | reset a cascading server setting to its global default |
 | GET/PUT | `/servers/:id/mapgen` | this server's map-gen-settings (new-map generation) |
 | POST | `/servers/:id/mapgen/{import,export,baseline,preview}` | exchange-string import/export · mod-detected sliders · render a preview PNG |
 | GET/POST/PATCH/DELETE | `/mapgen-templates[...]` | map-gen template registry (list/create/edit/delete) |
 | POST/GET | `/mapgen-templates/{import,from-server}` · `/:id/export` | import / snapshot / export a template |
 | GET/PUT | `/servers/:id/{whitelist,adminlist}` · `/global/{whitelist,adminlist}` | per-server / global whitelist + admin list |
 | GET/PUT | `/global/factorio` | the global Factorio.com account (mods + public listing) |
-| GET/PUT | `/global/defaults` · `/global/advanced-settings` | cascading server defaults / global server-settings defaults |
+| GET/PUT | `/global/defaults` | read or update cascading server defaults |
+| GET/PUT/PATCH | `/global/advanced-settings` | read global Factorio settings, replace overrides, or update selected fields |
 | GET/PUT | `/global/dns` · POST `/global/dns/test` | Cloudflare settings / test connection |
 | GET/POST/DELETE | `/servers/:id/saves[...]` | list / upload / create / select / restore / download / delete |
 | POST | `/servers/:id/saves/capture` | capture the current world as a named manual save |
