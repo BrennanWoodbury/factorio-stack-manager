@@ -76,6 +76,28 @@ describe('Dashboard', () => {
     expect(within(groups[2]).getByText('Factorio 2.0.99')).toBeTruthy();
   });
 
+  test('a lone group takes the whole width, with its servers two across', async () => {
+    apiMocks.listServers.mockResolvedValue({ servers: [server, { ...server, id: 'server-2', name: 'Vulcanus' }] });
+    render(<Dashboard onOpen={vi.fn()} />);
+    await screen.findByText('Vulcanus');
+    const groups = document.querySelector('.server-groups')!;
+    expect(groups.classList.contains('single')).toBe(true);
+    expect(document.querySelectorAll('.server-group-column')).toHaveLength(1);
+    const cards = groups.querySelector('.server-group-cards')!;
+    expect(within(cards as HTMLElement).getByText('Nauvis')).toBeTruthy();
+    expect(within(cards as HTMLElement).getByText('Vulcanus')).toBeTruthy();
+  });
+
+  test('two or more groups keep the two columns', async () => {
+    const t = (id: string, name: string) => ({ id, name, builtin: true, runsVersion: '2.1.25', published: true, draftOf: null });
+    apiMocks.listModpacks.mockResolvedValue({ modpacks: [t('b', 'Space Age (Stable)')] });
+    apiMocks.listServers.mockResolvedValue({ servers: [{ ...server, appliedModpackId: 'b' }, { ...server, id: 'server-2', name: 'Loose' }] });
+    render(<Dashboard onOpen={vi.fn()} />);
+    await screen.findByText('Loose');
+    expect(document.querySelector('.server-groups')!.classList.contains('single')).toBe(false);
+    expect(document.querySelectorAll('.server-group-column')).toHaveLength(2);
+  });
+
   test('has no status banner: Docker and the public IP are in the top bar, the version in FSM Settings', async () => {
     render(<Dashboard onOpen={vi.fn()} />);
     await screen.findByText('Nauvis');
