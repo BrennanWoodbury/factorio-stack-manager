@@ -115,3 +115,39 @@ test('a corrupt zip counts as missing, so the mod is re-fetched rather than trus
 
   assert.deepEqual(mods.missingMods(id), ['flib']);
 });
+
+test('pre-start repair installs the newest compatible local ZIP and respects an exact pin', async () => {
+  const row = server('srv-library');
+  const mods = new ModService({
+    prepare: () => ({ get: () => undefined }),
+  } as never, { peekServer: async () => ({ gameVersion: '2.1.26' }) } as never);
+  const dir = path.join(process.env.DATA_DIR!, 'local_mod');
+  fs.mkdirSync(dir, { recursive: true });
+  function publish(version: string, series: string) {
+    const zip = new AdmZip();
+    const manifest = { name: 'private', version, factorio_version: series };
+    zip.addFile(`private_${version}/info.json`, Buffer.from(JSON.stringify(manifest)));
+    zip.writeZip(path.join(dir, `private_${version}.zip`));
+  }
+  publish('1.0.2', '2.1');
+  publish('1.0.10', '2.1');
+  publish('2.0.0', '2.0');
+  fs.writeFileSync(path.join(dir, 'broken.zip'), 'incomplete');
+  serverFiles.writeModList(row.id, [{ name: 'private', enabled: true }]);
+  assert.deepEqual(await mods.downloadMissing(row), []);
+  assert.equal(mods.installedMods(row.id)[0].version, '1.0.10');
+  assert.deepEqual(mods.missingMods(row.id), []);
+
+  // A missing or incompatible pin falls through to the normal portal path.
+  for (const pin of ['1.0.3', '2.0.0']) {
+    await assert.rejects(() => mods.downloadMod(row, 'private', pin), /Factorio.com account is required/);
+  }
+  publish('1.0.3', '2.1');
+  assert.equal(await mods.downloadMod(row, 'private', '1.0.3'), '1.0.3');
+  assert.equal(await mods.downloadMod(row, 'private', '1.0.03'), '1.0.3');
+  assert.deepEqual(mods.installedMods(row.id).map(m => m.version), ['1.0.3']);
+
+  const fresh = server('srv-library-update');
+  serverFiles.writeModList(fresh.id, [{ name: 'private', enabled: true }]);
+  assert.deepEqual(await mods.updateAll(fresh), { updated: [{ name: 'private', version: '1.0.10' }], errors: [] });
+});

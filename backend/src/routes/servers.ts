@@ -221,12 +221,7 @@ export function serversRouter(ctx: AppContext): Router {
         /* ignore */
       }
       const { start } = parse(z.object({ start: z.boolean().optional() }), req.body ?? {});
-      const row = await manager.finalize(req.params.id, {
-        // Load-from-save: fetch what the save's header says it needs, pinned to the
-        // versions the world was built with.
-        downloadMod: async (name, version) =>
-          void (await ctx.mods.downloadMod(manager.getDraft(req.params.id), name, version)),
-      });
+      const row = await manager.finalize(req.params.id);
       // Default modpack (creation-time) when the draft chose no mods — mirrors POST /.
       // Never for an uploaded save: its own header decides its mod set, and a pack
       // layered on top is how a world comes up with mods it was never built with.
@@ -308,12 +303,6 @@ export function serversRouter(ctx: AppContext): Router {
             line: (line) => !aborted && send('log', { line }),
             status: (message) => !aborted && send('status', { message }),
           },
-          // Smart-load: fetch the mods a Load-from-save draft's save requires, pinned
-          // to the versions recorded in the save header.
-          {
-            downloadMod: async (name, version) =>
-              void (await ctx.mods.downloadMod(manager.getDraft(id), name, version)),
-          },
         );
         if (aborted) return;
         if (!result.ok) {
@@ -327,10 +316,7 @@ export function serversRouter(ctx: AppContext): Router {
         }
 
         send('status', { message: 'Test passed — creating server…' });
-        const row = await manager.finalize(id, {
-          downloadMod: async (name, version) =>
-            void (await ctx.mods.downloadMod(manager.getDraft(id), name, version)),
-        });
+        const row = await manager.finalize(id);
         let started = false;
         if (start) {
           send('status', { message: 'Starting server…' });
