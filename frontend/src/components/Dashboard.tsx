@@ -96,9 +96,10 @@ export function Dashboard({ onOpen }: { onOpen: (id: string) => void }) {
       )}
 
       {/* Two columns that stack on their own, so a long group doesn't push the next row down.
-          Groups alternate left and right; on a narrow screen `order` keeps them in sequence. */}
-      <div className="server-groups">
-        {[0, 1].map((col) => (
+          Groups alternate left and right; on a narrow screen `order` keeps them in sequence.
+          A lone group takes the whole width and puts its servers two across instead. */}
+      <div className={groups.length === 1 ? 'server-groups single' : 'server-groups'}>
+        {(groups.length === 1 ? [0] : [0, 1]).map((col) => (
         <div key={col} className="server-group-column">
         {groups.map((g, i) => i % 2 === col && (
           <TemplateGroup
@@ -216,12 +217,14 @@ function TemplateGroup({ group, order, statuses, host, onOpen, onNew, onOpenTemp
           </div>
         )}
       </div>
-      {group.servers.map((s) => (
-        <ServerSummary key={s.id} server={s} status={statuses[s.id]} inTemplate={!!template} host={host} onOpen={onOpen} onChanged={onChanged} />
-      ))}
-      {group.drafts.map((d) => (
-        <DraftCard key={d.id} draft={d} onResume={onResume} onChanged={onChanged} />
-      ))}
+      <div className="server-group-cards">
+        {group.servers.map((s) => (
+          <ServerSummary key={s.id} server={s} status={statuses[s.id]} inTemplate={!!template} host={host} onOpen={onOpen} onChanged={onChanged} />
+        ))}
+        {group.drafts.map((d) => (
+          <DraftCard key={d.id} draft={d} onResume={onResume} onChanged={onChanged} />
+        ))}
+      </div>
       {restarting && template && (
         <ConfirmDialog
           title={t('dashboard.restart_on_template', { count: running.length, template: template.name })}

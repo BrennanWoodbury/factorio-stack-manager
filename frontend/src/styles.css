@@ -626,9 +626,13 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-a
 /* The dashboard: one group per Server Template, two side by side. */
 .server-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
 .server-group-column { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+/* A lone group spans both columns, with its servers two across. */
+.server-groups.single { grid-template-columns: minmax(0, 1fr); }
+.server-groups.single .server-group-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; align-items: start; }
 @media (max-width: 1000px) {
   .server-groups { display: flex; flex-direction: column; align-items: stretch; gap: 16px; }
   .server-group-column { display: contents; }
+  .server-groups.single .server-group-cards { grid-template-columns: minmax(0, 1fr); }
 }
 .server-group { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px 6px; }
 .server-group-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
