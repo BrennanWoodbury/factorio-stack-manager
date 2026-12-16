@@ -1,9 +1,13 @@
 # Multi-stage build producing a single image that serves the API + built SPA.
 # Node 26 is required: the app uses the built-in node:sqlite module (no native
 # build step), which is available without a flag on this version.
+#
+# Published for linux/amd64 and linux/arm64. The two build stages produce plain
+# JavaScript and static files, so they run on the build machine's own platform
+# ($BUILDPLATFORM) and only the runtime stage is built for each target.
 
 # --- Frontend build ---
-FROM node:26-bookworm-slim AS frontend
+FROM --platform=$BUILDPLATFORM node:26-bookworm-slim AS frontend
 WORKDIR /app/frontend
 COPY frontend/package*.json ./
 RUN npm ci
@@ -11,7 +15,7 @@ COPY frontend/ ./
 RUN npm run build
 
 # --- Backend build ---
-FROM node:26-bookworm-slim AS backend-build
+FROM --platform=$BUILDPLATFORM node:26-bookworm-slim AS backend-build
 WORKDIR /app/backend
 COPY backend/package*.json ./
 RUN npm ci
