@@ -1,9 +1,11 @@
+import { once } from 'node:events';
 import { Router } from 'express';
 import { pipeline } from 'node:stream/promises';
 import multer from 'multer';
 import { z } from 'zod';
 import type { AppContext } from '../context.js';
 import { toDto, toDraftDto, type DraftState, type ServerRow } from '../db/models.js';
+import { logTail } from '../services/dockerService.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
 import { NotFoundError, ValidationError } from '../lib/errors.js';
 import { sanitizeName } from '../services/serverFiles.js';
@@ -462,9 +464,20 @@ export function serversRouter(ctx: AppContext): Router {
     '/:id/logs',
     asyncHandler(async (req, res) => {
       manager.get(req.params.id); // 404 if unknown
-      const tail = Math.min(Number(req.query.tail) || 200, 2000);
-      const logs = await ctx.docker.logs(req.params.id, tail);
-      res.json({ logs });
+      const tail = logTail(req.query.tail, 200, 2000);
+      const controller = new AbortController();
+      const cancel = () => controller.abort();
+      res.once('close', cancel);
+      try {
+        const head = req.method === 'HEAD';
+        const logs = await ctx.docker.logs(req.params.id, head ? 0 : tail, undefined, controller.signal);
+        if (head) res.type('json').end();
+        else res.json({ logs });
+      } catch (err) {
+        if (!controller.signal.aborted) throw err;
+      } finally {
+        res.off('close', cancel);
+      }
     }),
   );
 
@@ -503,34 +516,51 @@ export function serversRouter(ctx: AppContext): Router {
     '/:id/logs/stream',
     asyncHandler(async (req, res) => {
       manager.get(req.params.id); // 404 if unknown
-      const tail = Math.min(Number(req.query.tail) || 1000, 5000);
+      const tail = logTail(req.query.tail, 1000, 5000);
       res.writeHead(200, {
         'Content-Type': 'text/event-stream',
         'Cache-Control': 'no-cache, no-transform',
         Connection: 'keep-alive',
         'X-Accel-Buffering': 'no',
       });
-      const send = (event: string, data: unknown) =>
-        res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-      const heartbeat = setInterval(() => res.write(': ping\n\n'), 15_000);
-      let closed = false;
-      let stop = () => {};
-      req.on('close', () => {
-        closed = true;
-        stop();
-        clearInterval(heartbeat);
+      if (req.method === 'HEAD') {
         res.end();
-      });
+        return;
+      }
+      res.flushHeaders();
+      const controller = new AbortController();
+      const cancel = () => controller.abort();
+      res.once('close', cancel);
+      const write = async (frame: string) => {
+        if (res.destroyed) return false;
+        if (res.write(frame)) return true;
+        try {
+          await once(res, 'drain', { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]) });
+          return true;
+        } catch {
+          cancel();
+          res.destroy();
+          return false;
+        }
+      };
+      const heartbeat = setInterval(() => {
+        if (!res.writableNeedDrain) void write(': ping\n\n');
+      }, 15_000);
       try {
-        stop = await ctx.docker.followLogs(req.params.id, {
-          tail,
-          onLine: (line) => !closed && send('log', { line }),
-          onEnd: () => !closed && send('ended', {}),
-        });
-        if (closed) stop();
-      } catch {
-        send('log', { line: "(no container logs yet — this server hasn't run)" });
-        send('ended', {});
+        for await (const line of ctx.docker.followLogs(req.params.id, tail, controller.signal)) {
+          if (!await write(`event: log\ndata: ${JSON.stringify({ line })}\n\n`)) break;
+        }
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          const line = (err as { statusCode?: number }).statusCode === 404
+            ? "(no container logs yet — this server hasn't run)"
+            : '(container logs unavailable)';
+          await write(`event: log\ndata: ${JSON.stringify({ line })}\n\n`);
+        }
+      } finally {
+        clearInterval(heartbeat);
+        res.off('close', cancel);
+        if (!res.destroyed) res.end('event: ended\ndata: {}\n\n');
       }
     }),
   );

@@ -6,6 +6,7 @@ import type DockerModem from 'docker-modem';
 import type { AppConfig } from '../src/config.js';
 import {
   DockerService,
+  logTail,
   MANAGED_LABEL,
   SERVER_ID_LABEL,
   LEGACY_MANAGED_LABEL,
@@ -258,13 +259,59 @@ test('canceling a scheduled registry pull aborts the Docker request', async () =
 test('reading a specific boot uses its immutable container ID and Docker numeric Unix timestamp', async () => {
   const service = new DockerService(fakeConfig());
   withFakeDocker(service, {
-    getContainer: (id: string) => {
-      assert.equal(id, 'immutable-container');
-      return { logs: async (options: { since: number }) => {
-        assert.equal(options.since, 1_713_916_800.125);
-        return Buffer.alloc(0);
-      } };
-    },
+    modem: {
+      dial(options, cb) {
+        assert.equal(options.path, '/containers/immutable-container/logs?');
+        assert.equal(options.options?.since, 1_713_916_800.125);
+        cb!(null, Readable.from([]));
+      },
+    } satisfies Pick<DockerModem, 'dial'>,
   });
   await service.logs('server', 200, { containerId: 'immutable-container', startedAt: '2024-04-24T00:00:00.125123456Z' });
+});
+
+test('log tail counts are bounded integers and preserve zero', () => {
+  for (const value of [undefined, null, '-1', ['50'], '1.5', Infinity, -1]) {
+    assert.equal(logTail(value, 200, 2000), 200);
+  }
+  assert.equal(logTail('0', 200, 2000), 0);
+  assert.equal(logTail('12', 200, 2000), 12);
+  assert.equal(logTail('3000', 200, 2000), 2000);
+});
+
+test('the JSON preview retains only the latest MiB and keeps the end of a large line', async () => {
+  const service = new DockerService(fakeConfig());
+  const data = Buffer.concat([Buffer.alloc(1024 * 1024 + 17, 65), Buffer.from('\nlast')]);
+  const header = Buffer.alloc(8);
+  header[0] = 1;
+  header.writeUInt32BE(data.length, 4);
+  withFakeDocker(service, { modem: {
+    dial(options, cb) {
+      assert.equal(options.options?.tail, 2000);
+      cb!(null, Readable.from([header.subarray(0, 3), header.subarray(3), data.subarray(0, 29), data.subarray(29)]));
+    },
+  } satisfies Pick<DockerModem, 'dial'> });
+  assert.equal(await service.logs('abc', 3000), data.subarray(-1024 * 1024).toString());
+  assert.equal(await service.logs('abc', 3000, { containerId: 'abc' }), 'last');
+});
+
+test('live logs bound long lines and continue with the next line across Docker frames', async () => {
+  const service = new DockerService(fakeConfig());
+  function frame(data: Buffer): Buffer {
+    const header = Buffer.alloc(8);
+    header[0] = 1;
+    header.writeUInt32BE(data.length, 4);
+    return Buffer.concat([header, data]);
+  }
+  const frames = [frame(Buffer.alloc(64 * 1024 + 42, 97)), frame(Buffer.from('\nsecond 🔧\nfinal'))];
+  withFakeDocker(service, { getContainer: () => ({
+    logs: async (options: { tail: number; abortSignal: AbortSignal }) => {
+      assert.equal(options.tail, 500);
+      assert.ok(options.abortSignal instanceof AbortSignal);
+      return Readable.from(frames);
+    },
+  }) });
+  const lines: string[] = [];
+  for await (const line of service.followLogs('abc', -1, new AbortController().signal)) lines.push(line);
+  assert.deepEqual(lines, ['a'.repeat(64 * 1024) + '…', 'second 🔧', 'final']);
 });
