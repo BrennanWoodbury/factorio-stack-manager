@@ -36,7 +36,7 @@ afterEach(() => {
 describe('SettingsView user lists', () => {
   test('keeps the global whitelist and admin list isolated when switching sections', async () => {
     render(
-      <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <BrowserRouter>
         <SettingsView />
       </BrowserRouter>,
     );
@@ -69,7 +69,7 @@ test('saves autosave defaults beside scheduled backups and offers a restart', as
   apiMocks.getGlobalAdvancedSettings.mockResolvedValue({ settings });
   apiMocks.setGlobalAdvancedSettings.mockResolvedValue({ settings: { ...settings, autosave_slots: 0 } });
   apiMocks.getRunningCount.mockResolvedValue({ count: 1 });
-  render(<BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><SettingsView /></BrowserRouter>);
+  render(<BrowserRouter><SettingsView /></BrowserRouter>);
 
   const backup = await screen.findByRole('checkbox', { name: 'Scheduled backups' });
   const slots = await screen.findByRole('spinbutton', { name: 'Autosave slots' });
@@ -98,7 +98,7 @@ test('a failed preset catalog does not hide the advanced defaults bookmark', asy
   apiMocks.listModpacks.mockRejectedValueOnce(new Error('Cannot load modpacks'));
   apiMocks.listMapGenTemplates.mockResolvedValue({ templates: [] });
   apiMocks.getGlobalAdvancedSettings.mockResolvedValue({ settings: { autosave_slots: 0, autosave_interval: 10 } });
-  render(<BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><SettingsView /></BrowserRouter>);
+  render(<BrowserRouter><SettingsView /></BrowserRouter>);
 
   expect(await screen.findByRole('heading', { name: 'Default advanced server settings' })).toBeTruthy();
   expect(await screen.findByRole('checkbox', { name: 'Scheduled backups' })).toBeTruthy();

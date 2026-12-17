@@ -52,7 +52,7 @@ const updateSchema = z.object({
   subdomain: z.string().min(1).max(63).optional(),
   maxPlayers: z.number().int().min(0).max(500).optional(),
   description: z.string().max(1000).optional(),
-  saveName: z.never({ invalid_type_error: 'Use the save restore endpoint to change worlds.' }).optional(),
+  saveName: z.never({ error: 'Use the save restore endpoint to change worlds.' }).optional(),
   generateNewSave: z.boolean().optional(),
   factorioTag: z.string().max(128).optional(),
   autoRestart: z.boolean().optional(),
@@ -824,7 +824,7 @@ export function serversRouter(ctx: AppContext): Router {
     '/:id/backups/:name/restore',
     asyncHandler(async (req, res) => {
       const body = parse(restoreOptions.extend({
-        startNow: z.literal(true, { errorMap: () => ({ message: 'Backup restores start the server immediately.' }) }).optional(),
+        startNow: z.literal(true, { error: 'Backup restores start the server immediately.' }).optional(),
       }), req.body ?? {});
       const source = await manager.restoreBackup(req.params.id, sanitizeName(req.params.name), body.preRestoreSaveName);
       res.json({ restoredTo: source });

@@ -53,7 +53,7 @@ afterEach(() => {
 });
 function openPanel() {
   return render(
-    <MemoryRouter initialEntries={['/settings#settings/manager-logs']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <MemoryRouter initialEntries={['/settings#settings/manager-logs']}>
       <SettingsView />
     </MemoryRouter>,
   );
