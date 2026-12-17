@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
+import { draftProbe } from '../draftProbe';
 import type { DraftSource, DraftState, MapGenSettings } from '../types';
 import { toastError, toastSuccess } from '../ui';
 import { FactorioTagSelect } from './FactorioTagSelect';
@@ -102,11 +103,11 @@ export function CreateServerForm({
     errors: string[];
   }>({ phase: 'idle', create: true, status: '', log: [], errors: [] });
   const finalized = useRef(false);
-  const esRef = useRef<EventSource | null>(null);
+  const probeRequest = useRef<AbortController | null>(null);
   const logBoxRef = useRef<HTMLDivElement>(null);
 
   // Close the probe stream if the wizard unmounts mid-test.
-  useEffect(() => () => esRef.current?.close(), []);
+  useEffect(() => () => probeRequest.current?.abort(), []);
   // Auto-scroll the probe log as lines arrive.
   useEffect(() => {
     logBoxRef.current?.scrollTo(0, logBoxRef.current.scrollHeight);
@@ -307,53 +308,42 @@ export function CreateServerForm({
   // finalizes the draft the moment the probe passes; Test reports the result and
   // leaves the draft alone, so you can fix things and run it again.
   const runProbe = async (create: boolean) => {
-    if (!draftId) return;
+    if (!draftId || probeRequest.current) return;
+    const controller = new AbortController();
+    probeRequest.current = controller;
     try {
-      await api.updateDraft(draftId, patch); // flush latest field values first
+      await api.updateDraft(draftId, patch);
+      if (controller.signal.aborted) return;
+      setProbe({ phase: 'running', create, status: 'Starting test…', log: [], errors: [] });
+      for await (const message of draftProbe(draftId, create, startAfter, controller.signal)) {
+        if (controller.signal.aborted) return;
+        switch (message.event) {
+          case 'status':
+            setProbe(p => ({ ...p, status: message.data.message }));
+            break;
+          case 'log':
+            setProbe(p => ({ ...p, log: [...p.log, message.data.line].slice(-600) }));
+            break;
+          case 'failed':
+            setProbe(p => ({ ...p, phase: 'failed', status: 'Test failed', errors: message.data.errors }));
+            return;
+          case 'passed':
+            setProbe(p => ({ ...p, phase: 'passed', status: message.data.message }));
+            return;
+          case 'done':
+            finalized.current = true;
+            toastSuccess(`Created "${message.data.server.name}"`);
+            onCreated(message.data.server.id);
+            return;
+        }
+      }
     } catch (err) {
-      toastError((err as Error).message);
-      return;
+      if (!controller.signal.aborted) {
+        setProbe(p => ({ ...p, phase: 'failed', create, status: 'Test failed', errors: [(err as Error).message] }));
+      }
+    } finally {
+      probeRequest.current = null;
     }
-    setProbe({ phase: 'running', create, status: 'Starting test…', log: [], errors: [] });
-    const es = new EventSource(
-      `/api/servers/draft/${draftId}/test-create?create=${create ? 1 : 0}&start=${startAfter ? 1 : 0}`,
-      { withCredentials: true },
-    );
-    esRef.current = es;
-    es.addEventListener('status', (e) => {
-      const { message } = JSON.parse((e as MessageEvent).data) as { message: string };
-      setProbe((p) => ({ ...p, status: message }));
-    });
-    es.addEventListener('log', (e) => {
-      const { line } = JSON.parse((e as MessageEvent).data) as { line: string };
-      setProbe((p) => ({ ...p, log: [...p.log, line].slice(-600) }));
-    });
-    es.addEventListener('failed', (e) => {
-      const { errors } = JSON.parse((e as MessageEvent).data) as { errors: string[] };
-      setProbe((p) => ({ ...p, phase: 'failed', status: 'Test failed', errors }));
-      es.close();
-    });
-    // Test-only run: the draft is still a draft, waiting on you to create it.
-    es.addEventListener('passed', (e) => {
-      const { message } = JSON.parse((e as MessageEvent).data) as { message: string };
-      setProbe((p) => ({ ...p, phase: 'passed', status: message }));
-      es.close();
-    });
-    es.addEventListener('done', (e) => {
-      const { server } = JSON.parse((e as MessageEvent).data) as { server: { id: string; name: string } };
-      finalized.current = true;
-      es.close();
-      toastSuccess(`Created "${server.name}"`);
-      onCreated(server.id);
-    });
-    es.onerror = () => {
-      es.close();
-      setProbe((p) =>
-        p.phase === 'running'
-          ? { ...p, phase: 'failed', status: 'Connection lost', errors: [...p.errors, 'Lost connection to the test stream.'] }
-          : p,
-      );
-    };
   };
 
   const resetProbe = () => setProbe({ phase: 'idle', create: true, status: '', log: [], errors: [] });

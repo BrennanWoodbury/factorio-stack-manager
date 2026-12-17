@@ -255,7 +255,7 @@ export function serversRouter(ctx: AppContext): Router {
   // finalize the draft into a real server. `create=0` runs the probe on its own and
   // leaves the draft untouched, so the wizard can test without committing.
   // Events: status | log | failed | passed (test-only) | done (created).
-  r.get(
+  r.post(
     '/draft/:id/test-create',
     asyncHandler(async (req, res) => {
       const id = req.params.id;
@@ -280,13 +280,12 @@ export function serversRouter(ctx: AppContext): Router {
         Connection: 'keep-alive',
         'X-Accel-Buffering': 'no',
       });
-      const send = (event: string, data: unknown) =>
-        res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      const send = (event: string, data: unknown) => {
+        if (!res.destroyed) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      };
       const heartbeat = setInterval(() => res.write(': ping\n\n'), 15_000);
-      let aborted = false;
-      req.on('close', () => {
-        aborted = true;
-      });
+      // The request body may already be complete while the client is still following progress.
+      res.once('close', () => clearInterval(heartbeat));
 
       try {
         send('status', { message: 'Preparing…' });
@@ -302,11 +301,12 @@ export function serversRouter(ctx: AppContext): Router {
           }
         }
 
+        if (res.destroyed) return;
         const result = await manager.probeDraft(
           id,
           {
-            line: (line) => !aborted && send('log', { line }),
-            status: (message) => !aborted && send('status', { message }),
+            line: (line) => send('log', { line }),
+            status: (message) => send('status', { message }),
           },
           // Smart-load: fetch the mods a Load-from-save draft's save requires, pinned
           // to the versions recorded in the save header.
@@ -315,7 +315,7 @@ export function serversRouter(ctx: AppContext): Router {
               void (await ctx.mods.downloadMod(manager.getDraft(id), name, version)),
           },
         );
-        if (aborted) return;
+        if (res.destroyed) return;
         if (!result.ok) {
           send('failed', { errors: result.errors });
           return;

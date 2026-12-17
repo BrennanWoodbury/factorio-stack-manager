@@ -51,7 +51,17 @@ If you tried the preview with **Warn and restart**, the upgrade switches those
 schedules to **Wait until empty** and keeps the daily time and time zone. An
 active countdown becomes a pending update that checks for an empty server.
 
+The bundled dashboard submits draft tests using POST. If you call the wizard API directly,
+change `GET /api/servers/draft/:id/test-create` to POST and read the same SSE events from
+its response. If the stream disconnects, check the draft and server list before retrying.
+Scripts using session cookies should include `X-FSM-Request: 1` on writes, including login
+and logout. Load the dashboard from the same origin as the API. TLS-terminating proxies
+should forward the browser’s `Sec-Fetch-Site` header unchanged.
+
 ## Rolling back
+
+When rolling back to an image that uses GET for draft tests, switch custom clients back
+to GET for that endpoint. The older image ignores the session client header.
 
 If you roll the manager back during a Factorio server image update, the older
 manager leaves a stopped replacement stopped. Returning to the newer manager

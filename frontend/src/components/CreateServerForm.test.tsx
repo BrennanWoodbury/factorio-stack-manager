@@ -24,33 +24,12 @@ vi.mock('../api', () => ({ api: apiMocks }));
 const toasts = vi.hoisted(() => ({ toastError: vi.fn(), toastSuccess: vi.fn() }));
 vi.mock('../ui', () => ({ ...toasts, run: vi.fn() }));
 
-/** jsdom has no EventSource; a stub makes the probe stream deterministic. */
-class FakeEventSource {
-  static instances: FakeEventSource[] = [];
-  onerror: ((e: unknown) => void) | null = null;
-  closed = false;
-  private readonly listeners = new Map<string, ((e: unknown) => void)[]>();
-
-  constructor(readonly url: string) {
-    FakeEventSource.instances.push(this);
-  }
-
-  addEventListener(type: string, fn: (e: unknown) => void) {
-    this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn]);
-  }
-
-  close() {
-    this.closed = true;
-  }
-
-  emit(type: string, data: unknown) {
-    for (const fn of this.listeners.get(type) ?? []) fn({ data: JSON.stringify(data) });
-  }
-
-  static get latest() {
-    return FakeEventSource.instances[FakeEventSource.instances.length - 1];
-  }
-}
+const requests: {
+  url: string;
+  init: RequestInit;
+  controller: ReadableStreamDefaultController<Uint8Array>;
+  closed: boolean;
+}[] = [];
 
 const draftState = {
   source: 'generate' as const,
@@ -60,8 +39,14 @@ const draftState = {
 };
 
 beforeEach(() => {
-  FakeEventSource.instances = [];
-  vi.stubGlobal('EventSource', FakeEventSource);
+  requests.length = 0;
+  vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) { requests.push({ url, init, controller, closed: false }); },
+      cancel() { requests.find(request => request.init === init)!.closed = true; },
+    });
+    return Promise.resolve(new Response(stream));
+  });
   apiMocks.getDraft.mockResolvedValue({ state: draftState });
   apiMocks.updateDraft.mockResolvedValue({});
   apiMocks.finalizeDraft.mockResolvedValue({ server: { id: 'srv1', name: 'Factory One' } });
@@ -91,16 +76,15 @@ function renderWizard(overrides: Partial<typeof draftState> = {}) {
   return { onCreated };
 }
 
-/** The probe stream the last click opened, with act-wrapped server events. */
 async function stream() {
-  await waitFor(() => expect(FakeEventSource.latest).toBeTruthy());
-  const es = FakeEventSource.latest;
+  await waitFor(() => expect(requests.length).toBeGreaterThan(0));
+  const request = requests[requests.length - 1];
   return {
-    url: es.url,
-    get closed() {
-      return es.closed;
-    },
-    emit: (type: string, data: unknown) => act(() => es.emit(type, data)),
+    ...request,
+    get closed() { return request.closed; },
+    emit: (type: string, data: unknown) => act(async () => {
+      request.controller.enqueue(new TextEncoder().encode(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`));
+    }),
   };
 }
 
@@ -114,8 +98,9 @@ describe('CreateServerForm: Test button', () => {
 
     const es = await stream();
     expect(es.url).toContain('create=0');
-    es.emit('log', { line: 'Loading mods' });
-    es.emit('passed', { message: 'Test passed — this configuration boots.' });
+    expect(es.init.method).toBe('POST');
+    await es.emit('log', { line: 'Loading mods' });
+    await es.emit('passed', { message: 'Test passed — this configuration boots.' });
 
     expect(await screen.findByText('Test passed ✓')).toBeTruthy();
     expect(screen.getByText('Loading mods')).toBeTruthy();
@@ -124,11 +109,34 @@ describe('CreateServerForm: Test button', () => {
     expect(es.closed).toBe(true);
   });
 
+  test('keeps progress across partial UTF-8/CRLF frames and surfaces a dropped connection without resubmission', async () => {
+    renderWizard();
+    fireEvent.click(await screen.findByRole('button', { name: 'Test' }));
+    const request = await stream();
+    const bytes = new TextEncoder().encode(': ping\r\n\r\nevent: log\r\ndata: {"line":"🛠"}\r\n\r\n');
+    await act(async () => {
+      for (const byte of bytes) request.controller.enqueue(Uint8Array.of(byte));
+      request.controller.close();
+    });
+    expect(await screen.findByText('🛠')).toBeTruthy();
+    expect(await screen.findByText('Lost connection to the test stream.')).toBeTruthy();
+    expect(requests).toHaveLength(1);
+  });
+
+  test('aborts an active probe request when the wizard unmounts', async () => {
+    renderWizard();
+    fireEvent.click(await screen.findByRole('button', { name: 'Test' }));
+    const request = await stream();
+    cleanup();
+    expect(request.init.signal?.aborted).toBe(true);
+    request.controller.close();
+  });
+
   test('a passing test leads into creating the server it just verified', async () => {
     const { onCreated } = renderWizard();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Test' }));
-    (await stream()).emit('passed', { message: 'Test passed' });
+    await (await stream()).emit('passed', { message: 'Test passed' });
 
     fireEvent.click(await screen.findByRole('button', { name: 'Create server' }));
 
@@ -140,15 +148,15 @@ describe('CreateServerForm: Test button', () => {
     const { onCreated } = renderWizard();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Test' }));
-    (await stream()).emit('failed', { errors: ['Mod "flib" is missing.'] });
+    await (await stream()).emit('failed', { errors: ['Mod "flib" is missing.'] });
 
     expect(await screen.findByText('Mod "flib" is missing.')).toBeTruthy();
     expect(onCreated).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Re-test' }));
 
-    await waitFor(() => expect(FakeEventSource.instances.length).toBe(2));
-    expect(FakeEventSource.latest.url).toContain('create=0');
+    await waitFor(() => expect(requests.length).toBe(2));
+    expect(requests[requests.length - 1].url).toContain('create=0');
   });
 
   test('Test & Create still creates as soon as the probe passes', async () => {
@@ -158,7 +166,7 @@ describe('CreateServerForm: Test button', () => {
 
     const es = await stream();
     expect(es.url).toContain('create=1');
-    es.emit('done', { server: { id: 'srv1', name: 'Factory One' } });
+    await es.emit('done', { server: { id: 'srv1', name: 'Factory One' } });
 
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith('srv1'));
   });
@@ -172,7 +180,7 @@ describe('CreateServerForm: Test button', () => {
     expect(screen.getByRole('button', { name: 'Test & Create' }).hasAttribute('disabled')).toBe(true);
 
     fireEvent.click(testBtn);
-    (await stream()).emit('passed', { message: 'Test passed' });
+    await (await stream()).emit('passed', { message: 'Test passed' });
 
     expect(await screen.findByText('Add a name and subdomain before creating this server.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Create server' }).hasAttribute('disabled')).toBe(true);

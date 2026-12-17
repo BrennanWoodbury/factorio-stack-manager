@@ -14,7 +14,8 @@ export default defineConfig({
         // In docker-compose.dev.yml this points at the backend service; on the
         // host it defaults to localhost:8080.
         target: process.env.VITE_API_TARGET || 'http://localhost:8080',
-        changeOrigin: true,
+        // Preserve the browser-facing Host for origin checks on HTTP LAN deployments.
+        changeOrigin: false,
       },
     },
   },

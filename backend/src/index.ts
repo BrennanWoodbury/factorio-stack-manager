@@ -1,6 +1,5 @@
 import express from 'express';
 import cookieParser from 'cookie-parser';
-import cors from 'cors';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -22,6 +21,7 @@ import { managerLogsRouter } from './routes/managerLogs.js';
 import { defaultManagerLogRetention, ManagerLogSettings } from './services/managerLogSettings.js';
 import { ManagerLogStore } from './services/managerLogStore.js';
 import { systemRouter } from './routes/system.js';
+import { requireSameOriginWrite } from './middleware/browserOrigin.js';
 import { requireAuth } from './middleware/auth.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { attachManagerLog, describeError, getLogger, setManagerDebug } from './lib/logger.js';
@@ -172,7 +172,7 @@ async function main() {
   ctx.telemetry.start();
 
   const app = express();
-  app.use(cors({ origin: true, credentials: true }));
+  app.use('/api', requireSameOriginWrite);
   app.use(express.json({ limit: '2mb' }));
   app.use(cookieParser());
 
