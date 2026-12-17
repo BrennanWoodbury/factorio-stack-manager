@@ -39,6 +39,7 @@ import {
   type CascadeDef,
 } from './globalDefaults.js';
 import { AppError, DockerError, DuplicateSubdomainError, NotFoundError, ValidationError } from '../lib/errors.js';
+import { cleanImageRepository, cleanImageTag } from '../lib/dockerImage.js';
 import { getLogger, logStage } from '../lib/logger.js';
 
 const draftLog = getLogger('draft');
@@ -84,6 +85,7 @@ export interface CreateServerInput {
   description?: string;
   saveName?: string;
   generateNewSave?: boolean;
+  factorioImageRepository?: string;
   factorioTag?: string;
   autoRestart?: boolean;
   /** Opt this server out of Cloudflare records entirely. Defaults to on. */
@@ -100,6 +102,7 @@ export interface UpdateServerInput {
   maxPlayers?: number;
   description?: string;
   generateNewSave?: boolean;
+  factorioImageRepository?: string;
   factorioTag?: string;
   autoRestart?: boolean;
   dnsEnabled?: boolean;
@@ -179,9 +182,6 @@ const MAX_PORT_ATTEMPTS = 5;
 const MAX_HISTORY_RECOVERIES = 4;
 const SHUTDOWN_RECOVERY_WAIT_MS = 5_000;
 
-// Valid Docker image tag (also allow empty to mean "use the global default").
-const TAG_RE = /^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$/;
-
 /**
  * Orchestrates a server's whole lifecycle across the allocator, Docker, DNS and
  * the filesystem. Creation is transactional in the DB (row + port claim) and
@@ -260,15 +260,6 @@ export class ServerManager {
     }
   }
 
-  /** Validate an image tag; returns the trimmed tag ('' means default). */
-  private cleanTag(tag: string | undefined): string {
-    const t = (tag ?? '').trim();
-    if (t !== '' && !TAG_RE.test(t)) {
-      throw new ValidationError('Factorio tag must be a valid Docker image tag (e.g. stable, 2.0.55)');
-    }
-    return t;
-  }
-
   list(): ServerRow[] {
     return this.repo.list();
   }
@@ -320,7 +311,8 @@ export class ServerManager {
       settings_json: null,
       applied_modpack_id: null,
       whitelist_json: null,
-      factorio_tag: this.cleanTag(input.factorioTag),
+      factorio_image_repository: cleanImageRepository(input.factorioImageRepository),
+      factorio_tag: cleanImageTag(input.factorioTag),
       auto_restart: g.autoRestart ? 1 : 0,
       dns_enabled: input.dnsEnabled === false ? 0 : 1,
       adminlist_json: null,
@@ -411,7 +403,10 @@ export class ServerManager {
       subdomain: input.subdomain?.trim() || undefined,
       maxPlayers: input.maxPlayers,
       description: input.description?.trim() || undefined,
-      factorioTag: input.factorioTag,
+      factorioImageRepository: input.factorioImageRepository === undefined
+        ? undefined
+        : cleanImageRepository(input.factorioImageRepository),
+      factorioTag: input.factorioTag === undefined ? undefined : cleanImageTag(input.factorioTag),
       gameMode,
       mapGen: input.mapGen,
       mods: input.mods,
@@ -439,7 +434,8 @@ export class ServerManager {
       settings_json: null,
       applied_modpack_id: null,
       whitelist_json: null,
-      factorio_tag: this.cleanTag(input.factorioTag),
+      factorio_image_repository: state.factorioImageRepository ?? '',
+      factorio_tag: state.factorioTag ?? '',
       auto_restart: g.autoRestart ? 1 : 0,
       dns_enabled: input.dnsEnabled === false ? 0 : 1,
       adminlist_json: null,
@@ -495,13 +491,25 @@ export class ServerManager {
       ? (JSON.parse(row.draft_state_json) as DraftState)
       : { source: 'generate' };
     const next: DraftState = { ...prev, ...patch };
+    const imageFields: Partial<Pick<ServerRow, 'factorio_image_repository' | 'factorio_tag'>> = {};
+    if (patch.factorioImageRepository !== undefined) {
+      const repository = cleanImageRepository(patch.factorioImageRepository);
+      next.factorioImageRepository = repository;
+      imageFields.factorio_image_repository = repository;
+    }
+    if (patch.factorioTag !== undefined) {
+      const tag = cleanImageTag(patch.factorioTag);
+      next.factorioTag = tag;
+      imageFields.factorio_tag = tag;
+    }
 
     // A passing probe pins the save it generated, so what gets created is exactly
-    // what was tested. Editing the world afterwards invalidates that save: drop it
-    // so the next test regenerates the map from the settings now on screen instead
-    // of silently re-testing (and creating) the old one. An uploaded save is the
-    // draft's whole point — never touch it.
-    if (next.source !== 'save' && row.generate_new_save === 0 && this.worldChanged(row, patch)) {
+    // what was tested. A different image or world configuration requires a new
+    // generated save. Uploaded saves are kept as-is.
+    const hasTestedSave = next.source !== 'save' && row.generate_new_save === 0;
+    const imageChanged = hasTestedSave && Object.keys(imageFields).length > 0 &&
+      this.docker.imageFor(row) !== this.docker.imageFor({ ...row, ...imageFields });
+    if (hasTestedSave && (imageChanged || this.worldChanged(row, patch))) {
       try {
         if (row.save_name) serverFiles.deleteSave(id, row.save_name);
       } catch (err) {
@@ -510,11 +518,10 @@ export class ServerManager {
       this.repo.update(id, { generate_new_save: 1 } as never);
     }
 
-    const cols: Record<string, string | number> = {};
+    const cols: Record<string, string | number | null> = { ...imageFields };
     if (patch.name !== undefined) cols.name = patch.name.trim();
     if (patch.description !== undefined) cols.description = patch.description.trim();
     if (patch.maxPlayers !== undefined) cols.max_players = patch.maxPlayers;
-    if (patch.factorioTag !== undefined) cols.factorio_tag = this.cleanTag(patch.factorioTag);
     if (patch.gameMode !== undefined) cols.game_mode = cleanGameMode(patch.gameMode);
     if (Object.keys(cols).length > 0) this.repo.update(id, cols as never);
     if (patch.mapGen !== undefined) this.repo.setMapGenSettingsJson(id, JSON.stringify(patch.mapGen));
@@ -872,8 +879,12 @@ export class ServerManager {
       const gen = input.generateNewSave ? 1 : 0;
       if (gen !== current.generate_new_save) set('generate_new_save', gen, true);
     }
+    if (input.factorioImageRepository !== undefined) {
+      const repository = cleanImageRepository(input.factorioImageRepository);
+      if (repository !== current.factorio_image_repository) set('factorio_image_repository', repository, true);
+    }
     if (input.factorioTag !== undefined) {
-      const tag = this.cleanTag(input.factorioTag);
+      const tag = cleanImageTag(input.factorioTag);
       if (tag !== (current.factorio_tag ?? '')) set('factorio_tag', tag, true);
     }
     if (input.gameMode !== undefined) {

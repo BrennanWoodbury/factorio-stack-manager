@@ -22,6 +22,7 @@ export interface Server {
   createdAt: string;
   updatedAt: string;
   appliedModpackId: string | null;
+  factorioImageRepository: string;
   factorioTag: string;
   autoRestart: boolean;
   /** Whether this server gets Cloudflare DNS records at all. */
@@ -59,6 +60,7 @@ export interface DraftState {
   subdomain?: string;
   maxPlayers?: number;
   description?: string;
+  factorioImageRepository?: string;
   factorioTag?: string;
   gameMode?: string;
   mapGen?: MapGenSettings;

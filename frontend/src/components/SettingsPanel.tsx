@@ -27,6 +27,7 @@ export function SettingsPanel({
   const [subdomain, setSubdomain] = useState(server.subdomain);
   const [maxPlayers, setMaxPlayers] = useState(server.maxPlayers);
   const [description, setDescription] = useState(server.description);
+  const [factorioImageRepository, setFactorioImageRepository] = useState(server.factorioImageRepository);
   const [factorioTag, setFactorioTag] = useState(server.factorioTag);
   const [dns, setDns] = useState<DnsSettings | null>(null);
   const [defaults, setDefaults] = useState<GlobalDefaults | null>(null);
@@ -60,6 +61,7 @@ export function SettingsPanel({
       subdomain,
       maxPlayers,
       description,
+      factorioImageRepository,
       factorioTag,
     };
     const ok = await run(() => api.updateServer(server.id, patch), 'Settings saved');
@@ -98,9 +100,14 @@ export function SettingsPanel({
         <label>Description</label>
         <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
 
-        <FactorioTagSelect value={factorioTag} onChange={setFactorioTag} />
+        <FactorioTagSelect
+          repository={factorioImageRepository}
+          onRepositoryChange={setFactorioImageRepository}
+          tag={factorioTag}
+          onTagChange={setFactorioTag}
+        />
         <div className="small muted" style={{ marginTop: 4 }}>
-          Currently runs <span className="mono">{server.factorioImage ?? 'the default image'}</span>.
+          Configured image: <span className="mono">{server.factorioImage ?? 'the default image'}</span>.
           The image is pulled (checking for updates) on every start/restart.
         </div>
 
@@ -125,7 +132,7 @@ export function SettingsPanel({
             />
           )}
           <div className="small muted" style={{ marginTop: 4 }}>
-            When on, saving a change that needs a restart (version/tag, server settings, mods,
+            When on, saving a change that needs a restart (image, server settings, mods,
             whitelist) automatically restarts the server if it's running — otherwise changes apply on
             the next manual start.
           </div>

@@ -27,6 +27,7 @@ function row(over: Partial<ServerRow>): ServerRow {
     settings_json: null,
     applied_modpack_id: null,
     whitelist_json: null,
+    factorio_image_repository: '',
     factorio_tag: '',
     auto_restart: 0,
     adminlist_json: null,

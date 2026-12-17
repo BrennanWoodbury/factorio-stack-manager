@@ -57,16 +57,17 @@ export function CreateServerForm({
   resumeDraftId?: string;
 }) {
   const [phase, setPhase] = useState<'mode' | 'config'>(resumeDraftId ? 'config' : 'mode');
-  const [draftId, setDraftId] = useState<string | null>(resumeDraftId ?? null);
+  const [draftId, setDraftId] = useState<string | null>(null);
   const [source, setSource] = useState<DraftSource>('generate');
 
   const [name, setName] = useState('');
   const [subdomain, setSubdomain] = useState('');
   const [maxPlayers, setMaxPlayers] = useState(0);
   const [description, setDescription] = useState('');
+  const [factorioImageRepository, setFactorioImageRepository] = useState('');
   const [factorioTag, setFactorioTag] = useState('stable');
   // Which game modes the chosen Factorio version can actually run (hint only).
-  const imageInfo = useFactorioImage(factorioTag);
+  const imageInfo = useFactorioImage(factorioTag.trim(), factorioImageRepository.trim());
   const [gameMode, setGameMode] = useState('space_age');
   const [mapGen, setMapGen] = useState<MapGenSettings | null>(null);
   const [mapSettings, setMapSettings] = useState<MapGenSettings | null>(null);
@@ -121,6 +122,7 @@ export function CreateServerForm({
     exchangeString.trim() !== '' ||
     maxPlayers !== 0 ||
     gameMode !== 'space_age' ||
+    factorioImageRepository.trim() !== '' ||
     factorioTag !== 'stable' ||
     mapGenEdited ||
     modsEdited ||
@@ -137,6 +139,7 @@ export function CreateServerForm({
         setSubdomain(state.subdomain ?? '');
         setMaxPlayers(state.maxPlayers ?? 0);
         setDescription(state.description ?? '');
+        setFactorioImageRepository(state.factorioImageRepository ?? '');
         setFactorioTag(state.factorioTag ?? 'stable');
         setGameMode(state.gameMode ?? 'space_age');
         if (state.mapGen) setMapGen(state.mapGen);
@@ -147,8 +150,10 @@ export function CreateServerForm({
         if (state.saveStaged && state.saveFileName) setSavedSaveName(state.saveFileName);
         if (state.saveGameVersion || state.saveMods)
           setSaveInfo({ gameVersion: state.saveGameVersion, mods: state.saveMods });
+        setDraftId(resumeDraftId);
       } catch (err) {
         toastError((err as Error).message);
+        setPhase('mode');
       }
     })();
   }, [resumeDraftId]);
@@ -159,6 +164,7 @@ export function CreateServerForm({
       subdomain,
       maxPlayers,
       description,
+      factorioImageRepository,
       factorioTag,
       gameMode,
       ...(source === 'generate' && mapGen ? { mapGen } : {}),
@@ -170,7 +176,7 @@ export function CreateServerForm({
           }
         : {}),
     }),
-    [name, subdomain, maxPlayers, description, factorioTag, gameMode, mapGen, mapSettings, exchangeString, importDecoded, source],
+    [name, subdomain, maxPlayers, description, factorioImageRepository, factorioTag, gameMode, mapGen, mapSettings, exchangeString, importDecoded, source],
   );
 
   // Debounced autosave to the draft as fields change.
@@ -209,7 +215,7 @@ export function CreateServerForm({
     if (!draftId || !exchangeString.trim()) return;
     setDecoding(true);
     try {
-      await api.updateDraft(draftId, { exchangeString });
+      await api.updateDraft(draftId, { exchangeString, factorioImageRepository, factorioTag });
       const r = await api.importExchangeString(draftId, exchangeString.trim());
       const decodedSettings = (r.mapSettings ?? null) as MapGenSettings | null;
       setMapGen(r.mapGen);
@@ -432,6 +438,8 @@ export function CreateServerForm({
               ))}
             </div>
           </>
+        ) : !draftId ? (
+          <div role="status">Loading draft…</div>
         ) : (
           <>
             <div className="spread" style={{ marginBottom: 4 }}>
@@ -466,7 +474,12 @@ export function CreateServerForm({
             <label>Description</label>
             <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} />
 
-            <FactorioTagSelect value={factorioTag} onChange={setFactorioTag} />
+            <FactorioTagSelect
+              repository={factorioImageRepository}
+              onRepositoryChange={setFactorioImageRepository}
+              tag={factorioTag}
+              onTagChange={setFactorioTag}
+            />
             <div className="small muted" style={{ marginTop: 4 }}>
               Mods & public listing use the global <strong>Factorio.com account</strong> (Settings) —
               one account for every server.

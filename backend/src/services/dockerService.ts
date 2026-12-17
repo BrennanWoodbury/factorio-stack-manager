@@ -143,16 +143,13 @@ export class DockerService {
     return `ftm-${serverId}`;
   }
 
-  /**
-   * Resolve the Docker image for a server. A per-server `factorio_tag` overrides
-   * just the tag of the configured base repo (e.g. FACTORIO_IMAGE
-   * `factoriotools/factorio:stable` + tag `latest` => `factoriotools/factorio:latest`);
-   * empty tag uses the global image as-is.
-   */
-  imageFor(server: { factorio_tag?: string | null }): string {
+  /** Resolve the per-server repository and tag overrides against FACTORIO_IMAGE. */
+  imageFor(server: Partial<Pick<ServerRow, 'factorio_image_repository' | 'factorio_tag'>>): string {
+    const repository = server.factorio_image_repository?.trim();
     const tag = (server.factorio_tag ?? '').trim();
+    if (repository) return `${repository}:${tag || 'latest'}`;
     if (!tag) return this.config.factorioImage;
-    const base = this.config.factorioImage;
+    const base = this.config.factorioImage.split('@', 1)[0];
     // Split off the existing tag, being careful not to treat a registry port
     // (host:5000/...) as a tag: the tag colon must come after the last slash.
     const lastColon = base.lastIndexOf(':');

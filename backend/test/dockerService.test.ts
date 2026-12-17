@@ -33,6 +33,17 @@ function withFakeDocker(service: DockerService, fake: Record<string, unknown>): 
   (service as unknown as { docker: unknown }).docker = fake;
 }
 
+test('image resolution supports independent repository and tag overrides', () => {
+  const service = new DockerService({ ...fakeConfig(), factorioImage: 'registry.example:5000/factorio:stable' });
+  assert.equal(service.imageFor({}), 'registry.example:5000/factorio:stable');
+  assert.equal(service.imageFor({ factorio_tag: '2.0.55' }), 'registry.example:5000/factorio:2.0.55');
+  assert.equal(service.imageFor({ factorio_image_repository: 'example/factorio' }), 'example/factorio:latest');
+  assert.equal(service.imageFor({
+    factorio_image_repository: 'localhost:5000/custom/factorio',
+    factorio_tag: '2.0.55',
+  }), 'localhost:5000/custom/factorio:2.0.55');
+});
+
 test('log download streams all retained stdout and stderr as a finite text file', async () => {
   const service = new DockerService(fakeConfig());
   const older = 'older line\n'.repeat(6500);

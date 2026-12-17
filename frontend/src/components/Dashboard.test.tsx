@@ -20,7 +20,7 @@ const server: Server = {
   gamePort: 34197, rconPort: 27015, saveName: 'world.zip', generateNewSave: false,
   gameMode: 'vanilla', hasFactorioCredentials: false,
   containerId: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
-  status: 'running', createdAt: '', updatedAt: '', appliedModpackId: null, factorioTag: 'stable',
+  status: 'running', createdAt: '', updatedAt: '', appliedModpackId: null, factorioImageRepository: '', factorioTag: 'stable',
   factorioImage: 'factoriotools/factorio:stable', autoRestart: false, dnsEnabled: false,
   autoBackup: false, backupIntervalMinutes: 60, backupKeep: 7, backupKeepManual: 7,
   overrides: { autoRestart: false, autoBackup: false, backupIntervalMinutes: false, backupKeep: false, backupKeepManual: false },
