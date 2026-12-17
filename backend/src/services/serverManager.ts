@@ -504,12 +504,9 @@ export class ServerManager {
     }
 
     // A passing probe pins the save it generated, so what gets created is exactly
-    // what was tested. A different image or world configuration requires a new
-    // generated save. Uploaded saves are kept as-is.
-    const hasTestedSave = next.source !== 'save' && row.generate_new_save === 0;
-    const imageChanged = hasTestedSave && Object.keys(imageFields).length > 0 &&
-      this.docker.imageFor(row) !== this.docker.imageFor({ ...row, ...imageFields });
-    if (hasTestedSave && (imageChanged || this.worldChanged(row, patch))) {
+    // what was tested. Only changes to world generation settings invalidate that
+    // save. Uploaded saves are kept as-is.
+    if (next.source !== 'save' && row.generate_new_save === 0 && this.worldChanged(row, patch)) {
       try {
         if (row.save_name) serverFiles.deleteSave(id, row.save_name);
       } catch (err) {
