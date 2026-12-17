@@ -23,6 +23,7 @@ services:
       # --- Auth (required) ---
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
       JWT_SECRET: ${JWT_SECRET:-}
+      FORCE_SECURE_COOKIE: ${FORCE_SECURE_COOKIE:-false}
       LOG_LEVEL: ${LOG_LEVEL:-info}
 
       # --- Data ---

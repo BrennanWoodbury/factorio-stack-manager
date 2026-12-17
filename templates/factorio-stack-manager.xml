@@ -103,8 +103,12 @@ inside the app.
           Type="Variable" Display="advanced" Required="false" Mask="false">/data</Config>
 
   <Config Name="Session Secret" Target="JWT_SECRET" Default="" Mode=""
-          Description="Signs the login session cookie. Leave blank to derive one, or set your own (openssl rand -hex 32). Changing it logs everyone out."
+          Description="Signs the login session cookie. Leave blank to generate a private key in the Appdata directory, or set your own (openssl rand -hex 32). Changing it logs everyone out."
           Type="Variable" Display="advanced" Required="false" Mask="true"/>
+
+  <Config Name="HTTPS-only Session Cookie" Target="FORCE_SECURE_COOKIE" Default="false" Mode=""
+          Description="Set true when accessing the manager through an HTTPS reverse proxy."
+          Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
 
   <Config Name="Factorio Image" Target="FACTORIO_IMAGE" Default="factoriotools/factorio:stable" Mode=""
           Description="Base image for the game servers. Each server picks its own tag (stable / latest / a specific version) in the UI; this sets the repository."

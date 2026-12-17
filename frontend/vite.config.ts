@@ -6,8 +6,8 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   plugins: [react()],
   server: {
-    // Bind 0.0.0.0 so the dev server is reachable when running in a container.
-    host: true,
+    // Compose binds inside the container and publishes the port on host loopback.
+    host: process.env.VITE_DEV_HOST || '127.0.0.1',
     port: Number(process.env.VITE_PORT) || 5173,
     proxy: {
       '/api': {

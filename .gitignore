@@ -5,6 +5,8 @@ data/servers/
 data/logs/
 data/*.db
 data/*.db-*
+session.key
+.session-key-*
 backend/data/
 .env
 *.local

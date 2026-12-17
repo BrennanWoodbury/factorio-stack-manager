@@ -63,6 +63,8 @@ async function main() {
   const store = new ManagerLogStore(logDir, defaultManagerLogRetention);
   const detach = attachManagerLog((line, level) => store.append(line, level));
   startupLog.info(`Factorio Stack Manager ${config.appVersion} starting`);
+  // Resolve the persisted signing key before migrating the DB or starting jobs.
+  void config.jwtSecret;
   const ctx = buildContext(config);
   const settings = new ManagerLogSettings(ctx.db, setManagerDebug);
   closeManagerLog = async () => {

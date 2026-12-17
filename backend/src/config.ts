@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { sessionSigningKey, validateCredential } from './services/sessionKey.js';
 
 /**
  * Central runtime configuration, sourced entirely from environment variables so
@@ -41,17 +42,23 @@ function parseRange(name: string, fallback: string): [number, number] {
 
 const imageVersionFile = new URL('../build-version', import.meta.url);
 
+const dataDir = path.resolve(opt('DATA_DIR', path.resolve(process.cwd(), '../data')));
+const adminPassword = validateCredential('ADMIN_PASSWORD', req('ADMIN_PASSWORD'));
+let jwtSecret: string | undefined;
+
 export const config = {
   /** Build identity, stamped into the image by CI from the release tag. */
   appVersion: existsSync(imageVersionFile) ? readFileSync(imageVersionFile, 'utf8').trim() : opt('APP_VERSION', 'dev'),
   port: intOpt('PORT', 8080),
-  listenHost: process.env.LISTEN_HOST || undefined,
-  dataDir: path.resolve(opt('DATA_DIR', path.resolve(process.cwd(), '../data'))),
-  dbPath: opt('DB_PATH', path.resolve(opt('DATA_DIR', path.resolve(process.cwd(), '../data')), 'manager.db')),
+  listenHost: process.env.LISTEN_HOST || (process.env.NODE_ENV === 'production' ? undefined : '127.0.0.1'),
+  dataDir,
+  dbPath: opt('DB_PATH', path.join(dataDir, 'manager.db')),
 
   // Auth for the web UI. adminPassword gates login; jwtSecret signs the session.
-  adminPassword: req('ADMIN_PASSWORD'),
-  jwtSecret: opt('JWT_SECRET', 'change-me-please-' + req('ADMIN_PASSWORD')),
+  adminPassword,
+  get jwtSecret(): string {
+    return jwtSecret ??= sessionSigningKey(dataDir, adminPassword, opt('JWT_SECRET', ''));
+  },
 
   // The pre-forwarded, contiguous UDP game-port range. The allocator NEVER hands
   // out a port outside this range because ports outside it are not forwarded.
