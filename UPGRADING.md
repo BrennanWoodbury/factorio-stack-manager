@@ -51,6 +51,11 @@ If you tried the preview with **Warn and restart**, the upgrade switches those
 schedules to **Wait until empty** and keeps the daily time and time zone. An
 active countdown becomes a pending update that checks for an empty server.
 
+If DNS uses a custom public-IP check, it must accept HTTPS on port 443 over public IPv4
+and return a plain-text public IPv4 address directly. In **DNS / Cloudflare settings**,
+replace an incompatible URL with a suitable provider such as the default
+`https://api.ipify.org`, then test and save. A compatible URL also works after rollback.
+
 ## Rolling back
 
 If you roll the manager back during a Factorio server image update, the older

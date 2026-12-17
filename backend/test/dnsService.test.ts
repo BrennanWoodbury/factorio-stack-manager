@@ -6,6 +6,11 @@ import { getDnsSettings, setDnsSettings } from '../src/services/dnsSettings.js';
 
 const originalFetch = globalThis.fetch;
 
+// Route the IP-provider part of these DNS orchestration tests through the same fixture as Cloudflare.
+function dnsService(db: ReturnType<typeof openDb>): DnsService {
+  return new DnsService(db, async url => (await fetch(url)).text());
+}
+
 function cloudflareResult(result: unknown): Response {
   return new Response(JSON.stringify({ success: true, errors: [], result }), {
     status: 200,
@@ -59,7 +64,7 @@ test('tests an unsaved subdomain configuration without persisting it', async () 
     throw new Error(`Unexpected request: ${url}`);
   };
 
-  const result = await new DnsService(db).testConnection({
+  const result = await dnsService(db).testConnection({
     baseDomain: 'games.example.com',
     cloudflareZoneId: 'zone-123',
     cloudflareToken: 'candidate-token',
@@ -110,7 +115,7 @@ test('reports a generated-host CNAME collision during the read-only test', async
     return new Response('203.0.113.42');
   };
 
-  const result = await new DnsService(db).testConnection({
+  const result = await dnsService(db).testConnection({
     baseDomain: 'games.example.com',
     cloudflareZoneId: 'zone-123',
     cloudflareToken: 'candidate-token',
@@ -132,7 +137,7 @@ test('rejects server names outside the selected Cloudflare zone', async () => {
     return cloudflareResult({ id: 'zone-123', name: 'example.com', status: 'active' });
   };
 
-  const result = await new DnsService(db).testConnection({
+  const result = await dnsService(db).testConnection({
     baseDomain: 'games.invalid.test',
     cloudflareZoneId: 'zone-123',
     cloudflareToken: 'candidate-token',
@@ -160,7 +165,7 @@ test('uses the stored masked token when testing other edits', async () => {
     return new Response('198.51.100.7');
   };
 
-  const result = await new DnsService(db).testConnection({
+  const result = await dnsService(db).testConnection({
     baseDomain: 'example.com',
     cloudflareZoneId: 'zone-123',
     ipCheckUrl: 'https://ip.example.test',
@@ -187,7 +192,7 @@ test('reconciliation backfills every active server and the shared A record', asy
     throw new Error(`Unexpected request: ${method} ${url}`);
   };
 
-  const result = await new DnsService(db).reconcile();
+  const result = await dnsService(db).reconcile();
 
   assert.equal(result.ok, true);
   assert.equal(result.records.length, 3);
@@ -240,7 +245,7 @@ test('reconciliation rediscovers records by name and removes stale tracked IDs',
     throw new Error(`Unexpected request: ${method} ${url}`);
   };
 
-  const result = await new DnsService(db).reconcile();
+  const result = await dnsService(db).reconcile();
 
   assert.equal(result.ok, true);
   assert.equal(kvGet(db, 'host_a_record_id'), 'discovered-a');
@@ -290,7 +295,7 @@ test('a partial reconciliation keeps old topology bookkeeping and records', asyn
     throw new Error(`Unexpected request: ${method} ${url}`);
   };
 
-  const result = await new DnsService(db).reconcile();
+  const result = await dnsService(db).reconcile();
 
   assert.equal(result.ok, false);
   assert.equal(kvGet(db, 'host_a_record_id'), 'old-a');
@@ -332,7 +337,7 @@ test('failed activation preserves stored settings and removes newly-created reco
 
   await assert.rejects(
     () =>
-      new DnsService(db).activateSettings({
+      dnsService(db).activateSettings({
         baseDomain: 'games.example.com',
         cloudflareZoneId: 'zone-123',
         cloudflareToken: 'token-123',
@@ -375,7 +380,7 @@ test('successful topology change swaps bookkeeping and removes old-zone records'
     throw new Error(`Unexpected request: ${method} ${url}`);
   };
 
-  const activated = await new DnsService(db).activateSettings({
+  const activated = await dnsService(db).activateSettings({
     baseDomain: 'games.new.example',
     cloudflareZoneId: 'new-zone',
     cloudflareToken: 'new-token',
@@ -398,7 +403,7 @@ test('successful topology change swaps bookkeeping and removes old-zone records'
 test('concurrent admin saves cannot restore a stale DNS token', async () => {
   const db = openDb(':memory:');
   configureDns(db);
-  const service = new DnsService(db);
+  const service = dnsService(db);
   const initialRevision = service.settings().revision;
   let releaseFirst!: () => void;
   let markFirstStarted!: () => void;
@@ -506,7 +511,7 @@ test('an SRV record is created with the full record name Cloudflare requires', a
   insertServer(db, 'srv1', 'factory', 34197);
   const { writes } = captureCloudflare();
 
-  await new DnsService(db).createServerSrv(serverRow(db, 'srv1'));
+  await dnsService(db).createServerSrv(serverRow(db, 'srv1'));
 
   assert.equal(writes.length, 1);
   assert.equal(writes[0].method, 'POST');
@@ -523,7 +528,7 @@ test('a server opted out of DNS gets no Cloudflare record at all', async () => {
   db.prepare('UPDATE servers SET dns_enabled = 0 WHERE id = ?').run('srv1');
   const { writes } = captureCloudflare();
 
-  await new DnsService(db).createServerSrv(serverRow(db, 'srv1'));
+  await dnsService(db).createServerSrv(serverRow(db, 'srv1'));
 
   assert.deepEqual(writes, [], 'nothing is sent to Cloudflare');
   assert.equal(
@@ -537,7 +542,7 @@ test('opting a server out afterwards removes the record it already had', async (
   const db = openDb(':memory:');
   configureDns(db);
   insertServer(db, 'srv1', 'factory', 34197);
-  const dns = new DnsService(db);
+  const dns = dnsService(db);
   captureCloudflare();
   await dns.createServerSrv(serverRow(db, 'srv1'));
 
@@ -563,7 +568,7 @@ test('other servers keep their records when one opts out', async () => {
   insertServer(db, 'keep', 'public', 34197);
   insertServer(db, 'drop', 'private', 34198);
   db.prepare('UPDATE servers SET dns_enabled = 0 WHERE id = ?').run('drop');
-  const dns = new DnsService(db);
+  const dns = dnsService(db);
   const { writes } = captureCloudflare();
 
   await dns.createServerSrv(serverRow(db, 'keep'));
@@ -580,7 +585,7 @@ test('switching DNS off stops all automation but keeps the settings', async () =
   setDnsSettings(db, { enabled: false });
   const { writes } = captureCloudflare();
 
-  await new DnsService(db).createServerSrv(serverRow(db, 'srv1'));
+  await dnsService(db).createServerSrv(serverRow(db, 'srv1'));
   assert.deepEqual(writes, []);
 
   const s = getDnsSettings(db);
@@ -590,7 +595,7 @@ test('switching DNS off stops all automation but keeps the settings', async () =
   assert.equal(s.baseDomain, 'games.example.com');
 
   setDnsSettings(db, { enabled: true });
-  await new DnsService(db).createServerSrv(serverRow(db, 'srv1'));
+  await dnsService(db).createServerSrv(serverRow(db, 'srv1'));
   assert.equal(writes.length, 1, 'switching back on resumes without retyping anything');
 });
 
@@ -609,7 +614,7 @@ test('reconciliation sends the record name on every SRV write too', async () => 
   insertServer(db, 'srv1', 'factory', 34197);
   const { writes } = captureCloudflare();
 
-  const run = await new DnsService(db).reconcile();
+  const run = await dnsService(db).reconcile();
 
   assert.equal(run.ok, true);
   const srvWrites = writes.filter((w) => w.body?.type === 'SRV');
@@ -644,7 +649,7 @@ test('host-label migration is a no-op when DNS is not configured', async () => {
     throw new Error('should not have called Cloudflare');
   };
 
-  await new DnsService(db).migrateHostLabelRename();
+  await dnsService(db).migrateHostLabelRename();
 
   assert.equal(calls, 0);
   assert.equal(kvGet(db, 'dns_host_label_migrated'), undefined);
@@ -661,7 +666,7 @@ test('host-label migration no-ops once already marked done', async () => {
     throw new Error('should not have called Cloudflare');
   };
 
-  await new DnsService(db).migrateHostLabelRename();
+  await dnsService(db).migrateHostLabelRename();
 
   assert.equal(calls, 0);
   db.close();
@@ -674,7 +679,7 @@ test('host-label migration creates the new A record, repoints every SRV, and red
   insertServer(db, 'beta', 'beta', 34198);
   insertLegacySrvRow(db, 'alpha', 'alpha', 34197, 'srv-alpha');
   insertLegacySrvRow(db, 'beta', 'beta', 34198, 'srv-beta');
-  kvSet(db, 'last_public_ip', '203.0.113.42');
+  kvSet(db, 'last_public_ip', '192.168.1.2');
 
   const deleted: string[] = [];
   const writes: { method: string; url: string; body: any }[] = [];
@@ -682,6 +687,7 @@ test('host-label migration creates the new A record, repoints every SRV, and red
   globalThis.fetch = async (input, init) => {
     calls++;
     const url = String(input);
+    if (url === 'https://ip.example.test') return new Response('1.1.1.1');
     const method = init?.method ?? 'GET';
     if (method !== 'GET') {
       writes.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
@@ -706,7 +712,7 @@ test('host-label migration creates the new A record, repoints every SRV, and red
     throw new Error(`Unexpected request: ${method} ${url}`);
   };
 
-  const dns = new DnsService(db);
+  const dns = dnsService(db);
   await dns.migrateHostLabelRename();
 
   assert.equal(kvGet(db, 'host_a_record_id'), 'new-a');
@@ -743,7 +749,7 @@ test('host-label migration leaves the old record alone when it is already gone',
   configureDns(db);
   insertServer(db, 'alpha', 'alpha', 34197);
   insertLegacySrvRow(db, 'alpha', 'alpha', 34197, 'srv-alpha');
-  kvSet(db, 'last_public_ip', '203.0.113.42');
+  kvSet(db, 'last_public_ip', '1.1.1.1');
 
   const deleted: string[] = [];
   const writes: { method: string; url: string; body: any }[] = [];
@@ -766,7 +772,7 @@ test('host-label migration leaves the old record alone when it is already gone',
     throw new Error(`Unexpected request: ${method} ${url}`);
   };
 
-  await new DnsService(db).migrateHostLabelRename();
+  await dnsService(db).migrateHostLabelRename();
 
   assert.equal(kvGet(db, 'dns_host_label_migrated'), '1');
   assert.deepEqual(deleted, []);
@@ -781,7 +787,7 @@ test('host-label migration retries on the next call after a partial SRV failure'
   insertServer(db, 'beta', 'beta', 34198);
   insertLegacySrvRow(db, 'alpha', 'alpha', 34197, 'srv-alpha');
   insertLegacySrvRow(db, 'beta', 'beta', 34198, 'srv-beta');
-  kvSet(db, 'last_public_ip', '203.0.113.42');
+  kvSet(db, 'last_public_ip', '1.1.1.1');
 
   let aRecordCreated = false;
   let betaAttempts = 0;
@@ -790,7 +796,7 @@ test('host-label migration retries on the next call after a partial SRV failure'
     const url = String(input);
     const method = init?.method ?? 'GET';
     if (method === 'GET' && url.includes('type=A')) {
-      return cloudflareResult(aRecordCreated ? [{ id: 'new-a', type: 'A', content: '203.0.113.42' }] : []);
+      return cloudflareResult(aRecordCreated ? [{ id: 'new-a', type: 'A', content: '1.1.1.1' }] : []);
     }
     if (method === 'GET' && !url.includes('type=')) {
       return cloudflareResult([
@@ -818,7 +824,7 @@ test('host-label migration retries on the next call after a partial SRV failure'
     throw new Error(`Unexpected request: ${method} ${url}`);
   };
 
-  const dns = new DnsService(db);
+  const dns = dnsService(db);
   await dns.migrateHostLabelRename();
 
   assert.equal(kvGet(db, 'dns_host_label_migrated'), undefined, 'not marked done: beta was not repointed');
@@ -836,4 +842,20 @@ test('host-label migration retries on the next call after a partial SRV failure'
   );
   assert.deepEqual(deleted, ['old-a']);
   db.close();
+});
+
+test('an unchanged legacy check URL does not prevent switching off DNS', async () => {
+  const db = openDb(':memory:');
+  try {
+    configureDns(db);
+    const legacy = 'http://ip.example.test';
+    setDnsSettings(db, { ipCheckUrl: legacy });
+    const service = new DnsService(db);
+    const result = await service.activateSettings({ enabled: false, ipCheckUrl: legacy });
+    assert.equal(result.settings.enabled, false);
+    await assert.rejects(service.activateSettings({ ipCheckUrl: 'http://other.example.test' }), /public HTTPS/);
+    await assert.rejects(service.activateSettings({ enabled: true }), /public HTTPS/);
+  } finally {
+    db.close();
+  }
 });
