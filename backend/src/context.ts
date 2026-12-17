@@ -11,7 +11,7 @@ import { DnsService } from './services/dnsService.js';
 import { RconService } from './services/rconService.js';
 import { ServerManager } from './services/serverManager.js';
 import { ModService } from './services/modService.js';
-import { ImageProfileService } from './services/imageProfile.js';
+import type { ImageProfileService } from './services/imageProfile.js';
 import { DdnsJob } from './jobs/ddns.js';
 import { ServerUpdateJob } from './jobs/serverUpdates.js';
 import { BackupJob } from './jobs/backup.js';
@@ -48,7 +48,7 @@ export function buildContext(config: AppConfig): AppContext {
   const dns = new DnsService(db);
   const rcon = new RconService(config);
   // Shared so mod downloads and the lifecycle agree on what the image ships.
-  const imageProfiles = new ImageProfileService(docker);
+  const imageProfiles = docker.imageProfiles;
   const mods = new ModService(db, imageProfiles);
   const modpacksRepo = new ModpacksRepo(db);
   const modpacks = new ModpackService(modpacksRepo, repo, mods);
