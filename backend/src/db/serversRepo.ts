@@ -13,7 +13,7 @@ export class ServersRepo {
         `INSERT INTO servers
           (id, name, subdomain, description, max_players, game_port, rcon_port,
            rcon_password, save_name, generate_new_save, factorio_username,
-           factorio_token, factorio_tag, container_id, status, game_mode,
+           factorio_token, factorio_tag, factorio_image_repository, container_id, status, game_mode,
            map_gen_settings_json, map_settings_json,
            lifecycle, expires_at, draft_state_json,
            auto_restart, auto_backup, backup_interval_minutes, backup_keep, backup_keep_manual,
@@ -22,7 +22,7 @@ export class ServersRepo {
          VALUES
           (@id, @name, @subdomain, @description, @max_players, @game_port, @rcon_port,
            @rcon_password, @save_name, @generate_new_save, @factorio_username,
-           @factorio_token, @factorio_tag, @container_id, @status, @game_mode,
+           @factorio_token, @factorio_tag, @factorio_image_repository, @container_id, @status, @game_mode,
            @map_gen_settings_json, @map_settings_json,
            @lifecycle, @expires_at, @draft_state_json,
            @auto_restart, @auto_backup, @backup_interval_minutes, @backup_keep, @backup_keep_manual,

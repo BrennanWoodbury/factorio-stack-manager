@@ -86,14 +86,35 @@ test('autosaving unchanged map settings keeps the tested save', async () => {
   assert.equal(repo.getById(id)!.generate_new_save, 0);
 });
 
+test('changing the base image persists it and preserves the tested save', async () => {
+  const { manager, id } = await testedDraft();
+
+  await assert.rejects(
+    manager.updateDraft(id, { factorioImageRepository: 'example/factorio:stable' }),
+    /repository without a tag or digest/,
+  );
+  assert.equal(serverFiles.saveExists(id, 'default'), true);
+
+  const draft = await manager.updateDraft(id, { factorioImageRepository: ' localhost:5000/example/factorio ' });
+  assert.equal(draft.factorio_image_repository, 'localhost:5000/example/factorio');
+  assert.equal(JSON.parse(draft.draft_state_json!).factorioImageRepository, draft.factorio_image_repository);
+  assert.equal(draft.save_name, 'default');
+  assert.deepEqual(fs.readFileSync(serverFiles.savePath(id, 'default')), Buffer.from('tested-map'));
+  assert.equal(draft.generate_new_save, 0);
+});
+
 test("a load-from-save draft keeps its upload no matter what's edited", async () => {
   const { repo, manager } = harness();
   const draft = await manager.createDraft({ source: 'save' });
   serverFiles.ensureDirs(draft.id);
   serverFiles.writeSave(draft.id, 'default', Buffer.from('uploaded-save'));
 
-  await manager.updateDraft(draft.id, { source: 'save', gameMode: 'vanilla' });
+  await manager.updateDraft(draft.id, {
+    source: 'save',
+    gameMode: 'vanilla',
+    factorioImageRepository: 'example/factorio',
+  });
 
-  assert.equal(serverFiles.saveExists(draft.id, 'default'), true);
+  assert.deepEqual(fs.readFileSync(serverFiles.savePath(draft.id, 'default')), Buffer.from('uploaded-save'));
   assert.equal(repo.getById(draft.id)!.generate_new_save, 0);
 });

@@ -84,8 +84,8 @@ export const api = {
   setManagerLogRetention: (retention: ManagerLogRetention) =>
     req<ManagerLogStatus>('PUT', '/system/manager-logs/retention', retention),
   systemStatus: () => req<SystemStatus>('GET', '/system/status'),
-  factorioImageInfo: (tag: string) =>
-    req<FactorioImageInfo>('GET', `/system/factorio-image?tag=${encodeURIComponent(tag)}`),
+  factorioImageInfo: (tag: string, repository: string) =>
+    req<FactorioImageInfo>('GET', `/system/factorio-image?${new URLSearchParams({ tag, repository })}`),
 
   // servers
   listServers: () => req<{ servers: Server[] }>('GET', '/servers'),

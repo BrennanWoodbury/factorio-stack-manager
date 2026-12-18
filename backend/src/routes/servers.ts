@@ -38,6 +38,7 @@ const createSchema = z.object({
   saveName: z.string().max(100).optional(),
   generateNewSave: z.boolean().optional(),
   factorioTag: z.string().max(128).optional(),
+  factorioImageRepository: z.string().max(255).optional(),
   autoRestart: z.boolean().optional(),
   dnsEnabled: z.boolean().optional(),
   gameMode: GAME_MODE_VALUES.optional(),
@@ -55,6 +56,7 @@ const updateSchema = z.object({
   saveName: z.never({ invalid_type_error: 'Use the save restore endpoint to change worlds.' }).optional(),
   generateNewSave: z.boolean().optional(),
   factorioTag: z.string().max(128).optional(),
+  factorioImageRepository: z.string().max(255).optional(),
   autoRestart: z.boolean().optional(),
   dnsEnabled: z.boolean().optional(),
   gameMode: GAME_MODE_VALUES.optional(),
@@ -73,6 +75,7 @@ const draftCreateSchema = z.object({
   maxPlayers: z.number().int().min(0).max(500).optional(),
   description: z.string().max(1000).optional(),
   factorioTag: z.string().max(128).optional(),
+  factorioImageRepository: z.string().max(255).optional(),
   gameMode: GAME_MODE_VALUES.optional(),
   mapGen: z.record(z.string(), z.unknown()).optional(),
   mods: z.array(modEntrySchema).optional(),
@@ -85,6 +88,7 @@ const draftPatchSchema = z.object({
   maxPlayers: z.number().int().min(0).max(500).optional(),
   description: z.string().max(1000).optional(),
   factorioTag: z.string().max(128).optional(),
+  factorioImageRepository: z.string().max(255).optional(),
   gameMode: GAME_MODE_VALUES.optional(),
   mapGen: z.record(z.string(), z.unknown()).optional(),
   mapSettings: z.record(z.string(), z.unknown()).optional(),
@@ -128,6 +132,7 @@ export function serversRouter(ctx: AppContext): Router {
     toDto(row, manager.connectHost(row), ctx.docker.imageFor(row), {
       // Credentials are a single global setting now; the same flag applies to every server.
       hasFactorioCredentials: factorioAccountConfigured(getFactorioAccount(ctx.db)),
+      defaultFactorioImageRepository: ctx.docker.defaultImageRepository(),
     });
 
   // ---- CRUD ----

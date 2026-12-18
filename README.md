@@ -176,7 +176,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
 | `HOST_SERVERS_DIR`      |          | autodetected                   | Host bind-mount source; detected from the manager's own mounts, only set it to override |
 | `GAME_PORT_RANGE`       |          | `34197-34297`                  | Pre-forwarded UDP game-port pool |
 | `RCON_PORT_RANGE`       |          | `27015-27115`                  | Loopback-only RCON port pool |
-| `FACTORIO_IMAGE`        |          | `factoriotools/factorio:stable`| Base game server image; per-server tag overrides just the tag |
+| `FACTORIO_IMAGE`        |          | `factoriotools/factorio:stable`| Default game server image; each server can override the repository and tag |
 | `FACTORIO_NETWORK`      |          | `factorio-net`                 | Shared Docker network for manager↔RCON |
 | `RCON_MODE`             |          | `network`                      | `network` (containerized) or `loopback` (local dev) |
 | `PUID` / `PGID`         |          | `845`                          | UID/GID the Factorio image runs as |
@@ -350,16 +350,18 @@ It applies the `unraid` label automatically so reports remain searchable in this
   and slots appear below scheduled backups. The other Factorio fields are under **Advanced defaults**.
   Each server inherits a field until you override it. Use **reset to global** to resume tracking the default.
 - **Auto-restart on change:** an optional per-server toggle — when on, saving a change that only
-  takes effect at start (version/tag, server settings, mods, whitelist) automatically restarts the
+  takes effect at start (image, server settings, mods, whitelist) automatically restarts the
   server in the background if it's running (only when a value actually changed); otherwise changes
   apply on the next manual start.
 - **Whitelist & admin list:** per-server *and* **global** player whitelists and admin lists. Each
   effective list (global ∪ per-server) is written to `server-whitelist.json` / `server-adminlist.json`
   on start; an empty whitelist leaves the server open. Applies on next start/restart.
-- **Per-server Factorio version:** each server picks its version from a dropdown — **stable**,
-  **latest (experimental)**, or **custom** (any image tag, e.g. `2.0.55`) — overriding just the tag
-  of the configured base repo (`FACTORIO_IMAGE`). The image is **pulled on every start/restart** to
-  pick up updates to moving tags; if the registry is unreachable it falls back to the local copy.
+- **Per-server Factorio image:** in the creation wizard or server Settings, set **Factorio base
+  image** to a Docker repository such as `ghcr.io/example/factorio`, or leave it blank to use the
+  repository from `FACTORIO_IMAGE`. Pick **stable**, **latest**, or a **custom** tag such as
+  `2.0.55`; the default option uses `FACTORIO_IMAGE` as configured, or `latest` for a custom
+  repository. The image is **pulled on every start/restart** to pick up updates to moving tags;
+  if the registry is unreachable it falls back to the local copy.
 - **Update a server image:** choose **Check for update** on the dashboard or server page to pull
   the server's configured tag and compare it with its container. FSM detects rebuilds even when
   the Factorio version is the same. Choose **Apply update** to save the running world, replace the
@@ -690,7 +692,7 @@ operations listed above.
 | GET/POST | `/system/api-keys` | list keys or create a key (human session) |
 | DELETE | `/system/api-keys/:id` | revoke a key (human session) |
 | GET | `/system/status` | docker/dns/ddns health + port capacity |
-| GET | `/system/factorio-image?tag=` | what an image supports: version, bundled mods, unavailable game modes |
+| GET | `/system/factorio-image?tag=&repository=` | what an image supports: version, bundled mods, unavailable game modes |
 | GET/POST | `/servers` | list (active only) / create directly |
 | GET/POST | `/servers/draft` | list in-progress drafts / start a new one |
 | GET/PATCH/DELETE | `/servers/draft/:id` | draft state (resume) / patch wizard state / abandon |

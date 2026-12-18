@@ -23,8 +23,10 @@ export interface ServerRow {
   applied_modpack_id: string | null;
   /** Per-server player whitelist as a JSON string array. Migration v4. */
   whitelist_json: string | null;
-  /** Per-server Factorio image tag; empty/null => global default. Migration v5. */
+  /** Per-server Factorio image tag; empty/null => image default. Migration v5. */
   factorio_tag: string | null;
+  /** Per-server Docker repository; empty => global repository. Migration v21. */
+  factorio_image_repository: string;
   /** 1 = auto-restart on restart-requiring config change. Migration v6. */
   auto_restart: number;
   /** Per-server admin list as a JSON string array. Migration v7. */
@@ -76,6 +78,7 @@ export interface DraftState {
   subdomain?: string;
   maxPlayers?: number;
   description?: string;
+  factorioImageRepository?: string;
   factorioTag?: string;
   gameMode?: string;
   mapGen?: Record<string, unknown>;
@@ -144,7 +147,9 @@ export interface ServerDto {
   createdAt: string;
   updatedAt: string;
   appliedModpackId: string | null;
-  /** Per-server image tag ('' = global default). */
+  /** Per-server Docker repository ('' = global repository). */
+  factorioImageRepository: string;
+  /** Per-server image tag ('' = image default). */
   factorioTag: string;
   autoRestart: boolean;
   /** Whether this server gets Cloudflare records at all. */
@@ -163,6 +168,8 @@ export interface ServerDto {
   };
   /** Resolved Docker image the server will run (repo:tag). */
   factorioImage?: string;
+  /** Docker repository inherited from FACTORIO_IMAGE when no override is set. */
+  defaultFactorioImageRepository?: string;
   /** Fully-qualified connect hostname players use, when DNS is enabled. */
   connectHost?: string;
 }
@@ -171,7 +178,7 @@ export function toDto(
   row: ServerRow,
   connectHost?: string,
   factorioImage?: string,
-  opts?: { hasFactorioCredentials?: boolean },
+  opts?: { hasFactorioCredentials?: boolean; defaultFactorioImageRepository?: string },
 ): ServerDto {
   return {
     id: row.id,
@@ -190,6 +197,7 @@ export function toDto(
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     appliedModpackId: row.applied_modpack_id ?? null,
+    factorioImageRepository: row.factorio_image_repository,
     factorioTag: row.factorio_tag ?? '',
     autoRestart: row.auto_restart === 1,
     dnsEnabled: row.dns_enabled !== 0,
@@ -205,6 +213,7 @@ export function toDto(
       backupKeepManual: row.backup_keep_manual_overridden === 1,
     },
     factorioImage,
+    defaultFactorioImageRepository: opts?.defaultFactorioImageRepository,
     connectHost,
   };
 }

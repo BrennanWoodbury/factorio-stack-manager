@@ -338,6 +338,19 @@ const MIGRATIONS: Migration[] = [
       );
     `),
   },
+  {
+    version: 21,
+    backwardCompatible: true,
+    up: (db) => db.exec(`
+      ALTER TABLE servers ADD COLUMN factorio_image_repository TEXT NOT NULL DEFAULT '';
+      CREATE TRIGGER cancel_image_update_on_repository_change
+        AFTER UPDATE OF factorio_image_repository ON servers
+        WHEN NEW.factorio_image_repository IS NOT OLD.factorio_image_repository
+      BEGIN
+        DELETE FROM pending_image_updates WHERE server_id = NEW.id;
+      END;
+    `),
+  },
 ];
 
 /** Highest migration this build knows how to apply. */

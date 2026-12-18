@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import type { AppContext } from '../context.js';
+import { cleanImageRepository, cleanImageTag } from '../lib/dockerImage.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
 import { gameModeIssue } from '../services/imageProfile.js';
 
@@ -30,6 +31,7 @@ export function systemRouter(ctx: AppContext): Router {
 
       res.json({
         version: ctx.config.appVersion,
+        defaultFactorioImageRepository: ctx.docker.defaultImageRepository(),
         update: ctx.updateCheck.status(),
         telemetry: ctx.telemetry.status(),
         docker: { ok: dockerOk, error: dockerError },
@@ -65,8 +67,10 @@ export function systemRouter(ctx: AppContext): Router {
   r.get(
     '/factorio-image',
     asyncHandler(async (req, res) => {
-      const tag = String(req.query.tag ?? '').trim();
-      const image = ctx.docker.imageFor({ factorio_tag: tag });
+      const image = ctx.docker.imageFor({
+        factorio_image_repository: cleanImageRepository(String(req.query.repository ?? '')),
+        factorio_tag: cleanImageTag(String(req.query.tag ?? '')),
+      });
       let profile = null;
       try {
         profile = await ctx.manager.imageProfiles.peekImage(image);

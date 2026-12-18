@@ -1,56 +1,66 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 
-type Mode = 'stable' | 'latest' | 'custom';
-
-function tagToMode(tag: string): Mode {
-  if (tag === '' || tag === 'stable') return 'stable';
-  if (tag === 'latest') return 'latest';
-  return 'custom';
-}
-
-/**
- * Factorio version picker: a dropdown of stable / latest (experimental) / custom.
- * "custom" reveals a free-text field for an arbitrary image tag. Emits the chosen
- * tag string ('stable', 'latest', or the custom value) via onChange.
- */
 export function FactorioTagSelect({
-  value,
-  onChange,
+  repository,
+  defaultRepository,
+  onRepositoryChange,
+  tag,
+  onTagChange,
 }: {
-  value: string;
-  onChange: (tag: string) => void;
+  repository: string;
+  defaultRepository?: string;
+  onRepositoryChange: (repository: string) => void;
+  tag: string;
+  onTagChange: (tag: string) => void;
 }) {
-  const [mode, setMode] = useState<Mode>(tagToMode(value));
-  const [custom, setCustom] = useState(tagToMode(value) === 'custom' ? value : '');
-
-  const emit = (m: Mode, c: string) =>
-    onChange(m === 'stable' ? 'stable' : m === 'latest' ? 'latest' : c.trim());
+  const id = useId();
+  const [editingCustom, setEditingCustom] = useState(false);
+  const [lastCustom, setLastCustom] = useState('');
+  const mode = editingCustom || (tag !== '' && tag !== 'stable' && tag !== 'latest')
+    ? 'custom'
+    : tag;
 
   return (
     <>
-      <label>Factorio version</label>
+      <label htmlFor={`${id}-repository`}>Factorio base image</label>
+      <input
+        id={`${id}-repository`}
+        className="mono"
+        placeholder={defaultRepository || 'Use repository from FACTORIO_IMAGE'}
+        aria-describedby={`${id}-repository-hint`}
+        maxLength={255}
+        value={repository}
+        onChange={(e) => onRepositoryChange(e.target.value)}
+      />
+      <div id={`${id}-repository-hint`} className="small muted" style={{ marginTop: 4 }}>
+        Enter a Docker repository without a tag, or leave blank to use the repository from{' '}
+        <code>FACTORIO_IMAGE</code>.
+      </div>
+      <label htmlFor={`${id}-tag`}>Factorio version</label>
       <select
+        id={`${id}-tag`}
         value={mode}
         onChange={(e) => {
-          const m = e.target.value as Mode;
-          setMode(m);
-          emit(m, custom);
+          const next = e.target.value;
+          if (mode === 'custom') setLastCustom(tag);
+          setEditingCustom(next === 'custom');
+          onTagChange(next === 'custom' ? lastCustom : next);
         }}
       >
+        <option value="">{repository.trim() ? 'Default (latest)' : 'Configured default'}</option>
         <option value="stable">stable</option>
-        <option value="latest">latest (experimental)</option>
+        <option value="latest">{repository.trim() ? 'latest' : 'latest (experimental)'}</option>
         <option value="custom">custom…</option>
       </select>
       {mode === 'custom' && (
         <input
+          aria-label="Custom image tag"
           className="mono"
           style={{ marginTop: 6 }}
           placeholder="image tag, e.g. 2.0.55"
-          value={custom}
-          onChange={(e) => {
-            setCustom(e.target.value);
-            emit('custom', e.target.value);
-          }}
+          maxLength={128}
+          value={tag}
+          onChange={(e) => onTagChange(e.target.value)}
         />
       )}
     </>

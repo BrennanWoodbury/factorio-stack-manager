@@ -22,6 +22,7 @@ export interface Server {
   createdAt: string;
   updatedAt: string;
   appliedModpackId: string | null;
+  factorioImageRepository: string;
   factorioTag: string;
   autoRestart: boolean;
   /** Whether this server gets Cloudflare DNS records at all. */
@@ -38,6 +39,7 @@ export interface Server {
     backupKeepManual: boolean;
   };
   factorioImage?: string;
+  defaultFactorioImageRepository?: string;
   connectHost?: string;
 }
 
@@ -59,6 +61,7 @@ export interface DraftState {
   subdomain?: string;
   maxPlayers?: number;
   description?: string;
+  factorioImageRepository?: string;
   factorioTag?: string;
   gameMode?: string;
   mapGen?: MapGenSettings;
@@ -369,6 +372,7 @@ export interface PortCapacity {
 export interface SystemStatus {
   /** Build identity of the running manager ("dev" for a local build). */
   version?: string;
+  defaultFactorioImageRepository?: string;
   update?: {
     enabled: boolean;
     latestVersion?: string;

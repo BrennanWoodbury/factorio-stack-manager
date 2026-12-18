@@ -237,6 +237,8 @@ test('opening v18 moves only image boots and converts occupied-server countdowns
   const file = path.join(dir, 'manager.db');
   const old = openDb(file);
   old.exec(`
+    DROP TRIGGER cancel_image_update_on_repository_change;
+    ALTER TABLE servers DROP COLUMN factorio_image_repository;
     DROP TRIGGER IF EXISTS cancel_image_update_on_desired_state;
     DROP TRIGGER IF EXISTS cancel_image_update_on_tag_change;
     DROP TABLE IF EXISTS pending_image_updates;
@@ -258,6 +260,7 @@ test('opening v18 moves only image boots and converts occupied-server countdowns
 
   const db = openDb(file);
   try {
+    assert.equal(db.prepare("SELECT factorio_image_repository FROM servers WHERE id='factory'").get()?.factorio_image_repository, '');
     assert.deepEqual({ ...db.prepare('SELECT server_id, container_id, phase, target_json FROM pending_image_updates').get() },
       { server_id: 'factory', container_id: 'replacement', phase: 'booting', target_json: image });
     assert.deepEqual({ ...db.prepare('SELECT * FROM history_boot_intents').get() },
@@ -290,7 +293,7 @@ test('opening v18 moves only image boots and converts occupied-server countdowns
   }
 });
 
-test('older managers can supersede a pending image update by stopping or changing its tag', () => {
+test('stopping a server or changing its image supersedes a pending image update', () => {
   const db = openDb(':memory:');
   try {
     db.exec(`INSERT INTO servers (id, name, subdomain, game_port, rcon_port, rcon_password)
@@ -304,6 +307,11 @@ test('older managers can supersede a pending image update by stopping or changin
     assert.equal(pending.get(), undefined, 'an explicit stop counts even if the server is already stopped');
     prepare.run();
     db.exec("UPDATE servers SET factorio_tag='stable' WHERE id='factory'");
+    assert.equal(pending.get(), undefined);
+    prepare.run();
+    db.exec("UPDATE servers SET factorio_image_repository='' WHERE id='factory'");
+    assert.ok(pending.get(), 'resaving the default repository preserves recovery');
+    db.exec("UPDATE servers SET factorio_image_repository='example/factorio' WHERE id='factory'");
     assert.equal(pending.get(), undefined);
   } finally {
     db.close();

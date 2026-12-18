@@ -12,7 +12,7 @@ export function MapGenPanel({ server }: { server: Server }) {
   const [mapGen, setMapGen] = useState<MapGenSettings | null>(null);
   const [mode, setMode] = useState(server.gameMode);
   // Which game modes this server's Factorio version can actually run (hint only).
-  const imageInfo = useFactorioImage(server.factorioTag);
+  const imageInfo = useFactorioImage(server.factorioTag, server.factorioImageRepository);
   // Version-correct map-settings, only present after an exchange-string import.
   const [mapSettings, setMapSettings] = useState<MapGenSettings | null>(null);
   const [busy, setBusy] = useState(false);

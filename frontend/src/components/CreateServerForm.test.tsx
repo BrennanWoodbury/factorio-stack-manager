@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { CreateServerForm } from './CreateServerForm';
+import type { DraftState } from '../types';
 
 const apiMocks = vi.hoisted(() => ({
   getDraft: vi.fn(),
@@ -76,7 +77,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function renderWizard(overrides: Partial<typeof draftState> = {}) {
+function renderWizard(overrides: Partial<DraftState> = {}) {
   apiMocks.getDraft.mockResolvedValue({ state: { ...draftState, ...overrides } });
   const onCreated = vi.fn();
   render(
@@ -85,6 +86,7 @@ function renderWizard(overrides: Partial<typeof draftState> = {}) {
       onCreated={onCreated}
       dnsEnabled={false}
       baseDomain={null}
+      defaultFactorioImageRepository="factoriotools/factorio"
       resumeDraftId="d1"
     />,
   );
@@ -105,6 +107,24 @@ async function stream() {
 }
 
 describe('CreateServerForm: Test button', () => {
+  test('restores a draft image and submits the edited repository with its tag', async () => {
+    renderWizard({ factorioImageRepository: 'example/factorio', factorioTag: '2.0.55' });
+
+    const repository = await screen.findByRole('textbox', { name: 'Factorio base image' });
+    expect((repository as HTMLInputElement).placeholder).toBe('factoriotools/factorio');
+    expect((repository as HTMLInputElement).value).toBe('example/factorio');
+    expect((screen.getByRole('textbox', { name: 'Custom image tag' }) as HTMLInputElement).value).toBe('2.0.55');
+    fireEvent.change(repository, { target: { value: 'localhost:5000/custom/factorio' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Test' }));
+    await stream();
+
+    expect(apiMocks.factorioImageInfo).toHaveBeenLastCalledWith('2.0.55', 'localhost:5000/custom/factorio');
+    expect(apiMocks.updateDraft).toHaveBeenCalledWith('d1', expect.objectContaining({
+      factorioImageRepository: 'localhost:5000/custom/factorio',
+      factorioTag: '2.0.55',
+    }));
+  });
+
   test('tests the draft without creating a server', async () => {
     // The gap this closes: the only way to check a configuration booted was
     // Test & Create, which committed the server the moment the test passed.
