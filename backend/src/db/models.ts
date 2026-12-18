@@ -168,6 +168,8 @@ export interface ServerDto {
   };
   /** Resolved Docker image the server will run (repo:tag). */
   factorioImage?: string;
+  /** Docker repository inherited from FACTORIO_IMAGE when no override is set. */
+  defaultFactorioImageRepository?: string;
   /** Fully-qualified connect hostname players use, when DNS is enabled. */
   connectHost?: string;
 }
@@ -176,7 +178,7 @@ export function toDto(
   row: ServerRow,
   connectHost?: string,
   factorioImage?: string,
-  opts?: { hasFactorioCredentials?: boolean },
+  opts?: { hasFactorioCredentials?: boolean; defaultFactorioImageRepository?: string },
 ): ServerDto {
   return {
     id: row.id,
@@ -211,6 +213,7 @@ export function toDto(
       backupKeepManual: row.backup_keep_manual_overridden === 1,
     },
     factorioImage,
+    defaultFactorioImageRepository: opts?.defaultFactorioImageRepository,
     connectHost,
   };
 }

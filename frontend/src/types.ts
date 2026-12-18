@@ -39,6 +39,7 @@ export interface Server {
     backupKeepManual: boolean;
   };
   factorioImage?: string;
+  defaultFactorioImageRepository?: string;
   connectHost?: string;
 }
 
@@ -371,6 +372,7 @@ export interface PortCapacity {
 export interface SystemStatus {
   /** Build identity of the running manager ("dev" for a local build). */
   version?: string;
+  defaultFactorioImageRepository?: string;
   update?: {
     enabled: boolean;
     latestVersion?: string;

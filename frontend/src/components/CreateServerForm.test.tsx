@@ -86,6 +86,7 @@ function renderWizard(overrides: Partial<DraftState> = {}) {
       onCreated={onCreated}
       dnsEnabled={false}
       baseDomain={null}
+      defaultFactorioImageRepository="factoriotools/factorio"
       resumeDraftId="d1"
     />,
   );
@@ -110,6 +111,7 @@ describe('CreateServerForm: Test button', () => {
     renderWizard({ factorioImageRepository: 'example/factorio', factorioTag: '2.0.55' });
 
     const repository = await screen.findByRole('textbox', { name: 'Factorio base image' });
+    expect((repository as HTMLInputElement).placeholder).toBe('factoriotools/factorio');
     expect((repository as HTMLInputElement).value).toBe('example/factorio');
     expect((screen.getByRole('textbox', { name: 'Custom image tag' }) as HTMLInputElement).value).toBe('2.0.55');
     fireEvent.change(repository, { target: { value: 'localhost:5000/custom/factorio' } });

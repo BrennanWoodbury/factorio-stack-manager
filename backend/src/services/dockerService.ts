@@ -143,19 +143,22 @@ export class DockerService {
     return `ftm-${serverId}`;
   }
 
-  /** Resolve the per-server repository and tag overrides against FACTORIO_IMAGE. */
-  imageFor(server: Partial<Pick<ServerRow, 'factorio_image_repository' | 'factorio_tag'>>): string {
-    const repository = server.factorio_image_repository?.trim();
-    const tag = (server.factorio_tag ?? '').trim();
-    if (repository) return `${repository}:${tag || 'latest'}`;
-    if (!tag) return this.config.factorioImage;
+  /** Repository from FACTORIO_IMAGE, without its tag or digest. */
+  defaultImageRepository(): string {
     const base = this.config.factorioImage.split('@', 1)[0];
     // Split off the existing tag, being careful not to treat a registry port
     // (host:5000/...) as a tag: the tag colon must come after the last slash.
     const lastColon = base.lastIndexOf(':');
     const lastSlash = base.lastIndexOf('/');
-    const repo = lastColon > lastSlash ? base.slice(0, lastColon) : base;
-    return `${repo}:${tag}`;
+    return lastColon > lastSlash ? base.slice(0, lastColon) : base;
+  }
+
+  /** Resolve the per-server repository and tag overrides against FACTORIO_IMAGE. */
+  imageFor(server: Partial<Pick<ServerRow, 'factorio_image_repository' | 'factorio_tag'>>): string {
+    const repository = server.factorio_image_repository?.trim();
+    const tag = (server.factorio_tag ?? '').trim();
+    if (repository) return `${repository}:${tag || 'latest'}`;
+    return tag ? `${this.defaultImageRepository()}:${tag}` : this.config.factorioImage;
   }
 
   /**

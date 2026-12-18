@@ -76,6 +76,7 @@ function CreateServerRoute() {
     <CreateServerForm
       dnsEnabled={system?.dns.enabled ?? false}
       baseDomain={system?.dns.baseDomain ?? null}
+      defaultFactorioImageRepository={system?.defaultFactorioImageRepository}
       resumeDraftId={draftId}
       onClose={() => navigate('/servers')}
       onCreated={(id) => navigate(`/servers/${id}`)}

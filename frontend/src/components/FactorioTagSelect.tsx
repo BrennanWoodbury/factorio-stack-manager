@@ -2,11 +2,13 @@ import { useId, useState } from 'react';
 
 export function FactorioTagSelect({
   repository,
+  defaultRepository,
   onRepositoryChange,
   tag,
   onTagChange,
 }: {
   repository: string;
+  defaultRepository?: string;
   onRepositoryChange: (repository: string) => void;
   tag: string;
   onTagChange: (tag: string) => void;
@@ -24,14 +26,15 @@ export function FactorioTagSelect({
       <input
         id={`${id}-repository`}
         className="mono"
-        placeholder="Use the configured repository"
+        placeholder={defaultRepository || 'Use repository from FACTORIO_IMAGE'}
         aria-describedby={`${id}-repository-hint`}
         maxLength={255}
         value={repository}
         onChange={(e) => onRepositoryChange(e.target.value)}
       />
       <div id={`${id}-repository-hint`} className="small muted" style={{ marginTop: 4 }}>
-        Enter a Docker repository without a tag, e.g. <span className="mono">ghcr.io/example/factorio</span>.
+        Enter a Docker repository without a tag, or leave blank to use the repository from{' '}
+        <code>FACTORIO_IMAGE</code>.
       </div>
       <label htmlFor={`${id}-tag`}>Factorio version</label>
       <select

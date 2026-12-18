@@ -132,6 +132,7 @@ export function serversRouter(ctx: AppContext): Router {
     toDto(row, manager.connectHost(row), ctx.docker.imageFor(row), {
       // Credentials are a single global setting now; the same flag applies to every server.
       hasFactorioCredentials: factorioAccountConfigured(getFactorioAccount(ctx.db)),
+      defaultFactorioImageRepository: ctx.docker.defaultImageRepository(),
     });
 
   // ---- CRUD ----

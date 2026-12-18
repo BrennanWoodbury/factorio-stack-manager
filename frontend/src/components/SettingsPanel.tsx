@@ -102,6 +102,7 @@ export function SettingsPanel({
 
         <FactorioTagSelect
           repository={factorioImageRepository}
+          defaultRepository={server.defaultFactorioImageRepository}
           onRepositoryChange={setFactorioImageRepository}
           tag={factorioTag}
           onTagChange={setFactorioTag}

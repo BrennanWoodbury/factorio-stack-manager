@@ -48,12 +48,14 @@ export function CreateServerForm({
   onCreated,
   dnsEnabled,
   baseDomain,
+  defaultFactorioImageRepository,
   resumeDraftId,
 }: {
   onClose: () => void;
   onCreated: (id: string) => void;
   dnsEnabled: boolean;
   baseDomain: string | null;
+  defaultFactorioImageRepository?: string;
   resumeDraftId?: string;
 }) {
   const [phase, setPhase] = useState<'mode' | 'config'>(resumeDraftId ? 'config' : 'mode');
@@ -476,6 +478,7 @@ export function CreateServerForm({
 
             <FactorioTagSelect
               repository={factorioImageRepository}
+              defaultRepository={defaultFactorioImageRepository}
               onRepositoryChange={setFactorioImageRepository}
               tag={factorioTag}
               onTagChange={setFactorioTag}
