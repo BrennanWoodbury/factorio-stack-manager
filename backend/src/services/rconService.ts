@@ -106,7 +106,8 @@ export class RconService {
 
   /**
    * How long the map has been played, in seconds, from `/time` (which, unlike Lua
-   * commands, doesn't disable achievements). Null when the reply isn't a time.
+   * commands, doesn't disable achievements). 0 in a world nobody has played yet; null when
+   * the reply isn't a time.
    */
   async gameTime(server: ServerRow): Promise<number | null> {
     return parseFactorioTime(await this.send(server, '/time'));

@@ -5,8 +5,12 @@
 
 const UNIT: Record<string, number> = { day: 86_400, hour: 3_600, minute: 60, second: 1 };
 
-/** Seconds from Factorio's `/time` reply, such as "1 day, 3 hours, 5 minutes and 7 seconds". Null if it isn't one. */
+/**
+ * Seconds from Factorio's `/time` reply, such as "1 day, 3 hours, 5 minutes and 7 seconds". Null if it isn't one.
+ * A new world waits at tick 0 until someone plays, and Factorio answers that with a blank line.
+ */
 export function parseFactorioTime(text: string): number | null {
+  if (text.trim() === '') return 0;
   const parts = [...text.matchAll(/(\d+)\s*(day|hour|minute|second)s?/gi)];
   if (parts.length === 0) return null;
   return parts.reduce((sum, [, n, unit]) => sum + Number(n) * UNIT[unit.toLowerCase()], 0);

@@ -147,6 +147,7 @@ export function buildContext(config: AppConfig): AppContext {
     time: (server) => rcon.gameTime(server),
     world: (id) => manager.currentWorld(id),
   });
+  manager.onStarted = (id) => playTime.readSoon(id);
   const restarts = new RestartJob(db, manager, {
     players: (id) => rcon.onlineCount(manager.get(id)),
     announce: (id, message) => rcon.announce(manager.get(id), message),

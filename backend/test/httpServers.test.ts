@@ -287,3 +287,19 @@ test('a server made through the API without a template uses the default, Space A
   await a.call('PUT', '/global/defaults', { modpackId: a.template });
   assert.equal((await a.call('POST', '/servers', { name: 'Gleba' })).body.server.templateName, 'Plain');
 });
+
+test('a server nobody has played yet shows a play time of 0 soon after it starts', async (t) => {
+  const a = await api(t);
+  const id = await newServer(a, 'Fresh');
+  a.ctx.docker.status = async () => ({ exists: true, running: true }) as never;
+  a.ctx.rcon.send = async () => '\n';
+  a.ctx.playTime.start();
+  t.after(() => a.ctx.playTime.stop());
+  assert.equal((await a.call('GET', '/servers')).body.servers[0].playTime, null);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  a.ctx.manager.onStarted(id);
+  t.mock.timers.tick(3_000);
+  await new Promise((r) => setImmediate(r));
+  t.mock.timers.reset();
+  assert.equal((await a.call('GET', '/servers')).body.servers[0].playTime.seconds, 0);
+});

@@ -121,6 +121,12 @@ describe('Dashboard', () => {
     expect(screen.queryByRole('button', { name: 'Copy subdomain' })).toBeNull();
   });
 
+  test('a server nobody has played yet shows its play time too', async () => {
+    apiMocks.listServers.mockResolvedValue({ servers: [{ ...server, playTime: { seconds: 0, at: '2026-12-04T12:00:00Z' } }] });
+    render(<Dashboard onOpen={vi.fn()} />);
+    expect(await screen.findByText('Played under 15m')).toBeTruthy();
+  });
+
   test('with DNS on, the subdomain shows with a copy button, and the port below it', async () => {
     apiMocks.systemStatus.mockResolvedValue({
       version: 'dev', docker: { ok: true }, dns: { enabled: true, baseDomain: 'games.example.com', hostRecord: 'fsm.games.example.com' },

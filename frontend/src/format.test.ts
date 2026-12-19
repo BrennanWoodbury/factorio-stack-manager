@@ -11,6 +11,7 @@ test('uptime reads as days and hours, hours and minutes, or minutes', () => {
 });
 
 test('play time rounds to the nearest 15 minutes', () => {
+  expect(playTime(0)).toBe('under 15m');
   expect(playTime(7)).toBe('under 15m');
   expect(playTime(7 * 60)).toBe('under 15m');
   expect(playTime(8 * 60)).toBe('15m');

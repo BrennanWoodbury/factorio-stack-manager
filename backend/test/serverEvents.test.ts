@@ -12,6 +12,7 @@ const { ServersRepo } = await import('../src/db/serversRepo.js');
 const { ServerManager } = await import('../src/services/serverManager.js');
 const { serverFiles } = await import('../src/services/serverFiles.js');
 const { serverEvents } = await import('../src/db/history.js');
+const { getPlayTime, PlayTimeJob } = await import('../src/jobs/playTime.js');
 const { actAs } = await import('../src/lib/actor.js');
 
 // Satisfies the default 'space_age' game mode's dependency closure so
@@ -143,4 +144,55 @@ test('Save now is written down with the save it made', async () => {
   const id = await activeServer(repo, manager);
   await actAs('Admin', () => manager.captureSave(id, 'milestone'));
   assert.deepEqual(lines(db, id), ['save | Saved the world as milestone. | Admin']);
+});
+
+test('every kind of start is announced once, and one that fails is not', async () => {
+  let running = false;
+  let broken = false;
+  const { repo, manager } = harness('Hosting game at IP ADDR', false, {
+    status: async () => ({ running, exists: true, containerId: 'fake-container-id' }),
+    createContainer: async () => {
+      if (broken) throw new Error('container exploded');
+      return 'fake-container-id';
+    },
+  });
+  const started: string[] = [];
+  manager.onStarted = (id) => started.push(repo.getById(id)!.status);
+  const id = await activeServer(repo, manager);
+  await manager.start(id);
+  assert.deepEqual(started, ['running'], 'started');
+  await manager.reconcileStartupServers(true);
+  assert.equal(started.length, 2, 'resumed at startup');
+  running = true;
+  await manager.restart(id);
+  assert.equal(started.length, 3, 'restarted, by hand or by itself');
+  broken = true;
+  await assert.rejects(() => manager.restart(id));
+  assert.equal(started.length, 3);
+});
+
+test('a play time that can\'t be read doesn\'t fail the start', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { db, repo, manager } = harness();
+  let asked = 0;
+  const job = new PlayTimeJob(db, {
+    servers: () => manager.list(),
+    running: async () => true,
+    time: async () => {
+      asked++;
+      throw new Error('connection refused');
+    },
+    world: (id) => manager.currentWorld(id),
+  });
+  job.start();
+  t.after(() => job.stop());
+  manager.onStarted = (id) => job.readSoon(id);
+  const id = await activeServer(repo, manager);
+  await manager.start(id);
+  t.mock.timers.tick(3_000);
+  await new Promise((r) => setImmediate(r));
+  assert.ok(asked > 0);
+  assert.equal(repo.getById(id)!.status, 'running');
+  assert.equal(getPlayTime(db, id), null);
+  assert.equal(serverEvents(db, id)[0].kind, 'start');
 });
