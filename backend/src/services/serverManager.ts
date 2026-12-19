@@ -1026,6 +1026,11 @@ export class ServerManager {
     return this.docker.runningServerIds(this.isOurServer);
   }
 
+  /** This install's servers that are up, with their game ports. */
+  runningGames(): Promise<{ id: string; port: number }[]> {
+    return this.docker.runningGames(this.isOurServer);
+  }
+
   private readonly isOurServer = (id: string): boolean => !!this.repo.getById(id);
 
   /**

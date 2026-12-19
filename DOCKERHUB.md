@@ -111,10 +111,9 @@ Reports are tracked in this project with the `unraid` label.
 
 A game on a Docker bridge can't announce itself to your LAN, so other machines
 don't list it in **Browse LAN games**. Run the manager with host networking and it
-passes the announcements of servers with LAN visibility on to your LAN. In Compose,
+announces servers with LAN visibility on your LAN. In Compose,
 replace `ports:` and `networks:` with `network_mode: host`, and the web UI moves
-to port 34190 unless you set `PORT`. The manager then uses UDP port 34196 on the host, which
-a Factorio game on the same machine also wants. See the
+to port 34190 unless you set `PORT`. See the
 [upgrade guide](https://github.com/BrennanWoodbury/factorio-stack-manager/blob/main/UPGRADING.md#lan-discovery-host-networking).
 
 ## Image tags

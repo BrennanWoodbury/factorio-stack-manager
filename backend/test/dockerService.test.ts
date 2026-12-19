@@ -98,6 +98,19 @@ test("runningServerIds lists this install's servers, under either label generati
   assert.deepEqual((await service.runningServerIds(ours)).sort(), ['ours-legacy', 'ours-new', 'ours-old']);
 });
 
+test("runningGames lists this install's servers that are up, with the game port Docker publishes", async () => {
+  const service = new DockerService(fakeConfig());
+  const udp = (port: number) => [{ Type: 'tcp', PrivatePort: 27015, PublicPort: 27016 }, { Type: 'udp', PrivatePort: port, PublicPort: port }];
+  const [labelled, older, legacy, theirs] = shared();
+  withFakeDocker(service, { listContainers: async () => [
+    { ...labelled, State: 'running', Ports: udp(34197) },
+    { ...older, State: 'restarting', Ports: udp(34198) }, // crash-looping
+    { ...legacy, State: 'running', Ports: [] }, // nothing published, so nobody could join
+    { ...theirs, State: 'running', Ports: udp(34199) },
+  ] });
+  assert.deepEqual(await service.runningGames(ours), [{ id: 'ours-new', port: 34197 }]);
+});
+
 test('another install on the same host is noticed, and the images of its containers are not counted as ours', async () => {
   const service = new DockerService(fakeConfig());
   withFakeDocker(service, { listContainers: async () => shared() });

@@ -51,12 +51,9 @@ and do not expose it directly to the internet.[/li]
 [li]Game ports are published by the individual server containers, not by this one,
 so there are no game ports to map here.[/li]
 [li]Network Type Host (the default) lets servers with LAN visibility show up in
-Factorio's Browse LAN games on other machines: the manager passes their LAN
-announcements on to your network. It uses UDP port 34196 on this server, the
-port a Factorio game also uses, so a Factorio game running on this same machine
-finds that port taken until the manager stops (or starts first and the manager
-waits). On Bridge everything else works the same; LAN games just aren't
-announced.[/li]
+Factorio's Browse LAN games on other machines: the manager announces
+them on your network. On Bridge everything else works the same; LAN games just
+aren't announced.[/li]
 [li]The Factorio servers it creates appear in the Docker tab without their own
 templates. That is expected — manage them from this app's UI.[/li]
 [li]RCON is never exposed off the host and never appears in DNS.[/li]

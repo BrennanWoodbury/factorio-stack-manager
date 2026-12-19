@@ -368,6 +368,18 @@ export class DockerService {
       .filter((id): id is string => !!id && isOurServer(id));
   }
 
+  /** This install's servers that are up, each with the game port Docker publishes for it. */
+  async runningGames(isOurServer: (id: string) => boolean): Promise<{ id: string; port: number }[]> {
+    return (await this.managedContainers())
+      // A crash-looping container is listed too, as `restarting`.
+      .filter((c) => c.State === 'running' && ownedHere(c, isOurServer) && !c.Labels?.[TEMP_LABEL])
+      .flatMap((c) => {
+        const id = serverIdOf(c);
+        const port = c.Ports?.find((p) => p.Type === 'udp' && p.PublicPort)?.PublicPort;
+        return id && port && isOurServer(id) ? [{ id, port }] : [];
+      });
+  }
+
   /** Whether another FSM install has containers on this Docker host, running or not. */
   async otherInstallHere(isOurServer: (id: string) => boolean): Promise<boolean> {
     return (await this.docker.listContainers({ all: true })).some((c) => isManaged(c) && !ownedHere(c, isOurServer));

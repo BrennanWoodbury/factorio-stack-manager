@@ -141,12 +141,12 @@ async function main() {
   // join the Factorio network ourselves so RCON works on a plain bridge install.
   //
   // On the host's network (Unraid's Network Type: Host, compose's network_mode: host)
-  // FSM dials RCON on the host's loopback and relays LAN announcements instead.
+  // FSM dials RCON on the host's loopback and announces servers on the LAN.
   const hostNetwork = await ctx.docker.onHostNetwork();
   const port = webPort(config, hostNetwork);
   if (hostNetwork) {
     ctx.rcon.hostNetwork = true;
-    startupLog.info('on host networking: RCON uses 127.0.0.1, LAN announcements are relayed');
+    startupLog.info('on host networking: RCON uses 127.0.0.1, servers are announced on the LAN');
   }
   await ctx.docker
     .ensureNetwork()
@@ -195,7 +195,7 @@ async function main() {
   ctx.bookmarks.start();
   ctx.updateCheck.start();
   ctx.telemetry.start();
-  if (hostNetwork) ctx.lanRelay.start();
+  if (hostNetwork) ctx.lanAnnouncer.start();
 
   const app = createApiApp(ctx, { settings, store });
 
@@ -252,7 +252,7 @@ async function main() {
     ctx.restarts.stop();
     ctx.updateCheck.stop();
     ctx.telemetry.stop();
-    ctx.lanRelay.stop();
+    ctx.lanAnnouncer.stop();
     if (config.stopServersOnShutdown) {
       try {
         const n = await ctx.manager.stopManagedOnShutdown(config.shutdownStopTimeoutSecs);

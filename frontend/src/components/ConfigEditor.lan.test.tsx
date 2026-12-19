@@ -15,21 +15,15 @@ function renderEditor() {
 }
 
 test('on a bridge, the LAN checkbox says FSM must run on Host networking and how to switch', async () => {
-  api.systemStatus.mockResolvedValue({ lan: { hostNetwork: false, relaying: false, portBusy: false } });
+  api.systemStatus.mockResolvedValue({ lan: { hostNetwork: false } });
   renderEditor();
   expect(await screen.findByText(/FSM must run on Host networking\. On Unraid, set Network Type to Host/)).toBeTruthy();
 });
 
 test('on host networking, the LAN checkbox says LAN discovery is on', async () => {
-  api.systemStatus.mockResolvedValue({ lan: { hostNetwork: true, relaying: true, portBusy: false } });
+  api.systemStatus.mockResolvedValue({ lan: { hostNetwork: true } });
   renderEditor();
   expect(await screen.findByText(/LAN discovery is on/)).toBeTruthy();
-});
-
-test('when a Factorio game on the FSM machine holds the port, it says LAN discovery is waiting', async () => {
-  api.systemStatus.mockResolvedValue({ lan: { hostNetwork: true, relaying: false, portBusy: true } });
-  renderEditor();
-  expect(await screen.findByText(/LAN discovery is waiting/)).toBeTruthy();
 });
 
 test('an older or unreachable manager shows no LAN note', async () => {

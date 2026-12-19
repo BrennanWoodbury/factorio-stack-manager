@@ -616,8 +616,8 @@ export interface SystemStatus {
     game: PortCapacity;
     rcon: PortCapacity;
   };
-  /** LAN discovery: FSM relays LAN announcements only on the host's network. */
-  lan?: { hostNetwork: boolean; relaying: boolean; portBusy: boolean };
+  /** LAN discovery: FSM announces servers on the LAN only on the host's network. */
+  lan?: { hostNetwork: boolean };
 }
 
 export type DebugDurationUnit = 'minutes' | 'hours' | 'days';

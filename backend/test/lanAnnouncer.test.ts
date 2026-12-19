@@ -3,8 +3,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import dgram from 'node:dgram';
 import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
+import path from 'node:path';
 import type os from 'node:os';
-import { LanRelay, planRelay, shouldRelay } from '../src/services/lanRelay.js';
+import { LanAnnouncer, findLans, openSender, type RunningGame } from '../src/services/lanAnnouncer.js';
+import { serverFiles } from '../src/services/serverFiles.js';
 import { rconTarget } from '../src/services/rconService.js';
 import { DockerService, containerIdCandidates, isHostNetwork } from '../src/services/dockerService.js';
 import { HOST_NETWORK_PORT, webPort, type AppConfig } from '../src/config.js';
@@ -29,64 +32,18 @@ const UNRAID = {
 const flags = (name: string) => (name.startsWith('wg') ? 0x10 | 0x1 : 0x2 | 0x1);
 
 test('announces on each real LAN once: Unraid br0 counts, shim-br0 on the same subnet does not add a second', () => {
-  const plan = planRelay(UNRAID, flags);
-  assert.deepEqual(plan.targets.map((t) => [t.name, t.broadcast]), [['eno1', '10.0.0.255'], ['br0', '192.168.1.255']]);
+  assert.deepEqual(findLans(UNRAID, flags), [{ name: 'eno1', broadcast: '10.0.0.255' }, { name: 'br0', broadcast: '192.168.1.255' }]);
 });
 
 test('never announces on Docker bridges, container ends, VM NAT, loopback or WireGuard', () => {
-  const names = planRelay(UNRAID, flags).targets.map((t) => t.name);
+  const names = findLans(UNRAID, flags).map((l) => l.name);
   for (const skipped of ['lo', 'wg0', 'virbr0', 'docker0', 'br-0123456789ab', 'veth1a2b3c']) assert.ok(!names.includes(skipped), skipped);
 });
 
 test('a tunnel is skipped by its point-to-point flag even with a broadcast-sized netmask and an unknown name', () => {
-  const plan = planRelay({ tailnet0: [v4('100.64.0.2', '255.255.255.0')] }, () => 0x10 | 0x1);
-  assert.deepEqual(plan.targets, []);
+  assert.deepEqual(findLans({ tailnet0: [v4('100.64.0.2', '255.255.255.0')] }, () => 0x10 | 0x1), []);
   // Where flags can't be read, a /32 address is still never a LAN.
-  assert.deepEqual(planRelay({ wgx: [v4('10.9.0.1', '255.255.255.255')] }, () => null).targets, []);
-});
-
-test('relays games on Docker bridges only', () => {
-  const plan = planRelay(UNRAID, flags);
-  assert.equal(shouldRelay(plan, '172.18.0.3'), true, 'a game on factorio-net');
-  assert.equal(shouldRelay(plan, '172.17.0.9'), true, 'a game on the default bridge');
-  assert.equal(shouldRelay(plan, '192.168.1.50'), false, 'a game elsewhere on the LAN is already there');
-  assert.equal(shouldRelay(plan, '192.168.122.40'), false, 'a VM behind NAT');
-});
-
-test("drops the host's own addresses: its relayed copies, a second FSM's, and games on the host network", () => {
-  const plan = planRelay(UNRAID, flags);
-  for (const own of ['192.168.1.10', '192.168.1.11', '10.0.0.5', '172.18.0.1', '172.17.0.1', '127.0.0.1']) {
-    assert.equal(shouldRelay(plan, own), false, own);
-  }
-});
-
-/** A free UDP port, for a relay that mustn't touch the real 34196. */
-async function freePort(): Promise<number> {
-  const s = dgram.createSocket('udp4');
-  await new Promise<void>((r) => s.bind(0, '127.0.0.1', r));
-  const { port } = s.address();
-  await new Promise<void>((r) => s.close(() => r()));
-  return port;
-}
-
-test('while another program holds the port the relay waits, and listens once it is free', async (t) => {
-  const port = await freePort();
-  // A Factorio game client binds without SO_REUSEADDR, which keeps everyone else off.
-  const client = dgram.createSocket({ type: 'udp4', reuseAddr: false });
-  await new Promise<void>((r) => client.bind(port, r));
-  const relay = new LanRelay({ port, interfaces: () => UNRAID, flags });
-  t.after(() => relay.stop());
-  relay.start();
-  await relay.check();
-  assert.deepEqual(relay.status(), { hostNetwork: true, relaying: false, portBusy: true });
-
-  await new Promise<void>((r) => client.close(() => r()));
-  await relay.check(); // what the scheduled retry does
-  assert.deepEqual(relay.status(), { hostNetwork: true, relaying: true, portBusy: false });
-});
-
-test('the relay is off until started, as on a bridge network', () => {
-  assert.deepEqual(new LanRelay().status(), { hostNetwork: false, relaying: false, portBusy: false });
+  assert.deepEqual(findLans({ wgx: [v4('10.9.0.1', '255.255.255.255')] }, () => null), []);
 });
 
 test('FSM is on the host network only when its container says NetworkMode host', () => {
@@ -151,52 +108,111 @@ test('on host networking RCON goes to the published loopback port, whatever RCON
   assert.deepEqual(rconTarget(server, 'loopback', false), { host: '127.0.0.1', port: 27020, password: 'pw' });
 });
 
-/** Stands in for the relay's UDP socket: delivers a packet, records what's sent. */
+/** Stands in for the sending socket: records what's sent. */
 class FakeSocket extends EventEmitter {
   sent: { bytes: string; port: number; address: string }[] = [];
-  bind(_port: number, done: () => void) { queueMicrotask(done); }
-  setBroadcast() {}
-  close() {}
+  closed = false;
+  close() { this.closed = true; }
   send(msg: Buffer, port: number, address: string) { this.sent.push({ bytes: msg.toString('hex'), port, address }); }
-  hear(bytes: number[], address: string) { this.emit('message', Buffer.from(bytes), { address, port: 40000 }); }
+  take() { return this.sent.splice(0).map((s) => `${s.bytes} ${s.address}:${s.port}`); }
 }
 
-test('an announcement from a bridged game goes out unchanged to each LAN broadcast address', async (t) => {
-  const socket = new FakeSocket();
-  const relay = new LanRelay({ interfaces: () => UNRAID, flags, createSocket: () => socket as unknown as dgram.Socket });
-  t.after(() => relay.stop());
-  relay.start();
-  await relay.check();
-  assert.equal(relay.status().relaying, true);
+/** An announcer on UNRAID's LANs, started, with its first announcement cleared away. */
+async function announcer(t: { after: (fn: () => void) => void }, running: () => Promise<RunningGame[]>, visible: (id: string) => boolean = () => true) {
+  const sockets: FakeSocket[] = [];
+  const lan = new LanAnnouncer({
+    running, lanVisible: visible, gamePorts: [34197, 34297], interfaces: () => UNRAID, flags,
+    openSocket: async () => { const s = new FakeSocket(); sockets.push(s); return s as unknown as dgram.Socket; },
+  });
+  t.after(() => lan.stop());
+  lan.start();
+  await new Promise((r) => setImmediate(r));
+  for (const s of sockets) s.take();
+  return { lan, sockets };
+}
 
-  socket.hear([0x0f, 0x95, 0x85], '172.18.0.3'); // a game on factorio-net, port 34197
-  socket.hear([0x0f, 0x95, 0x85], '192.168.1.10'); // the relay's own copy coming back
-  socket.hear([0x2f, 0x96, 0x85], '192.168.1.50'); // a game elsewhere on the LAN
-  assert.deepEqual(socket.sent, [
-    { bytes: '0f9585', port: 34196, address: '10.0.0.255' },
-    { bytes: '0f9585', port: 34196, address: '192.168.1.255' },
-  ]);
+test('a running server is announced on each LAN with the bytes Factorio itself sends', async (t) => {
+  const { lan, sockets } = await announcer(t, async () => [{ id: 'a', port: 34198 }]);
+  await lan.announce();
+  // Captured from a real 2.1.25 server on port 34198: 0f9685.
+  assert.deepEqual(sockets[0].take(), ['0f9685 10.0.0.255:34196', '0f9685 192.168.1.255:34196']);
 });
 
-test("a game on a network Docker created since the last check is relayed straight away", async (t) => {
-  const socket = new FakeSocket();
-  let interfaces: Record<string, os.NetworkInterfaceInfo[]> = { eno1: UNRAID.eno1 };
-  const relay = new LanRelay({ interfaces: () => interfaces, flags, createSocket: () => socket as unknown as dgram.Socket });
-  t.after(() => relay.stop());
-  relay.start();
-  await relay.check();
-  interfaces = { ...interfaces, 'br-0123456789ab': UNRAID['br-0123456789ab'] }; // the first game starts
-  socket.hear([0x0f, 0x95, 0x85], '172.18.0.2');
-  assert.deepEqual(socket.sent.map((s) => s.address), ['10.0.0.255']);
+test('only servers started with LAN visibility on are announced', async (t) => {
+  const { lan, sockets } = await announcer(t, async () => [{ id: 'shown', port: 34197 }, { id: 'hidden', port: 34198 }], (id) => id === 'shown');
+  await lan.announce();
+  assert.deepEqual(sockets[0].take(), ['0f9585 10.0.0.255:34196', '0f9585 192.168.1.255:34196']);
 });
 
-test('starting and checking at once listens on one socket, not two', async (t) => {
-  let opened = 0;
-  const relay = new LanRelay({ interfaces: () => UNRAID, flags, createSocket: () => (opened++, new FakeSocket() as unknown as dgram.Socket) });
-  t.after(() => relay.stop());
-  relay.start(); // checks straight away
-  await Promise.all([relay.check(), relay.check()]);
-  assert.equal(opened, 1);
+test('a server that starts is announced the next time round, and one that stops no longer is', async (t) => {
+  let games: RunningGame[] = [{ id: 'a', port: 34197 }];
+  const { lan, sockets } = await announcer(t, async () => games);
+  games = [{ id: 'b', port: 34198 }];
+  await lan.announce();
+  assert.deepEqual(sockets[0].take(), ['0f9685 10.0.0.255:34196', '0f9685 192.168.1.255:34196']);
+  games = [];
+  await lan.announce();
+  assert.deepEqual(sockets[0].take(), []);
+});
+
+test('while Docker cannot be asked, the servers last seen running are still announced', async (t) => {
+  let down = false;
+  const { lan, sockets } = await announcer(t, async () => {
+    if (down) throw new Error('docker is restarting');
+    return [{ id: 'a', port: 34197 }];
+  });
+  down = true;
+  await lan.announce();
+  assert.equal(sockets[0].take().length, 2);
+});
+
+test('a failed socket is replaced at the next announcement', async (t) => {
+  const { lan, sockets } = await announcer(t, async () => [{ id: 'a', port: 34197 }]);
+  sockets[0].emit('error', new Error('network went away'));
+  await lan.announce();
+  assert.equal(sockets[0].closed, true);
+  assert.equal(sockets[1].take().length, 2);
+});
+
+test('nothing is announced until it is started, as on a bridge network, or after it is stopped', async (t) => {
+  let asked = 0;
+  const running = async () => (asked++, [{ id: 'a', port: 34197 }]);
+  const idle = new LanAnnouncer({ running, lanVisible: () => true, gamePorts: [34197, 34297] });
+  await idle.announce();
+  assert.equal(asked, 0);
+  assert.deepEqual(idle.status(), { hostNetwork: false });
+
+  const { lan, sockets } = await announcer(t, running);
+  assert.deepEqual(lan.status(), { hostNetwork: true });
+  lan.stop();
+  await lan.announce();
+  assert.deepEqual(sockets[0].take(), []);
+});
+
+test('the sending socket gives up a port a Factorio game or server may need', async () => {
+  const offered: number[] = [];
+  // Refuse the first port the system picks, as if it were 34196.
+  const socket = await openSender((port) => offered.push(port) === 1);
+  const { port } = socket.address();
+  assert.equal(offered.length, 2);
+  assert.equal(port, offered[1]);
+  // The refused one is free again, for a game that binds it without sharing.
+  const game = dgram.createSocket({ type: 'udp4', reuseAddr: false });
+  await new Promise<void>((resolve, reject) => game.once('error', reject).bind(offered[0], resolve));
+  await new Promise<void>((r) => game.close(() => r()));
+  await new Promise<void>((r) => socket.close(() => r()));
+});
+
+test('LAN visibility is what the server started with: the settings file written at its last start', (t) => {
+  const id = 'lan-visible-test';
+  const file = path.join(serverFiles.configDir(id), 'server-settings.json');
+  t.after(() => fs.rmSync(path.dirname(serverFiles.configDir(id)), { recursive: true, force: true }));
+  assert.equal(serverFiles.startedLanVisible(id), false, 'never started');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  for (const [text, shown] of [['{"visibility":{"public":false,"lan":true}}', true], ['{"visibility":{"public":true,"lan":false}}', false], ['{}', false], ['{"visib', false]] as const) {
+    fs.writeFileSync(file, text);
+    assert.equal(serverFiles.startedLanVisible(id), shown, text);
+  }
 });
 
 test('the web UI is on 8080 on a bridge and 34190 on the host network unless PORT is set', () => {
