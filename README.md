@@ -480,6 +480,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
   - **Factorio:** a template that follows **Stable** or **Experimental** moves to a new release once
     its mods load in it, and its servers restart according to their **Auto-restart for game
     updates** setting. A release its mods don't support is held, with the reason on the template.
+    A template without mods moves straight away.
     To keep a template on one version, pick an exact version instead of Stable or Experimental.
   - **Mods:** newer releases of a template's mods that fit its Factorio version are flagged on the
     template. **Make an update draft** opens a draft with them, its note filled in as "Updating

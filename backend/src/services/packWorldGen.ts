@@ -125,6 +125,7 @@ export class PackWorldGenService {
   /**
    * Make a throwaway world with the pack's mods, which also runs their start-up code.
    * Returns what went wrong, or null. `image` tries a different Factorio version.
+   * Nobody is waiting to see it, so its container closes when the test ends.
    */
   async testLoad(packId: string, image?: string): Promise<string | null> {
     const ready = await this.ready(packId).catch((err: unknown) => {
@@ -134,8 +135,9 @@ export class PackWorldGenService {
     });
     if (typeof ready === 'string') return ready;
     const pack = image ? { ...ready.pack, image } : ready.pack;
-    return this.pool.run(pack, image ? `${ready.revision}:${image}` : ready.revision, {
+    return this.pool.run(pack, ready.revision, {
       what: t('containers.testing_mods'),
+      once: true,
       prepare: (_dir, inside) => ['--create', `${inside}/test.zip`],
       collect: ({ exitCode, logs }, dir) => {
         if (exitCode === 0 && fs.existsSync(path.join(dir, 'test.zip'))) return null;
