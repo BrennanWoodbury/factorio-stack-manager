@@ -135,11 +135,6 @@ Variable with key `PORT`.
 Then `docker compose up -d`. A reverse proxy that reached the manager by its container name on
 `factorio-net` must now point at the host's IP and that port.
 
-The manager and a Factorio game both use UDP port 34196. If you play Factorio on the machine that
-runs the manager, whichever starts first gets the port: if it's the manager, the game can't browse
-LAN games ("binding IPV4 socket failed, already in use"); if it's the game, the manager waits for
-the port and the game hears the servers itself.
-
 **Rolling back:** switch back to Bridge (or restore the `ports:` and `networks:` entries). There
 are no data changes.
 

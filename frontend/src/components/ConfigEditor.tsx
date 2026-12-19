@@ -152,15 +152,14 @@ export function configKey(config: ServerConfig | null): string {
  * groups and rows, each showing where an unset value comes from.
  */
 /**
- * Whether servers with LAN ticked reach Browse LAN games: FSM relays their announcements
- * only when it runs on the host's network.
+ * Whether servers with LAN ticked reach Browse LAN games: FSM announces them there only
+ * when it runs on the host's network.
  */
 function LanDiscoveryNote() {
   const { data } = useLoad(() => api.systemStatus(), [], { onError: 'silent' });
   const lan = data?.lan;
   if (!lan) return null;
-  const note = !lan.hostNetwork ? t('config_editor.lan_needs_host_network')
-    : lan.portBusy ? t('config_editor.lan_port_busy') : t('config_editor.lan_discovery_on');
+  const note = lan.hostNetwork ? t('config_editor.lan_discovery_on') : t('config_editor.lan_needs_host_network');
   return <span className="small muted lan-note">{note}</span>;
 }
 

@@ -203,7 +203,6 @@
     "lan": "LAN",
     "lan_needs_host_network": "To show up in Factorio's Browse LAN games, FSM must run on Host networking. On Unraid, set Network Type to Host; with Docker Compose, see UPGRADING.md. FSM's web page then moves to port 34190, unless you set PORT to the port you use now.",
     "lan_discovery_on": "LAN discovery is on: servers with LAN ticked show up in Browse LAN games.",
-    "lan_port_busy": "LAN discovery is waiting: another program on the FSM machine, such as a Factorio game, is using UDP port 34196.",
     "from_its_template": "From its template",
     "global_default": "Global default",
     "revert_label": "Revert {{label}}",

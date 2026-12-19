@@ -48,7 +48,7 @@ export function systemRouter(ctx: AppContext): Router {
           hostRecord: ctx.dns.settings().hostRecordName || null,
         },
         ddns: ctx.ddns.status(),
-        lan: ctx.lanRelay.status(),
+        lan: ctx.lanAnnouncer.status(),
         ports: {
           game: {
             range: ctx.config.gamePortRange,

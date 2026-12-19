@@ -53,8 +53,9 @@ never appears in DNS**.
 A server with **LAN** ticked under Config → Visibility announces itself on UDP port 34196
 every couple of seconds, and Factorio's **Browse LAN games** lists what it hears. A game on a
 Docker bridge only announces inside the bridge, so other machines never hear it. When the
-manager runs on the host's network, it passes those announcements on, unchanged, to your LAN, and
-other machines list the server and join it at `<host's LAN IP>:<game port>`.
+manager runs on the host's network, it announces those servers on your LAN in the same way, and
+other machines list them and join at `<host's LAN IP>:<game port>`. A change to the LAN checkbox
+counts from the server's next start, as it does for Factorio.
 
 - **Unraid:** Network Type **Host** (the template's default for new installs). The web UI listens
   on **Web UI Port (Host network)** (`PORT`), 34190 when it's empty.
@@ -67,11 +68,8 @@ bridges (`virbr*`) or point-to-point tunnels such as WireGuard. Unraid's `br0` c
 it's on. Nothing changes for the games themselves: they stay on `factorio-net` with their ports
 published as before.
 
-> **A Factorio game on the FSM machine.** The manager and a Factorio game both use UDP 34196. If
-> the game starts first, the manager logs it once and tries again every 30 seconds; the game
-> already hears the servers itself. If the manager has the port, that game reports "binding IPV4
-> socket failed, already in use" and can't browse LAN games; play from another machine, or switch
-> the manager back to bridge networking.
+The manager only sends to port 34196 and never listens on it, so a Factorio game on the same
+machine can still browse LAN games.
 
 > Players on Factorio clients older than 1.1.67 don't do SRV lookups and would have to enter
 > `host.mydomain.com:<port>` manually. That's an inherent limitation of the SRV approach.

@@ -257,6 +257,19 @@ export class ServerFilesService {
     );
   }
 
+  /**
+   * Whether the server was last started with LAN visibility on. Read from the file written
+   * before each start, so a change made since then doesn't count until it restarts.
+   */
+  startedLanVisible(serverId: string): boolean {
+    try {
+      const raw = fs.readFileSync(path.join(this.configDir(serverId), 'server-settings.json'), 'utf8');
+      return (JSON.parse(raw) as { visibility?: { lan?: unknown } }).visibility?.lan === true;
+    } catch {
+      return false; // Factorio couldn't have started with it either
+    }
+  }
+
   // ---- Map generation settings (new-save generation) ----
 
   /**
