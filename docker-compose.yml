@@ -13,8 +13,9 @@
 services:
   manager:
     # End-user installs pull the release image published by CI. Local source
-    # development uses docker-compose.dev.yml instead.
-    image: brennanwoodbury/factorio-stack-manager:latest
+    # development uses docker-compose.dev.yml instead. Set FSM_TAG in .env for another
+    # release or a test build.
+    image: brennanwoodbury/factorio-stack-manager:${FSM_TAG:-latest}
     container_name: factorio-stack-manager
     restart: unless-stopped
     # Give the manager time to gracefully stop the Factorio containers on shutdown
