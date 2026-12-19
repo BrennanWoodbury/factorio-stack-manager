@@ -179,7 +179,9 @@ If you roll back to a manager with per-server image updates and one is under way
 you upgrade again, FSM handles it as above: the server stays stopped with a warning.
 
 Set the image tag to the version you want — on Unraid, edit the container's Repository
-field to e.g. `brennanwoodbury/factorio-stack-manager:1.4.2` and apply.
+field to e.g. `brennanwoodbury/factorio-stack-manager:1.4.2` and apply. With Docker Compose, set
+`FSM_TAG=1.4.2` in `.env` and run `docker compose up -d`; an older `docker-compose.yml` without
+`FSM_TAG` has the tag on its `image:` line instead.
 
 **Most rollbacks need nothing extra.** Migrations record whether they can be read
 backwards. Almost all of them are additive — they add a column an older build simply

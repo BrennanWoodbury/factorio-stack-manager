@@ -211,6 +211,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
 | Variable                | Required | Default                        | Meaning |
 | ----------------------- | -------- | ------------------------------ | ------- |
 | `ADMIN_PASSWORD`        | ✅       | —                              | Web UI login password |
+| `FSM_TAG`               |          | `latest`                       | FSM image tag the prod compose file runs: `latest`, an exact release such as `2.3.4`, or a test build (`scratch`, `dev`) |
 | `WEB_PORT`              |          | `34190` (prod) / `5173` (dev)  | Host port for the web UI (the prod compose file passes it as `PORT`); `API_PORT` (dev only) for the backend |
 | `PORT`                  |          | `8080` (bridge) / `34190` (host network) | Port the manager listens on inside its container; on host networking, the web UI's port on the host |
 | `JWT_SECRET`            |          | derived                        | Signs session cookies; set your own (`openssl rand -hex 32`) |
@@ -666,8 +667,8 @@ the Unraid template tracks — moves only after a calculated release passes the 
 For development builds on Unraid, set the manager's **Repository** to
 `brennanwoodbury/factorio-stack-manager:dev`. To test changes on `scratch-pad`, use
 `brennanwoodbury/factorio-stack-manager:scratch`. Apply once, then use the normal container
-update action for subsequent builds. In Compose, set the `manager` service's `image` to the
-chosen value and run `docker compose up -d --pull always manager`. The manager reports
+update action for subsequent builds. In Compose, set `FSM_TAG` in `.env` to `dev` or `scratch`
+and run `docker compose up -d --pull always manager`. The manager reports
 `dev-<commit SHA>` or `scratch-<commit SHA>` for the build you pulled.
 
 #### Where the version number comes from
