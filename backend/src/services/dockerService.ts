@@ -11,6 +11,7 @@ import { getLogger } from '../lib/logger.js';
 import { getHostServersDir } from '../config.js';
 import { StoppedByUserError, TempContainers, type TempHandle, type TempPurpose } from './tempContainers.js';
 import { sameName, type FactorioImage } from './imageCleanup.js';
+import { ImagePulls, type ImageDownload, type PullEvent } from './imagePulls.js';
 import { msg, t } from '../lib/i18n.js';
 
 const log = getLogger('docker');
@@ -317,18 +318,44 @@ export class DockerService {
     for (const tag of image.tags) await this.docker.getImage(tag).remove();
   }
 
+  private readonly pulls = new ImagePulls((image, signal, onEvent) => this.runPull(image, signal, onEvent));
+
+  /** Download an image, or its newer release. Joins a download of it that is under way. */
   pullImage(image: string, signal?: AbortSignal): Promise<void> {
-    return new Promise<void>((resolve, reject) => {
+    return this.pulls.pull(image, signal);
+  }
+
+  /** Download an image only if it isn't here, without looking for a newer one. Returns whether it was downloaded. */
+  async downloadImage(image: string): Promise<boolean> {
+    if (await this.imageIdentity(image, { pullIfMissing: false })) return false;
+    await this.pullImage(image);
+    return true;
+  }
+
+  /** How far an image's download is (null when there is none), and why the last one failed. */
+  imageDownload(image: string): { download: ImageDownload | null; error: string | null } {
+    return { download: this.pulls.progress(image), error: this.pulls.error(image) };
+  }
+
+  private async runPull(image: string, signal: AbortSignal, onEvent: (event: PullEvent) => void): Promise<void> {
+    const failed = (error?: string) => new DockerError(t('docker.pull_failed', { image, error: error || t('docker.nothing_back') }));
+    await new Promise<void>((resolve, reject) => {
       this.docker.pull(image, { abortSignal: signal }, (err, stream) => {
-        if (err || !stream) {
-          reject(new DockerError(t('docker.pull_failed', { image, error: err?.message ?? t('docker.nothing_back') })));
-          return;
-        }
-        this.docker.modem.followProgress(stream, (doneErr: Error | null) =>
-          doneErr ? reject(new DockerError(t('docker.pull_failed', { image, error: doneErr.message }))) : resolve(),
+        if (err || !stream) return reject(failed(err?.message));
+        // Docker reports a failure part way through as an event, and ends as if all went well.
+        let problem: string | undefined;
+        this.docker.modem.followProgress(
+          stream,
+          (doneErr: Error | null) => (doneErr || problem ? reject(failed(doneErr?.message ?? problem)) : resolve()),
+          (event: PullEvent) => {
+            problem ??= event.error;
+            onEvent(event);
+          },
         );
       });
     });
+    // It can also just stop, as when Docker restarts.
+    await this.docker.getImage(image).inspect().catch(() => Promise.reject(failed()));
   }
 
   /**

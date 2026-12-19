@@ -489,8 +489,10 @@ It applies the `unraid` label automatically so reports remain searchable in this
     the rest of the template, it's changed in a draft and takes effect when the draft is published.
   - **Factorio images:** each version is a Docker image of about 400 MB, and each new Stable or
     Experimental release leaves the old one behind (one that loses its last name shows as orphaned
-    on the host). An image is unused once no server or template draft names it and no container
-    runs from it, so a Server Template nobody uses (such as a built-in Experimental one) doesn't
+    on the host). FSM downloads the default Server Template's image when it starts, if it isn't
+    here yet, so the first new server doesn't wait for it, and keeps it. Any other image is unused
+    once no server or template draft names it and no container runs from it, so a Server Template
+    nobody uses (such as a built-in Experimental one) doesn't
     keep its image; it downloads again when a server is made from it or it's tested. FSM removes unused images on each update check, and **Clean up old
     images** (FSM Settings → Advanced → **Factorio images**) removes them right away and shows
     the space it frees. Before naming an image after an exact Factorio
@@ -777,6 +779,7 @@ backend/
       rconService.ts     pooled RCON connections (loopback / docker network)
       serverFiles.ts     per-server data dir, saves, server-settings.json, mod-list.json
       saveInspect.ts     read a save's version + mod list straight from its header (no boot)
+      imagePulls.ts      Factorio image downloads: one at a time per image, with their progress
       imageProfile.ts    bundled mods + dependency graph read from the Factorio image (cached)
       modService.ts      Mod Portal API downloads
       modpackService.ts  Server Template registry (stored as modpacks)
@@ -861,7 +864,8 @@ operations listed above.
 | GET/POST | `/system/api-keys` | list keys or create a key (human session) |
 | DELETE | `/system/api-keys/:id` | revoke a key (human session) |
 | GET | `/system/status` | docker/dns/ddns health + port capacity |
-| GET | `/system/factorio-image?tag=` | what an image supports: version, bundled mods, unavailable game modes |
+| GET | `/system/factorio-image?tag=` | what an image supports: version, bundled mods, unavailable game modes; while it isn't here, how far its download is and why the last one failed |
+| POST | `/system/factorio-image/download` | `{tag}`: start downloading an image that isn't here; answers right away |
 | GET/POST | `/servers` | list (active only) / create directly |
 | GET/POST | `/servers/draft` | list in-progress drafts / start a new one |
 | GET/PATCH/DELETE | `/servers/draft/:id` | draft state (resume) / patch wizard state / abandon |

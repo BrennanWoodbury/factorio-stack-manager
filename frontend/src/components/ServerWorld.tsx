@@ -61,7 +61,7 @@ export function ServerWorld({ templateId, value, mapSettings, onChange, onSeed, 
     return (
       <div className="muted">
         {downloads && !ready ? t('server_world.waiting_for_mods_to_download') : t('server_world.loading_planets_and_settings')}
-        {ready && <PreviewStarting />}
+        {ready && <PreviewStarting factorio={downloads?.factorio} />}
       </div>
     );
   }

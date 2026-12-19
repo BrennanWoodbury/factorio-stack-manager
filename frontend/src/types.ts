@@ -78,6 +78,8 @@ export type NewServerFlow = 'quick' | 'import' | 'custom';
 export interface DraftState {
   /** The Server Template the new server will use. */
   templateId?: string;
+  /** A template picked that isn't set up for it yet, such as while its Factorio version downloads. */
+  chosenTemplateId?: string | null;
   source: DraftSource;
   /** How the new-server flow was started. */
   flow?: NewServerFlow;
@@ -222,6 +224,19 @@ export interface FactorioImageInfo {
   bundledMods?: string[];
   /** Game mode → why it can't run on this image. Absent key = supported. */
   modeIssues?: Record<string, string>;
+  /** While it isn't here: how far its download is, and why the last one failed. */
+  download?: ImageDownload | null;
+  error?: string | null;
+}
+
+/** How far a Factorio image's download is. */
+export interface ImageDownload {
+  state: 'downloading' | 'unpacking';
+  /** 0 to 100, of the download. */
+  percent: number;
+  received: number;
+  /** Unknown until Docker has said the size of every part. */
+  total: number | null;
 }
 
 
@@ -382,6 +397,8 @@ export interface PackDownloads {
   done: number;
   total: number;
   error: string | null;
+  /** The download of the Factorio version it runs; null once that is here. */
+  factorio?: { tag: string; download: ImageDownload | null; error: string | null } | null;
   mods: PackModStatus[];
   /** Changes whenever what Factorio would load changes. */
   revision: string;

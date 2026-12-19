@@ -10,6 +10,7 @@ import { dependencyClosure, fallbackProfile, KNOWN_BUNDLED_MODS, modEnablementFo
 import { compareVersions, gameSeries, sameModVersion, type InstalledMod } from './modCompat.js';
 import type { DownloadLog } from '../db/downloadLog.js';
 import { DownloadCancelledError, type DownloadProgress } from './modDownload.js';
+import type { ImageDownload } from './imagePulls.js';
 import { runTag } from './factorioVersions.js';
 import type { ModService } from './modService.js';
 import { bundledModsFor, portalModsFor, type SaveHeader } from './saveInspect.js';
@@ -41,6 +42,8 @@ export interface PackDownloadStatus {
   total: number;
   /** A problem with the whole pack rather than one mod. */
   error: string | null;
+  /** The download of the Factorio version it runs; null once that is here. */
+  factorio: ({ tag: string } & ReturnType<PackModsService['imageDownload']>) | null;
   mods: PackModStatus[];
   /** Changes whenever what Factorio would load changes. */
   revision: string;
@@ -157,6 +160,7 @@ export class PackModsService {
       done,
       total: needed.length,
       error,
+      factorio: series ? null : { tag: runTag(pack), ...this.imageDownload(runTag(pack)) },
       mods,
       revision: this.revision(packId),
     };
@@ -355,6 +359,9 @@ export class PackModsService {
 
   /** Give the image behind a moving tag its exact version's name. Set at startup. */
   nameImage: (tag: string, version: string) => Promise<unknown> = async () => {};
+
+  /** How far the download of a tag's image is, and why the last one failed. Set at startup. */
+  imageDownload: (tag: string) => { download: ImageDownload | null; error: string | null } = () => ({ download: null, error: null });
 
   /** Newer releases of this pack's mods that fit its Factorio version. */
   async modUpdates(packId: string): Promise<{

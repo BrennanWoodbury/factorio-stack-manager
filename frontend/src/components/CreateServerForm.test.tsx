@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { CreateServerForm } from './CreateServerForm';
 
 const apiMocks = vi.hoisted(() => ({
@@ -10,6 +10,7 @@ const apiMocks = vi.hoisted(() => ({
   createDraft: vi.fn(),
   mapGenDefaults: vi.fn(),
   factorioImageInfo: vi.fn(),
+  downloadFactorioImage: vi.fn(),
   setDraftTemplate: vi.fn(),
   newServerTest: vi.fn(),
   startNewServerTest: vi.fn(),
@@ -62,7 +63,8 @@ beforeEach(() => {
   apiMocks.getDraft.mockResolvedValue({ state: draftState });
   apiMocks.updateDraft.mockResolvedValue({});
   apiMocks.finalizeDraft.mockResolvedValue({ server: { id: 'srv1', name: 'Factory One' } });
-  apiMocks.factorioImageInfo.mockResolvedValue({ known: false });
+  apiMocks.factorioImageInfo.mockResolvedValue({ known: true });
+  apiMocks.downloadFactorioImage.mockResolvedValue({ image: 'factorio' });
   apiMocks.listModpacks.mockResolvedValue({ modpacks: [
     { id: 't1', name: 'Pack', baseGame: 'vanilla', modCount: 2, published: true, description: '' },
     { id: 't2', name: 'Other', baseGame: 'space_age', modCount: 0, published: true, description: '' },
@@ -86,6 +88,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
@@ -307,6 +310,127 @@ describe('CreateServerForm: Server Template', () => {
     await waitFor(() => expect(apiMocks.setDraftTemplate).toHaveBeenLastCalledWith('d1', 't1'));
     step('World');
     expect(await screen.findByText('world {"water":9}')).toBeTruthy();
+  });
+});
+
+describe('CreateServerForm: while Factorio downloads', () => {
+  const progress = (percent: number, more = {}) => ({ known: false, error: null, download: { state: 'downloading', percent, received: percent * 6_300_000, total: 630_000_000, ...more } });
+  const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
+  /** The page asks again every second. */
+  const nextLook = () => act(() => vi.advanceTimersByTimeAsync(1000));
+  beforeEach(() => {
+    vi.useFakeTimers();
+    apiMocks.factorioImageInfo.mockResolvedValue({ known: false, download: null, error: null });
+  });
+  const open = async (overrides = {}) => {
+    const r = renderWizard({ templateId: '', chosenTemplateId: 't1', name: '', ...overrides });
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    return r;
+  };
+
+  test('the page opens, shows how far it is, then sets the template up and lets you create', async () => {
+    await open();
+    expect(screen.getByRole('status').textContent).toBe('Downloading Factorio (Stable), only needed the first time.');
+    expect(apiMocks.downloadFactorioImage).toHaveBeenCalledWith('stable');
+    expect(button('Test server').disabled).toBe(true);
+    expect(screen.getByText('Available once Factorio is downloaded.')).toBeTruthy();
+
+    // The rest can be filled in meanwhile.
+    fireEvent.change(screen.getByLabelText('Name *'), { target: { value: 'Mine' } });
+    expect(screen.getByText('You can create this server once Factorio is downloaded.')).toBeTruthy();
+    expect(button('Create without testing').disabled).toBe(true);
+
+    apiMocks.factorioImageInfo.mockResolvedValue(progress(42));
+    await nextLook();
+    expect(screen.getByRole('status').textContent).toBe('Downloading Factorio (Stable) (630 MB), only needed the first time.');
+    expect(screen.getByRole('progressbar', { name: 'Factorio (Stable) download' }).getAttribute('value')).toBe('42');
+    expect(screen.getByText('42% · 265 MB so far')).toBeTruthy();
+
+    apiMocks.factorioImageInfo.mockResolvedValue(progress(100, { state: 'unpacking' }));
+    await nextLook();
+    expect(screen.getByRole('status').textContent).toMatch(/^Unpacking Factorio/);
+    expect(screen.getByRole('progressbar').hasAttribute('value')).toBe(false);
+    expect(apiMocks.setDraftTemplate).not.toHaveBeenCalled();
+
+    apiMocks.factorioImageInfo.mockResolvedValue({ known: true });
+    await nextLook();
+    expect(apiMocks.setDraftTemplate.mock.calls).toEqual([['d1', 't1']]);
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(button('Create without testing').disabled).toBe(false);
+    expect(button('Test server').disabled).toBe(false);
+    expect(apiMocks.downloadFactorioImage).toHaveBeenCalledTimes(1);
+  });
+
+  test('a reload during the download joins it instead of starting another', async () => {
+    apiMocks.factorioImageInfo.mockResolvedValue(progress(60));
+    await open();
+    expect(screen.getByRole('progressbar').getAttribute('value')).toBe('60');
+    expect(apiMocks.downloadFactorioImage).not.toHaveBeenCalled();
+  });
+
+  test('a failed download says why and can be tried again', async () => {
+    await open();
+    apiMocks.factorioImageInfo.mockResolvedValue({ known: false, download: null, error: 'The registry is offline' });
+    await nextLook();
+    expect(screen.getByRole('alert').textContent).toContain('The registry is offline');
+    await nextLook();
+    expect(apiMocks.downloadFactorioImage, 'not on its own').toHaveBeenCalledTimes(1);
+    fireEvent.click(button('Try again'));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(apiMocks.downloadFactorioImage).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('alert')).toBeNull();
+    apiMocks.factorioImageInfo.mockResolvedValue({ known: true });
+    await nextLook();
+    expect(apiMocks.setDraftTemplate).toHaveBeenCalledWith('d1', 't1');
+  });
+
+  test('a download that stopped without a word, as when FSM restarts, is started again', async () => {
+    await open();
+    await nextLook();
+    expect(apiMocks.downloadFactorioImage).toHaveBeenCalledTimes(2);
+  });
+
+  test('another template can be picked during the download, and only that one is set up', async () => {
+    await open();
+    apiMocks.listModpacks.mockClear();
+    apiMocks.factorioImageInfo.mockResolvedValue({ known: true });
+    fireEvent.change(screen.getByLabelText('Server Template *'), { target: { value: 't2' } });
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(apiMocks.updateDraft).toHaveBeenCalledWith('d1', { chosenTemplateId: 't2' });
+    expect(apiMocks.setDraftTemplate.mock.calls).toEqual([['d1', 't2']]);
+  });
+
+  test('going back to the template it already has needs no download', async () => {
+    await open({ templateId: 't1', chosenTemplateId: 't2' });
+    expect(screen.getByRole('progressbar')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Server Template *'), { target: { value: 't1' } });
+    await nextLook();
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(apiMocks.updateDraft).toHaveBeenCalledWith('d1', { chosenTemplateId: null });
+    expect(apiMocks.setDraftTemplate).not.toHaveBeenCalled();
+    expect(button('Test server').disabled).toBe(false);
+  });
+
+  test('a custom server can be filled in up to its last step, with the world waiting', async () => {
+    apiMocks.factorioImageInfo.mockResolvedValue(progress(10));
+    await open({ flow: 'custom', step: 'world' });
+    expect(screen.getByText("The world's settings and previews show here once Factorio is downloaded.")).toBeTruthy();
+    expect(apiMocks.packWorldGen, 'nothing asks for a preview yet').not.toHaveBeenCalled();
+    fireEvent.click(button('Next'));
+    expect(screen.getByLabelText('Name *')).toBeTruthy();
+    expect(screen.getByRole('progressbar')).toBeTruthy();
+    expect(screen.queryByText('server settings')).toBeNull();
+    apiMocks.factorioImageInfo.mockResolvedValue({ known: true });
+    await nextLook();
+    expect(screen.getByText('server settings')).toBeTruthy();
+    expect(apiMocks.packWorldGen).toHaveBeenCalledWith('t1');
+  });
+
+  test('a brought save shows the download its mods wait for', async () => {
+    apiMocks.packDownloads.mockResolvedValue({ mods: [], factorio: { tag: 'latest', ...progress(5) } });
+    await open({ flow: 'import', step: 'mods', source: 'save', chosenTemplateId: undefined, importTemplateId: 'new', importDone: false });
+    await nextLook();
+    expect(screen.getByRole('status').textContent).toMatch(/^Downloading Factorio \(Experimental\)/);
   });
 });
 

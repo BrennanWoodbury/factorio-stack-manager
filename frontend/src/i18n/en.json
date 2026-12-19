@@ -311,6 +311,9 @@
     "lowercase_letters_numbers_and_hyphens_leave": "Lowercase letters, numbers and hyphens. Leave empty for no DNS record.",
     "description": "Description",
     "getting_the_template_ready": "Getting the template ready…",
+    "after_factorio_downloads": "Available once Factorio is downloaded.",
+    "world_after_factorio_downloads": "The world's settings and previews show here once Factorio is downloaded.",
+    "create_after_factorio_downloads": "You can create this server once Factorio is downloaded.",
     "loading_the_default_world_gen_preset": "Loading the default World Gen Preset…",
     "uploading": "Uploading…",
     "a_factorio_save_from_your_old": "A Factorio save from your old server or your own computer.",
@@ -661,6 +664,17 @@
     "clear_token": "Clear token",
     "one_account_for_every_server_used_2": "One account for every server — used to download mods from the mod portal and for the public server listing. Your username and token are on your <c1>factorio.com profile</c1> (sign in to see them). Stored in the app's database.",
     "token_2": "Token {{value}}"
+  },
+  "factorio_download": {
+    "stable": "Factorio (Stable)",
+    "experimental": "Factorio (Experimental)",
+    "version": "Factorio {{version}}",
+    "downloading": "Downloading {{factorio}}, only needed the first time.",
+    "downloading_size": "Downloading {{factorio}} ({{size}}), only needed the first time.",
+    "unpacking": "Unpacking {{factorio}}. This takes a moment.",
+    "progress": "{{factorio}} download",
+    "so_far": "{{percent}}% · {{received}} so far",
+    "try_again": "Try again"
   },
   "field_help": {
     "help_for_topic": "Help for {{topic}}",

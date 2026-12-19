@@ -10,6 +10,7 @@ import { writeStartupFailure } from './services/managerLogStartupFailure.js';
 import { kvGet, kvSet } from './db/index.js';
 import { getFactorioAccount, setFactorioAccount } from './services/factorioAccount.js';
 import { seedDefaultTemplate } from './services/globalDefaults.js';
+import { downloadDefaultImage } from './services/defaultImage.js';
 import { ensureBuiltins } from './services/builtinTemplates.js';
 import { defaultManagerLogRetention, ManagerLogSettings } from './services/managerLogSettings.js';
 import { ManagerLogStore } from './services/managerLogStore.js';
@@ -171,6 +172,7 @@ async function main() {
     .then((n) => n > 0 && startupLog.info(`removed ${n} leftover temporary container(s)`))
     .catch((err) => startupLog.warn('temporary container cleanup skipped', { error: err }));
   ctx.packWorldGen.cleanScratch();
+  void downloadDefaultImage(ctx.db, ctx.modpacksRepo, ctx.docker);
 
   // One-time: repoint everything at the new DNS host label the rebrand introduced,
   // before the ordinary reconcile/DDNS loop starts touching the same records.

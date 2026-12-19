@@ -110,6 +110,7 @@ export function buildContext(config: AppConfig): AppContext {
   manager.templates = drafts;
   modpacks.refreshConfig = (id) => refreshInherited(db, id);
   packMods.nameImage = (tag, version) => docker.nameImage(docker.imageFor({ factorio_tag: tag }), version);
+  packMods.imageDownload = (tag) => docker.imageDownload(docker.imageFor({ factorio_tag: tag }));
   const templateUpdates = new TemplateUpdateJob(modpacksRepo, repo, drafts.events, {
     image: (tag) => docker.imageFor({ factorio_tag: tag }),
     pull: (image) => docker.pullImage(image),

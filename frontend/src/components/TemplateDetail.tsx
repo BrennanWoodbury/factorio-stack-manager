@@ -247,7 +247,7 @@ export function TemplateDetail({ packId: own = null, id, onBack, onOpenPreset, u
         ) : !planets ? (
           <div className="muted">
             {downloads && !ready ? t('template_detail.waiting_for_mods_to_download') : t('template_detail.loading_planets_and_settings')}
-            {ready && <PreviewStarting />}
+            {ready && <PreviewStarting factorio={downloads?.factorio} />}
           </div>
         ) : (
           <div className="mapgen-layout template-layout">

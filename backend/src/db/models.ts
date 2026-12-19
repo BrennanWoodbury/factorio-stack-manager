@@ -87,6 +87,8 @@ export interface WorldWarning {
 export interface DraftState {
   /** The Server Template the new server will use. */
   templateId?: string;
+  /** A template picked in the wizard that isn't set up for it yet, such as while its Factorio image downloads. */
+  chosenTemplateId?: string | null;
   /** Where its world comes from. */
   source: 'generate' | 'import' | 'save';
   /** How the new-server flow was started: a quick start, an import from a save, or every step. */
@@ -149,7 +151,7 @@ export function toDraftDto(row: ServerRow): DraftDto {
     name: (state?.name ?? row.name ?? '').trim(),
     subdomain: (state?.subdomain ?? '').trim(),
     gameMode: state?.gameMode ?? row.game_mode ?? 'space_age',
-    templateId: row.applied_modpack_id ?? null,
+    templateId: state?.chosenTemplateId ?? row.applied_modpack_id ?? null,
     importTemplateId: state?.importTemplateId ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,

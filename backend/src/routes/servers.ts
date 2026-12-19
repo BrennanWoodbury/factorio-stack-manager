@@ -108,6 +108,7 @@ const draftPatchSchema = z.object({
   exchangeString: z.string().max(200000).optional(),
   saveStaged: z.boolean().optional(),
   saveFileName: z.string().max(300).optional(),
+  chosenTemplateId: z.string().min(1).max(100).nullable().optional(),
 });
 
 
@@ -273,7 +274,7 @@ export function serversRouter(ctx: AppContext): Router {
       const { templateId } = parse(z.object({ templateId: z.string().min(1) }), req.body);
       await ctx.modpacks.useForDraft(templateId, draft.id);
       if (draft.applied_modpack_id !== templateId) manager.dropTestedWorld(draft.id);
-      await manager.updateDraft(draft.id, { templateId });
+      await manager.updateDraft(draft.id, { templateId, chosenTemplateId: null });
       res.json({ ...draftBody(manager.getDraft(draft.id)), missing: manager.draftMissingMods(draft.id) });
     }),
   );

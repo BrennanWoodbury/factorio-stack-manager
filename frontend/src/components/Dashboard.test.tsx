@@ -210,8 +210,8 @@ test('a template\'s New server goes straight to a custom server on it, at the Wo
   fireEvent.click(await within(await screen.findByRole('region', { name: 'Spectrum' })).findByRole('button', { name: 'New server' }));
   await waitFor(() => expect(navigate).toHaveBeenCalledWith('/servers/new/d9'));
   expect(apiMocks.createDraft).toHaveBeenCalledWith({ source: 'generate' });
-  expect(apiMocks.updateDraft).toHaveBeenCalledWith('d9', { flow: 'custom', step: 'world' });
-  expect(apiMocks.setDraftTemplate).toHaveBeenCalledWith('d9', 'c');
+  expect(apiMocks.updateDraft).toHaveBeenCalledWith('d9', { flow: 'custom', step: 'world', chosenTemplateId: 'c' });
+  expect(apiMocks.setDraftTemplate).not.toHaveBeenCalled();
 });
 
 test('Stop all stops every running server after asking, and says who is online', async () => {
