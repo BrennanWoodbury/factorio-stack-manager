@@ -1,6 +1,49 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { startApi } from './http.js';
+import { startApi, type Ctx } from './http.js';
+
+const { ensureBuiltins } = await import('../src/services/builtinTemplates.js');
+const { defaultTemplateId, seedDefaultTemplate } = await import('../src/services/globalDefaults.js');
+const { kvGet } = await import('../src/db/index.js');
+
+/** What FSM does with templates each time it starts. */
+function start(ctx: Ctx): void {
+  ensureBuiltins(ctx.modpacksRepo, ctx.mapGenTemplates, ctx.drafts);
+  seedDefaultTemplate(ctx.db);
+}
+
+test('a new install defaults to Space Age (Stable), whatever it is called', async (t) => {
+  const api = await startApi(start);
+  t.after(() => api.close());
+  const { call, ctx } = api;
+  const spaceAge = ctx.modpacksRepo.getBuiltin('space-age-stable')!.id;
+  assert.equal(kvGet(ctx.db, 'default_modpack_id'), spaceAge, 'it is stored');
+  const { defaults } = (await call('GET', '/global/defaults')).body;
+  assert.deepEqual([defaults.modpackId, defaults.modpackName], [spaceAge, 'Space Age (Stable)']);
+  ctx.modpacksRepo.update(spaceAge, { name: 'Weltraumzeitalter' });
+  assert.equal(defaultTemplateId(ctx.db), spaceAge);
+});
+
+test('a chosen default is kept across a restart, and Space Age (Stable) takes over once it is unpublished, deleted or cleared', async (t) => {
+  const api = await startApi((c) => { c.packMods.sync = async () => {}; start(c); });
+  t.after(() => api.close());
+  const { call, ctx } = api;
+  const spaceAge = ctx.modpacksRepo.getBuiltin('space-age-stable')!.id;
+  const current = async () => (await call('GET', '/global/defaults')).body.defaults.modpackId;
+  const id = (await call('POST', '/modpacks', { name: 'Mine' })).body.pack.id;
+  ctx.modpacksRepo.update(id, { published: 1 });
+  await call('PUT', '/global/defaults', { modpackId: id });
+  start(ctx);
+  assert.equal(await current(), id);
+
+  ctx.modpacksRepo.update(id, { published: 0 });
+  assert.equal(await current(), spaceAge, 'unpublished');
+  ctx.modpacksRepo.update(id, { published: 1 });
+  assert.equal(await current(), id);
+  assert.equal((await call('DELETE', `/modpacks/${id}`)).status, 204);
+  assert.equal(await current(), spaceAge, 'deleted');
+  assert.equal((await call('PUT', '/global/defaults', { modpackId: null })).body.defaults.modpackId, spaceAge, 'cleared');
+});
 
 test('the default template must be a published one, and one deleted since is no default', async (t) => {
   const api = await startApi((c) => { c.packMods.sync = async () => {}; });

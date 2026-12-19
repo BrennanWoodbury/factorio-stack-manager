@@ -94,6 +94,17 @@ describe('Defaults', () => {
     await waitFor(() => expect(apiMocks.setGlobalDefaults).toHaveBeenCalledWith({ modpackId: 'sa' }));
   });
 
+  test('shows the template new servers start with, and has no None to pick', async () => {
+    apiMocks.getGlobalDefaults.mockResolvedValue({ defaults: { ...defaults, modpackId: 'sa' } });
+    apiMocks.listModpacks.mockResolvedValue({ modpacks: [
+      { id: 'be', name: 'Base Game (Experimental)', published: true }, { id: 'sa', name: 'Space Age (Stable)', published: true },
+    ] });
+    render(<NewServersPanel />);
+    const template = (await screen.findByLabelText('Default Server Template')) as HTMLSelectElement;
+    expect(template.value).toBe('sa');
+    expect([...template.options].map((o) => o.text)).toEqual(['Base Game (Experimental)', 'Space Age (Stable)']);
+  });
+
   test('is not on Global Config', async () => {
     open();
     await screen.findByDisplayValue('WhitelistUser');

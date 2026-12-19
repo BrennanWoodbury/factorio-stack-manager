@@ -9,6 +9,7 @@ import { SchemaTooNewError } from './db/migrations.js';
 import { writeStartupFailure } from './services/managerLogStartupFailure.js';
 import { kvGet, kvSet } from './db/index.js';
 import { getFactorioAccount, setFactorioAccount } from './services/factorioAccount.js';
+import { seedDefaultTemplate } from './services/globalDefaults.js';
 import { ensureBuiltins } from './services/builtinTemplates.js';
 import { defaultManagerLogRetention, ManagerLogSettings } from './services/managerLogSettings.js';
 import { ManagerLogStore } from './services/managerLogStore.js';
@@ -125,6 +126,7 @@ async function main() {
     }
     ctx.mapGenTemplates.adoptOrphans();
     ensureBuiltins(ctx.modpacksRepo, ctx.mapGenTemplates, ctx.drafts);
+    seedDefaultTemplate(ctx.db);
     // The built-in presets live in one list every template can use; point defaults at it.
     ctx.db.transaction(() => {
       ctx.mapGenTemplates.ensureGlobals((from, to) => {

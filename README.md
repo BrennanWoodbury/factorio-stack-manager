@@ -256,7 +256,8 @@ It applies the `unraid` label automatically so reports remain searchable in this
 ## Using it
 
 - **New server:** pick one of three ways in. **Quick start** is one page using the default
-  Server Template and its default World Gen Preset. **Bring a server from elsewhere** uploads a
+  Server Template (Space Age (Stable) unless you pick another in FSM Settings) and its default
+  World Gen Preset. **Bring a server from elsewhere** uploads a
   save, makes a published Server Template from it, downloads the mods it can find and says which it
   couldn't. **Custom** goes step by step: Template, World, Details and settings, then Test and
   create, with a summary beside it. A custom server's world can be new, a map exchange string, or

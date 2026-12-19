@@ -3,7 +3,7 @@ import { api } from './api';
 import type { Modpack } from './types';
 import { t } from './i18n';
 
-/** The Server Templates a server can use, and the default one. */
+/** The Server Templates a server can use, and the one the backend says new servers start with. */
 export interface PublishedTemplates {
   templates: Modpack[];
   defaultId: string | null;
@@ -47,7 +47,7 @@ export function groupTemplates(templates: Modpack[]): [string, Modpack[]][] {
   return groups.filter(([, list]) => list.length > 0);
 }
 
-/** The template a new server starts with: the one asked for, the default, or a built-in. */
+/** The template a new server starts with: the one asked for, the default, or (only if that can't be loaded) a built-in. */
 export function startingTemplate({ templates, defaultId }: PublishedTemplates, asked?: string | null): string | null {
   const pick = (id: string | null | undefined) => (id && templates.some((template) => template.id === id) ? id : null);
   return pick(asked) ?? pick(defaultId) ?? templates.find((template) => template.builtin)?.id ?? templates[0]?.id ?? null;
