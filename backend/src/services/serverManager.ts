@@ -412,8 +412,8 @@ export class ServerManager {
   }
 
   connectHost(row: ServerRow): string | undefined {
-    // A server opted out of DNS has no hostname to advertise — the UI falls back
-    // to IP:port, which is the only way to reach it.
+    // A server opted out of DNS has no hostname to advertise, so its card and page
+    // show the public IP and game port instead (frontend serverAddress.ts).
     if (!serverDnsEnabled(row)) return undefined;
     return this.dns.connectHost(row.subdomain);
   }

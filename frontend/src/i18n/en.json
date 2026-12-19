@@ -1439,6 +1439,7 @@
     "subdomain": "Subdomain",
     "none": "(none)",
     "connect_host": "Connect host",
+    "address": "Address",
     "not_in_dns_use_ip_port": "(not in DNS — use IP:port)",
     "game_port_udp": "Game port (UDP)",
     "rcon_port_loopback_tcp": "RCON port (loopback TCP)",
@@ -1517,6 +1518,8 @@
   "server_summary": {
     "players_online": "Players online",
     "subdomain": "Subdomain",
+    "address": "Address",
+    "address_hint": "Your public IP and this server's game port, for players to type into Connect to address in Factorio. For players outside your network to reach it, the game port must be forwarded (UDP) on your router.",
     "time_since_it_started": "Time since it started",
     "in_game_time_read_every_10": "In-game time, read every 10 minutes while it runs. Last read {{value1}}.",
     "space_this_servers_own_files_take": "Space this server's own files take: its world, saves and autosaves. Its template's mods aren't counted.",

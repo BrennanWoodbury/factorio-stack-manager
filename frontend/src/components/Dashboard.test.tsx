@@ -139,6 +139,56 @@ describe('Dashboard', () => {
     expect(screen.getByText('Port:').textContent).toBe('Port: 34197');
   });
 
+  const system = (dnsOn: boolean, lastIp?: string) => ({
+    version: 'dev', docker: { ok: true },
+    dns: dnsOn ? { enabled: true, baseDomain: 'games.example.com', hostRecord: 'fsm.games.example.com' } : { enabled: false, baseDomain: null, hostRecord: null },
+    ddns: { enabled: dnsOn, running: true, lastIp, intervalSeconds: 300 },
+  });
+
+  test('without DNS, the public IP and port show with a copy button that copies exactly that', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    try {
+      apiMocks.systemStatus.mockResolvedValue(system(false, '203.0.113.42'));
+      // A domain kept from when DNS was on still gives the server a name, which no longer works.
+      apiMocks.listServers.mockResolvedValue({ servers: [{ ...server, connectHost: 'nauvis.games.example.com' }] });
+      const onOpen = vi.fn();
+      render(<Dashboard onOpen={onOpen} />);
+      const copy = await screen.findByRole('button', { name: 'Copy address' });
+      expect(copy.closest('.copy-value')!.textContent).toMatch(/^Address: 203\.0\.113\.42:34197/);
+      expect(screen.getByTitle(/must be forwarded \(UDP\) on your router/)).toBeTruthy();
+      expect(screen.queryByText('Port:')).toBeNull();
+      expect(screen.queryByText('nauvis.games.example.com')).toBeNull();
+      fireEvent.click(copy);
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith('203.0.113.42:34197'));
+      expect(onOpen).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test('with DNS on, a server with a name shows no IP, and one with its own DNS off shows its IP and port', async () => {
+    apiMocks.systemStatus.mockResolvedValue(system(true, '203.0.113.42'));
+    apiMocks.listServers.mockResolvedValue({ servers: [
+      { ...server, dnsEnabled: true, connectHost: 'nauvis.games.example.com' },
+      { ...server, id: 'server-2', name: 'Vulcanus', gamePort: 34198 },
+    ] });
+    render(<Dashboard onOpen={vi.fn()} />);
+    await screen.findByText('203.0.113.42:34198');
+    const card = (name: string) => screen.getByText(name).closest('.server-card')!.querySelector('.server-addresses')!.textContent;
+    expect(card('Nauvis')).toMatch(/^Subdomain: nauvis\.games\.example\.com Port: 34197$/);
+    expect(card('Vulcanus')).toMatch(/^Address: 203\.0\.113\.42:34198 $/);
+  });
+
+  test('until the public IP is known, only the port shows', async () => {
+    apiMocks.systemStatus.mockResolvedValue(system(false));
+    render(<Dashboard onOpen={vi.fn()} />);
+    await screen.findByText('Nauvis');
+    await waitFor(() => expect(apiMocks.systemStatus).toHaveBeenCalled());
+    expect(screen.getByText('Port:').textContent).toBe('Port: 34197');
+    expect(screen.queryByRole('button', { name: 'Copy address' })).toBeNull();
+  });
+
   test('shows the running game version without repeating overview-only details', async () => {
     render(<Dashboard onOpen={vi.fn()} />);
 

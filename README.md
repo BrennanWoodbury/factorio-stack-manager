@@ -97,8 +97,12 @@ server it creates is guaranteed reachable.
 
 ### 2. Cloudflare DNS (optional)
 
-Skip this to run without DNS (players connect by `IP:port`). To enable automatic SRV + DDNS,
-open the dashboard → **DNS / Cloudflare settings** and enter your server domain, Zone ID and API
+Skip this to run without DNS: players connect by `IP:port`, which each running server's card and
+every server's page show as its **Address**, with a copy button. Players type it into **Connect to
+address** in Factorio; on your own network they may need the host's LAN IP instead
+([why](#cant-connect-by-domain-name-from-the-same-network-as-the-host)).
+
+To enable automatic SRV + DDNS, open the dashboard → **DNS / Cloudflare settings** and enter your server domain, Zone ID and API
 token. The server domain may be the selected zone (`example.com`) or a namespace beneath it
 (`games.example.com`). The shared DDNS target is generated as
 `factorio-stack-manager.<server-domain>`; each instance remains reachable at
@@ -119,7 +123,8 @@ can't carry Factorio's UDP protocol. Enabling or changing DNS reconciles the sha
 every active server's SRV record before the new settings become authoritative. Reconciliation also
 runs at startup, and **Sync DNS now** in the settings page reports each repaired record or error.
 
-**FSM looks up your public IP with or without DNS**, to show it in the top bar. It asks
+**FSM looks up your public IP with or without DNS**, to show it in the top bar and in the
+address of a server without a DNS name. It asks
 `https://api.ipify.org` when it starts and every 5 minutes, so that service sees your IP address;
 FSM sends it nothing else about your install. To use another service or check less often, change the
 **Public-IP check URL** and **DDNS check schedule** in the same settings. Without DNS, untick

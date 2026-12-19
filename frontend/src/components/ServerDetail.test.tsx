@@ -7,6 +7,7 @@ import { ServerGeneralTab } from './ServerGeneralTab';
 const apiMocks = vi.hoisted(() => ({
   getServer: vi.fn(),
   status: vi.fn(),
+  systemStatus: vi.fn(),
   getDns: vi.fn().mockResolvedValue({ dns: null }),
   getGlobalDefaults: vi.fn().mockResolvedValue({ defaults: null }),
   restarts: vi.fn().mockResolvedValue({ pending: {}, events: [] }),
@@ -40,6 +41,7 @@ const server = (containerId: string | null): Server => ({
 });
 
 beforeEach(() => {
+  apiMocks.systemStatus.mockRejectedValue(new Error('not relevant to this test'));
   apiMocks.status.mockResolvedValue({ id: 'server-1', status: 'running', running: true, factorioVersion: '2.0.99' });
 });
 
@@ -67,6 +69,46 @@ describe('ServerDetail overview', () => {
     expect(await screen.findByText('Container ID')).toBeTruthy();
     expect(screen.queryByText('Subdomain')).toBeNull();
     expect(screen.queryByText('Connect host')).toBeNull();
+  });
+
+  const system = (dnsOn: boolean, lastIp?: string) => ({ docker: { ok: true }, dns: { enabled: dnsOn }, ddns: { lastIp } });
+  const row = (label: string) => screen.queryByText(label, { selector: 'th' })?.closest('tr')!.querySelector('td')!.textContent ?? null;
+
+  test('without DNS, the address is at the top with a copy button and in the overview', async () => {
+    apiMocks.systemStatus.mockResolvedValue(system(false, '203.0.113.42'));
+    apiMocks.getServer.mockResolvedValue({ server: server(null) });
+    render(<ServerDetail id="server-1" onBack={vi.fn()} />);
+    const copy = await screen.findByRole('button', { name: 'Copy address' });
+    expect(copy.closest('.copy-value')!.textContent).toMatch(/^Address: 203\.0\.113\.42:34197/);
+    expect(row('Address')).toBe('203.0.113.42:34197');
+    expect(row('Subdomain')).toBeNull();
+    expect(row('Connect host')).toBeNull();
+  });
+
+  test('with DNS on, the overview shows the name, or the address when this server is left out of DNS', async () => {
+    apiMocks.systemStatus.mockResolvedValue(system(true, '203.0.113.42'));
+    apiMocks.getServer.mockResolvedValue({ server: { ...server(null), dnsEnabled: true, connectHost: 'nauvis.example.com' } });
+    const { unmount } = render(<ServerDetail id="server-1" onBack={vi.fn()} />);
+    await screen.findByRole('button', { name: 'Copy subdomain' });
+    expect(row('Connect host')).toBe('nauvis.example.com');
+    expect(row('Address')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Copy address' })).toBeNull();
+    unmount();
+
+    apiMocks.getServer.mockResolvedValue({ server: server(null) });
+    render(<ServerDetail id="server-1" onBack={vi.fn()} />);
+    await screen.findByRole('button', { name: 'Copy address' });
+    expect(row('Address')).toBe('203.0.113.42:34197');
+    expect(row('Connect host')).toBeNull();
+  });
+
+  test('a server left out of DNS says to use IP:port until the public IP is known', async () => {
+    apiMocks.systemStatus.mockResolvedValue(system(true));
+    apiMocks.getServer.mockResolvedValue({ server: server(null) });
+    render(<ServerDetail id="server-1" onBack={vi.fn()} />);
+    await screen.findByText('Connect host');
+    expect(row('Connect host')).toBe('(not in DNS — use IP:port)');
+    expect(screen.getByText('Port:').textContent).toBe('Port: 34197');
   });
 
   test('identifies a server that has not created a container yet', async () => {

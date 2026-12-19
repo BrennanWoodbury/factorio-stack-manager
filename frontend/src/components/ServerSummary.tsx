@@ -1,6 +1,7 @@
 import Group from '@mui/icons-material/Group';
-import type { Server, ServerStatus } from '../types';
+import type { Server, ServerStatus, SystemStatus } from '../types';
 import { formatBytes, formatTime, playTime, uptime } from '../format';
+import { serverAddress } from '../serverAddress';
 import { useRestarts } from '../useRestarts';
 import { StatusBadge } from './StatusBadge';
 import { LifecycleControls } from './LifecycleControls';
@@ -19,11 +20,11 @@ import { Trans } from 'react-i18next';
  * things in the same places. On the dashboard (`onOpen`) it opens the server and a stopped
  * one shrinks to a line; on its page (`page`) it also names its template and who is online.
  */
-export function ServerSummary({ server: s, status: st, host, page = false, inTemplate = false, onOpen, onChanged }: {
+export function ServerSummary({ server: s, status: st, system, page = false, inTemplate = false, onOpen, onChanged }: {
   server: Server;
   status: ServerStatus | null | undefined;
-  /** DNS's host record, without a port. Without DNS, only the port shows. */
-  host: string | null;
+  /** FSM's own status, for the address players connect to. Until it loads, only the port shows. */
+  system: SystemStatus | null;
   /** The top of the server's own page, rather than a dashboard card. */
   page?: boolean;
   /** On the dashboard, under its template's heading, which already says the Factorio version. */
@@ -34,6 +35,7 @@ export function ServerSummary({ server: s, status: st, host, page = false, inTem
   const restart = useRestarts()[s.id]?.state;
   const status = st?.status ?? s.status;
   const running = st?.running ?? s.status === 'running';
+  const { dnsName, ipPort } = serverAddress(s, system);
   const open = onOpen && (() => onOpen(s.id));
 
   // On the dashboard a stopped server is one line: its name and Start. One that needs looking at keeps its card.
@@ -65,8 +67,11 @@ export function ServerSummary({ server: s, status: st, host, page = false, inTem
       </div>
       <div className="spread" style={{ alignItems: 'flex-start' }}>
         <div className="small muted server-addresses">
-          {host && s.connectHost && <CopyValue label={t('server_summary.subdomain')} value={s.connectHost} />}
-          <span><Trans i18nKey="server_summary.port_2" values={{ gamePort: s.gamePort }} components={{ c1: <span className="mono" /> }} /></span>
+          {dnsName && <CopyValue label={t('server_summary.subdomain')} value={dnsName} />}
+          {/* The address already ends with the port. */}
+          {ipPort
+            ? <CopyValue label={t('server_summary.address')} value={ipPort} title={t('server_summary.address_hint')} />
+            : <span><Trans i18nKey="server_summary.port_2" values={{ gamePort: s.gamePort }} components={{ c1: <span className="mono" /> }} /></span>}
           <ServerFolder folder={s.folder} short={!page} />
         </div>
         <div className="small muted server-times">
