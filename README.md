@@ -59,8 +59,10 @@ counts from the server's next start, as it does for Factorio.
 
 - **Unraid:** Network Type **Host** (the template's default for new installs). The web UI listens
   on **Web UI Port (Host network)** (`PORT`), 34190 when it's empty.
-- **Docker Compose:** stays on a bridge by default, and LAN games aren't announced. To opt in, see
-  [UPGRADING.md](UPGRADING.md#lan-discovery-host-networking).
+- **Docker Compose:** `docker-compose.yml` uses host networking. The web UI listens on `WEB_PORT`,
+  34190 when it's empty. An install made from the older file stays on its bridge, without LAN
+  discovery, until you take the new one: see
+  [UPGRADING.md](UPGRADING.md#docker-compose-now-uses-host-networking).
 
 Only real LAN interfaces get the announcements: not Docker's (`docker*`, `br-*`, `veth*`), VM NAT
 bridges (`virbr*`) or point-to-point tunnels such as WireGuard. Unraid's `br0` counts, and
@@ -128,7 +130,13 @@ docker compose pull
 docker compose up -d
 ```
 
-Open `http://<host>:8080` and log in with `ADMIN_PASSWORD`.
+Open `http://<host>:34190` (or your `WEB_PORT`) and log in with `ADMIN_PASSWORD`.
+
+> **Already running FSM with Compose?** `docker-compose.yml` now uses host networking, so the next
+> `git pull` and `docker compose up -d` moves the web UI from port 8080 to **34190**, unless
+> `WEB_PORT` is set in your `.env`. Read
+> [Docker Compose now uses host networking](UPGRADING.md#docker-compose-now-uses-host-networking)
+> first, above all if you use a reverse proxy.
 
 To update a Portainer stack that tracks `latest`, redeploy the stack with **Re-pull image**
 enabled. Pulling an image alone leaves the existing container running. To check the release
@@ -203,7 +211,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
 | Variable                | Required | Default                        | Meaning |
 | ----------------------- | -------- | ------------------------------ | ------- |
 | `ADMIN_PASSWORD`        | ✅       | —                              | Web UI login password |
-| `WEB_PORT`              |          | `8080` (prod) / `5173` (dev)   | Host port for the web UI; `API_PORT` (dev only) for the backend |
+| `WEB_PORT`              |          | `34190` (prod) / `5173` (dev)  | Host port for the web UI (the prod compose file passes it as `PORT`); `API_PORT` (dev only) for the backend |
 | `PORT`                  |          | `8080` (bridge) / `34190` (host network) | Port the manager listens on inside its container; on host networking, the web UI's port on the host |
 | `JWT_SECRET`            |          | derived                        | Signs session cookies; set your own (`openssl rand -hex 32`) |
 | `FSM_DATA_DIR`          |          | `/opt/factorio-tools-manager`  | Data location; identity-mounted host↔container (prod compose) |

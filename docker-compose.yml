@@ -1,9 +1,14 @@
 # Runs the manager. The per-server Factorio containers are created dynamically by
 # the manager itself over the mounted Docker socket (they are NOT declared here).
 #
-# The manager and every Factorio container it creates join the `factorio-net`
-# bridge network, so the manager reaches each server's RCON over that network
-# (RCON is never published to the internet).
+# The manager runs on the host's network, so it can announce servers on your LAN
+# (Factorio's Browse LAN games). The Factorio containers stay on the `factorio-net`
+# bridge, which the manager creates, and it reaches their RCON on 127.0.0.1 (RCON is
+# never published to the internet).
+#
+# EXISTING INSTALLS: this file used to run the manager on a bridge, with the web UI on
+# port 8080. Taking this version moves the web UI to port 34190, unless WEB_PORT is set
+# in .env. Read "Docker Compose now uses host networking" in UPGRADING.md first.
 
 services:
   manager:
@@ -15,15 +20,11 @@ services:
     # Give the manager time to gracefully stop the Factorio containers on shutdown
     # (only matters when STOP_SERVERS_ON_SHUTDOWN=true).
     stop_grace_period: 90s
-    # For LAN discovery (servers showing up in Factorio's Browse LAN games), run the
-    # manager on the host's network instead: add `network_mode: host`, remove `ports:`
-    # and `networks:`, and set PORT under environment: in place of WEB_PORT.
-    # See UPGRADING.md.
-    ports:
-      # Web UI + API on the host. Change the host side via WEB_PORT (the container
-      # always listens on 8080). Put a TLS reverse proxy in front in production.
-      - "${WEB_PORT:-8080}:8080"
+    # Needed for LAN discovery. To stay on a bridge without it, see UPGRADING.md.
+    network_mode: host
     environment:
+      # Web UI + API port on the host. Put a TLS reverse proxy in front in production.
+      PORT: ${WEB_PORT:-34190}
       # --- Auth (required) ---
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
       JWT_SECRET: ${JWT_SECRET:-}
@@ -70,10 +71,3 @@ services:
       # DATA_DIR/servers a valid host path for the Factorio containers' bind mounts,
       # so HOST_SERVERS_DIR needs no separate configuration.
       - ${FSM_DATA_DIR:-${FTM_DATA_DIR:-/opt/factorio-tools-manager}}:${FSM_DATA_DIR:-${FTM_DATA_DIR:-/opt/factorio-tools-manager}}
-    networks:
-      - factorio-net
-
-networks:
-  factorio-net:
-    name: factorio-net
-    driver: bridge

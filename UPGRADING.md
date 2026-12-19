@@ -126,17 +126,52 @@ it on. No server is recreated and running games keep going; the manager reaches 
 **Web UI Port (Host network)** (`PORT`) to it. An older template may not show that field: add a
 Variable with key `PORT`.
 
-**Docker Compose:** in `docker-compose.yml`, under `manager`:
-- add `network_mode: host`;
-- remove the `ports:` and `networks:` entries (host networking takes neither);
-- the web UI moves to port 34190; to keep a custom `WEB_PORT` (or 8080), set `PORT` to it under `environment:`;
-- `RCON_MODE` and `FACTORIO_NETWORK` can stay: the games still use `factorio-net`.
+**Docker Compose:** take the new `docker-compose.yml`; see the next section.
 
-Then `docker compose up -d`. A reverse proxy that reached the manager by its container name on
-`factorio-net` must now point at the host's IP and that port.
+**Rolling back:** there are no data changes. FSM 2.3.4 and older can't reach its servers' consoles on
+host networking, so going back to one of those means going back to Bridge too.
 
-**Rolling back:** switch back to Bridge (or restore the `ports:` and `networks:` entries). There
-are no data changes.
+### Docker Compose now uses host networking
+
+**If you run FSM from this repository's `docker-compose.yml`, this will happen to you** the first
+time you take the new file (a `git pull`, or copying it) and run `docker compose up -d`. Updating
+only the image changes nothing: your current file keeps running on its bridge.
+
+What changes:
+- **The web UI moves from port 8080 to 34190.** If `WEB_PORT` is set in your `.env`, as it is when
+  you copied `.env.example`, it stays on that port.
+- **A reverse proxy or another container that reaches FSM as `factorio-stack-manager:8080` stops
+  working.** Point it at the host's IP and the web UI's port.
+- **A host firewall may now block the web UI.** Docker opened the published port by itself; on host
+  networking you allow it yourself, for example `sudo ufw allow 34190/tcp`.
+- **A port you had limited to one address**, such as `127.0.0.1:8080:8080`, now listens on every
+  address. Set `LISTEN_HOST: 127.0.0.1` under `environment:` to limit it again.
+- Servers with **LAN** ticked show up in Browse LAN games on your LAN.
+
+Your servers, saves, settings and game ports stay the same, and running games keep going.
+
+**Before you update:** to keep the old address, put `WEB_PORT=8080` in `.env`. If you edited
+`docker-compose.yml`, `git pull` may stop on a conflict; keep your edits, with `network_mode: host`
+in place of `ports:` and `networks:`.
+
+**To stay on a bridge**, without LAN discovery, keep your old file, or create
+`docker-compose.override.yml` beside the new one:
+
+```yaml
+services:
+  manager:
+    network_mode: !reset null
+    ports: !override
+      - "8080:8080"
+    environment:
+      PORT: 8080
+```
+
+FSM joins `factorio-net` by itself when it starts. `!reset` and `!override` need Docker Compose
+2.24.4 or newer.
+
+**Docker Desktop** (Windows, macOS) needs **Enable host networking** turned on in its settings. LAN
+announcements may not leave its virtual machine, so staying on a bridge is simpler there.
 
 ## Rolling back
 

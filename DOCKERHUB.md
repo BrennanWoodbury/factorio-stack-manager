@@ -35,9 +35,9 @@ services:
     image: brennanwoodbury/factorio-stack-manager:latest
     container_name: factorio-stack-manager
     restart: unless-stopped
-    ports:
-      - "8080:8080"
+    network_mode: host
     environment:
+      PORT: 34190
       ADMIN_PASSWORD: change-this-password
       DATA_DIR: /data
       GAME_PORT_RANGE: 34197-34297
@@ -52,13 +52,6 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - /opt/factorio-tools-manager:/data
-    networks:
-      - factorio-net
-
-networks:
-  factorio-net:
-    name: factorio-net
-    driver: bridge
 ```
 
 Then start it:
@@ -67,7 +60,12 @@ Then start it:
 docker compose up -d
 ```
 
-Open `http://<docker-host>:8080` and sign in with `ADMIN_PASSWORD`.
+Open `http://<docker-host>:34190` and sign in with `ADMIN_PASSWORD`.
+
+**Already running the manager with Compose?** This example used to run on a bridge with
+the web UI on port 8080. Your own file keeps working as it is. If you switch to this one,
+the web UI moves to port 34190; set `PORT: 8080` to keep the old address. See the
+[upgrade guide](https://github.com/BrennanWoodbury/factorio-stack-manager/blob/main/UPGRADING.md#docker-compose-now-uses-host-networking).
 
 The manager creates Factorio servers through the mounted Docker socket. Those
 servers are not declared in this Compose file and will appear as separate
@@ -110,10 +108,9 @@ Reports are tracked in this project with the `unraid` label.
 ## LAN discovery
 
 A game on a Docker bridge can't announce itself to your LAN, so other machines
-don't list it in **Browse LAN games**. Run the manager with host networking and it
-announces servers with LAN visibility on your LAN. In Compose,
-replace `ports:` and `networks:` with `network_mode: host`, and the web UI moves
-to port 34190 unless you set `PORT`. See the
+don't list it in **Browse LAN games**. With host networking, as in the Compose file
+above, the manager announces servers with LAN visibility on your LAN. To switch an
+install that runs on a bridge, see the
 [upgrade guide](https://github.com/BrennanWoodbury/factorio-stack-manager/blob/main/UPGRADING.md#lan-discovery-host-networking).
 
 ## Image tags
