@@ -119,6 +119,12 @@ can't carry Factorio's UDP protocol. Enabling or changing DNS reconciles the sha
 every active server's SRV record before the new settings become authoritative. Reconciliation also
 runs at startup, and **Sync DNS now** in the settings page reports each repaired record or error.
 
+**FSM looks up your public IP with or without DNS**, to show it in the top bar. It asks
+`https://api.ipify.org` when it starts and every 5 minutes, so that service sees your IP address;
+FSM sends it nothing else about your install. To use another service or check less often, change the
+**Public-IP check URL** and **DDNS check schedule** in the same settings. Without DNS, untick
+**Manage DNS with Cloudflare** first, and they can be saved on their own.
+
 ### 3. Configure and launch
 
 ```bash
@@ -309,7 +315,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
   per-server credentials.
 - **Top bar:** **Servers**, **Server Templates**, **Global Config**, and a gear for **FSM Settings**.
   On the left it shows whether Docker is reachable (red, with the reason on hover, when it isn't),
-  the public IP once FSM knows it, and how many servers are running, stopped and crash looping.
+  the public IP once FSM knows it (with or without DNS), and how many servers are running, stopped and crash looping.
   **FSM Settings** shows the running FSM version, with a link when a newer one is out.
   **Server Templates** (`/modpacks`) has tabs for the built-in and custom templates.
   **World Gen Presets** belong to a template, so they're made with its mods' planets and
@@ -777,7 +783,7 @@ backend/
       factorioAccount.ts the single global Factorio.com account
       serverManager.ts   lifecycle + wizard/draft orchestration (ties it all together)
     jobs/                each on a cron schedule (lib/schedule.ts)
-      ddns.ts            public-IP → A-record sync
+      ddns.ts            public-IP lookup, and A-record sync with DNS on
       templateUpdates.ts move templates to new Factorio releases, flag mod updates
       bookmarks.ts       Bookmarked Mods: bookmarks → the template's draft
       restarts.ts        pending and automatic restarts with in-game countdowns

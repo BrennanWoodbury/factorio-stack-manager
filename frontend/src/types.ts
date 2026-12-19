@@ -605,8 +605,11 @@ export interface SystemStatus {
   docker: { ok: boolean; error?: string };
   dns: { enabled: boolean; baseDomain: string | null; hostRecord: string | null };
   ddns: {
+    /** DNS is set up and on, so the host record follows the public IP. */
     enabled: boolean;
+    /** The public IP is being checked, which happens with or without DNS. */
     running: boolean;
+    /** The public IP, with or without DNS. Missing until a check has worked. */
     lastIp?: string;
     lastCheck?: string;
     lastError?: string;

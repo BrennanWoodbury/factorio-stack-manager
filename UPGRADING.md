@@ -113,6 +113,12 @@ same autosaves twice. Nothing on disk moves. After the upgrade:
 - Rolling back keeps working: the older build still reads its old tables and labels, but
   restores, uploads and new worlds made since are plain saves to it.
 
+**The public IP is looked up without DNS too**, so the top bar can show it. An install that doesn't
+use Cloudflare DNS now contacts `https://api.ipify.org` when FSM starts and every 5 minutes, and that
+service sees your IP address. To use another service or check less often, untick **Manage DNS with
+Cloudflare** in the DNS / Cloudflare settings, change the **Public-IP check URL** or **DDNS check
+schedule**, and save. Nothing to do on upgrade.
+
 ### LAN discovery (host networking)
 
 Servers with **LAN** ticked under Config → Visibility can show up in Factorio's **Browse LAN

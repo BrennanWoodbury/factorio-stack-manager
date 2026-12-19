@@ -34,8 +34,16 @@ test('Docker down is red with the reason, and a failed IP check says so', async 
   expect(screen.getByText('203.0.113.42').title).toMatch(/check failed: timed out/);
 });
 
+test('the public IP shows without DNS, and says when it was checked', async () => {
+  api.systemStatus.mockResolvedValue({ ...status, dns: { enabled: false, baseDomain: null, hostRecord: null }, ddns: { ...status.ddns, enabled: false } });
+  render(<SystemChips />);
+  const chip = await screen.findByText('203.0.113.42');
+  expect(chip.title).toMatch(/^Public IP, checked /);
+  expect(chip.className).not.toMatch(/is-crashed/);
+});
+
 test('no public IP is shown until FSM knows it', async () => {
-  api.systemStatus.mockResolvedValue({ ...status, ddns: { enabled: false, running: false, intervalSeconds: 300 } });
+  api.systemStatus.mockResolvedValue({ ...status, ddns: { enabled: false, running: true, intervalSeconds: 300 } });
   render(<SystemChips />);
   await screen.findByText(/^Docker$/);
   expect(screen.queryByText('203.0.113.42')).toBeNull();
