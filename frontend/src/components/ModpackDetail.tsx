@@ -24,9 +24,11 @@ import { DownloadHistory, PreviewWarning } from './PackDownloads';
 import { usePackDownloads } from '../usePackDownloads';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Button, ButtonLink, BackButton } from './Button';
+import { Banner } from './Banner';
 import { TabBar } from './PageHeader';
 import { useLoad } from '../useLoad';
 import { Loading } from './Loading';
+import { NeedsFactorioAccount } from './NeedsFactorioAccount';
 import { Checkbox } from './Checkbox';
 import { Panel } from './Panel';
 import { t } from '../i18n';
@@ -334,6 +336,8 @@ export function ModpackDetail({
 
   return (
     <>
+      {/* Being edited, with mods to download: a plain built-in's never change. */}
+      {(!id || detail) && !live && (!builtin || bookmarks) && <NeedsFactorioAccount />}
       <div className="save-bar">
         <BackButton onClick={() => (dirty ? setLeaving(true) : onBack())}>{t('modpack_detail.back_to_server_templates')}</BackButton>
         <TemplateState pack={detail?.pack} />
@@ -418,21 +422,20 @@ export function ModpackDetail({
         />
       )}
       {id && bookmarks && <BookmarksPanel id={id} paused={live && !!detail?.pack.ignoreModUpdates} onDraft={() => void load()} />}
-      {builtin && !bookmarks && (
-        <div className="panel">
-          <strong>{t('modpack_detail.built_in_template')}</strong>
-          <div className="small muted info-note"><Trans i18nKey="modpack_detail.you_can_change_its_presets_and_2" values={{ value: live ? t('modpack_detail.in_a_draft') : '' }} /></div>
-        </div>
-      )}
       {detail?.pack.held && (
-        <div className="pack-warning">
-          <div className="pre-wrap">
-            {detail.pack.runsVersion
-              ? t('modpack_detail.the_update_to_factorio_version_is', { version: detail.pack.held.version })
-              : t('modpack_detail.these_mods_dont_load_in_factorio', { version: detail.pack.held.version })}
-            {'\n'}{detail.pack.held.reason}
-          </div>
-        </div>
+        <Banner
+          kind="warning"
+          title={detail.pack.runsVersion
+            ? t('modpack_detail.the_update_to_factorio_version_is', { version: detail.pack.held.version })
+            : t('modpack_detail.these_mods_dont_load_in_factorio', { version: detail.pack.held.version })}
+        >
+          <div className="pre-wrap">{detail.pack.held.reason}</div>
+        </Banner>
+      )}
+      {builtin && !bookmarks && (
+        <Banner kind="info" title={t('modpack_detail.built_in_template')}>
+          <div><Trans i18nKey="modpack_detail.you_can_change_its_presets_and_2" values={{ value: live ? t('modpack_detail.in_a_draft') : '' }} /></div>
+        </Banner>
       )}
       {live && (!builtin || bookmarks) && detail?.pack.modUpdates && detail.pack.modUpdates.updates.length > 0 && (
         <ModUpdatesFlag

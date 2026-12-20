@@ -11,6 +11,12 @@
     "ok": "OK",
     "unknown_who": "Unknown"
   },
+  "needs_factorio_account": {
+    "mods": "FSM can't download mods until you add your Factorio.com account.",
+    "save": "If your save uses mods, add your Factorio.com account first so FSM can download them.",
+    "public": "Servers can't be listed in the public server browser until you add your Factorio.com account.",
+    "set_up": "Set up account"
+  },
   "settings": {
     "display": {
       "title": "Language and dates",
@@ -666,6 +672,7 @@
   "factorio_account_panel": {
     "factorio_com_accepted_the_credentials": "Factorio.com accepted the credentials.",
     "couldnt_complete_the_credential_test_try": "Couldn't complete the credential test. Try again.",
+    "change_later": "You can change these at any time in <c1>FSM Settings → Factorio.com account</c1>.",
     "factorio_com_account_saved": "Factorio.com account saved",
     "remove_the_factorio_com_token": "Remove the Factorio.com token?",
     "mods_cant_be_downloaded_until_its": "Mods can't be downloaded until it's set again.",

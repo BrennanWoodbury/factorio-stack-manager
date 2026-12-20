@@ -6,6 +6,7 @@ import { configPart, type ConfigPart } from './ConfigEditor';
 import { ApiKeysPanel } from './ApiKeysPanel';
 import { ManagerLogsPanel } from './ManagerLogsPanel';
 import { FactorioAccountPanel } from './FactorioAccountPanel';
+import { NeedsFactorioAccount } from './NeedsFactorioAccount';
 import { DnsSettingsPanel } from './DnsSettingsPanel';
 import { AdvancedPanel } from './AdvancedPanel';
 import { DatesTimesPanel } from './DatesTimesPanel';
@@ -43,14 +44,17 @@ export function SettingsView() {
   const current = TABS.find((tab) => tab.key === key);
   if (!current) return <Navigate to={`/settings#settings/${TABS[0].key}`} replace />;
 
+  const open = (tab: string) => navigate(`/settings#settings/${tab}`, { replace: true });
+
   return (
     <>
+      <NeedsFactorioAccount onSetUp={current.key === 'account' ? null : () => open('account')} />
       <PageHeader title={t('settings_view.fsm_settings')} description={<FsmVersion />} />
       <TabBar
         label={t('settings_view.fsm_settings_sections')}
         tabs={TABS.map((tab) => [tab.key, tab.label] as const)}
         current={current.key}
-        onChange={(key) => navigate(`/settings#settings/${key}`, { replace: true })}
+        onChange={open}
       />
       <div key={current.key}>{current.render()}</div>
     </>
@@ -69,6 +73,7 @@ export function GlobalConfigView() {
   const focus = key === 'fsm' || key === 'factorio' ? null : key || null;
   return (
     <>
+      <NeedsFactorioAccount why="public" />
       <PageHeader title={t('settings_view.global_config')} description={t('settings_view.what_every_server_starts_from_game')} />
       <TabBar
         label={t('settings_view.global_config_sections')}

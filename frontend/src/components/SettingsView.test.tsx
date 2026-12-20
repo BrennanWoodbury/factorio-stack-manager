@@ -15,6 +15,8 @@ const apiMocks = vi.hoisted(() => ({
   setGlobalAdminlist: vi.fn(),
   listModpacks: vi.fn(),
   listMapGenTemplates: vi.fn(),
+  getFactorioAccount: vi.fn(),
+  getDns: vi.fn(),
 }));
 
 vi.mock('../api', () => ({ api: apiMocks }));
@@ -35,6 +37,8 @@ beforeEach(() => {
   apiMocks.setGlobalAdminlist.mockResolvedValue({ adminlist: [] });
   apiMocks.listModpacks.mockResolvedValue({ modpacks: [] });
   apiMocks.listMapGenTemplates.mockResolvedValue({ templates: [] });
+  apiMocks.getFactorioAccount.mockResolvedValue({ factorio: { username: 'me', hasToken: true, configured: true } });
+  apiMocks.getDns.mockResolvedValue({ dns: { ddnsSchedule: '*/5 * * * *', ipCheckUrl: 'https://api.ipify.org' } });
 });
 
 afterEach(() => {
@@ -49,7 +53,33 @@ const open = () =>
     </MemoryRouter>,
   );
 
+test('FSM Settings warns at the top without a Factorio.com account, and its button opens that tab', async () => {
+  const page = () => render(
+    <MemoryRouter initialEntries={['/settings#settings/defaults']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <SettingsView />
+    </MemoryRouter>,
+  );
+  page();
+  await waitFor(() => expect(apiMocks.getFactorioAccount).toHaveBeenCalled());
+  expect(screen.queryByText(/can't download mods until you add/)).toBeNull();
+  cleanup();
+  apiMocks.getFactorioAccount.mockResolvedValue({ factorio: { username: '', hasToken: false, configured: false } });
+  page();
+  fireEvent.click(await screen.findByRole('button', { name: 'Set up account' }));
+  expect(await screen.findByRole('button', { name: 'Factorio.com account', current: 'page' })).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByText(/can't download mods until you add/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Set up account' }), 'already there').toBeNull();
+});
+
 describe('Global Config', () => {
+  test('warns that servers can\'t be public without a Factorio.com account, with a button to add one', async () => {
+    apiMocks.getFactorioAccount.mockResolvedValue({ factorio: { username: '', hasToken: false, configured: false } });
+    open();
+    expect(await screen.findByText(/can't be listed in the public server browser until/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Set up account' })).toBeTruthy();
+  });
+
   test('shows the lists and a masked password, and saves only what changed', async () => {
     open();
     expect(await screen.findByDisplayValue('WhitelistUser')).toBeTruthy();

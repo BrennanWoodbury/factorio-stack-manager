@@ -10,6 +10,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { DeleteTemplateDialog } from './DeleteTemplateDialog';
 import { isCustomized, ResetTemplateDialog } from './ResetTemplateDialog';
 import { Button } from './Button';
+import { NeedsFactorioAccount } from './NeedsFactorioAccount';
 import { t } from '../i18n';
 import { Trans } from 'react-i18next';
 
@@ -68,6 +69,7 @@ export function ModpacksView({
   );
   return (
     <>
+      <NeedsFactorioAccount />
       <input
         ref={fileRef}
         type="file"
