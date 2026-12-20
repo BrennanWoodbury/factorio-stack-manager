@@ -314,6 +314,8 @@ export class ServerManager {
   private historyStopping = false;
   private backgroundHistoryCapture?: Promise<void>;
 
+  /** Records the exact Factorio version its template runs, before a server's first start. Set at startup. */
+  recordVersion?: (id: string) => Promise<void>;
   /** Shared modpack folders. Set at startup. */
   packMods?: { ensure(packId: string): Promise<void> };
   templates?: {
@@ -815,12 +817,16 @@ export class ServerManager {
     mods?: { name: string; version: string }[];
     gameMode?: string;
   }> {
-    this.getDraft(id);
+    const draft = this.getDraft(id);
     requireSave(openSaveBuffer(buffer));
     const name = sanitizeName(filename.replace(/\.zip$/i, '')) || 'save';
     serverFiles.ensureDirs(id);
     serverFiles.writeSave(id, name, buffer);
-    recordSaveOrigin(this.db, id, name, 'uploaded');
+    // It replaces the world this draft had (another upload, or a tested one), which would
+    // otherwise turn up in the new server as a save of its own.
+    if (draft.generate_new_save === 0 && draft.save_name !== name && serverFiles.saveExists(id, draft.save_name)) {
+      serverFiles.deleteSave(id, draft.save_name);
+    }
     this.repo.update(id, { save_name: name, generate_new_save: 0 } as never);
 
     // Read what the save needs straight out of its header, so the wizard can show
@@ -895,8 +901,7 @@ export class ServerManager {
       throw err;
     }
     this.event(id, 'created', msg('history.created'));
-    // A server brought from an upload keeps that upload; a new world gets an unplayed copy.
-    if (state.source !== 'save') this.markStartingWorld(id);
+    if (state.source !== 'save' || serverFiles.saveExists(id, row.save_name)) this.markStartingWorld(id);
     return row;
   }
 
@@ -906,8 +911,7 @@ export class ServerManager {
     const name = sanitizeName(row.save_name || 'default');
     serverFiles.ensureDirs(id);
     serverFiles.writeSave(id, name, fs.readFileSync(file));
-    // Its display classification must never enroll it in restore-copy cleanup.
-    recordSaveOrigin(this.db, id, name, 'generated');
+    // No label: this is the world the server plays. Its unplayed copy is made in markStartingWorld.
     this.repo.update(id, { generate_new_save: 0, save_name: name } as never);
   }
 
@@ -1355,23 +1359,25 @@ export class ServerManager {
     await Promise.all(workers);
   }
 
-  /** A new server's world, once it exists, is kept unplayed in Manual saves. */
+  /** A new server's world, once it exists, is kept unplayed in its timeline. */
   private markStartingWorld(id: string): void {
     kvSet(this.db, STARTING_WORLD + id, 'pending');
     this.keepStartingWorld(id);
   }
 
   /**
-   * Keep an unplayed copy of a new server's world in Manual saves, the first time it exists:
-   * straight away for a tested world, at the first check after the first start for one Factorio
-   * makes, before anyone has had time to play.
+   * Keep an unplayed copy of a new server's world in its timeline, the first time it exists:
+   * straight away for a tested or uploaded world, at the first check after the first start for
+   * one Factorio makes, before anyone has had time to play.
    */
   private keepStartingWorld(id: string): void {
     if (kvGet(this.db, STARTING_WORLD + id) !== 'pending') return;
     try {
-      const world = this.worldFile(this.get(id));
-      // Not made yet, or still being written.
-      if (!world || !savedIn(world.file)) return;
+      const row = this.get(id);
+      const world = this.worldFile(row);
+      // Not made yet, or Factorio is still writing it. One FSM put there is whole, even if its
+      // header can't be read.
+      if (!world || (row.generate_new_save !== 0 && !savedIn(world.file))) return;
       let name = 'starting-world';
       for (let n = 2; serverFiles.saveExists(id, name); n++) name = `starting-world-${n}`;
       fs.copyFileSync(world.file, serverFiles.savePath(id, name));
@@ -1626,6 +1632,7 @@ export class ServerManager {
   }
 
   private async startServer(id: string): Promise<void> {
+    await this.recordVersion?.(id).catch((err) => managerLog.warn(`could not record the Factorio version for ${id}`, { error: err }));
     await this.resumeAfterCrash(id);
     const kept = await this.backupBeforeGameUpdate(id);
     const older = await this.startFromOlderWorld(id, kept);
@@ -2120,6 +2127,8 @@ export class ServerManager {
       kvSet(this.db, RESTORE_STAMP + id, worldMark(serverFiles.savePath(id, this.get(id).save_name)) ?? intent.stamp);
       if (intent.kept) kvSet(this.db, RESTORE_UNDO + id, intent.kept);
       else this.db.prepare('DELETE FROM kv WHERE key = ?').run(RESTORE_UNDO + id);
+      // The world is now a copy of a point, so it's no longer a starting world still to be kept.
+      this.db.prepare('DELETE FROM kv WHERE key = ?').run(STARTING_WORLD + id);
       this.db.prepare('DELETE FROM kv WHERE key = ?').run(RESTORE_INTENT + id);
     })();
   }

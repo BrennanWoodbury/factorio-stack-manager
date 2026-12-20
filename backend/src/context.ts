@@ -131,6 +131,7 @@ export function buildContext(config: AppConfig): AppContext {
     remember: (ids) => setKvJson(db, 'own-images', ids),
   });
   templateUpdates.afterRun = () => images.cleanUp();
+  manager.recordVersion = (id) => templateUpdates.recordFirstVersion(id);
   const draftTests = new DraftTestService(modpacksRepo, packMods, mods, docker);
   const newServerTests = new NewServerTestService(db, manager, modpacksRepo, packMods, mods, docker);
   drafts.testPassed = (id) => draftTests.passed(id);

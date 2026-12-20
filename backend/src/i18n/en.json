@@ -126,7 +126,7 @@
     "changed_whitelist_other": "Changed the whitelist ({{count}} players).",
     "changed_admins_one": "Changed the admins ({{count}} player).",
     "changed_admins_other": "Changed the admins ({{count}} players).",
-    "kept_starting_world": "Kept the world as it was made, before anyone played, as {{name}}.",
+    "kept_starting_world": "Kept a copy of the starting world as {{name}}.",
     "renamed_save_usable": "Renamed save {{from}} to {{to}}, a name FSM can use.",
     "renamed_backup_usable": "Renamed backup {{from}} to {{to}}, a name FSM can use.",
     "deleted_save": "Deleted save {{name}}.",
