@@ -251,6 +251,25 @@ describe('CreateServerForm: Server Template', () => {
     expect(apiMocks.uploadDraftSave).not.toHaveBeenCalled();
     expect((screen.getByLabelText('Map exchange string') as HTMLTextAreaElement).value).toBe('>>>abc<<<');
     expect(await screen.findByText('world {"seed":42}')).toBeTruthy();
+    expect(apiMocks.updateDraft).toHaveBeenCalledWith('d1', expect.objectContaining({ exchangeString: '>>>abc<<<', decodedString: '>>>abc<<<' }));
+  });
+
+  test('after a reload, a map string counts as decoded only if its world was decoded from that string', async () => {
+    const world = { flow: 'custom' as const, step: 'world', source: 'import' as const, mapGen: { seed: 1 } };
+    renderWizard({ ...world, exchangeString: 'junk', decodedString: undefined });
+    expect(await screen.findByRole('button', { name: 'Decode and preview' })).toBeTruthy();
+    expect(screen.queryByText('Decoded')).toBeNull();
+    expect((screen.getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(true);
+    cleanup();
+
+    renderWizard({ ...world, exchangeString: 'junk', decodedString: '>>>abc<<<' });
+    expect(await screen.findByRole('button', { name: 'Decode and preview' })).toBeTruthy();
+    expect(screen.queryByText('Decoded')).toBeNull();
+    cleanup();
+
+    renderWizard({ ...world, exchangeString: '>>>abc<<<', decodedString: '>>>abc<<<' });
+    expect(await screen.findByText('Decoded')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   test('From a save can start a Bring a save server instead, keeping this one', async () => {

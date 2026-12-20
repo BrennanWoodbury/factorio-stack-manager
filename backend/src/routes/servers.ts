@@ -106,6 +106,7 @@ const draftPatchSchema = z.object({
   mapSettings: z.record(z.string(), z.unknown()).nullable().optional(),
   mods: z.array(modEntrySchema).optional(),
   exchangeString: z.string().max(200000).optional(),
+  decodedString: z.string().max(200000).optional(),
   saveStaged: z.boolean().optional(),
   saveFileName: z.string().max(300).optional(),
   chosenTemplateId: z.string().min(1).max(100).nullable().optional(),

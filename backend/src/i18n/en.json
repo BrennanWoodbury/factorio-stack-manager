@@ -263,6 +263,7 @@
       "still_setting_up": "This server is still being set up. Create it first.",
       "template_decides_version": "This server's Server Template decides its Factorio version. Change it there.",
       "template_decides_mode": "This server's Server Template decides its game mode. Change it there.",
+      "map_string_not_decoded": "Decode the map string before creating the server.",
       "world_newer_than_template": "The world was last used in Factorio {{newest}}. {{template}} runs {{version}}, and Factorio can't open worlds from a newer version.",
       "missing_mods_no_backup": "Its world uses mods its template doesn't have ({{mods}}), and it couldn't be backed up first, so the server wasn't started: {{error}}",
       "update_no_backup": "The world couldn't be backed up before moving from Factorio {{from}} to {{to}}, so the server wasn't started: {{error}}",

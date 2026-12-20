@@ -888,6 +888,10 @@ export class ServerManager {
     const state: DraftState = draft.draft_state_json
       ? (JSON.parse(draft.draft_state_json) as DraftState)
       : { source: 'generate' };
+    // A map string that wasn't decoded would make the world from the settings left before it.
+    if (state.source === 'import' && (!state.exchangeString?.trim() || state.decodedString !== state.exchangeString)) {
+      throw new ValidationError(t('servers.errors.map_string_not_decoded'));
+    }
     const subdomain = this.claimSubdomain(id, state.subdomain);
 
     const inUse = await this.docker.hostPortsInUse();

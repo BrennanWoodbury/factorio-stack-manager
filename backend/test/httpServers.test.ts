@@ -52,6 +52,19 @@ test('a new server goes from draft to server, with ports, its template and a His
   assert.equal(events[0].by, 'Admin');
 });
 
+test('a map string that was never decoded can\'t make a server from the settings left before it', async (t) => {
+  const a = await api(t);
+  const id = (await a.call('POST', '/servers/draft', { source: 'generate', name: 'Strung' })).body.draft.id;
+  await a.call('PUT', `/servers/draft/${id}/template`, { templateId: a.template });
+  await a.call('PATCH', `/servers/draft/${id}`, { mapGen: { seed: 1 } });
+  await a.call('PATCH', `/servers/draft/${id}`, { source: 'import', exchangeString: 'junk' });
+  const refused = await a.call('POST', `/servers/draft/${id}/finalize`, {});
+  assert.equal(refused.status, 400, JSON.stringify(refused.body));
+  assert.match(refused.body.error.message, /Decode the map string/);
+  await a.call('PATCH', `/servers/draft/${id}`, { exchangeString: '>>>abc<<<', decodedString: '>>>abc<<<', mapGen: { seed: 2 } });
+  assert.equal((await a.call('POST', `/servers/draft/${id}/finalize`, {})).status, 201, 'once decoded it can');
+});
+
 test('a server still being set up can\'t be started', async (t) => {
   const a = await api(t);
   const id = (await a.call('POST', '/servers/draft', { source: 'generate', name: 'Not yet' })).body.draft.id;

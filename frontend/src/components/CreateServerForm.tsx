@@ -148,7 +148,7 @@ export function CreateServerForm({
         }
         if (state.mapSettings) setMapSettings(state.mapSettings);
         if (state.exchangeString) setExchangeString(state.exchangeString);
-        if (state.source === 'import' && state.exchangeString && state.mapGen) setImportDecoded(true);
+        if (state.source === 'import' && state.exchangeString && state.mapGen && state.decodedString === state.exchangeString) setImportDecoded(true);
         if (state.saveStaged && state.saveFileName) {
           setSavedSaveName(state.saveFileName);
           setTemplateName((n) => n || state.saveFileName!.replace(/\.zip$/i, ''));
@@ -245,7 +245,7 @@ export function CreateServerForm({
       setMapSettings(decodedSettings);
       setMapGenEdited(true);
       setImportDecoded(true);
-      await api.updateDraft(draftId, { exchangeString: text, mapGen: r.mapGen, mapSettings: decodedSettings });
+      await api.updateDraft(draftId, { exchangeString: text, decodedString: text, mapGen: r.mapGen, mapSettings: decodedSettings });
       toastSuccess(t('create_server_form.decoded_review_and_change_it_below'));
     } catch (err) {
       toastError((err as Error).message);

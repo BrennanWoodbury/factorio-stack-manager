@@ -105,6 +105,8 @@ export interface DraftState {
   mapSettings?: MapGenSettings | null;
   mods?: ModEntry[];
   exchangeString?: string;
+  /** The map string the world settings were decoded from; another string means they are stale. */
+  decodedString?: string;
   saveStaged?: boolean;
   saveFileName?: string;
   saveGameVersion?: string;
