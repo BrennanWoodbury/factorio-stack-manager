@@ -246,3 +246,22 @@ test('a draft whose mods changed needs a passed test and every mod downloaded be
   assert.match(untested.body.error.message, /Test the mods first/);
   assert.equal((await call('GET', `/modpacks/${id}`)).body.pack.draftId, draftId, 'the draft is still there');
 });
+
+test('a passed mod test survives a new name or description, and a mod or version change clears it', async (t) => {
+  const { call, ctx } = await api(t);
+  const id = (await call('POST', '/modpacks', { name: 'Tested', mods: [{ name: 'rail', enabled: true }] })).body.pack.id;
+  const pass = () => ctx.modpacksRepo.setTest(id, JSON.stringify({ state: 'passed', revision: ctx.packMods.revision(id), problems: [] }));
+  pass();
+  assert.equal(ctx.draftTests.passed(id), true);
+
+  const words = await call('PATCH', `/modpacks/${id}`, { name: 'Tested well', description: 'Only words', baseGame: 'space_age', factorioTag: 'stable' });
+  assert.equal(words.status, 200, JSON.stringify(words.body));
+  assert.equal(ctx.draftTests.passed(id), true, 'the same base game and version, sent again, keep the pass');
+
+  await call('PUT', `/modpacks/${id}/mods`, { mods: [{ name: 'rail', enabled: true }, { name: 'belts', enabled: true }] });
+  assert.equal(ctx.draftTests.passed(id), false, 'a mod change needs a new test');
+
+  pass();
+  await call('PATCH', `/modpacks/${id}`, { factorioTag: 'latest' });
+  assert.equal(ctx.draftTests.passed(id), false, 'a new Factorio version needs a new test');
+});

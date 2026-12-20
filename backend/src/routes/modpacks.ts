@@ -314,9 +314,10 @@ export function modpacksRouter(ctx: AppContext): Router {
       const before = modpacks.get(req.params.id).pack;
       const locked = (['name', 'baseGame', 'factorioTag'] as const).some((k) => body[k] !== undefined && body[k] !== before[k]);
       if (locked) ctx.drafts.requireUnlocked(req.params.id);
-      // Whether its mod updates are flagged, or which preset is its default, changes nothing a test checked.
-      const { ignoreModUpdates: _, defaultPresetId: __, ...tested } = body;
-      if (Object.keys(tested).length > 0) ctx.draftTests.clear(req.params.id);
+      // A test checked the mods with this Factorio and base game (see PackModsService.revision);
+      // the name, description and the rest change nothing it checked.
+      const retest = (['baseGame', 'factorioTag'] as const).some((k) => body[k] !== undefined && body[k] !== before[k]);
+      if (retest) ctx.draftTests.clear(req.params.id);
       const pack = modpacks.update(req.params.id, body);
       if (pack.factorioTag !== before.factorioTag || pack.baseGame !== before.baseGame) download(pack.id);
       res.json({ pack });
