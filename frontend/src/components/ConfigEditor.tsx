@@ -179,7 +179,9 @@ export function ConfigEditor({ scope, config, base, readOnly = false, raw = fals
   const loaded = config != null && (scope === 'global' || base != null);
   useEffect(() => {
     if (!focus || !loaded) return;
-    const group = root.current?.querySelector<HTMLElement>(`#config-group-${focus}`);
+    // Found by id, not a selector: the group comes from the address, so it can be anything.
+    const el = root.current?.ownerDocument.getElementById(`config-group-${focus}`);
+    const group = el && root.current?.contains(el) ? el : null;
     group?.scrollIntoView?.({ block: 'start' });
     group?.querySelector<HTMLElement>('input, select')?.focus();
   }, [focus, loaded]);

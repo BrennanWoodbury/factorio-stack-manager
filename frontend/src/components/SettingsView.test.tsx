@@ -182,6 +182,15 @@ describe('Global Config sections', () => {
       cleanup();
     }
   });
+
+  test('an unknown or odd section link is ignored and Config shows as usual', async () => {
+    for (const path of ['/config#foo:bar', '/config#nope', '/config#a[b]"c', '/config#%20x']) {
+      at(path);
+      await screen.findByRole('region', { name: 'Players' });
+      expect(screen.getAllByRole('region'), path).toHaveLength(7);
+      cleanup();
+    }
+  });
 });
 
 describe('Advanced', () => {
