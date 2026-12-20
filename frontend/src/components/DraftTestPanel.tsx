@@ -1,16 +1,15 @@
 import ReplayIcon from '@mui/icons-material/Replay';
 import ScienceOutlined from '@mui/icons-material/ScienceOutlined';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '../api';
 import type { DraftTest } from '../types';
 import { toastError } from '../ui';
 import { Button } from './Button';
+import { OkMark } from './OkMark';
 import { t } from '../i18n';
-import { Trans } from 'react-i18next';
 
-const RESULT = {
-  get running() { return t('draft_test_panel.testing'); }, get passed() { return t('draft_test_panel.passed'); }, get failed() { return t('draft_test_panel.problems_found'); }, get stopped() { return t('draft_test_panel.stopped_without_a_result'); },
-};
+/** Where a test is, which decides what the panel says and what its main button does. */
+type Stage = 'before' | 'starting' | 'works' | 'errors' | 'finishing' | 'passed' | 'failed' | 'stopped' | 'changed';
 
 /** Where a test lives, and how it is described. */
 export interface TestSource {
@@ -20,8 +19,20 @@ export interface TestSource {
   stop: (id: string) => Promise<unknown>;
   label: string;
   button: string;
-  notes: string[];
-  changed: string;
+  /** What each stage says is going on, and what to do next. `errors` is how many the log shows. */
+  says: (stage: Stage, errors: number) => { title: string; next: string };
+}
+
+/** What the test is for. Its button takes the test button's place once the test server runs. */
+export interface TestFinish {
+  label: string;
+  /** Its label when the log shows errors. */
+  anyway: string;
+  /** Its label while it works. */
+  busy: string;
+  /** Why it can't be done yet, said in words of what to do. */
+  blocked: string | null;
+  run: () => Promise<unknown>;
 }
 
 /** Testing a Server Template's draft. */
@@ -32,8 +43,19 @@ export const TEMPLATE_TEST: TestSource = {
   stop: (id) => api.stopDraftTest(id),
   get label() { return t('draft_test_panel.mod_test'); },
   get button() { return t('draft_test_panel.test_mods'); },
-  get notes() { return [t('draft_test_panel.note_finds'), t('draft_test_panel.note_check_log'), t('draft_test_panel.note_when_needed')]; },
-  get changed() { return t('draft_test_panel.the_draft_changed_after_this_test'); },
+  says: (stage, errors) => {
+    switch (stage) {
+      case 'before': return { title: t('draft_test_panel.template.before'), next: t('draft_test_panel.template.before_next') };
+      case 'starting': return { title: t('draft_test_panel.starting'), next: t('draft_test_panel.starting_next') };
+      case 'works': return { title: t('draft_test_panel.template.works'), next: t('draft_test_panel.template.works_next') };
+      case 'errors': return { title: t('draft_test_panel.errors', { count: errors }), next: t('draft_test_panel.template.errors_next') };
+      case 'finishing': return { title: t('draft_test_panel.template.finishing'), next: t('draft_test_panel.finishing_next') };
+      case 'passed': return { title: t('draft_test_panel.template.passed'), next: t('draft_test_panel.template.passed_next') };
+      case 'failed': return { title: t('draft_test_panel.failed'), next: t('draft_test_panel.template.failed_next') };
+      case 'stopped': return { title: t('draft_test_panel.stopped'), next: t('draft_test_panel.template.stopped_next') };
+      case 'changed': return { title: t('draft_test_panel.template.changed'), next: t('draft_test_panel.template.changed_next') };
+    }
+  },
 };
 
 /**
@@ -51,37 +73,64 @@ export function newServerTest(beforeStart: (id: string) => Promise<unknown>, kee
     stop: (id) => api.stopNewServerTest(id),
     label: t('draft_test_panel.server_test'),
     button: t('draft_test_panel.test_server'),
-    notes: [
-      t('draft_test_panel.starts_a_temporary_server_with_this'),
-      t('draft_test_panel.check_the_log_for_any_problems'),
-      ...(keepsWorld ? [t('draft_test_panel.the_tested_world_becomes_the_world')] : []),
-    ],
-    changed: t('draft_test_panel.something_changed_after_this_test_run'),
+    says: (stage, errors) => {
+      switch (stage) {
+        case 'before': return { title: t('draft_test_panel.server.before'), next: keepsWorld ? t('draft_test_panel.server.before_next') : t('draft_test_panel.server.before_next_save') };
+        case 'starting': return { title: t('draft_test_panel.starting'), next: t('draft_test_panel.starting_next') };
+        case 'works': return { title: t('draft_test_panel.server.works'), next: t('draft_test_panel.server.works_next') };
+        case 'errors': return { title: t('draft_test_panel.errors', { count: errors }), next: t('draft_test_panel.server.errors_next') };
+        case 'finishing': return { title: t('draft_test_panel.server.finishing'), next: t('draft_test_panel.finishing_next') };
+        case 'passed': return { title: t('draft_test_panel.server.passed'), next: t('draft_test_panel.server.passed_next') };
+        case 'failed': return { title: t('draft_test_panel.failed'), next: t('draft_test_panel.server.failed_next') };
+        case 'stopped': return { title: t('draft_test_panel.stopped'), next: t('draft_test_panel.server.stopped_next') };
+        case 'changed': return { title: t('draft_test_panel.server.changed'), next: t('draft_test_panel.server.changed_next') };
+      }
+    },
   };
+}
+
+function stageOf(test: DraftTest | null, errors: number, finishing: boolean): Stage {
+  if (finishing) return 'finishing';
+  if (!test) return 'before';
+  if (test.state === 'running') return !test.ready ? 'starting' : errors > 0 ? 'errors' : 'works';
+  return test.current ? test.state : 'changed';
 }
 
 /**
  * The test server panel, for both kinds of test: a template draft's (TEMPLATE_TEST) and a
- * new server's (newServerTest). The backend side is BootTests in services/draftTest.ts.
+ * new server's (newServerTest). It says where the test is and what to do next, and has one main
+ * button, always in the same place: first it starts the test, then, once the test server runs,
+ * it ends the test and does what the test was for (`finish`). The backend side is BootTests in
+ * services/draftTest.ts.
  */
-export function DraftTestPanel({ id, source = TEMPLATE_TEST, blocked, revision, reloadKey, onTest, hasMod, onAddMod }: {
+export function DraftTestPanel({ id, source = TEMPLATE_TEST, finish, first, skip, blocked, revision, reloadKey, onTest, hasMod, onAddMod, option, children }: {
   id: string;
   source?: TestSource;
+  finish: TestFinish;
+  /** A button for what has to be done first, such as saving: it takes the main button's place. `blocked` says why. */
+  first?: ReactNode;
+  /** A quiet button that finishes without a test. Left out where a test is required. */
+  skip?: string;
   /** Why a test can't start now. */
   blocked: string | null;
   /** Changing this checks whether the result still fits the draft. */
   revision?: string;
   /** Changing this also looks again: updating the draft clears its test. */
   reloadKey?: unknown;
-  onTest: (test: DraftTest | null) => void;
+  onTest?: (test: DraftTest | null) => void;
   /** Already in the draft or queued for it. */
   hasMod?: (name: string) => boolean;
   /** Left out where mods can't be added. */
   onAddMod?: (name: string) => Promise<void>;
+  /** A choice about finishing, such as starting the server: shown right under the buttons. */
+  option?: ReactNode;
+  /** What finishing also needs, such as a note: shown beside the buttons. */
+  children?: ReactNode;
 }) {
   const [test, setTest] = useState<DraftTest | null>(null);
   const [round, setRound] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [finishing, setFinishing] = useState(false);
   const [adding, setAdding] = useState<string | null>(null);
   const add = async (name: string) => {
     setAdding(name);
@@ -101,7 +150,7 @@ export function DraftTestPanel({ id, source = TEMPLATE_TEST, blocked, revision, 
         const r = await source.get(id);
         if (stopped) return;
         setTest(r.test);
-        onTest(r.test);
+        onTest?.(r.test);
         running = r.test?.state === 'running';
       } catch {
         /* try again below */
@@ -123,11 +172,19 @@ export function DraftTestPanel({ id, source = TEMPLATE_TEST, blocked, revision, 
       toastError((err as Error).message);
     } finally {
       setBusy(false);
+      setFinishing(false);
       setRound((n) => n + 1);
     }
   }, []);
 
   const running = test?.state === 'running';
+  const done = () => {
+    setFinishing(true);
+    void act(async () => {
+      if (running) await source.approve(id);
+      await finish.run();
+    });
+  };
   // Checks come about once a second, so count between them and never go back up mid-test.
   const wait = test?.wait ?? 5;
   const counting = running && !test.ready && wait < 5;
@@ -138,49 +195,32 @@ export function DraftTestPanel({ id, source = TEMPLATE_TEST, blocked, revision, 
     const timer = setInterval(() => setLeft((n) => Math.max(1, n - 1)), 1000);
     return () => clearInterval(timer);
   }, [counting]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Until a test of what is there now passes, testing is the next step, so it stands out.
-  const passed = test?.state === 'passed' && test.current;
-  const tone = test?.state === 'failed' ? 'mod-failed' : test?.state === 'passed' ? 'test-passed' : 'muted';
+
   const serious = test?.problems.filter((p) => p.serious) ?? [];
   const warnings = test?.problems.filter((p) => !p.serious) ?? [];
+  const stage = stageOf(test, serious.length, finishing);
+  /** The main button finishes; otherwise it starts a test. */
+  const finishes = running || finishing || stage === 'passed';
+  const says = source.says(stage, serious.length);
+  // A locked main button is explained where the next step is given.
+  const locked = first ? blocked : stage === 'starting' || finishing ? null : finishes ? finish.blocked : blocked;
+  const finishLabel = serious.length > 0 ? finish.anyway : finish.label;
+  const good = stage === 'works' || stage === 'passed';
+  const bad = stage === 'failed' || stage === 'errors';
   return (
     <section className="draft-test" aria-label={source.label}>
-      <div className="row items-center">
-        {running ? (
-          <>
-            <Button
-              variant="primary"
-              disabled={busy || !test.ready}
-              title={test.ready ? undefined : t('draft_test_panel.available_once_the_server_has_run')}
-              onClick={() => void act(() => source.approve(id))}
-            ><Trans i18nKey="draft_test_panel.looks_good_2" values={{ value: test.ready ? '' : ` (${left})` }} /></Button>
-            <Button variant="danger-ghost" disabled={busy} onClick={() => void act(() => source.stop(id))}>
-              {t('draft_test_panel.stop_test')}
-            </Button>
-          </>
-        ) : (
-          <Button
-            className={passed ? undefined : 'primary test-start'}
-            disabled={busy || !!blocked}
-            title={blocked ?? undefined}
-            onClick={() => void act(() => source.start(id))}
-          >
-            {passed ? <ReplayIcon fontSize="inherit" /> : <ScienceOutlined fontSize="inherit" />} {passed ? t('draft_test_panel.test_again') : source.button}
+      <div className="spread">
+        <div aria-live="polite">
+          <strong className="test-stage">{(good || bad) && <><OkMark ok={good} /> </>}{says.title}</strong>
+          {test?.factorioVersion && stage !== 'before' && <span className="small muted">{t('draft_test_panel.factorio_factorioversion', { factorioVersion: test.factorioVersion })}</span>}
+          <div className="test-next">{locked ?? (stage === 'starting' && test?.step ? `${test.step}. ${says.next}` : says.next)}</div>
+        </div>
+        {stage === 'passed' && (
+          <Button size="small" variant="ghost" icon={<ReplayIcon fontSize="inherit" />} disabled={busy || !!blocked} title={blocked ?? undefined} onClick={() => void act(() => source.start(id))}>
+            {t('draft_test_panel.test_again')}
           </Button>
         )}
-        {!running && blocked && <span className="small muted">{blocked}</span>}
-        {test && (
-          <span className={tone} role="status">
-            <strong>{RESULT[test.state]}</strong>
-            {running ? `: ${test.step}` : ''}
-            {!running && test.factorioVersion ? t('draft_test_panel.factorio_factorioversion', { factorioVersion: test.factorioVersion }) : ''}
-          </span>
-        )}
       </div>
-      <div className="small muted info-note mb-8">
-        {source.notes.map((n) => <div key={n}>{n}</div>)}
-      </div>
-      {test && !running && !test.current && <div className="small mod-waiting">{source.changed}</div>}
       {serious.length > 0 && (
         <ul className="test-problems">
           {serious.map((p) => (
@@ -204,13 +244,36 @@ export function DraftTestPanel({ id, source = TEMPLATE_TEST, blocked, revision, 
       )}
       {warnings.length > 0 && (
         <details>
-          <summary className="small"><Trans i18nKey="draft_test_panel.warning_2" values={{ length: warnings.length, value: warnings.length === 1 ? '' : 's' }} /></summary>
+          <summary className="small">{t('draft_test_panel.warnings', { count: warnings.length })}</summary>
           <ul className="test-problems small">
             {warnings.map((p) => <li key={p.text}>{p.mod && <strong>{p.mod}: </strong>}{p.text}</li>)}
           </ul>
         </details>
       )}
       {test?.log && <FactorioLog text={test.log} running={running} />}
+      <div className="test-actions">
+        <div className="test-extra">{children}</div>
+        <div className="test-buttons">
+          <div className="row">
+            {running ? (
+              <Button disabled={busy} onClick={() => void act(() => source.stop(id))}>{t('draft_test_panel.stop_test')}</Button>
+            ) : skip && !finishes && (
+              <Button disabled={busy || !!finish.blocked} title={finish.blocked ?? undefined} onClick={done}>{skip}</Button>
+            )}
+            {first ? first : finishes ? (
+              <Button variant="primary" className="test-main" disabled={busy || finishing || stage === 'starting' || !!finish.blocked} onClick={done}>
+                {finishing ? finish.busy : stage === 'starting' && counting ? t('draft_test_panel.label_in_seconds', { label: finishLabel, seconds: left }) : finishLabel}
+              </Button>
+            ) : (
+              <Button variant="primary" className="test-main" icon={test ? <ReplayIcon fontSize="inherit" /> : <ScienceOutlined fontSize="inherit" />} disabled={busy || !!blocked} onClick={() => void act(() => source.start(id))}>
+                {test ? t('draft_test_panel.test_again') : source.button}
+              </Button>
+            )}
+          </div>
+          {option}
+        </div>
+      </div>
+      {skip && !finishes && !blocked && finish.blocked && <div className="small muted info-note new-server-note">{finish.blocked}</div>}
     </section>
   );
 }

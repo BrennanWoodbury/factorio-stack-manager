@@ -39,7 +39,7 @@ header comment says more.
 | A list of mods | `ModList` + `ModItem` (`components/ModItem.tsx`) | Every mod row: picture, title, version, details on open. `before`/`after` for checkboxes and buttons, `included` for mods that ship with Factorio. |
 | A server at a glance | `ServerSummary` (`components/ServerSummary.tsx`) | The dashboard card and the top of a server's page: name, status, players, port, times, warnings, Start/Stop. `page` for the server's own page; `onOpen` on the dashboard. |
 | A history list | `HistoryList` (`components/HistoryList.tsx`) | Time, tag (`label` + `tone`), message, who (`by`). Used by server History, template History and download history. |
-| A test server | `DraftTestPanel` with `TEMPLATE_TEST` or `newServerTest(...)` (`components/DraftTestPanel.tsx`) | The same panel for template drafts and new servers. |
+| A test server | `DraftTestPanel` with `TEMPLATE_TEST` or `newServerTest(...)` (`components/DraftTestPanel.tsx`) | The same panel for template drafts and new servers. Each stage says what is going on and what to do next (`says`), and one main button goes from starting the test to finishing (`finish`: Create server, Publish). |
 | Settings editor | `ConfigEditor` (`components/ConfigEditor.tsx`) | Global Config, a template's Config and a server's Config; `only="factorio"`/`"fsm"` for one part. |
 | Run an API call with a toast | `run(fn, 'Done message')` (`ui.tsx`) | `toastError` / `toastSuccess` for the rest. |
 | Icons | MUI icons, one import per icon | See README "Frontend icons". Never type a symbol (←, ✕, 🔔, ⚠) as an icon; in a line of text wrap the icon in `inline-icon`. Check the module exists first: some are named `…Outlined` (`CheckCircleOutlined`, `ErrorOutlineOutlined`). |

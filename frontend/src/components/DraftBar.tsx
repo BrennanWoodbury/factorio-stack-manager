@@ -10,7 +10,9 @@ import { useLoad } from '../useLoad';
 import { t } from '../i18n';
 import { Trans } from 'react-i18next';
 
-/** Testing and publishing a draft. Discarding it is in the template's top bar. */
+const SETTLE_MS = 800;
+
+/** Testing and publishing a draft, with one main button for whichever comes next. Discarding it is in the template's top bar. */
 export function DraftBar({ id, draftOf, builtin = false, unsaved, downloads, servers, reloadKey, onPublished, onMissing, hasMod, onAddMod }: {
   id: string;
   draftOf: string | null;
@@ -36,7 +38,6 @@ export function DraftBar({ id, draftOf, builtin = false, unsaved, downloads, ser
   const revision = downloads?.revision;
   const { data: summary } = useLoad(() => api.draftChanges(id), [id, reloadKey, revision], { onError: 'silent' });
 
-
   // Once per test, so it doesn't fight with switching back.
   const missingIn = test?.current && test.problems.some((p) => p.missing) ? test.startedAt : null;
   const tellMissing = useRef(onMissing);
@@ -45,28 +46,51 @@ export function DraftBar({ id, draftOf, builtin = false, unsaved, downloads, ser
     if (missingIn) tellMissing.current();
   }, [missingIn]);
 
-  const act = async (work: () => Promise<void>) => {
+  // The next step's button comes up as it's updated, so for a moment it can't be clicked: a double
+  // click must never publish. The changes are read again meanwhile.
+  const [settling, setSettling] = useState(unsaved);
+  useEffect(() => {
+    if (unsaved) return setSettling(true);
+    const timer = setTimeout(() => setSettling(false), SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [unsaved]);
+
+  const note = typed ?? summary?.suggestedNote ?? '';
+  const waiting = unsaved
+    ? t('draft_bar.update_first')
+    : settling
+    ? t('draft_bar.checking_changes')
+    : !downloads
+      ? t('draft_bar.checking_mods')
+      : !downloads.ready
+        ? downloads.total > 0 ? t('draft_bar.waiting_count', { done: downloads.done, total: downloads.total }) : t('draft_bar.waiting')
+        : null;
+  const blocked = waiting
+    ?? (draftOf && summary && !summary.changed ? t('draft_bar.nothing_has_changed_yet')
+      : !note.trim() ? t('draft_bar.write_a_note_about_what_changed') : null);
+
+  const publish = async () => {
     setBusy(true);
+    setFailed(null);
     await run(async () => {
-      await work();
+      const r = await api.publishTemplate(id, note).catch((err: Error) => {
+        setFailed(err.message);
+        throw new Error(t('draft_bar.not_published'));
+      });
+      toastSuccess(t('draft_bar.published'));
+      onPublished(r.id);
     });
     setBusy(false);
   };
 
-  const note = typed ?? summary?.suggestedNote ?? '';
-  const blocked = unsaved
-    ? t('draft_bar.update_the_draft_first')
-    : !downloads
-      ? t('draft_bar.checking_mods')
-      : !downloads.ready
-        ? t('draft_bar.done_of_total_mods_are_ready', { done: downloads.done, total: downloads.total })
-        : draftOf && summary && !summary.changed
-          ? t('draft_bar.nothing_has_changed_yet')
-          : summary?.needsTest !== false && (test?.state !== 'passed' || !test.current)
-            ? test?.state === 'running' ? t('draft_bar.waiting_for_the_mod_test_click') : draftOf ? t('draft_bar.test_the_mods_first_the_mods') : t('draft_bar.test_the_mods_first_a_new')
-            : !note.trim()
-              ? t('draft_bar.write_a_note_about_what_changed')
-              : null;
+  const noteFields = (
+    <>
+      {summary?.warning && <div className="small mod-failed">{summary.warning}</div>}
+      {failed && <div className="small mod-failed pre-wrap" role="alert">{failed}</div>}
+      {servers.length > 0 && <div className="small"><Trans i18nKey="draft_bar.publishing_affects_2" values={{ value: servers.join(', ') }} /></div>}
+      <textarea aria-label={t('draft_bar.publish_note')} placeholder={t('draft_bar.what_changed_required')} required rows={2} maxLength={4000} value={note} onChange={(e) => setTyped(e.target.value)} />
+    </>
+  );
 
   return (
     <section className="panel draft-bar" aria-label={t('draft_bar.draft')}>
@@ -78,50 +102,34 @@ export function DraftBar({ id, draftOf, builtin = false, unsaved, downloads, ser
       </div>
       {summary?.needsTest === false ? (
         <section className="draft-test" aria-label={t('draft_bar.mod_test')}>
-          <strong>{t('draft_bar.no_test_needed')}</strong>
-          <div className="small muted info-note mb-8">
+          <strong className="test-stage">{t('draft_bar.no_test_needed')}</strong>
+          <div className="test-next">
             {builtin
               ? t('draft_bar.a_built_in_templates_mods_and')
               : t('draft_bar.only_world_gen_presets_or_config')}
           </div>
+          {blocked && <div className="test-next">{blocked}</div>}
+          <div className="test-actions">
+            <div className="test-extra">{noteFields}</div>
+            <Button variant="primary" className="test-main" disabled={busy || !!blocked} onClick={() => void publish()}>
+              {busy ? t('draft_bar.publishing') : t('draft_bar.publish')}
+            </Button>
+          </div>
         </section>
-      ) : <DraftTestPanel
-        id={id}
-        revision={revision}
-        reloadKey={reloadKey}
-        onTest={setTest}
-        hasMod={hasMod}
-        onAddMod={onAddMod}
-        blocked={unsaved ? t('draft_bar.update_first') : !downloads?.ready
-          ? downloads && downloads.total > 0 ? t('draft_bar.waiting_count', { done: downloads.done, total: downloads.total }) : t('draft_bar.waiting')
-          : null}
-      />}
-      <div className="draft-publish">
-        {summary?.warning && <div className="small mod-failed">{summary.warning}</div>}
-        {failed && <div className="small mod-failed pre-wrap" role="alert">{failed}</div>}
-        {servers.length > 0 && <div className="small"><Trans i18nKey="draft_bar.publishing_affects_2" values={{ value: servers.join(', ') }} /></div>}
-        <textarea aria-label={t('draft_bar.publish_note')} placeholder={t('draft_bar.what_changed_required')} required rows={2} maxLength={4000} value={note} onChange={(e) => setTyped(e.target.value)} />
-        <div className="draft-actions">
-          <Button
-            variant="primary"
-            disabled={busy || !!blocked}
-            onClick={() =>
-              void act(async () => {
-                setFailed(null);
-                const r = await api.publishTemplate(id, note).catch((err: Error) => {
-                  setFailed(err.message);
-                  throw new Error(t('draft_bar.not_published'));
-                });
-                toastSuccess(t('draft_bar.published'));
-                onPublished(r.id);
-              })
-            }
-          >
-            {busy ? t('draft_bar.publishing') : t('draft_bar.publish')}
-          </Button>
-        </div>
-        <div className="small muted draft-blocked">{blocked}</div>
-      </div>
+      ) : (
+        <DraftTestPanel
+          id={id}
+          revision={revision}
+          reloadKey={reloadKey}
+          onTest={setTest}
+          hasMod={hasMod}
+          onAddMod={onAddMod}
+          blocked={waiting}
+          finish={{ label: t('draft_bar.publish'), anyway: t('draft_bar.publish_anyway'), busy: t('draft_bar.publishing'), blocked, run: publish }}
+        >
+          {noteFields}
+        </DraftTestPanel>
+      )}
     </section>
   );
 }

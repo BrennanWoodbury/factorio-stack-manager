@@ -88,7 +88,7 @@ afterEach(() => {
 });
 
 const open = async () => {
-  render(<ModpackDetail id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
+  render(<ModpackDetail tab="mods" id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
   await screen.findByDisplayValue('Pack');
 };
 const modTab = (name: RegExp) => fireEvent.click(within(screen.getByRole('navigation', { name: 'Mod sections' })).getByRole('button', { name }));
@@ -255,7 +255,7 @@ test('World Gen Presets always shows, empty when a live template has none of its
   api.packDownloads.mockResolvedValue(ready);
   const show = async (draftOf: string | null, templates: unknown[]) => {
     api.getModpack.mockResolvedValue({ pack: { ...pack, published: true, draftOf }, mods: [], usedBy: [], templates });
-    render(<ModpackDetail id="p" startOnTemplates onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
+    render(<ModpackDetail tab="mods" id="p" startOnTemplates onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
     await screen.findByText(draftOf ? 'Draft: editing' : 'Live: view only');
     const shown = !!screen.queryByRole('button', { name: 'World Gen Presets' });
     const empty = !!screen.queryByRole('button', { name: 'Custom (0)' });
@@ -275,24 +275,27 @@ test('publish shows its servers, and waits for mods, a passed test and a note', 
     mods: [], templates: [], usedBy: id === 'p' ? [] : [{ id: 's', name: 'My Server', mounted: true }],
   }));
   const go = vi.fn();
-  const view = render(<ModpackDetail id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} onOpenTemplatePage={go} />);
-  await screen.findByText('1 of 2 mods are ready.');
+  const view = render(<ModpackDetail tab="mods" id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} onOpenTemplatePage={go} />);
+  await screen.findByText('Waiting for mods to download: 1 of 2 ready.');
   expect(screen.getByText('Publishing affects: My Server')).toBeTruthy();
-  expect((screen.getByRole('button', { name: 'Publish' }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole('button', { name: 'Test mods' }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.queryByRole('button', { name: 'Publish' })).toBeNull();
   view.unmount();
 
   api.packDownloads.mockResolvedValue(ready);
   api.publishTemplate.mockResolvedValue({ id: 'live', servers: [] });
-  render(<ModpackDetail id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} onOpenTemplatePage={go} />);
-  await screen.findByText('Test the mods first. The mods, their settings or the Factorio version changed, so a passed test is needed.');
+  render(<ModpackDetail tab="mods" id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} onOpenTemplatePage={go} />);
+  await screen.findByText('Test the mods before publishing.');
+  expect(screen.queryByRole('button', { name: 'Publish' })).toBeNull();
   cleanup();
   api.draftTest.mockImplementation(async () => ({ test: { ...passed.test, current: false } }));
-  render(<ModpackDetail id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} onOpenTemplatePage={go} />);
-  await screen.findByText('Test the mods first. The mods, their settings or the Factorio version changed, so a passed test is needed.');
+  render(<ModpackDetail tab="mods" id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} onOpenTemplatePage={go} />);
+  await screen.findByText('The draft changed after the last test.');
+  expect(screen.queryByRole('button', { name: 'Publish' })).toBeNull();
   cleanup();
   api.draftTest.mockImplementation(async () => passed);
-  render(<ModpackDetail id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} onOpenTemplatePage={go} />);
-  await screen.findByText('Write a note about what changed.');
+  render(<ModpackDetail tab="mods" id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} onOpenTemplatePage={go} />);
+  await screen.findByText('Write a note about what changed, then publish.');
   fireEvent.change(await screen.findByLabelText('Publish note'), { target: { value: 'Trains' } });
   const publish = screen.getByRole('button', { name: 'Publish' }) as HTMLButtonElement;
   await waitFor(() => expect(publish.disabled).toBe(false));
@@ -321,7 +324,7 @@ test('the note is filled in for updates, and why publishing failed stays on scre
   api.getModpack.mockResolvedValue({ pack: { ...pack, published: false }, mods: [], usedBy: [], templates: [] });
   api.packDownloads.mockResolvedValue(ready);
   api.publishTemplate.mockRejectedValue(new Error('The mod X caused an error'));
-  render(<ModpackDetail id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
+  render(<ModpackDetail tab="mods" id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
   const publish = (await screen.findByRole('button', { name: 'Publish' })) as HTMLButtonElement;
   await waitFor(() => expect(publish.disabled).toBe(false));
   fireEvent.click(publish);
@@ -334,17 +337,16 @@ test('problems from the mod test show in the draft', async () => {
   api.packDownloads.mockResolvedValue(ready);
   api.draftTest.mockImplementation(async () => ({
     test: {
-      state: 'failed', step: '', startedAt: '', finishedAt: '', factorioVersion: '2.1.25', log: 'full log', current: false,
+      state: 'failed', step: '', startedAt: '', finishedAt: '', factorioVersion: '2.1.25', log: 'full log', current: true,
       problems: [{ mod: 'Bad Mod', text: 'broke', serious: true }, { mod: null, text: 'a small thing', serious: false }],
     },
   }));
-  render(<ModpackDetail id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
+  render(<ModpackDetail tab="mods" id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
   const panel = within(await screen.findByRole('region', { name: 'Mod test' }));
-  expect(await panel.findByText('Problems found')).toBeTruthy();
+  expect(await panel.findByText('The test failed.')).toBeTruthy();
   expect(panel.getByText('Bad Mod:').closest('li')!.textContent).toBe('Bad Mod: broke');
   expect(panel.getByText('1 warning')).toBeTruthy();
-  expect(panel.getByText(/The draft changed after this test/)).toBeTruthy();
-  const start = panel.getByRole('button', { name: 'Test mods' }) as HTMLButtonElement;
+  const start = panel.getByRole('button', { name: 'Test again' }) as HTMLButtonElement;
   await waitFor(() => expect(start.disabled).toBe(false));
   fireEvent.click(start);
   expect(start.classList.contains('primary')).toBe(true);
@@ -357,7 +359,7 @@ test('a draft whose mods are as live needs no test, and says why', async () => {
     api.packDownloads.mockResolvedValue(ready);
     api.draftChanges.mockResolvedValue({ changed: true, suggestedNote: '', warning: null, needsTest: false });
     api.draftTest.mockResolvedValue({ test: null });
-    render(<ModpackDetail id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
+    render(<ModpackDetail tab="mods" id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
     expect(await screen.findByText('No test needed')).toBeTruthy();
     expect(screen.getByText(builtin ? /built-in template's mods and Factorio version never change/ : /Only World Gen Presets or config differ from the live version/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Test mods' })).toBeNull();
@@ -372,7 +374,7 @@ test('a draft is discarded from the top bar, next to Update draft', async () => 
   api.packDownloads.mockResolvedValue(ready);
   api.discardTemplateDraft.mockResolvedValue({});
   const go = vi.fn();
-  render(<ModpackDetail id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} onOpenTemplatePage={go} />);
+  render(<ModpackDetail tab="mods" id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} onOpenTemplatePage={go} />);
   const discard = await screen.findByRole('button', { name: 'Discard draft' });
   expect(discard.closest('.save-bar')).toBeTruthy();
   expect(discard.classList.contains('danger')).toBe(true);
@@ -387,7 +389,7 @@ test('a built-in template has Reset instead of Delete, only once it has changes'
   const builtinPack = { ...pack, published: true, builtin: true, templateCount: 0, draftId: null };
   api.getModpack.mockResolvedValue({ pack: builtinPack, mods: [], usedBy: [{ id: 's', name: 'Srv', mounted: true }], templates: [] });
   api.packDownloads.mockResolvedValue(ready);
-  const page = () => render(<ModpackDetail id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
+  const page = () => render(<ModpackDetail tab="mods" id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
   page();
   await screen.findByText('Built-in template');
   expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
@@ -430,11 +432,11 @@ test('a live template says once, at the top, how to change it; its tabs don\'t r
   await waitFor(() => expect(go).toHaveBeenCalledWith('d'));
 });
 
-test('the mod test stands out until it passes, then offers to test again', async () => {
+test('a passed mod test leads to publishing, with testing again as the quiet button', async () => {
   api.getModpack.mockResolvedValue({ pack: { ...pack, published: false }, mods: [], usedBy: [], templates: [] });
   api.packDownloads.mockResolvedValue(ready);
   api.draftTest.mockResolvedValue(passed);
-  render(<ModpackDetail id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
+  render(<ModpackDetail tab="mods" id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
   const panel = within(await screen.findByRole('region', { name: 'Mod test' }));
   const again = await panel.findByRole('button', { name: 'Test again' });
   expect(again.classList.contains('primary')).toBe(false);
@@ -506,18 +508,21 @@ test('missing mods open the add tab and can be queued from the message', async (
   expect(queue().getByText('one')).toBeTruthy();
 });
 
-test('Looks good can be clicked once the test server has run a while', async () => {
+test('a template can be published once its test server has run a while', async () => {
   api.getModpack.mockResolvedValue({ pack: { ...pack, published: false }, mods: [], usedBy: [], templates: [] });
   api.packDownloads.mockResolvedValue(ready);
+  api.draftChanges.mockResolvedValue({ changed: true, suggestedNote: 'Trains', warning: null });
+  api.publishTemplate.mockResolvedValue({ id: 'p', servers: [] });
   let isReady = false;
   api.draftTest.mockImplementation(async () => ({ test: { ...passed.test, state: 'running', ready: isReady } }));
-  render(<ModpackDetail id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
-  const good = (await screen.findByRole('button', { name: /^Looks good/ })) as HTMLButtonElement;
+  render(<ModpackDetail tab="mods" id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
+  const good = (await screen.findByRole('button', { name: 'Publish' })) as HTMLButtonElement;
   expect(good.disabled).toBe(true);
   isReady = true;
   await waitFor(() => expect(good.disabled).toBe(false), { timeout: 3000 });
   fireEvent.click(good);
-  await waitFor(() => expect(api.approveDraftTest).toHaveBeenCalledWith('p'));
+  await waitFor(() => expect(api.publishTemplate).toHaveBeenCalledWith('p', 'Trains'));
+  expect(api.approveDraftTest.mock.invocationCallOrder[0]).toBeLessThan(api.publishTemplate.mock.invocationCallOrder[0]);
 });
 
 const openBuiltin = async (baseGame: string, mods: unknown[] = []) => {
@@ -663,7 +668,7 @@ test.each([
   const alpha = { name: 'alpha', from: '1.0.0', to: '1.1.0' };
   const both = [alpha, { name: 'gamma', from: '1.0.0', to: '2.0.0' }];
   api.modUpdates.mockImplementation(async (id: string) => ({ updates: id === 'd' && draftId ? [alpha] : both, unchecked: [], notDownloaded: [] }));
-  render(<ModpackDetail id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} onOpenTemplatePage={go} />);
+  render(<ModpackDetail tab="mods" id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} onOpenTemplatePage={go} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Check for mod updates' }));
   expect(await screen.findByText('2 mod updates found')).toBeTruthy();
   expect(api.openDraft).not.toHaveBeenCalled();
@@ -677,12 +682,13 @@ test.each([
   ]);
 });
 
-test('publishing comes after the mod test', async () => {
+test('the publish note can be written before the mod test, which comes before publishing', async () => {
   api.getModpack.mockResolvedValue({ pack: { ...pack, published: false }, mods: [], usedBy: [], templates: [] });
   await open();
-  const testPanel = screen.getByRole('region', { name: 'Mod test' });
-  const publish = screen.getByRole('button', { name: 'Publish' });
-  expect(testPanel.compareDocumentPosition(publish) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const panel = within(screen.getByRole('region', { name: 'Mod test' }));
+  expect(panel.getByRole('textbox', { name: 'Publish note' })).toBeTruthy();
+  expect(panel.getByRole('button', { name: 'Test mods' })).toBeTruthy();
+  expect(panel.queryByRole('button', { name: 'Publish' })).toBeNull();
 });
 
 test('a draft with no changes cannot be updated, so its test is kept', async () => {
@@ -802,7 +808,7 @@ test('a live template flags mod updates and makes a draft with them', async () =
   api.getModpack.mockResolvedValue(liveWithUpdates(null));
   api.openModUpdateDraft.mockResolvedValue({ pack: { id: 'd' } });
   const go = vi.fn();
-  render(<ModpackDetail id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} onOpenTemplatePage={go} />);
+  render(<ModpackDetail tab="mods" id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} onOpenTemplatePage={go} />);
   const flag = within(await screen.findByRole('region', { name: 'Mod updates' }));
   expect(flag.getByText(/alpha 1\.0\.0 → 1\.1\.0/)).toBeTruthy();
   fireEvent.click(flag.getByRole('button', { name: 'Make an update draft' }));
@@ -813,7 +819,7 @@ test('a live template flags mod updates and makes a draft with them', async () =
 
 test('the update draft button is greyed out while a draft exists', async () => {
   api.getModpack.mockResolvedValue(liveWithUpdates('d'));
-  render(<ModpackDetail id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
+  render(<ModpackDetail tab="mods" id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
   const button = (await screen.findByRole('button', { name: 'Make an update draft' })) as HTMLButtonElement;
   expect(button.disabled).toBe(true);
   expect(button.parentElement!.getAttribute('title')).toBe('A current draft already exists');
@@ -822,11 +828,11 @@ test('the update draft button is greyed out while a draft exists', async () => {
 test('Ignore mod updates is part of the template: locked while live, saved with a draft', async () => {
   api.getModpack.mockResolvedValue({ pack: { ...pack, published: true }, mods: [], usedBy: [], templates: [] });
   api.packDownloads.mockResolvedValue(ready);
-  const { unmount } = render(<ModpackDetail id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
+  const { unmount } = render(<ModpackDetail tab="mods" id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
   expect((await screen.findByLabelText('Ignore mod updates')).matches(':disabled')).toBe(true);
   unmount();
   api.getModpack.mockResolvedValue({ pack: { ...pack, published: false, draftOf: 'live' }, mods: [], usedBy: [], templates: [] });
-  render(<ModpackDetail id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
+  render(<ModpackDetail tab="mods" id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
   const box = (await screen.findByLabelText('Ignore mod updates')) as HTMLInputElement;
   expect(box.matches(':disabled')).toBe(false);
   fireEvent.click(box);
@@ -840,7 +846,7 @@ test('the Bookmarked Mods template lists its mods, says where they come from, an
   api.packDownloads.mockResolvedValue(ready);
   api.bookmarksCheck.mockResolvedValue({ check: { checkedAt: '2026-12-05T07:00:00Z', bookmarks: 1, skipped: [{ name: 'gone', reason: 'not on the mod portal' }], unchecked: ['slow'], error: null, draft: null } });
   api.checkBookmarks.mockResolvedValue({ check: { checkedAt: '2026-12-05T08:00:00Z', bookmarks: 2, skipped: [], unchecked: [], error: null, draft: 'Bookmarks changed: added belts' } });
-  render(<ModpackDetail id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
+  render(<ModpackDetail tab="mods" id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
   const panel = within(await screen.findByRole('region', { name: 'Bookmarked mods' }));
   expect(await panel.findByText(/1 bookmarked mod\./)).toBeTruthy();
   expect(panel.getByText('Left out: gone (not on the mod portal)')).toBeTruthy();
@@ -858,7 +864,7 @@ test('with Ignore mod updates on, the Bookmarked Mods template says its check is
   api.getModpack.mockResolvedValue({ pack: bookmarksPack, mods: [], usedBy: [], templates: [] });
   api.packDownloads.mockResolvedValue(ready);
   api.bookmarksCheck.mockResolvedValue({ check: null });
-  render(<ModpackDetail id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
+  render(<ModpackDetail tab="mods" id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
   const panel = within(await screen.findByRole('region', { name: 'Bookmarked mods' }));
   expect(panel.getByText(/Paused: Ignore mod updates is on/)).toBeTruthy();
   expect((panel.getByRole('button', { name: 'Check bookmarks now' }) as HTMLButtonElement).disabled).toBe(true);
