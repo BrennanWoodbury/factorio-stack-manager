@@ -222,7 +222,7 @@ test('a download shows its progress and can be canceled', async () => {
   const onCancel = vi.fn();
   render(
     <ModProgress
-      status={{ name: 'big', state: 'downloading', version: null,
+      status={{ name: 'big', state: 'downloading', version: null, file: false,
         progress: { received: 50_000_000, total: 200_000_000, bytesPerSecond: 2_000_000, stalled: false, attempt: 2 } }}
       onCancel={onCancel}
     />,
@@ -786,6 +786,29 @@ test('a custom mod blocks the store mod of the same name, is never looked up, an
   expect(await screen.findByText(/You uploaded a mod with this name/)).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Queue Rail Tools' })).toBeNull();
   expect(api.modDetails).not.toHaveBeenCalledWith('rail', expect.anything(), expect.anything());
+});
+
+test('a custom mod without its file offers Replace file instead of Download', async () => {
+  api.getModpack.mockResolvedValue({
+    pack, mods: [
+      { name: 'rail', enabled: true, version: null, uploaded: true },
+      { name: 'lost', enabled: false, version: null, uploaded: true },
+    ], usedBy: [], templates: [],
+  });
+  api.packDownloads.mockResolvedValue({
+    ready: true, working: false, done: 1, total: 1, error: null, revision: 'r',
+    mods: [
+      { name: 'rail', state: 'downloaded', version: '0.1.0', file: true },
+      { name: 'lost', state: 'disabled', version: null, file: false },
+    ],
+  });
+  await open();
+  modTab(/^Custom Mods/);
+  const tab = within(screen.getByRole('region', { name: 'Custom mods' }));
+  expect(await tab.findByRole('button', { name: 'Download rail' })).toBeTruthy();
+  expect(tab.queryByRole('button', { name: 'Download lost' })).toBeNull();
+  expect(tab.getByText('File missing. Upload it with Replace file.')).toBeTruthy();
+  expect(tab.getByRole('button', { name: 'Replace the file of lost' })).toBeTruthy();
 });
 
 test('mods from a save join the queue, and the ones that cannot are flagged', async () => {

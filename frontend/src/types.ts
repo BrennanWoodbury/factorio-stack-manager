@@ -361,6 +361,8 @@ export interface PackModStatus {
   version: string | null;
   /** Size of the downloaded file. */
   size?: number;
+  /** Its zip is in the template's mods folder, so it can be downloaded. */
+  file: boolean;
   /** Mods this one can't run without, when its file is here to say. */
   needs?: string[];
   error?: string;

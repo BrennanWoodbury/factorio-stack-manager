@@ -464,6 +464,8 @@
     "download": "Download",
     "replace_the_file_of_name": "Replace the file of {{name}}",
     "replace_file": "Replace file",
+    "file_missing": "File missing",
+    "file_missing_replace": "File missing. Upload it with Replace file.",
     "needs": "Needs",
     "custom_mods_3": "Custom mods ({{length}})",
     "add_2": "Add {{n}}"

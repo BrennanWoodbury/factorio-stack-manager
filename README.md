@@ -275,8 +275,9 @@ and settings. Every server on a template uses its mods folder. A template is cha
 published with a note; when its mods or version changed, publishing needs a passed test on a
 temporary server. Servers pick up a new version at their next start, and each template keeps a
 History of its versions. Mods come from the Mod Portal (search, one click, the mods they need
-offered) or as uploaded `.zip`s; templates import and export as JSON, without player lists or the
-game password. The built-ins are Base Game and Space Age (each Stable or Experimental) and
+offered) or as uploaded `.zip`s; templates import and export as JSON, without player lists, the
+game password or the files of uploaded mods (an imported template says which are missing; upload
+each with **Replace file**). The built-ins are Base Game and Space Age (each Stable or Experimental) and
 **Bookmarked Mods**, which puts the mods bookmarked on your Factorio.com account into its draft.
 
 **The base game is set on the template.** Its **Built-in Mods** switch Space Age, Quality,

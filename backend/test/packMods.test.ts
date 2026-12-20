@@ -702,6 +702,25 @@ test('an imported list says which mods need their file uploaded', async () => {
   assert.equal((await h.packMods.status(made.id)).mods.find((m) => m.name === 'mine')!.state, 'downloaded');
 });
 
+test('an uploaded mod whose file is missing says so, enabled or not', async () => {
+  const h = harness();
+  h.packMods.upload(PACK, zip('mine', '0.1.0'));
+  h.packMods.upload(PACK, zip('off', '0.1.0'));
+  h.modpacks.setMods(PACK, h.modpacks.get(PACK).mods.map((m) => ({ ...m, enabled: m.name !== 'off' })));
+  await h.packMods.sync(PACK);
+  const here = (await h.packMods.status(PACK)).mods;
+  assert.deepEqual(['mine', 'off'].map((n) => here.find((m) => m.name === n)!.file), [true, true]);
+  const made = h.modpacks.importManifest({ ...h.modpacks.exportManifest(PACK), name: 'Imported' });
+  await h.packMods.sync(made.id);
+  const gone = (await h.packMods.status(made.id)).mods;
+  const off = gone.find((m) => m.name === 'off')!;
+  assert.deepEqual([off.state, off.file], ['disabled', false]);
+  assert.equal(gone.find((m) => m.name === 'mine')!.file, false);
+  assert.throws(() => h.packMods.uploadedFile(made.id, 'off'), /not found/i);
+  h.packMods.upload(made.id, zip('off', '0.1.0'), 'off');
+  assert.equal((await h.packMods.status(made.id)).mods.find((m) => m.name === 'off')!.file, true);
+});
+
 const globals = await import('../src/services/globalDefaults.js');
 const { parseConfig, storeConfig, templateConfigSchema } = await import('../src/services/templateConfig.js');
 
