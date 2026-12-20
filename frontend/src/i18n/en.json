@@ -409,6 +409,8 @@
     "create_server": "Create server",
     "add_a_name_before_creating_this": "Add a name to create your server.",
     "saved_as_you_go_close_this": "Saved as you go. Close this page to finish later.",
+    "not_saved": "Your latest changes aren't saved: {{message}}",
+    "too_long": "Keep this to {{max}} characters or fewer. It isn't saved until then.",
     "back_to_the_start": "Back to the start",
     "back_to_servers": "Back to Servers",
     "discard": "Discard",

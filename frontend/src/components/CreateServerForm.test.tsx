@@ -593,3 +593,60 @@ test('bringing a save warns about a missing Factorio.com account, unless the sav
   expect(await shown({ flow: 'import', step: 'review', saveMods: [{ name: 'base', version: '2.1.25' }] })).toBe(false);
   expect(await shown({ flow: 'quick', source: 'generate', templateId: 't1' })).toBe(false);
 });
+
+describe('CreateServerForm: saving as you go', () => {
+  const saved = () => apiMocks.updateDraft.mock.calls.map(([, p]) => p as Record<string, unknown>);
+
+  test('a description typed just before going Back to the start is saved, not lost', async () => {
+    apiMocks.getDraft.mockResolvedValue({ state: draftState });
+    const onBack = vi.fn();
+    const { unmount } = render(<CreateServerForm onClose={vi.fn()} onBack={onBack} onCreated={vi.fn()} dnsEnabled={false} baseDomain={null} draftId="d1" />);
+    const description = await screen.findByLabelText('Description');
+    await waitFor(() => expect(apiMocks.updateDraft).toHaveBeenCalled());
+    fireEvent.change(description, { target: { value: 'Rail world' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the start' }));
+    unmount();
+    expect(onBack).toHaveBeenCalled();
+    expect(saved().some((p) => p.description === 'Rail world')).toBe(true);
+  });
+
+  test('leaving the page saves what was typed, even without the Back button', async () => {
+    const { unmount } = render(<CreateServerForm onClose={vi.fn()} onCreated={vi.fn()} dnsEnabled={false} baseDomain={null} draftId="d1" />);
+    const description = await screen.findByLabelText('Description');
+    fireEvent.change(description, { target: { value: 'Rail world' } });
+    unmount();
+    expect(saved().some((p) => p.description === 'Rail world')).toBe(true);
+  });
+
+  test('a name over 100 characters is flagged and left unsaved, while the other fields still save', async () => {
+    const { onCreated } = renderWizard();
+    const name = await screen.findByLabelText('Name *');
+    fireEvent.change(name, { target: { value: 'x'.repeat(101) } });
+    fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Rail world' } });
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Keep this to 100 characters or fewer/);
+    expect(name.getAttribute('aria-invalid')).toBe('true');
+    await waitFor(() => expect(saved().some((p) => p.description === 'Rail world')).toBe(true), { timeout: 2000 });
+    expect(saved().some((p) => typeof p.name === 'string' && p.name.length > 100)).toBe(false);
+    expect(saved().find((p) => p.description === 'Rail world')!.name).toBeUndefined();
+    expect(screen.queryByRole('button', { name: 'Create server' })).toBeNull();
+    expect(onCreated).not.toHaveBeenCalled();
+
+    fireEvent.change(name, { target: { value: 'Factory Two' } });
+    await waitFor(() => expect(saved().some((p) => p.name === 'Factory Two')).toBe(true), { timeout: 2000 });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  test('a save that fails says so instead of "Saved as you go", until one works', async () => {
+    renderWizard();
+    const description = await screen.findByLabelText('Description');
+    await waitFor(() => expect(apiMocks.updateDraft).toHaveBeenCalled());
+    apiMocks.updateDraft.mockRejectedValue(new Error('description: Too big'));
+    fireEvent.change(description, { target: { value: 'Rail world' } });
+    expect(await screen.findByText("Your latest changes aren't saved: description: Too big", {}, { timeout: 2000 })).toBeTruthy();
+    expect(screen.queryByText(/Saved as you go/)).toBeNull();
+    expect(toasts.toastError).toHaveBeenCalledTimes(1);
+    apiMocks.updateDraft.mockResolvedValue({});
+    fireEvent.change(description, { target: { value: 'Rail world 2' } });
+    expect(await screen.findByText(/Saved as you go/, {}, { timeout: 2000 })).toBeTruthy();
+  });
+});
