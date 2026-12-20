@@ -326,6 +326,7 @@ export function ModpackDetail({
       <ModUpdates
         id={id}
         key={live ? 'live' : 'draft'}
+        mods={finalMods.map((m) => m.name)}
         disabled={!live && dirty}
         prompt={live ? (detail.pack.draftId ? 'resume' : 'create') : undefined}
         onPick={(updates) => {
