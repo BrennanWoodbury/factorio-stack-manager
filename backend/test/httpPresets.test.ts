@@ -159,3 +159,31 @@ test('a template file without a default preset, or naming one that isn\'t there,
   assert.equal(unknown.status, 201, JSON.stringify(unknown.body));
   assert.equal(unknown.body.pack.defaultPresetId, null);
 });
+
+test('choosing a template\'s own preset named like a built-in as default is a change that publishes; an untouched draft has nothing to publish', async (t) => {
+  const { call, ctx } = await api(t);
+  const deathWorld = (await call('GET', '/mapgen-templates')).body.templates.find((p: { name: string; builtin: boolean }) => p.builtin && p.name === 'Death world');
+  const id = (await call('POST', '/modpacks', { name: 'Wet death' })).body.pack.id;
+  const own = await call('POST', '/mapgen-templates', { name: 'Death world', settings, modpackId: id });
+  assert.equal(own.status, 201, JSON.stringify(own.body));
+  assert.equal((await call('PATCH', `/modpacks/${id}`, { defaultPresetId: deathWorld.id })).status, 200);
+  ctx.modpacksRepo.update(id, { published: 1 });
+
+  const untouched = (await call('POST', `/modpacks/${id}/draft`)).body.pack.id;
+  assert.equal((await call('GET', `/modpacks/${untouched}/draft/changes`)).body.changed, false, 'the built-in stays the default');
+  const copy = (await call('GET', `/modpacks/${untouched}`)).body.templates.find((p: { name: string; builtin: boolean }) => !p.builtin && p.name === 'Death world');
+  assert.equal((await call('PATCH', `/modpacks/${untouched}`, { defaultPresetId: copy.id })).status, 200);
+  const summary = await call('GET', `/modpacks/${untouched}/draft/changes`);
+  assert.equal(summary.body.changed, true, JSON.stringify(summary.body));
+  assert.deepEqual(
+    ctx.drafts.changes(untouched).map((c) => [c.what, c.from, c.to]),
+    [['Default World Gen Preset', 'Death world (built-in)', 'Death world (this template\'s own)']],
+  );
+  assert.equal((await call('POST', `/modpacks/${untouched}/publish`, { note: 'Own death world' })).status, 200);
+  const live = (await call('GET', `/modpacks/${id}`)).body;
+  assert.equal(live.pack.defaultPresetId, own.body.id, 'the template\'s own preset is the default now');
+
+  // A fresh draft keeps the own preset as default: nothing changed.
+  const again = (await call('POST', `/modpacks/${id}/draft`)).body.pack.id;
+  assert.equal((await call('GET', `/modpacks/${again}/draft/changes`)).body.changed, false);
+});

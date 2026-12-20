@@ -320,6 +320,8 @@
       "version": "Factorio version",
       "ignore_updates": "Ignore mod updates",
       "default_preset": "Default World Gen Preset",
+      "builtin_preset": "{{name}} (built-in)",
+      "own_preset": "{{name}} (this template's own)",
       "config": "Config {{key}}",
       "included": "included",
       "uploaded": "{{version}} (uploaded {{hash}})",
