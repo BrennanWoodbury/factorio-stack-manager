@@ -707,6 +707,8 @@ input[type="checkbox"]:disabled, input[type="radio"]:disabled { filter: grayscal
 @media (max-width: 900px) { .choice-cards, .choice-cards:has(> :nth-child(2):last-child) { grid-template-columns: 1fr; } }
 .choice-card-icon { display: flex; color: var(--accent); font-size: 26px; }
 .choice-card { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left; padding: 16px 18px; height: auto; white-space: normal; }
+/* Inside the card, so a popup's scrolling edge doesn't cut it off. */
+a.choice-card:focus-visible { outline-offset: -2px; }
 .choice-cards:has(.is-picked) { margin-bottom: 16px; }
 .choice-card.is-picked { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .new-server-steps { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
@@ -780,8 +782,11 @@ button.icon-button { padding: 2px 5px; line-height: 0; }
 
 .preset-list-title { margin: 0 0 8px; font-size: 15px; }
 
-/* A top bar button with only an icon, such as FSM Settings. */
+/* A button with only an icon, such as FSM Settings in the top bar. */
 button.icon-only { display: inline-flex; align-items: center; justify-content: center; padding: 6px 10px; }
+
+/* The top bar's buttons sit closer together on a laptop, so the bar still fits on one line at 1366px. */
+@media (max-width: 1500px) { .app-header > .row:last-child { column-gap: 6px; } }
 
 /* Modal: every popup (components/Modal.tsx). */
 .modal-backdrop {

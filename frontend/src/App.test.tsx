@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App } from './App';
@@ -78,20 +79,30 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe('feedback link', () => {
-  const chooser = 'https://github.com/BrennanWoodbury/factorio-stack-manager/issues/new/choose';
-  const name = 'Report a problem or suggest an idea';
+describe('Feedback in the top bar', () => {
+  const form = 'https://github.com/BrennanWoodbury/factorio-stack-manager/issues/new?template=';
+  const openPopup = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: 'Feedback' }));
+    return screen.getByRole('dialog', { name: "We'd love your feedback" });
+  };
+  const addresses = (popup: HTMLElement) => within(popup).getAllByRole('link').map((a) => [a.querySelector('strong')?.textContent, a.getAttribute('href')]);
 
   test.each([
-    ['1.2.3+edge', '?app-version=1.2.3%2Bedge'],
+    ['1.2.3+edge', '&app-version=1.2.3%2Bedge'],
     [undefined, ''],
-  ])('opens the chooser from Settings with Manager version %s', async (version, query) => {
-    window.history.replaceState(null, '', '/settings');
+  ])('opens a popup with a link to each form, with version %s where the form asks for it', async (version, query) => {
     apiMocks.me.mockResolvedValue({ authenticated: true, version });
     render(<App />);
-    const link = await screen.findByRole('link', { name });
-    expect(link.getAttribute('href')).toBe(chooser + query);
-    expect(link.getAttribute('target')).toBe('_blank');
+    const popup = await openPopup();
+    expect(addresses(popup)).toEqual([
+      ['Report a problem', `${form}bug-report.yml${query}`],
+      ['Suggest an idea', `${form}feature-request.yml`],
+      ['Get help with Unraid', `${form}unraid-support.yml${query}`],
+    ]);
+    for (const link of within(popup).getAllByRole('link')) {
+      expect(link.getAttribute('target')).toBe('_blank');
+      expect(link.getAttribute('rel')).toBe('noreferrer');
+    }
   });
 
   test('uses the version from a fresh sign-in', async () => {
@@ -99,8 +110,39 @@ describe('feedback link', () => {
     apiMocks.login.mockResolvedValue({ ok: true, version: '2.0.1' });
     render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
-    const link = await screen.findByRole('link', { name });
-    expect(link.getAttribute('href')).toBe(chooser + '?app-version=2.0.1');
+    expect(addresses(await openPopup())[0][1]).toBe(`${form}bug-report.yml&app-version=2.0.1`);
+  });
+
+  test.each([['link', /Report a problem/], ['link', /Suggest an idea/], ['link', /Get help with Unraid/], ['button', 'Close']])('the popup closes on the %s %s', async (role, name) => {
+    render(<App />);
+    fireEvent.click(within(await openPopup()).getByRole(role, { name }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  test('is an icon with no label that looks like the gear and the bell', async () => {
+    render(<App />);
+    const button = await screen.findByRole('button', { name: 'Feedback' });
+    expect(button.textContent).toBe('');
+    expect(button.querySelector('svg')).toBeTruthy();
+    expect(button.title).toBe('Feedback: report a problem or suggest an improvement');
+    for (const name of ['Feedback', 'FSM Settings', 'Notifications']) {
+      expect(screen.getByRole('button', { name }).className).toBe('ghost icon-only');
+    }
+    const footer = within(screen.getByRole('contentinfo')).getAllByRole('link');
+    expect(footer.map((a) => a.textContent)).toEqual(['GitHub', 'Releases', 'MIT License']);
+  });
+
+  // The dev container has only the frontend folder, so there are no forms to check there.
+  const forms = import.meta.glob<string>('../../.github/ISSUE_TEMPLATE/*.yml', { query: '?raw', import: 'default', eager: true });
+  test.skipIf(Object.keys(forms).length === 0)('every form it links to exists, and has a version field if it is given one', async () => {
+    apiMocks.me.mockResolvedValue({ authenticated: true, version: '1.2.3' });
+    render(<App />);
+    for (const [, href] of addresses(await openPopup())) {
+      const asked = new URL(href!).searchParams;
+      const text = forms[`../../.github/ISSUE_TEMPLATE/${asked.get('template')}`];
+      expect(text, `${asked.get('template')} is missing`).toBeTruthy();
+      expect(/^ +id: app-version$/m.test(text)).toBe(asked.has('app-version'));
+    }
   });
 });
 

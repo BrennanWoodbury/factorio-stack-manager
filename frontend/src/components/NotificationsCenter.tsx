@@ -47,9 +47,19 @@ export function NotificationsCenter() {
 
   return (
     <div style={{ position: 'relative' }}>
-      <Button variant="ghost" onClick={toggle} title={t('notifications_center.notifications')} aria-label={unread > 0 ? t('notifications_center.notifications_unread_new', { unread }) : t('notifications_center.notifications')} icon={<NotificationsNone fontSize="small" />}>
-        {unread > 0 && <span className="notif-badge">{unread > 99 ? '99+' : unread}</span>}
-      </Button>
+      <Button
+        variant="ghost"
+        iconOnly
+        onClick={toggle}
+        title={t('notifications_center.notifications')}
+        aria-label={unread > 0 ? t('notifications_center.notifications_unread_new', { unread }) : t('notifications_center.notifications')}
+        icon={
+          <>
+            <NotificationsNone fontSize="small" />
+            {unread > 0 && <span className="notif-badge">{unread > 99 ? '99+' : unread}</span>}
+          </>
+        }
+      />
 
       {open && (
         <>

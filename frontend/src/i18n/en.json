@@ -743,9 +743,22 @@
       "preview_size": "How much of the map each preview shows, in tiles. Larger previews take substantially longer to generate, especially with many planets."
     }
   },
+  "feedback": {
+    "feedback": "Feedback",
+    "tooltip": "Feedback: report a problem or suggest an improvement",
+    "title": "We'd love your feedback",
+    "intro": "Tell us what's working, what isn't, and what you wish FSM could do. Every report and idea helps make it better, so thank you for taking the time!",
+    "problem": "Report a problem",
+    "problem_blurb": "Something broke or didn't do what you expected.",
+    "idea": "Suggest an idea",
+    "idea_blurb": "Something you wish FSM could do.",
+    "unraid": "Get help with Unraid",
+    "unraid_blurb": "Installing, updating or using FSM on Unraid.",
+    "note": "Each one opens a short form on GitHub, where the people who make FSM read and answer it. You'll need a free GitHub account, and GitHub will ask you to sign in or create one if you haven't. Posts are public, so don't include passwords.",
+    "close": "Close"
+  },
   "footer": {
     "github": "GitHub",
-    "report_a_problem_or_suggest_an": "Report a problem or suggest an idea",
     "releases": "Releases",
     "mit_license": "MIT License"
   },
