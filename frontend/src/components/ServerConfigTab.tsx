@@ -98,7 +98,7 @@ export function ServerConfigTab({ server, focus, autoSave = false, onChanged }: 
   const save = async (next: ServerConfig, quiet = false) => {
     if (!loaded) return;
     setSaving(true);
-    await run(async () => {
+    const ok = await run(async () => {
       await saveServerConfig(id, loaded.own, next);
       if (!quiet) toastSuccess(t('server_config_tab.config_saved'));
       const l = await loadServerConfig(id);
@@ -107,6 +107,8 @@ export function ServerConfigTab({ server, focus, autoSave = false, onChanged }: 
       setConfig((cur) => (cur && configKey(cur) !== configKey(next) ? cur : l.own));
       onChanged();
     });
+    // A write that failed part-way may have kept the ones before it: compare with what's saved now.
+    if (!ok) await run(async () => setLoaded(await loadServerConfig(id)));
     setSaving(false);
   };
 

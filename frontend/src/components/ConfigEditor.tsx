@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Visibility from '@mui/icons-material/Visibility';
 import VisibilityOff from '@mui/icons-material/VisibilityOff';
 import type { ServerConfig } from '../types';
-import { NameRows } from './NameRows';
+import { NameRows, PLAYER_NAME_MAX } from './NameRows';
 import { Button } from './Button';
 import { Loading } from './Loading';
 import { PanelHead, PanelSection, SettingRow } from './Panel';
@@ -105,12 +105,15 @@ type Visibility = { public?: boolean; lan?: boolean };
 const fieldsFor = (scope: ConfigScope) =>
   GROUPS.map((g) => ({ ...g, fields: g.fields.filter((f) => !f.scopes || f.scopes.includes(scope)) })).filter((g) => g.fields.length > 0);
 
-/** Numbers the server would refuse, so the config can't be saved with them. */
+/** Values the server would refuse, so the config can't be saved with them. */
 export function configProblem(config: ServerConfig): string | null {
   for (const f of GROUPS.flatMap((g) => g.fields)) {
     if (f.kind !== 'number') continue;
     const v = ((f.game ? config.settings : config) as Record<string, unknown> | undefined)?.[f.key];
     if (v !== undefined && !(Number.isInteger(v) && (v as number) >= f.min!)) return t('config_editor.label_must_be_min_or_more', { label: f.label, min: f.min });
+  }
+  for (const l of LISTS) {
+    if ((config[l.key] ?? []).some((n) => n.trim().length > PLAYER_NAME_MAX)) return t('config_editor.name_too_long', { list: l.title, max: PLAYER_NAME_MAX });
   }
   return null;
 }

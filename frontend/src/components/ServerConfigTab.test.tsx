@@ -91,3 +91,32 @@ test('a link to a section opens at it', async () => {
   await waitFor(() => expect(document.activeElement).toBe(first));
   expect(screen.getByText('Game password'), 'with everything else there too').toBeTruthy();
 });
+
+test('a player name longer than the server takes is flagged, and Save stays off', async () => {
+  render(<ServerConfigTab server={server} onChanged={vi.fn()} />);
+  const name = await screen.findByDisplayValue('Mine');
+  fireEvent.change(name, { target: { value: 'x'.repeat(101) } });
+  expect(screen.getByRole('alert').textContent).toBe('A name in Server admins is longer than 100 characters.');
+  expect(name.getAttribute('aria-invalid')).toBe('true');
+  expect((screen.getByRole('button', { name: 'Save changes' }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(name, { target: { value: 'x'.repeat(100) } });
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect((screen.getByRole('button', { name: 'Save changes' }) as HTMLButtonElement).disabled).toBe(false);
+});
+
+test('a save that fails part-way shows what was kept, so Undo goes back to what is really saved', async () => {
+  render(<ServerConfigTab server={server} onChanged={vi.fn()} />);
+  const max = await screen.findByLabelText('Max players (0 = unlimited)');
+  fireEvent.change(max, { target: { value: '27' } });
+  fireEvent.change(screen.getByDisplayValue('Mine'), { target: { value: 'Other' } });
+  // The max players write goes through; the admin list's is refused.
+  apiMocks.getServer.mockResolvedValue({ server: { ...server, maxPlayers: 27 } });
+  apiMocks.setAdminlist.mockRejectedValue(new Error('refused'));
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+  await waitFor(() => expect(apiMocks.getServer).toHaveBeenCalledTimes(2));
+  expect(screen.getByDisplayValue('Other'), 'what was typed stays').toBeTruthy();
+  await waitFor(() => expect((screen.getByRole('button', { name: 'Undo unsaved changes' }) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByRole('button', { name: 'Undo unsaved changes' }));
+  expect((screen.getByLabelText('Max players (0 = unlimited)') as HTMLInputElement).value).toBe('27');
+  expect(screen.getByDisplayValue('Mine')).toBeTruthy();
+});

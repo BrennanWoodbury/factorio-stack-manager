@@ -295,6 +295,7 @@
     "none_of_its_own": "None of its own.",
     "n_of_its_own": "{{n}} of its own.",
     "label_must_be_min_or_more": "{{label}} must be {{min}} or more.",
+    "name_too_long": "A name in {{list}} is longer than {{max}} characters.",
     "revert_to_2": "Revert to {{value}} ({{value2}})",
     "none": "none",
     "public": "public",

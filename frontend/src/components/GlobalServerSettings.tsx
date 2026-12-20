@@ -52,7 +52,7 @@ export function GlobalServerSettings({ focus }: { focus?: string | null }) {
   const save = async () => {
     if (!saved || !config) return;
     setSaving(true);
-    await run(async () => {
+    const ok = await run(async () => {
       const was = tidyConfig(saved.config);
       const now = tidyConfig(config);
       const { settings, whitelist, adminlist, ...scalars } = now;
@@ -68,6 +68,8 @@ export function GlobalServerSettings({ focus }: { focus?: string | null }) {
       toastSuccess(t('global_server_settings.saved_servers_that_use_these_get'));
       await load();
     });
+    // A write that failed part-way may have kept the ones before it: compare with what's saved now.
+    if (!ok) await run(async () => setSaved(await loadGlobals()));
     setSaving(false);
   };
 

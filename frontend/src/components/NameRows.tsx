@@ -1,6 +1,10 @@
 import { Button } from './Button';
 import Close from '@mui/icons-material/Close';
 import { t } from '../i18n';
+
+/** The longest player name the server takes, as `playerNameSchema` on the backend. */
+export const PLAYER_NAME_MAX = 100;
+
 /** Factorio usernames, one per row, with at least one row to type into. */
 export function NameRows({ rows, onChange, addLabel, note, disabled = false }: {
   rows: string[];
@@ -21,6 +25,7 @@ export function NameRows({ rows, onChange, addLabel, note, disabled = false }: {
               placeholder={t('name_rows.factorio_username')}
               disabled={disabled}
               value={name}
+              aria-invalid={name.trim().length > PLAYER_NAME_MAX || undefined}
               onChange={(e) => onChange(shown.map((x, j) => (j === i ? e.target.value : x)))}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') add();
