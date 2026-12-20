@@ -120,6 +120,29 @@ input, progress { accent-color: var(--accent-2); }
 .checkbox input { cursor: inherit; }
 .checkbox:has(input:disabled) { cursor: not-allowed; }
 .checkbox.small { font-size: 12px; }
+.checkbox.small input { width: 14px; height: 14px; }
+/* Switch (components/Switch.tsx): a small slider right of its name. */
+.switch { display: inline-flex; align-items: center; gap: 10px; margin: 0; color: var(--text); font-size: 14px; cursor: pointer; }
+.switch input {
+  appearance: none; position: relative; flex: none; width: 34px; height: 18px; margin: 0; padding: 0; cursor: inherit;
+  border: 1px solid var(--border); border-radius: 999px; background: var(--bg); transition: background .15s;
+}
+.switch input::before {
+  content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%;
+  background: var(--muted); transition: transform .15s;
+}
+.switch input:checked { background: var(--accent-2); border-color: var(--accent-2); }
+.switch input:checked::before { background: var(--text); transform: translateX(16px); }
+.switch input:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+.switch:has(input:disabled) { cursor: not-allowed; }
+/* SuggestField (components/SuggestField.tsx). */
+.suggest { position: relative; max-width: 320px; }
+.suggest-list {
+  position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; right: 0; max-height: 240px; overflow-y: auto;
+  margin: 0; padding: 4px; list-style: none; background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px;
+}
+.suggest-list li { padding: 6px 10px; border-radius: 4px; font-size: 13px; cursor: pointer; }
+.suggest-list li:hover, .suggest-list li[aria-selected='true'] { background: color-mix(in srgb, var(--accent-2) 25%, transparent); }
 input[type="number"] { appearance: textfield; }
 input[type="number"]::-webkit-inner-spin-button,
 input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
@@ -432,7 +455,6 @@ button.field-help-trigger:hover, button.field-help-trigger:focus-visible { color
   position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
   padding: 10px 0; margin-bottom: 8px; background: var(--bg);
 }
-.pack-fields { display: grid; grid-template-columns: 1.2fr 2fr 1fr; gap: 0 16px; align-items: start; }
 .mod-sections { display: flex; flex-direction: column; gap: 16px; }
 .mod-builder { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
 .mod-pane { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--border); border-radius: var(--radius); }
@@ -457,10 +479,9 @@ button.field-help-trigger:hover, button.field-help-trigger:focus-visible { color
 @media (max-width: 1100px) {
   .mod-builder { grid-template-columns: 1fr; }
   .mod-builder .mod-pane-list { height: auto; min-height: 0; max-height: 60vh; }
-  .pack-fields { grid-template-columns: 1fr 1fr; }
 }
 @media (max-width: 660px) {
-  .pack-fields, .wide .mapgen-layout { grid-template-columns: 1fr; }
+  .wide .mapgen-layout { grid-template-columns: 1fr; }
   .mod-row { flex-wrap: wrap; }
 }
 
@@ -510,11 +531,14 @@ button.field-help-trigger:hover, button.field-help-trigger:focus-visible { color
 fieldset.plain { border: 0; margin: 0; padding: 0; min-width: 0; }
 .draft-bar { display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; border-color: var(--warn); }
 .draft-summary { flex: 1 1 360px; }
+.draft-version { display: flex; flex-direction: column; align-items: flex-end; }
 .draft-summary ul { margin: 6px 0; padding-left: 18px; max-height: 180px; overflow: auto; }
 
 [hidden] { display: none !important; }
 
 input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-allowed; background: var(--panel-2); border-style: dashed; }
+/* Checkboxes, radio buttons and switches you can't change are all grey, whatever the browser does by itself. */
+input[type="checkbox"]:disabled, input[type="radio"]:disabled { filter: grayscale(1); border-style: solid; }
 .template-state { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; border: 1px solid; font-size: 13px; font-weight: 600; }
 .template-state.is-live { color: var(--muted); }
 .template-state.is-draft { color: var(--accent-text); background: var(--warn); border-color: var(--warn); }
@@ -538,7 +562,8 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-a
   overflow: hidden; border-radius: 6px; background: var(--bg); color: var(--muted);
 }
 .mod-thumb img { width: 100%; height: 100%; object-fit: cover; }
-.mod-pick { flex: none; width: auto; }
+.mod-item.is-removed strong { text-decoration: line-through; color: var(--muted); }
+.mod-item.is-removed .mod-thumb { opacity: .45; }
 .mod-details { padding: 0 12px 12px; overflow-wrap: anywhere; }
 .mod-details p { margin: 0 0 8px; }
 .mod-details dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0 0 8px; }

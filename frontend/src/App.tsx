@@ -163,6 +163,9 @@ function ModpackRoute() {
   const [dirty, setDirty] = useState(false);
   if (!id) return <Navigate to="/modpacks" replace />;
   if (id === 'new' && templateId) return <Navigate to="/modpacks/new" replace />;
+  // Going between a template and its draft stays on the open tab.
+  const open = searchParams.get('tab');
+  const sameTab = open ? `?tab=${encodeURIComponent(open)}` : '';
   return (
     <>
       <div hidden={!!templateId}>
@@ -171,12 +174,12 @@ function ModpackRoute() {
           id={id === 'new' ? undefined : id}
           startOnTemplates={!!templateId}
           tab={searchParams.get('tab')}
-          onTab={(next) => setSearchParams(next === 'mods' ? {} : { tab: next })}
+          onTab={(next) => setSearchParams(next === 'general' ? {} : { tab: next })}
           refreshKey={templateId ? 'template' : 'list'}
           onDirty={setDirty}
-          onOpenTemplatePage={(next) => navigate(`/modpacks/${next}`)}
+          onOpenTemplatePage={(next) => navigate(`/modpacks/${next}${sameTab}`)}
           onBack={() => navigate('/modpacks')}
-          onCreated={(made) => navigate(`/modpacks/${made}`, { replace: true })}
+          onCreated={(made) => navigate(`/modpacks/${made}${sameTab}`, { replace: true })}
           onOpenPreset={(pack, preset) => navigate(pack ? `/modpacks/${pack}/templates/${preset}` : `/presets/${preset}`)}
           onOpenTemplate={(next) => navigate(`/modpacks/${id}/templates/${next}`)}
         />

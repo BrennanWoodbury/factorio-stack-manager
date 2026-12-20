@@ -3,6 +3,7 @@ import { api } from '../api';
 import type { DebugDurationUnit, ManagerDebugChange, ManagerLogRetention, ManagerLogStatus } from '../types';
 import { Collapsible } from './Collapsible';
 import { formatBytes, formatTime } from '../format';
+import { Checkbox } from './Checkbox';
 import { Button, ButtonLink } from './Button';
 import { usePoll } from '../usePoll';
 import { t } from '../i18n';
@@ -153,7 +154,7 @@ function LogViewer({ refresh }: { refresh: () => void }) {
           <span className="small muted">{live ? t('manager_logs_panel.live') : t('manager_logs_panel.connecting')}</span>
         </div>
         <div className="row manager-log-actions">
-          <label><input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} /> {t('manager_logs_panel.follow')}</label>
+          <Checkbox small checked={follow} onChange={setFollow} label={t('manager_logs_panel.follow')} />
           <Button variant="ghost" size="small" onClick={() => setLines([])}>{t('manager_logs_panel.clear')}</Button>
           <a href={base + '/active'} target="_blank" rel="noopener noreferrer">{t('manager_logs_panel.view_full_log')}</a>
           <ButtonLink size="small" variant="ghost" href={base + '/download/active'} download>{t('manager_logs_panel.download_active_log')}</ButtonLink>

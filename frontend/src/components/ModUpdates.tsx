@@ -11,13 +11,15 @@ import { Trans } from 'react-i18next';
 type Update = { name: string; from: string; to: string };
 
 /** Newer mod releases, to pick from. Picked ones become unsaved changes. */
-export function ModUpdates({ id, disabled, prompt, onPick, children }: {
+export function ModUpdates({ id, disabled, prompt, onPick, before, children }: {
   id: string;
   disabled: boolean;
   /** A live template: ask to put what is found in a new draft, or in the open one. */
   prompt?: 'create' | 'resume';
   onPick: (updates: Update[]) => void;
-  /** Shown in the same row as the button. */
+  /** In the same row, left of the button, so it doesn't move the others as it comes and goes. */
+  before?: ReactNode;
+  /** In the same row, after the button. */
   children?: ReactNode;
 }) {
   const [found, setFound] = useState<{ updates: Update[]; unchecked: string[]; notDownloaded: string[] } | null>(null);
@@ -56,6 +58,7 @@ export function ModUpdates({ id, disabled, prompt, onPick, children }: {
   return (
     <>
       <div className="mod-header-buttons">
+        {before}
         <Button
           className="mod-update-check"
           disabled={busy || disabled}
@@ -67,7 +70,7 @@ export function ModUpdates({ id, disabled, prompt, onPick, children }: {
         </Button>
         {children}
       </div>
-      {disabled && <div className="small muted mod-update-note">{t('mod_updates.update_the_draft_first')}</div>}
+      {disabled && <div className="small muted mod-update-note">{t('mod_updates.save_the_draft_first')}</div>}
       {found?.updates.length === 0 && !upToDate && <div className="small muted mod-update-note">{
         found.unchecked.length > 0 ? t('mod_updates.no_updates_found_but_some_mods') : t('mod_updates.no_updates_found')
       }</div>}

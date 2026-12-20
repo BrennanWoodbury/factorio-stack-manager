@@ -24,7 +24,7 @@ export function ModList({ label, empty, children }: { label?: string; empty?: st
 }
 
 /** One mod in any of the mod lists: picture, name, facts, and more when opened. */
-export function ModItem({ name, title, tag, version = null, size, included = false, before, after, children }: {
+export function ModItem({ name, title, tag, version = null, size, included = false, removed = false, before, after, children }: {
   name: string;
   /** Known already, such as from a search. Otherwise it is looked up. */
   title?: string;
@@ -34,6 +34,8 @@ export function ModItem({ name, title, tag, version = null, size, included = fal
   size?: number;
   /** Comes with Factorio, so the mod portal doesn't have it. */
   included?: boolean;
+  /** Being taken out: crossed out, until the change is saved. */
+  removed?: boolean;
   /** Controls left of the picture. */
   before?: ReactNode;
   /** Controls on the right. */
@@ -47,7 +49,7 @@ export function ModItem({ name, title, tag, version = null, size, included = fal
   const label = (title !== name && title) || details?.title || name;
 
   return (
-    <div ref={row} className="mod-item" data-mod={name}>
+    <div ref={row} className={`mod-item${removed ? ' is-removed' : ''}`} data-mod={name}>
       <div className="mod-row">
         {before}
         <span className="mod-thumb">
