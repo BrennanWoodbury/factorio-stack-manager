@@ -108,6 +108,7 @@ export function buildContext(config: AppConfig): AppContext {
   const manager = new ServerManager(db, repo, allocator, docker, dns, rcon, config, mods, imageProfiles);
   const drafts = new TemplateDraftService(db, modpacksRepo, mapGenTemplatesRepo, repo, packMods);
   manager.packMods = packMods;
+  manager.worldGen = (id) => packWorldGen.schema(id, { once: true });
   manager.templates = drafts;
   modpacks.refreshConfig = (id) => refreshInherited(db, id);
   packMods.nameImage = (tag, version) => docker.nameImage(docker.imageFor({ factorio_tag: tag }), version);

@@ -341,6 +341,7 @@ export class DraftTestService extends BootTests {
 interface NewServers {
   getDraft(id: string): ServerRow;
   fullMapSettings(row: ServerRow): Promise<Record<string, unknown> | null>;
+  newWorldMapGen(row: ServerRow, packId: string | null): Promise<Record<string, unknown>>;
   keepTestedWorld(id: string, file: string): void;
 }
 
@@ -400,7 +401,9 @@ export class NewServerTestService extends BootTests {
     const upload = this.upload(row);
     if (upload) return void fs.copyFileSync(upload, path.join(dir, 'given.zip'));
     if (row.map_gen_settings_json) {
-      fs.writeFileSync(path.join(dir, 'map-gen-settings.json'), JSON.stringify(serverFiles.getMapGenSettings(row)));
+      // The same file the server would make its world with.
+      const mapGen = await this.servers.newWorldMapGen(row, row.applied_modpack_id);
+      fs.writeFileSync(path.join(dir, 'map-gen-settings.json'), JSON.stringify(mapGen));
     }
     const mapSettings = await this.servers.fullMapSettings(row);
     if (mapSettings) fs.writeFileSync(path.join(dir, 'map-settings.json'), JSON.stringify(mapSettings));

@@ -289,7 +289,9 @@ Age is on decides which planets and map sliders a new world offers.
 own, or Factorio's built-in ones to clone), from sliders, or from a map exchange string. **Preview
 map** draws it, one picture per planet; with mods it asks Factorio which planets and sliders they
 add (marked **Experimental**). A server's map settings only matter for its first world, so they're
-set when you make it.
+set when you make it. A world is made with only the map sliders its template's mods define: a slider
+for something the mods remove (coal under Pyanodons, Aquilo's oil without Space Age) is left out
+rather than stopping Factorio.
 
 **Saves and timelines.** A server plays one world, shown on the Saves tab's **Current world** card
 with **Save now** and **Download**. Its history is **timelines** of **branches**: each **Upload** and

@@ -22,6 +22,7 @@ import { getFactorioAccount } from './factorioAccount.js';
 import { newestFitting, savedIn, tooNew, type SaveOption } from './worldVersion.js';
 import { portalModsFor, bundledModsFor, gameModeForSave } from './saveInspect.js';
 import { openSave, openSaveBuffer, requireHeader, requireSave } from './saveFile.js';
+import { keepKnownControls, type PackWorldGen } from './packWorldGen.js';
 import {
   ImageProfileService,
   modEnablementFor,
@@ -321,6 +322,8 @@ export class ServerManager {
   recordVersion?: (id: string) => Promise<void>;
   /** Shared modpack folders. Set at startup. */
   packMods?: { ensure(packId: string): Promise<void> };
+  /** The planets and map controls a template's mods define. Set at startup. */
+  worldGen?: (packId: string) => Promise<PackWorldGen>;
   templates?: {
     nextStart(serverId: string): NextStart | null;
     publishNote(templateId: string | null, since: string): string;
@@ -1205,6 +1208,33 @@ export class ServerManager {
   }
 
   /**
+   * The map-gen-settings a new world is made with: the stored ones on the defaults, keeping
+   * only the map controls the template's mods define, since Factorio refuses to make a world
+   * with any other ("coal" is not a valid autoplace control name). `packId` is the template
+   * whose current mods make the world. Without one, or if its controls can't be read, the
+   * defaults' controls are left out (Factorio uses its own defaults for them) and the
+   * person's own are kept.
+   */
+  async newWorldMapGen(row: ServerRow, packId: string | null): Promise<Record<string, unknown>> {
+    const schema = packId && this.worldGen
+      ? await this.worldGen(packId).catch((err: unknown) => {
+          managerLog.warn(`${row.id}: could not read the map controls of template ${packId}`, { error: err });
+          return null;
+        })
+      : null;
+    return schema
+      ? keepKnownControls(serverFiles.getMapGenSettings(row), schema)
+      : serverFiles.getMapGenSettings(row, { defaultControls: false });
+  }
+
+  /** The template whose current mods a server's new world is made with, if any. */
+  private newWorldPack(id: string): string | null {
+    const pack = serverFiles.linkedPack(id);
+    // A server still on an older version of its template has other mods than the template now.
+    return pack && serverFiles.packFolder(pack) === (serverFiles.serverFolder(id) ?? pack) ? pack : null;
+  }
+
+  /**
    * Store new-map generation settings, applied to the NEXT map generated (no running
    * game restarts). `mapSettings` is stored only when provided — normally omitted
    * (the image ships a version-matched map-settings.json; a hand-written one would
@@ -1822,10 +1852,11 @@ export class ServerManager {
     // happens during `--create`, so no map is ever generated.
     const problems = validateModSet(serverFiles.readModList(id), this.mods.installedMods(id), profile);
     if (problems.length > 0) throw new ValidationError(describeProblems(problems));
-    // Custom map-gen settings (if any) written to config/ so the image's `--create`
-    // (GENERATE_NEW_SAVE=true, or first start with no saves) honours them; also heals
+    // Map-gen settings written to config/ when the image will make a new world
+    // (GENERATE_NEW_SAVE=true and no save yet), so its `--create` honours them; also heals
     // any stale incomplete map-settings.json left by an earlier build.
-    serverFiles.writeMapGenSettings(row, await this.fullMapSettings(row));
+    const makesWorld = row.generate_new_save === 1 && !serverFiles.saveExists(id, row.save_name);
+    serverFiles.writeMapGenSettings(row, await this.fullMapSettings(row), makesWorld ? await this.newWorldMapGen(row, this.newWorldPack(id)) : null);
     // The image reads its RCON password from config/rconpw (ignoring the env var),
     // so write our stored password there so the manager can authenticate.
     serverFiles.writeRconPassword(id, row.rcon_password);
@@ -1964,14 +1995,12 @@ export class ServerManager {
     serverFiles.ensureDirs(id);
     // The one-shot overrides the entrypoint and invokes the binary directly, so the
     // image's own map-gen handling (incl. copying example configs) doesn't run. Write
-    // our custom map-gen file (if the server has one) and pass it explicitly. We don't
-    // pass --map-settings: omitting it uses Factorio's built-in, version-correct
-    // defaults (a hand-written file risks the strict-schema crash).
-    serverFiles.writeMapGenSettings(row, await this.fullMapSettings(row));
-    const args = ['--create', `/factorio/saves/${name}.zip`];
-    if (row.map_gen_settings_json) {
-      args.push('--map-gen-settings', '/factorio/config/map-gen-settings.json');
-    }
+    // our map-gen file and pass it explicitly. We don't pass --map-settings unless one
+    // was imported: omitting it uses Factorio's built-in, version-correct defaults (a
+    // hand-written file risks the strict-schema crash).
+    serverFiles.writeMapGenSettings(row, await this.fullMapSettings(row), await this.newWorldMapGen(row, this.newWorldPack(id)));
+    // With the server's mods: with none named, Factorio makes a world with every expansion it ships.
+    const args = ['--create', `/factorio/saves/${name}.zip`, '--map-gen-settings', '/factorio/config/map-gen-settings.json', '--mod-directory', '/factorio/mods'];
     if (row.map_settings_json) {
       args.push('--map-settings', '/factorio/config/map-settings.json');
     }
@@ -2666,7 +2695,9 @@ export class ServerManager {
     const { logs } = await this.docker.runOneShot(
       row,
       serverFiles.hostDir(id),
-      ['--start-server-load-scenario', 'ftm-decode', '--server-settings', '/factorio/.import/server-settings.json'],
+      // The server's mods: with none named, Factorio turns on every expansion it ships,
+      // and the decoded settings then carry their planets' map controls too.
+      ['--start-server-load-scenario', 'ftm-decode', '--server-settings', '/factorio/.import/server-settings.json', '--mod-directory', '/factorio/mods'],
       60_000,
       { what: t('containers.read_map_string'), why: row.name },
     );
@@ -2772,6 +2803,8 @@ export class ServerManager {
         '/factorio/.import/server-settings.json',
         '--map-gen-settings',
         mgsPath,
+        '--mod-directory',
+        '/factorio/mods',
       ],
       60_000,
       { what: t('containers.make_map_string'), why: row.name },

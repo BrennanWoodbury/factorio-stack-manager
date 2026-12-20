@@ -837,9 +837,11 @@ test('a new server tests the world it will have, and only an unchanged one count
   await h.packMods.sync(PACK);
   h.addServer('d1', 'draft');
   const kept: string[] = [];
+  const madeWith: (string | null)[] = [];
   const getDraft = (id: string) => h.servers.getById(id)!;
   const tests = new NewServerTestService(h.db, {
     getDraft, fullMapSettings: async () => null, keepTestedWorld: (id) => void kept.push(id),
+    newWorldMapGen: async (_row, packId) => (madeWith.push(packId), { autoplace_controls: { 'iron-ore': {} } }),
   }, h.packs, h.packMods, h.mods, {} as never);
   assert.throws(() => tests.get('d1'), /Choose a published Server Template/);
   await h.modpacks.useForDraft(PACK, 'd1');
@@ -860,6 +862,9 @@ test('a new server tests the world it will have, and only an unchanged one count
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ftm-nst-'));
   await raw.prepare('d1', dir);
   assert.deepEqual(fs.readdirSync(dir), ['map-gen-settings.json']);
+  // The test makes its world from the same settings the server would, for its template's mods.
+  assert.deepEqual(madeWith, [PACK]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'map-gen-settings.json'), 'utf8')), { autoplace_controls: { 'iron-ore': {} } });
   raw.passedWith('d1', dir);
   assert.deepEqual(kept, []);
   fs.writeFileSync(path.join(dir, 'made.zip'), 'x');
