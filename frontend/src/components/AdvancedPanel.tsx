@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Trans } from 'react-i18next';
 import { api } from '../api';
-import type { AdvancedLimits, AdvancedSettings, ScheduleKey, UnusedImage } from '../types';
+import type { AdvancedLimits, AdvancedSettings, ScheduleKey, TelemetryLock, UnusedImage } from '../types';
 import { scheduleProblem } from '../schedule';
 import { SCHEDULE_PRESETS, ScheduleField, type SchedulePreset } from './ScheduleField';
 import { formatBytes } from '../format';
@@ -24,7 +25,7 @@ type Key = keyof AdvancedSettings | PublicIpKey;
  * A row is a number box, a checkbox when `toggle` is set (saved as 1 for on, 0 for off),
  * a ScheduleField when `schedule` is set, or a web address when `url` is.
  */
-const GROUPS: { id?: 'images'; title: string; note: string; rows: { key: Key; label: string; unit: string; about: string; toggle?: boolean; schedule?: boolean; presets?: SchedulePreset[]; url?: boolean }[] }[] = [
+const GROUPS: { id?: 'images'; title: string; note: string; rows: { key: Key; label: string; unit: string; about: ReactNode; toggle?: boolean; schedule?: boolean; presets?: SchedulePreset[]; url?: boolean }[] }[] = [
   {
     get title() { return t('advanced_panel.schedules'); },
     get note() { return t('advanced_panel.when_fsms_background_jobs_run_in'); },
@@ -160,6 +161,21 @@ const GROUPS: { id?: 'images'; title: string; note: string; rows: { key: Key; la
     ],
   },
   {
+    get title() { return t('advanced_panel.usage_statistics'); },
+    get note() { return t('advanced_panel.usage_statistics_note'); },
+    rows: [
+      {
+        key: 'telemetry',
+        get label() { return t('advanced_panel.send_usage_statistics'); },
+        unit: '',
+        toggle: true,
+        get about() {
+          return <Trans i18nKey="advanced_panel.send_usage_statistics_about" components={{ c1: <a href="https://github.com/BrennanWoodbury/factorio-stack-manager/blob/main/README.md#anonymous-usage-statistics" target="_blank" rel="noreferrer" /> }} />;
+        },
+      },
+    ],
+  },
+  {
     id: 'images',
     get title() { return t('advanced_panel.factorio_images'); },
     get note() { return t('advanced_panel.each_factorio_version_is_a_docker'); },
@@ -253,6 +269,7 @@ export function AdvancedPanel() {
   const [form, setForm] = useState<Record<Key, string> | null>(null);
   const [limits, setLimits] = useState<AdvancedLimits | null>(null);
   const [scheduleDefaults, setScheduleDefaults] = useState<Record<ScheduleKey, string> | null>(null);
+  const [telemetryLock, setTelemetryLock] = useState<TelemetryLock>(null);
   const [saving, setSaving] = useState(false);
 
   /** Take in what the server has now, leaving the other fields as they are. */
@@ -267,6 +284,7 @@ export function AdvancedPanel() {
       show({ ...r.settings, ddnsSchedule: dns.ddnsSchedule, ipCheckUrl: dns.ipCheckUrl });
       setLimits(r.limits);
       setScheduleDefaults(r.scheduleDefaults);
+      setTelemetryLock(r.telemetryLock ?? null);
     });
   }, []);
   useEffect(() => {
@@ -320,17 +338,19 @@ export function AdvancedPanel() {
             const id = `advanced-${row.key}`;
             const def = defaultOf(row.key);
             const bad = problemFor(row.key);
+            // TELEMETRY_ENABLED=false or a missing collector keeps usage statistics off, whatever is saved.
+            const locked = row.key === 'telemetry' && telemetryLock ? t(telemetryLock === 'env' ? 'advanced_panel.telemetry_locked_env' : 'advanced_panel.telemetry_locked_collector') : null;
             return (
               <SettingRow
                 key={row.key}
                 label={row.label}
                 htmlFor={id}
                 about={row.about}
-                side={bad && !row.schedule ? <span className="text-red">{bad}</span> : form[row.key] === String(def) ? t('advanced_panel.default') : (
+                side={locked ?? (bad && !row.schedule ? <span className="text-red">{bad}</span> : form[row.key] === String(def) ? t('advanced_panel.default') : (
                     <Button variant="ghost" size="small" aria-label={t('advanced_panel.revert_row_to', { label: row.label, value: row.toggle ? t(def ? 'common.on' : 'common.off') : def })} onClick={() => setForm({ ...form, [row.key]: String(def) })}>
                       {row.schedule ? t('advanced_panel.revert') : t('advanced_panel.revert_to', { value: row.toggle ? t(def ? 'common.on' : 'common.off') : def })}
                     </Button>
-                  )}
+                  ))}
               >
                   {row.schedule ? (
                     <ScheduleField id={id} label={row.label} presets={row.presets} value={form[row.key]} onChange={(cron) => setForm({ ...form, [row.key]: cron })} />
@@ -340,7 +360,8 @@ export function AdvancedPanel() {
                     <input
                       id={id}
                       type="checkbox"
-                      checked={form[row.key] === '1'}
+                      checked={!locked && form[row.key] === '1'}
+                      disabled={!!locked}
                       onChange={(e) => setForm({ ...form, [row.key]: e.target.checked ? '1' : '0' })}
                     />
                   ) : (

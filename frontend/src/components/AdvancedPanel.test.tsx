@@ -10,7 +10,7 @@ vi.mock('../api', () => ({ api }));
 const schedules = { templateUpdateSchedule: '*/30 * * * *', updateCheckSchedule: '*/30 * * * *', playTimeSchedule: '*/10 * * * *', bookmarksSchedule: '15 * * * *' };
 const numbers = {
   restartCountdownMinutes: 5, restartDelayMinutes: 10, autosavesKeptPerTree: 20, testRunMinutes: 10, previewIdleMinutes: 5,
-  previewsAtOnce: 2, autoPreviews: 1, modDownloadsAtOnce: 4, modDownloadAttempts: 3,
+  previewsAtOnce: 2, autoPreviews: 1, modDownloadsAtOnce: 4, modDownloadAttempts: 3, telemetry: 1,
 };
 const dns = { ddnsSchedule: '*/5 * * * *', ipCheckUrl: 'https://api.ipify.org' };
 
@@ -139,4 +139,43 @@ test('with no unused images and no leftover volumes, Clean up is off', async () 
   render(<AdvancedPanel />);
   await screen.findByText('Every Factorio image here is in use.');
   expect((screen.getByRole('button', { name: /Clean up old images/ }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+test('usage statistics are on by default and save as 0 when turned off', async () => {
+  render(<AdvancedPanel />);
+  const box = (await screen.findByLabelText('Send anonymous usage statistics')) as HTMLInputElement;
+  expect(box.checked).toBe(true);
+  expect(box.disabled).toBe(false);
+  expect(screen.getByRole('link', { name: "what's sent" }).getAttribute('href')).toMatch(/README\.md#anonymous-usage-statistics$/);
+  fireEvent.click(box);
+  fireEvent.click(save());
+  await waitFor(() => expect(api.setAdvanced).toHaveBeenCalledWith({ telemetry: 0 }));
+});
+
+test('TELEMETRY_ENABLED=false shows usage statistics off and locked, and says why', async () => {
+  api.getAdvanced.mockResolvedValue({
+    settings: { ...schedules, ...numbers },
+    limits: Object.fromEntries(Object.entries(numbers).map(([k, v]) => [k, { min: 0, max: 100, default: v }])),
+    scheduleDefaults: schedules,
+    telemetryLock: 'env',
+  });
+  render(<AdvancedPanel />);
+  const box = (await screen.findByLabelText('Send anonymous usage statistics')) as HTMLInputElement;
+  expect(box.checked).toBe(false);
+  expect(box.disabled).toBe(true);
+  expect(screen.getByText('Turned off by TELEMETRY_ENABLED=false')).toBeTruthy();
+  expect(save().disabled).toBe(true);
+});
+
+test('without a collector, usage statistics are locked with a note saying so', async () => {
+  api.getAdvanced.mockResolvedValue({
+    settings: { ...schedules, ...numbers },
+    limits: Object.fromEntries(Object.entries(numbers).map(([k, v]) => [k, { min: 0, max: 100, default: v }])),
+    scheduleDefaults: schedules,
+    telemetryLock: 'collector',
+  });
+  render(<AdvancedPanel />);
+  const box = (await screen.findByLabelText('Send anonymous usage statistics')) as HTMLInputElement;
+  expect(box.disabled).toBe(true);
+  expect(screen.getByText(/No collector is set/)).toBeTruthy();
 });

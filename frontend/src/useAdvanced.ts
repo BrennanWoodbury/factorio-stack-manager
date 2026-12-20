@@ -20,6 +20,7 @@ const DEFAULTS: Advanced = {
   modDownloadsAtOnce: 3,
   modDownloadAttempts: 3,
   autosavesKeptPerTree: 48,
+  telemetry: 1,
 };
 
 let cached: Promise<Advanced> | null = null;

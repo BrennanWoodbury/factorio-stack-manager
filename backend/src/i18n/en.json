@@ -542,7 +542,9 @@
     "errors": {
       "unknown": "Unknown setting \"{{key}}\".",
       "range": "{{key}} must be a whole number from {{min}} to {{max}}.",
-      "problem": "{{key}}: {{problem}}"
+      "problem": "{{key}}: {{problem}}",
+      "telemetry_env": "Usage statistics are turned off by TELEMETRY_ENABLED=false.",
+      "telemetry_collector": "Usage statistics can't be turned on: no collector is set (APTABASE_HOST and APTABASE_APP_KEY)."
     }
   },
   "icons": {

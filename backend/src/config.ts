@@ -122,9 +122,11 @@ export const config = {
 
   // Anonymous usage ping: once at startup and nightly, sends a random per-install
   // id (generated locally, never derived from IP/MAC/hostname), the app version,
-  // OS, and a count of managed servers to a self-hosted Aptabase collector — see
-  // https://github.com/BrennanWoodbury/telemetry-collector-aptabase for exactly what's
-  // collected and why. Opt-out: set TELEMETRY_ENABLED=false, or air-gapped
+  // OS and a few counts (jobs/telemetry.ts, listed in the README) to a self-hosted
+  // Aptabase collector — see
+  // https://github.com/BrennanWoodbury/telemetry-collector-aptabase for how it's
+  // stored. The switch on FSM Settings → Advanced turns it off; TELEMETRY_ENABLED=false
+  // turns it off for good and locks that switch. Air-gapped
   // installs can leave APTABASE_HOST/APTABASE_APP_KEY unset (both required; the
   // job stays off if either is empty, so it never fires at a placeholder URL).
   telemetryEnabled: opt('TELEMETRY_ENABLED', 'true') !== 'false',

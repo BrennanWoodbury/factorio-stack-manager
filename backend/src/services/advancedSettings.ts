@@ -21,6 +21,8 @@ export const ADVANCED = {
    * ones and those a branch starts from. At least 5, so a timeline always has a few to go back to.
    */
   autosavesKeptPerTree: { default: 48, min: 5, max: 1000 },
+  /** 1: send the anonymous usage ping (jobs/telemetry.ts). TELEMETRY_ENABLED=false turns it off whatever this says. */
+  telemetry: { default: 1, min: 0, max: 1 },
 } as const;
 
 /**

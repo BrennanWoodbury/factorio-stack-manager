@@ -127,17 +127,20 @@ export function globalRouter(ctx: AppContext): Router {
     }),
   );
 
-  r.get('/advanced', (_req, res) => void res.json({ settings: advanced(ctx.db), limits: advancedLimits(), scheduleDefaults: SCHEDULE_DEFAULTS }));
+  r.get('/advanced', (_req, res) => void res.json({ settings: advanced(ctx.db), limits: advancedLimits(), scheduleDefaults: SCHEDULE_DEFAULTS, telemetryLock: ctx.telemetry.lock() }));
 
   r.put('/advanced', (req, res) => {
     const patch = parse(z.record(z.string(), z.unknown()), req.body);
+    const lock = ctx.telemetry.lock();
+    // TELEMETRY_ENABLED=false or a missing collector keeps usage statistics off, whatever is saved.
+    if (patch.telemetry === 1 && lock) throw new ValidationError(t(lock === 'env' ? 'settings.errors.telemetry_env' : 'settings.errors.telemetry_collector'));
     const settings = setAdvanced(ctx.db, patch);
     // The waits already under way start over with the new intervals.
     ctx.templateUpdates.reschedule();
     ctx.updateCheck.reschedule();
     ctx.playTime.reschedule();
     ctx.bookmarks.reschedule();
-    res.json({ settings, limits: advancedLimits(), scheduleDefaults: SCHEDULE_DEFAULTS });
+    res.json({ settings, limits: advancedLimits(), scheduleDefaults: SCHEDULE_DEFAULTS, telemetryLock: lock });
   });
 
   r.get('/defaults', asyncHandler(async (_req, res) => res.json({ defaults: defaultsDto() })));

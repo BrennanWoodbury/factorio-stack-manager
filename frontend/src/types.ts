@@ -152,7 +152,11 @@ export interface AdvancedSettings {
   modDownloadAttempts: number;
   /** Archived autosaves kept for each timeline of a server's saves; at least 5. */
   autosavesKeptPerTree: number;
+  /** 1: send the anonymous usage statistics. TELEMETRY_ENABLED=false or no collector keeps them off (TelemetryLock). */
+  telemetry: number;
 }
+/** Why usage statistics can't be turned on: TELEMETRY_ENABLED=false, or no collector is set. */
+export type TelemetryLock = 'env' | 'collector' | null;
 export type ScheduleKey = 'updateCheckSchedule' | 'templateUpdateSchedule' | 'playTimeSchedule' | 'bookmarksSchedule';
 export type AdvancedLimits = Record<Exclude<keyof AdvancedSettings, ScheduleKey>, { default: number; min: number; max: number }>;
 

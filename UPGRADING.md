@@ -150,6 +150,12 @@ previews as they were: turn them off there if you like. Other machines are unaff
 older build still runs) adds a table for them. It starts empty and fills from the first notification after the
 upgrade. Nothing to do on upgrade.
 
+**Usage statistics have a switch**, **Send anonymous usage statistics** under **FSM Settings → Advanced**,
+and the ping carries a few more anonymous counts (listed in the README's
+[Anonymous usage statistics](README.md#anonymous-usage-statistics)). Nothing changes by itself: an install
+with `TELEMETRY_ENABLED=false` stays off, with the switch greyed out, and any other keeps sending until you
+turn the switch off.
+
 ### LAN discovery (host networking)
 
 Servers with **LAN** ticked under Config → Visibility can show up in Factorio's **Browse LAN

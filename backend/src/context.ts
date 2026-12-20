@@ -187,7 +187,11 @@ export function buildContext(config: AppConfig): AppContext {
     },
   });
   const updateCheck = new UpdateCheckJob(config);
-  const telemetry = new TelemetryJob(config, db, repo);
+  const telemetry = new TelemetryJob(config, db, repo, {
+    templates: () => modpacksRepo.list(),
+    network: () => docker.networkKind(),
+    dnsEnabled: () => dns.enabled,
+  });
   const lanAnnouncer = new LanAnnouncer({
     running: () => manager.runningGames(),
     lanVisible: (id) => serverFiles.startedLanVisible(id),

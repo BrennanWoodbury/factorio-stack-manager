@@ -166,6 +166,15 @@ export function isHostNetwork(networkMode: string | undefined | null): boolean {
   return networkMode === 'host';
 }
 
+/** How a container is networked, in the three words the usage ping uses. */
+export type NetworkKind = 'host' | 'bridge' | 'unknown';
+
+/** `host` for the host's network, `bridge` for a bridge or a named network, `unknown` for anything else. */
+export function networkKindOf(networkMode: string | undefined | null): NetworkKind {
+  if (!networkMode || networkMode === 'none' || networkMode.startsWith('container:')) return 'unknown';
+  return isHostNetwork(networkMode) ? 'host' : 'bridge';
+}
+
 /**
  * Container IDs that /proc/self/mountinfo or /proc/self/cgroup might name, most likely
  * first. Docker bind-mounts /etc/hostname, /etc/hosts and /etc/resolv.conf from
@@ -588,6 +597,24 @@ export class DockerService {
       }
     })();
     return this.hostNetworkPromise;
+  }
+
+  /**
+   * How FSM's own container is networked, for the usage ping. `unknown` when FSM isn't in a
+   * container or it can't be read; never throws. Asked once, like {@link onHostNetwork}.
+   */
+  private networkKindPromise?: Promise<NetworkKind>;
+  networkKind(): Promise<NetworkKind> {
+    this.networkKindPromise ??= (async () => {
+      try {
+        const id = await this.selfContainerId();
+        if (!id) return 'unknown';
+        return networkKindOf((await this.docker.getContainer(id).inspect()).HostConfig?.NetworkMode);
+      } catch {
+        return 'unknown';
+      }
+    })();
+    return this.networkKindPromise;
   }
 
   /**

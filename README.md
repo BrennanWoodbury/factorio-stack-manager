@@ -318,7 +318,7 @@ Good to know:
 | `APP_VERSION`           |          | `dev`                          | Version override for source runs. Docker images report their embedded build version. |
 | `UPDATE_CHECK_ENABLED`  |          | `true`                         | Check GitHub for a newer release on startup and on its schedule (FSM Settings → Advanced → Schedules); set `false` for an offline install |
 | `UPDATE_CHECK_REPO`     |          | `BrennanWoodbury/factorio-stack-manager` | Repo the update check queries |
-| `TELEMETRY_ENABLED`     |          | `true`                         | Send an anonymous daily usage ping; set `false` to disable |
+| `TELEMETRY_ENABLED`     |          | `true`                         | Set `false` to turn usage statistics off and lock the switch on FSM Settings → Advanced; otherwise the switch decides (on by default) |
 | `APTABASE_HOST`         |          | —                               | Self-hosted [telemetry collector](https://github.com/BrennanWoodbury/telemetry-collector-aptabase) URL |
 | `APTABASE_APP_KEY`      |          | —                               | This app's key on that collector |
 | `LOG_LEVEL`             |          | `info`                         | Winston level for manager console output (e.g. `error`, `warn`, `info`, `debug`). Settings control the retained manager log. |
@@ -328,16 +328,36 @@ Good to know:
 > **FSM Settings → Advanced → Public IP**. The host record is
 > derived automatically; settings are stored in the database.
 
-> **Anonymous usage statistics.** Once at startup and nightly, the manager sends one small ping to
-> a self-hosted, privacy-first [Aptabase](https://github.com/aptabase/aptabase) instance I run —
-> so I have a rough sense of how many installs exist and can prioritize fixes for real deployments.
-> The payload is a random id generated once for this install (stored locally, never derived from
-> your IP, MAC address, hostname, or anything else identifying), the app version, your OS
-> platform/version, and a count of how many servers you're managing — nothing about server names,
-> domains, players, saves, or mods. See
-> [jobs/telemetry.ts](backend/src/jobs/telemetry.ts) for the exact payload and
-> [telemetry-collector-aptabase](https://github.com/BrennanWoodbury/telemetry-collector-aptabase) for how it's
-> received and stored. Set `TELEMETRY_ENABLED=false` to turn it off entirely.
+### Anonymous usage statistics
+
+Once at startup and nightly, the manager sends one small ping to a self-hosted, privacy-first
+[Aptabase](https://github.com/aptabase/aptabase) instance I run — so I have a rough sense of how many
+installs exist and how they're set up, and can prioritize fixes for real deployments. Nothing about
+server names, domains, players, saves, or mods is sent. The ping holds exactly this:
+
+| Field | What it is |
+| --- | --- |
+| `instance_id` | A random id generated once for this install and stored locally, never derived from your IP, MAC address, hostname, or anything else identifying |
+| app version, OS | FSM's version and the OS platform and kernel version it runs on |
+| `arch` | The processor type, such as `x64` or `arm64` |
+| `host` | `unraid` on Unraid, otherwise `other` |
+| `network` | How FSM's own container is networked: `host`, `bridge`, or `unknown` (not in Docker, or it couldn't be read) |
+| `server_count` | How many servers you manage |
+| `servers_running` | How many of them FSM last saw running |
+| `server_drafts` | Unfinished New Server drafts |
+| `templates_custom` | Server Templates you made (not built-in) |
+| `templates_stable`, `templates_experimental`, `templates_pinned` | Published Server Templates, built-in ones included, by how their Factorio version is set: following Stable, following Experimental, or one exact version |
+| `dns_enabled` | Whether Cloudflare DNS is turned on and set up (`true` or `false`) |
+
+The collector sees the address the ping comes from, as any website does; it isn't stored as an id
+(Aptabase keeps only a hash of it mixed with a value that changes every day). See
+[jobs/telemetry.ts](backend/src/jobs/telemetry.ts) for the exact payload and
+[telemetry-collector-aptabase](https://github.com/BrennanWoodbury/telemetry-collector-aptabase) for how it's
+received and stored.
+
+To stop it, turn off **Send anonymous usage statistics** under **FSM Settings → Advanced**: no more pings
+are sent, and it stays off after a restart. Turning it back on resumes the nightly ping. Set
+`TELEMETRY_ENABLED=false` to turn it off for good: the switch then shows off and is greyed out.
 
 ---
 
