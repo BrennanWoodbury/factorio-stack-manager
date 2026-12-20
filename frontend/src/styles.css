@@ -761,8 +761,12 @@ button.icon-button { padding: 2px 5px; line-height: 0; }
 .server-addresses .copy-value .mono { min-width: 0; }
 .mod-updates-flag { border-color: var(--warn); }
 .mod-updates-badge { color: var(--warn); }
+/* A server's name and the icons after it, which stay beside a long name. */
+.server-name { display: flex; align-items: center; gap: 8px; }
+.server-access { display: inline-flex; flex: none; gap: 6px; }
 /* A stopped server's card: one line, the height of its name. */
 .server-card.server-row.server-collapsed { flex-direction: row; align-items: center; justify-content: space-between; padding-top: 8px; padding-bottom: 8px; }
+.server-collapsed .server-name { min-width: 0; }
 .server-collapsed strong { font-size: 15px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .server-collapsed .lifecycle button { padding: 2px 10px; line-height: 18px; }
 /* A page's title row: title and a line about it on the left, its buttons on the right. */

@@ -40,6 +40,12 @@ export interface Server {
   playing?: { timeline: string; branch: string | null } | null;
   /** Bytes its own files take on disk: saves, autosaves and backups (not its template's mods). */
   diskBytes?: number;
+  /** In Factorio's public server list, by its effective settings. This and the next two are missing when FSM couldn't read them. */
+  public?: boolean;
+  /** Players need a password to join. */
+  hasPassword?: boolean;
+  /** Players on its effective whitelist (global, template and its own); 0 lets anyone join. */
+  whitelistCount?: number;
   /** Its last start left out mods its world uses, or started from an older save. */
   worldWarning?: {
     at: string;

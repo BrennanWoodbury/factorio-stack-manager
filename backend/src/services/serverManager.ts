@@ -1265,6 +1265,17 @@ export class ServerManager {
     return this.sanitizeNames([...this.inheritedNames(id, 'whitelist'), ...this.getServerWhitelist(id)]);
   }
 
+  /** Who can find and join a server, by the settings and whitelist its start writes. Says only whether there is a password. */
+  access(id: string): { public: boolean; hasPassword: boolean; whitelistCount: number } {
+    const row = this.get(id);
+    const settings = serverFiles.getAdvancedSettings(row, inheritedSettings(this.db, row));
+    return {
+      public: (settings.visibility as { public?: unknown } | null | undefined)?.public === true,
+      hasPassword: !!settings.game_password,
+      whitelistCount: this.effectiveWhitelist(id).length,
+    };
+  }
+
   // ---- Admin list (same shape as the whitelist) ----
 
   getServerAdminlist(id: string): string[] {

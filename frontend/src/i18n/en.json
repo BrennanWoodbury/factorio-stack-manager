@@ -1565,6 +1565,13 @@
   },
   "server_summary": {
     "players_online": "Players online",
+    "public": "Public",
+    "public_hint": "Public: anyone can find it in Factorio's server list.",
+    "password": "Password",
+    "password_hint": "Password: players need a password to join.",
+    "whitelisted": "Whitelisted",
+    "whitelisted_hint_one": "Whitelisted: only the {{count}} player on its whitelist can join.",
+    "whitelisted_hint_other": "Whitelisted: only the {{count}} players on its whitelist can join.",
     "subdomain": "Subdomain",
     "address": "Address",
     "subdomain_hint": "For players to type into Connect to address in Factorio. {{forwarding}}",
