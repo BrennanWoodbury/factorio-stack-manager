@@ -271,6 +271,8 @@
       "mods_download_other": "Couldn't download {{count}} mods this server needs:",
       "remove_container": "Couldn't remove the server's container, so nothing was deleted. Try again once Docker answers. ({{error}})",
       "mod_list_damaged": "The server's mod-list.json is damaged.",
+      "test_create_gone": "Test & Create is gone. Test a new server with /servers/draft/:id/test (GET its state, POST to start it, DELETE to stop it), then make it with POST /servers/draft/:id/finalize.",
+      "image_update_gone": "Servers no longer update their Factorio image on their own schedule. They update through their Server Template: a template on Stable or Experimental moves to new releases by itself, and an exact version on the template keeps its servers on that version.",
       "no_quality_needs_21": "\"Space Age — without Quality\" needs Factorio 2.1 or newer. On {{version}} the space-age mod requires quality, so it cannot be disabled. Choose a newer Factorio version or switch to plain Space Age."
     },
     "no_logs_yet": "(no container logs yet — this server hasn't run)",

@@ -318,6 +318,31 @@ test('the other old backup routes answer 410 and say where old backups went', as
   }
 });
 
+test('the old Test & Create stream answers 410 and points to the test routes', async (t) => {
+  const a = await api(t);
+  const draft = await a.call('POST', '/servers/draft', { source: 'generate', name: 'Tested' });
+  const r = await a.call('GET', `/servers/draft/${draft.body.draft.id}/test-create?create=0`);
+  assert.equal(r.status, 410, JSON.stringify(r.body));
+  assert.equal(r.body.error.code, 'GONE');
+  assert.match(r.body.error.message, /\/servers\/draft\/:id\/test/);
+});
+
+test('the old per-server image update routes answer 410 and say servers update through their template', async (t) => {
+  const a = await api(t);
+  const id = await newServer(a, 'Steady');
+  for (const [method, route, body] of [
+    ['POST', `/servers/${id}/image-update/check`],
+    ['POST', `/servers/${id}/image-update/apply`],
+    ['GET', `/servers/${id}/image-update/schedule`],
+    ['PUT', `/servers/${id}/image-update/schedule`, { enabled: true }],
+  ] as const) {
+    const r = await a.call(method, route, body);
+    assert.equal(r.status, 410, `${method} ${route}: ${JSON.stringify(r.body)}`);
+    assert.equal(r.body.error.code, 'GONE');
+    assert.match(r.body.error.message, /update through their Server Template/);
+  }
+});
+
 test('the Saves tab reads trees and points, keeps notes, and refuses deleting the tree being played', async (t) => {
   const a = await api(t);
   const id = await newServer(a, 'Gleba', 'gleba');

@@ -100,6 +100,7 @@ A new server starts as a draft, with its ports already reserved. Drafts don't ex
 | GET/POST/DELETE | `/servers/draft/:id/test` | the test server: its state / start it / stop it |
 | POST | `/servers/draft/:id/test/approve` | call a running test good |
 | POST | `/servers/draft/:id/finalize` | `{ start? }`: make the server, with the tested world if there is one, and its DNS record |
+| GET | `/servers/draft/:id/test-create` | answers `410`: use the test routes above, then finalize |
 
 ### Servers
 
@@ -154,6 +155,7 @@ Older routes kept for scripts:
 | DELETE | `/servers/:id/history/:serial/holds/:runId` · `/history/runs/:runId/holds` | answer `410`: delete the branch instead |
 | POST | `/servers/:id/backups` | Save now, as `/saves/capture`; `{ saveName? }` names the save (default `saved-<time>`) |
 | GET/POST/DELETE | `/servers/:id/backups[/:name[/download\|/restore]]` | answer `410`: old backups are ordinary saves now, each a timeline of its own; use the saves routes |
+| POST | `/servers/:id/image-update/{check,apply}` · GET/PUT `/servers/:id/image-update/schedule` | answer `410`: servers update through their Server Template |
 
 ### Restarts
 

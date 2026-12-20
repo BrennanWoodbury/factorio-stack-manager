@@ -278,6 +278,14 @@ export function serversRouter(ctx: AppContext): Router {
   // The same test as a template draft's, with the world this server will have.
   mountTestRoutes(r, '/draft/:id/test', ctx.newServerTests, (id) => !!manager.getDraft(id).applied_modpack_id);
 
+  // The old Test & Create stream, replaced by the test routes above and finalize.
+  r.get(
+    '/draft/:id/test-create',
+    asyncHandler(async () => {
+      throw new AppError(t('servers.errors.test_create_gone'), 410, 'GONE');
+    }),
+  );
+
   // The Server Template a new server will use.
   r.put(
     '/draft/:id/template',
@@ -948,6 +956,17 @@ export function serversRouter(ctx: AppContext): Router {
   r.get('/:id/backups/:name/download', backupsGone);
   r.post('/:id/backups/:name/restore', backupsGone);
   r.delete('/:id/backups/:name', backupsGone);
+
+  // ---- Image updates ----
+  // Servers update through their Server Template now; the old per-server routes answer 410.
+
+  const imageUpdateGone = asyncHandler(async () => {
+    throw new AppError(t('servers.errors.image_update_gone'), 410, 'GONE');
+  });
+  r.post('/:id/image-update/check', imageUpdateGone);
+  r.post('/:id/image-update/apply', imageUpdateGone);
+  r.get('/:id/image-update/schedule', imageUpdateGone);
+  r.put('/:id/image-update/schedule', imageUpdateGone);
 
   // ---- Mods ----
 
