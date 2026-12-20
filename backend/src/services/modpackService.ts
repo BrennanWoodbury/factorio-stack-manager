@@ -424,10 +424,15 @@ export class ModpackService {
     this.repo.replaceMods(pack.id, SPACE_AGE_PACK.mods.map(({ uploaded: _, ...m }) => m));
   }
 
-  /** Create a pack from an exported manifest (name auto-deduped on clash). */
+  /** Create a pack from an exported manifest (name auto-deduped on clash). Run it in a transaction with whatever else the import adds. */
   importManifest(manifest: ModpackManifest): ModpackDto {
     if (!manifest?.name || !Array.isArray(manifest.mods)) {
       throw new ValidationError(t('templates.errors.not_export'));
+    }
+    const seen = new Set<string>();
+    for (const m of manifest.mods) {
+      if (seen.has(m.name)) throw new ValidationError(t('templates.errors.duplicate_mod', { name: m.name }));
+      seen.add(m.name);
     }
     const pack = this.create(
       {

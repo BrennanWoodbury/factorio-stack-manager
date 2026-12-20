@@ -153,6 +153,44 @@ test('a template exports without player lists or the password and imports as a n
   assert.equal((await call('POST', '/modpacks/import', { manifest: { factorioTag: 'not a tag!!' } })).status, 400);
 });
 
+test('an import that lists a mod twice is refused and makes no template', async (t) => {
+  const { call } = await api(t);
+  const res = await call('POST', '/modpacks/import', {
+    manifest: { name: 'Imported', mods: [{ name: 'myMod', enabled: true }, { name: 'myMod', enabled: true }] },
+  });
+  assert.equal(res.status, 400, JSON.stringify(res.body));
+  assert.equal(res.body.error.code, 'VALIDATION');
+  assert.match(res.body.error.message, /myMod more than once/);
+  const list = await call('GET', '/modpacks');
+  assert.ok(!list.body.modpacks.some((p: { name: string }) => p.name.startsWith('Imported')), 'no empty template is left');
+});
+
+test('an import with a mod that has no name is refused and makes no template', async (t) => {
+  const { call } = await api(t);
+  const res = await call('POST', '/modpacks/import', { manifest: { name: 'Nameless', mods: [{ enabled: true }] } });
+  assert.equal(res.status, 400, JSON.stringify(res.body));
+  const list = await call('GET', '/modpacks');
+  assert.ok(!list.body.modpacks.some((p: { name: string }) => p.name.startsWith('Nameless')));
+});
+
+test('an import that fails part-way leaves no template behind', async (t) => {
+  const { call, ctx } = await api(t);
+  ctx.mapGenTemplates.importManifest = () => {
+    throw new Error('preset failed');
+  };
+  const res = await call('POST', '/modpacks/import', {
+    manifest: {
+      name: 'Halfway',
+      mods: [{ name: 'rail', enabled: true }],
+      templates: [{ name: 'My Preset', settings: { seed: 1 } }],
+    },
+  });
+  assert.equal(res.status, 500);
+  const list = await call('GET', '/modpacks');
+  assert.ok(!list.body.modpacks.some((p: { name: string }) => p.name.startsWith('Halfway')), 'the template and its mods are rolled back');
+  assert.equal((ctx.db.prepare("SELECT COUNT(*) AS n FROM modpack_mods WHERE name = 'rail'").get() as { n: number }).n, 0);
+});
+
 test('a template a server runs on cannot be deleted; an unused one goes with its draft', async (t) => {
   const { call, ctx } = await api(t);
   const id = (await call('POST', '/modpacks', { name: 'Used' })).body.pack.id;

@@ -285,6 +285,7 @@
       "builtin_delete": "Built-in templates can't be deleted.",
       "publish_first": "Publish this template before a server uses it.",
       "not_export": "That file isn't a Server Template export.",
+      "duplicate_mod": "That file lists the mod {{name}} more than once.",
       "world_settings_unreadable": "Couldn't read this template's world settings: {{logs}}",
       "changed_while_drawing": "The template changed while this preview was being drawn.",
       "builtin_change": "This is a built-in template. Clone it to change its name, mods or version.",

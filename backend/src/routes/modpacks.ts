@@ -205,9 +205,18 @@ export function modpacksRouter(ctx: AppContext): Router {
         }),
         body.manifest,
       );
-      const dto = modpacks.importManifest(body.manifest as never);
-      // Older files carry the factory presets, which are global now.
-      for (const t of templates ?? []) if (!ctx.mapGenTemplates.isPremade(t)) ctx.mapGenTemplates.importManifest(t, dto.id);
+      parse(
+        z.object({ mods: z.array(z.object({ name: z.string().min(1) })) }),
+        body.manifest,
+        t('templates.errors.not_export'),
+      );
+      // All of it or none of it: a failure part-way leaves no half-made template.
+      const dto = ctx.db.transaction(() => {
+        const made = modpacks.importManifest(body.manifest as never);
+        // Older files carry the factory presets, which are global now.
+        for (const p of templates ?? []) if (!ctx.mapGenTemplates.isPremade(p)) ctx.mapGenTemplates.importManifest(p, made.id);
+        return made;
+      })();
       download(dto.id);
       res.status(201).json(modpacks.get(dto.id));
     }),
