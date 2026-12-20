@@ -45,7 +45,7 @@ export function ServerSummary({ server: s, status: st, system, page = false, inT
   if (!page && status === 'stopped' && !running && !s.worldWarning) {
     return (
       <div className="server-card server-row server-collapsed" onClick={open}>
-        <span className="server-name"><strong>{s.name}</strong><ServerAccessIcons server={s} /></span>
+        <span className="server-name"><strong title={s.name}>{s.name}</strong><ServerAccessIcons server={s} /></span>
         <span className="row items-center gap-12">
           <StatusBadge status={status} />
           <LifecycleControls id={s.id} running={false} onChanged={onChanged} small />
@@ -58,7 +58,7 @@ export function ServerSummary({ server: s, status: st, system, page = false, inT
     <div className={`server-card server-row${page ? ' server-summary-page' : ''}`} onClick={open}>
       <div className="spread">
         <span className="server-name">
-          {page ? <h1 className="page-title m-0">{s.name}</h1> : <strong style={{ fontSize: 15 }}>{s.name}</strong>}
+          {page ? <h1 className="page-title m-0">{s.name}</h1> : <strong title={s.name}>{s.name}</strong>}
           <ServerAccessIcons server={s} />
         </span>
         <span className="row items-center gap-12">

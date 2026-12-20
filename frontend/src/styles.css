@@ -761,13 +761,15 @@ button.icon-button { padding: 2px 5px; line-height: 0; }
 .server-addresses .copy-value .mono { min-width: 0; }
 .mod-updates-flag { border-color: var(--warn); }
 .mod-updates-badge { color: var(--warn); }
-/* A server's name and the icons after it, which stay beside a long name. */
-.server-name { display: flex; align-items: center; gap: 8px; }
+/* A server's name and the icons after it, which stay beside a long name. On a card a long name
+   is cut with an ellipsis (the whole name is its tooltip); the page's title wraps. Its status stays whole. */
+.server-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.server-name > strong { font-size: 15px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.server-name > .page-title { min-width: 0; }
+.server-name + .row { flex: none; }
 .server-access { display: inline-flex; flex: none; gap: 6px; }
 /* A stopped server's card: one line, the height of its name. */
 .server-card.server-row.server-collapsed { flex-direction: row; align-items: center; justify-content: space-between; padding-top: 8px; padding-bottom: 8px; }
-.server-collapsed .server-name { min-width: 0; }
-.server-collapsed strong { font-size: 15px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .server-collapsed .lifecycle button { padding: 2px 10px; line-height: 18px; }
 /* A page's title row: title and a line about it on the left, its buttons on the right. */
 .page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
