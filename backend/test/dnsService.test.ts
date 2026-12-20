@@ -688,6 +688,17 @@ test('DNS starts off on a new install, and stays on for one that set it up befor
   assert.equal(getDnsSettings(db).enabled, true);
 });
 
+test('DNS is never on without a full setup, so removing the token turns it off', () => {
+  const db = openDb(':memory:');
+  setDnsSettings(db, { enabled: true });
+  assert.equal(getDnsSettings(db).enabled, false, 'nothing to run with yet');
+  configureDns(db);
+  assert.equal(getDnsSettings(db).enabled, true);
+  setDnsSettings(db, { cloudflareToken: '' });
+  assert.equal(getDnsSettings(db).enabled, false);
+  assert.equal(getDnsSettings(db).baseDomain, 'games.example.com', 'the rest stays saved');
+});
+
 test('reconciliation sends the record name on every SRV write too', async () => {
   // A separate call site from createServerSrv, and the one a manual "Sync DNS now"
   // uses — it needs the same top-level name or every record fails with 9000.

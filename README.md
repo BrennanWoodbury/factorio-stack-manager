@@ -110,8 +110,8 @@ token. The server domain may be the selected zone (`example.com`) or a namespace
 `factorio-stack-manager.<server-domain>`; each instance remains reachable at
 `<instance>.<server-domain>`. **Test configuration** validates the unsaved values, resolves the
 read-only zone name from the Zone ID, and checks for a conflicting CNAME without changing DNS;
-**Save & enable DNS** then stores them in the app database and takes effect immediately — no restart,
-nothing in `.env`. To get the values:
+once it passes, **Manage DNS with Cloudflare** turns on, and **Save changes** stores everything in
+the app database and takes effect immediately — no restart, nothing in `.env`. To get the values:
 
 1. Your domain's DNS must be managed by Cloudflare.
 2. Create an API token at **Cloudflare → My Profile → API Tokens → Create Token → Custom token**

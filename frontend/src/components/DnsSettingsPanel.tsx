@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../api';
 import type { DnsReconcileResult, DnsSettings } from '../types';
 import { run, toastError, toastSuccess } from '../ui';
@@ -6,8 +6,10 @@ import { dnsActiveChanged } from '../useDnsActive';
 import { askConfirm } from './ConfirmHost';
 import { Button, ButtonLink } from './Button';
 import { formatTime } from '../format';
-import { Checkbox } from './Checkbox';
+import { SaveButtons } from './ConfigEditor';
 import { OkMark } from './OkMark';
+import { Panel } from './Panel';
+import { Switch } from './Switch';
 import { t } from '../i18n';
 import { Trans } from 'react-i18next';
 
@@ -30,6 +32,8 @@ export function DnsSettingsPanel() {
   const [reconciliation, setReconciliation] = useState<DnsReconcileResult | null>(null);
   const [validatedFingerprint, setValidatedFingerprint] = useState<string | null>(null);
   const [enabled, setEnabled] = useState(false);
+  /** Whether a passing test has already turned the switch on, so testing again leaves it as it was put. */
+  const switchedOn = useRef(false);
 
   const fingerprint = (hasStoredToken: boolean) =>
     JSON.stringify([
@@ -38,28 +42,28 @@ export function DnsSettingsPanel() {
       token.trim() || (hasStoredToken ? t('dns_settings_panel.stored') : ''),
     ]);
 
+  /** Fill the page in from what's saved. Saved settings that are complete count as tested: FSM tests them again before turning DNS on. */
+  const show = useCallback((saved: DnsSettings) => {
+    setBaseDomain(saved.baseDomain);
+    setZoneId(saved.cloudflareZoneId);
+    setZoneName(saved.cloudflareZoneName);
+    setToken('');
+    setTestResult(null);
+    setEnabled(saved.enabled);
+    switchedOn.current = false;
+    setValidatedFingerprint(
+      saved.configured ? JSON.stringify([saved.baseDomain, saved.cloudflareZoneId, t('dns_settings_panel.stored')]) : null,
+    );
+  }, []);
+
   const load = useCallback(async () => {
     await run(async () => {
       const { dns, reconciliation } = await api.getDns();
       setDns(dns);
-      setBaseDomain(dns.baseDomain);
-      setZoneId(dns.cloudflareZoneId);
-      setZoneName(dns.cloudflareZoneName);
-      setToken('');
-      setTestResult(null);
+      show(dns);
       setReconciliation(reconciliation ?? null);
-      setEnabled(dns.enabled);
-      setValidatedFingerprint(
-        dns.configured
-          ? JSON.stringify([
-              dns.baseDomain,
-              dns.cloudflareZoneId,
-              t('dns_settings_panel.stored'),
-            ])
-          : null,
-      );
     });
-  }, []);
+  }, [show]);
 
   useEffect(() => {
     void load();
@@ -117,6 +121,11 @@ export function DnsSettingsPanel() {
       setZoneName(r.zoneName ?? '');
       if (r.ok) {
         setValidatedFingerprint(fingerprint(dns.hasToken));
+        // Setting DNS up for the first time means wanting it on. It still waits for Save.
+        if (!dns.configured && !switchedOn.current) {
+          switchedOn.current = true;
+          setEnabled(true);
+        }
         setTestResult({ ok: true, message: t('dns_settings_panel.public_ip_publicip', { publicIp: r.publicIp }) });
         toastSuccess(t('dns_settings_panel.dns_configuration_test_passed'));
       } else {
@@ -151,14 +160,14 @@ export function DnsSettingsPanel() {
     ZONE_ID.test(zoneId.trim()),
     Boolean(token.trim() || dns.hasToken),
   ];
-  /** The first step still to do before step `n`, or null when there's none. With DNS off, the Cloudflare steps are `off` instead. */
+  /** The first step still to do before step `n`, or null when there's none. */
   const waitingOn = (n: number) => {
-    if (!enabled) return null;
     const i = done.slice(0, n - 1).indexOf(false);
     return i === -1 ? null : i + 1;
   };
   const configurationComplete = done.every(Boolean);
   const tested = configurationComplete && validatedFingerprint === fingerprint(dns.hasToken);
+  const dirty = enabled !== dns.enabled || baseDomain !== dns.baseDomain || zoneId !== dns.cloudflareZoneId || !!token.trim();
 
   return (
     <>
@@ -205,24 +214,32 @@ export function DnsSettingsPanel() {
           )}
         </div>
       )}
-    <div className="panel">
-      <h2 className="mt-0">
+    <Panel
+      title={<>
         {t('dns_settings_panel.dns_cloudflare')}{' '}
         <span className={`badge ${dns.active ? 'running' : 'stopped'}`} style={{ marginLeft: 6 }}>
           <span className="dot" />
           {dns.active ? t('dns_settings_panel.active') : t('dns_settings_panel.off')}
         </span>
-      </h2>
-      <div className="small muted info-note"><Trans i18nKey="dns_settings_panel.fsm_can_give_each_server_its_2" components={{ c1: <span className="mono" /> }} /></div>
-
-      <Checkbox className="mt-12" checked={enabled} onChange={setEnabled} label={t('dns_settings_panel.manage_dns_with_cloudflare')} />
-      {!enabled && (
-        <div className="small muted">
-          {dns.configured ? t('dns_settings_panel.dns_automation_is_off_no_records') : t('dns_settings_panel.dns_not_set_up')}
+      </>}
+      note={<Trans i18nKey="dns_settings_panel.fsm_can_give_each_server_its_2" components={{ c1: <span className="mono" /> }} />}
+      actions={<SaveButtons
+        dirty={dirty}
+        saving={busy}
+        problem={enabled && !tested ? t('dns_settings_panel.test_the_current_values_before_saving') : null}
+        onSave={() => void save()}
+        onUndo={() => show(dns)}
+      />}
+    >
+      {/* Turning DNS on needs a setup that works; turning it off never does. */}
+      <Switch label={t('dns_settings_panel.manage_dns_with_cloudflare')} checked={enabled} onChange={setEnabled} disabled={!enabled && !tested} />
+      {!dns.active || !enabled ? (
+        <div className="small muted mt-4">
+          {enabled ? t('dns_settings_panel.turns_on_when_saved') : tested ? t('dns_settings_panel.dns_automation_is_off_no_records') : t('dns_settings_panel.dns_not_set_up')}
         </div>
-      )}
+      ) : null}
 
-      <DnsStep n={1} off={!enabled} title={t('dns_settings_panel.your_domain')}>
+      <DnsStep n={1} title={t('dns_settings_panel.your_domain')}>
         <label htmlFor="dns-domain">{t('dns_settings_panel.server_domain')}</label>
         <input id="dns-domain" className="mono" aria-label={t('dns_settings_panel.server_domain')} placeholder="mydomain.com" value={baseDomain} onChange={(e) => setBaseDomain(e.target.value)} />
         <div className="small muted mt-4">
@@ -240,7 +257,7 @@ export function DnsSettingsPanel() {
         <DnsRecordsPreview baseDomain={baseDomain} />
       </DnsStep>
 
-      <DnsStep n={2} off={!enabled} waitingOn={waitingOn(2)} title={t('dns_settings_panel.cloudflare_zone')}>
+      <DnsStep n={2} waitingOn={waitingOn(2)} title={t('dns_settings_panel.cloudflare_zone')}>
         <label htmlFor="dns-zone">{t('dns_settings_panel.cloudflare_zone_id')}</label>
         <input
           id="dns-zone"
@@ -268,7 +285,7 @@ export function DnsSettingsPanel() {
         </div>
       </DnsStep>
 
-      <DnsStep n={3} off={!enabled} waitingOn={waitingOn(3)} title={t('dns_settings_panel.cloudflare_api_token')}>
+      <DnsStep n={3} waitingOn={waitingOn(3)} title={t('dns_settings_panel.cloudflare_api_token')}>
         <label htmlFor="dns-token"><Trans i18nKey="dns_settings_panel.api_token_2" values={{ value: dns.hasToken ? t('dns_settings_panel.set_blank_keeps_it') : t('dns_settings_panel.not_set') }} /></label>
         <div className="row items-center">
           <input
@@ -295,14 +312,11 @@ export function DnsSettingsPanel() {
         <div className="small muted mt-8"><Trans i18nKey="dns_settings_panel.opens_cloudflare_with_the_dns_edit" values={{ value: zoneName || baseDomain.trim() || 'your domain' }} components={{ c1: <span className="mono" />, c2: <strong />, c3: <strong />, c4: <span className="mono" /> }} /></div>
       </DnsStep>
 
-      <DnsStep n={4} waitingOn={waitingOn(4)} title={t('dns_settings_panel.test_and_save')}>
-        <div className="small muted"><Trans i18nKey="dns_settings_panel.the_test_checks_the_zone_and_2" values={{ value: enabled ? t('dns_settings_panel.saving_turns_dns_on_once_the') : t('dns_settings_panel.with_dns_off_you_can_save') }} /></div>
+      <DnsStep n={4} waitingOn={waitingOn(4)} title={t('dns_settings_panel.test')}>
+        <div className="small muted">{t('dns_settings_panel.the_test_checks_the_zone_and')}</div>
         <div className="row mt-12 items-center">
-          <Button onClick={() => void test()} disabled={testing || !enabled || !configurationComplete}>
+          <Button onClick={() => void test()} disabled={testing || !configurationComplete}>
             {testing ? t('dns_settings_panel.testing') : t('dns_settings_panel.test_configuration')}
-          </Button>
-          <Button variant="primary" disabled={busy || (enabled && !tested)} onClick={() => void save()}>
-            {busy ? t('dns_settings_panel.saving') : enabled ? t('dns_settings_panel.save_enable_dns') : t('dns_settings_panel.save')}
           </Button>
           {testResult && (
             <span className={`small ${testResult.ok ? 'text-green' : 'text-red'}`}>
@@ -313,11 +327,10 @@ export function DnsSettingsPanel() {
         </div>
       </DnsStep>
 
-
       <div className="small muted dns-note" style={{ marginTop: 18 }}><Trans i18nKey="dns_settings_panel.doesnt_connect_from_your_own_network_2" components={{ c1: <strong />, c2: <strong />, c3: <a href="https://github.com/BrennanWoodbury/factorio-stack-manager/blob/main/README.md#cant-connect-by-domain-name-from-the-same-network-as-the-host"
           target="_blank"
           rel="noreferrer" /> }} /></div>
-    </div>
+    </Panel>
     </>
   );
 }
@@ -335,9 +348,9 @@ export const TOKEN_TEMPLATE_URL = `https://dash.cloudflare.com/profile/api-token
   JSON.stringify([{ key: 'dns', type: 'edit' }]),
 )}&accountId=*&name=${encodeURIComponent('Factorio Stack Manager')}`;
 
-/** One numbered step of setting up DNS, locked until the steps before it are done, or while DNS is `off` and it isn't used. */
-function DnsStep({ n, title, waitingOn = null, off = false, children }: { n: number; title: string; waitingOn?: number | null; off?: boolean; children: React.ReactNode }) {
-  const locked = off || !!waitingOn;
+/** One numbered step of setting up DNS, locked until the steps before it are done. */
+function DnsStep({ n, title, waitingOn = null, children }: { n: number; title: string; waitingOn?: number | null; children: React.ReactNode }) {
+  const locked = !!waitingOn;
   return (
     <section className={`dns-step ${locked ? 'is-locked' : ''}`} aria-label={title} aria-disabled={locked || undefined}>
       <h3>
