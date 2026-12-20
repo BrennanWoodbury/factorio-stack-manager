@@ -84,7 +84,7 @@ export function isRuntimeFileChange(file, before, after) {
 
 function migrationEntries(source) {
   const array = source?.match(/const MIGRATIONS[^=]*=\s*\[([\s\S]*?)\n\];/)?.[1] ?? '';
-  const starts = [...array.matchAll(/^\s*\{\s*\n\s*version:\s*(\d+)\s*,/gm)];
+  const starts = [...array.matchAll(/\{\s*\n\s*version:\s*(\d+)\s*,/g)];
   const entries = new Map();
   for (let i = 0; i < starts.length; i += 1) {
     const start = starts[i].index;
