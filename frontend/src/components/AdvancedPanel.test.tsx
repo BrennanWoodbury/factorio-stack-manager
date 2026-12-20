@@ -59,6 +59,20 @@ test('when the public IP part is refused, nothing typed is lost', async () => {
   expect([url.value, countdown.value]).toEqual(['https://ip.example.test', '7']);
 });
 
+test('automatic previews show and go back to the default the server gives', async () => {
+  const limits = Object.fromEntries(Object.entries({ ...numbers, autoPreviews: 0 }).map(([k, v]) => [k, { min: 0, max: 100, default: v }]));
+  api.getAdvanced.mockResolvedValue({ settings: { ...schedules, ...numbers, autoPreviews: 0 }, limits, scheduleDefaults: schedules });
+  render(<AdvancedPanel />);
+  const box = (await screen.findByLabelText('Refresh world previews automatically')) as HTMLInputElement;
+  const revert = () => screen.queryByRole('button', { name: /Refresh world previews automatically.*off/i });
+  expect(box.checked).toBe(false);
+  expect(revert()).toBeNull();
+  fireEvent.click(box);
+  fireEvent.click(revert()!);
+  expect(box.checked).toBe(false);
+  expect(save().disabled).toBe(true);
+});
+
 test('other settings save without the DNS settings', async () => {
   render(<AdvancedPanel />);
   fireEvent.change(await screen.findByLabelText('Countdown before a restart'), { target: { value: '7' } });

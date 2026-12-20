@@ -103,7 +103,7 @@
     "previews_at_once": "Previews at once",
     "how_many_world_previews_can_be": "How many world previews can be made at the same time. More is faster when several are open, but each takes a CPU core and memory.",
     "refresh_world_previews_automatically": "Refresh world previews automatically",
-    "world_previews_redraw_by_themselves_about": "World previews redraw by themselves about a second after a setting changes. Turn this off on a low-resource host: a preview is then only made when you click Refresh.",
+    "world_previews_redraw_by_themselves_about": "World previews redraw by themselves about a second after a setting changes. Turn this off on a low-resource host: a preview is then only made when you click Refresh. Off by default on arm64, such as a Raspberry Pi, where previews are slow.",
     "downloads": "Downloads",
     "mods_a_template_downloads_from_the": "Mods a template downloads from the Factorio mod portal.",
     "mod_downloads_at_once": "Mod downloads at once",

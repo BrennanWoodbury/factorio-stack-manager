@@ -58,6 +58,21 @@ finishes it: that server is left as it was, kept stopped on the next start, and 
 warning. Check it runs the world you expect (a copy from before the update is in Saves),
 then start it.
 
+The three auto-restart switches (for settings changes, new template versions and game
+updates) are now on by default. An install that never saved one of them in Global Config
+gets the new default, and so do servers that don't set their own. An empty server restarts
+at once; with players online they get a countdown in chat. To keep restarting servers
+yourself, turn them off in Global Config, under **Restarts**.
+
+**Non-blocking saving** is on by default: the game keeps running while it autosaves. Recent
+`edge` builds had it off. An install that never saved its Factorio settings in Global Config gets
+it on. That counts as a settings change, so once FSM is updated it restarts each running server
+with auto-restart on: empty ones at once, others after a countdown in chat. The rest use it from
+their next start. Saving any Factorio setting there stores them
+all, so an install that saved them while it was off keeps it off: tick it in Global Config,
+under **Autosaves**. Servers and templates that set it keep their value. Factorio calls it
+experimental, with a risk of losing saves; untick it there to have the game pause for each autosave.
+
 World Gen Presets now belong to a Server Template, on its **World Gen Presets** tab, next
 to Factorio's built-in ones. **Custom presets shared by every template are deleted on
 upgrade**; to keep one, export it before upgrading and import it into a template's draft
@@ -105,8 +120,6 @@ same autosaves twice. Nothing on disk moves. After the upgrade:
   each world** (48 per tree, at least 5), instead of each server's `autosave_slots`. A server
   that kept fewer keeps more from now on; one that kept more than 48 drops the oldest at its
   next check. Raise the setting first if you want them.
-- **Non-blocking saving** now defaults to off, since Factorio calls it experimental with a risk of
-  losing saves. Servers and templates that set it keep their value.
 - A restore copies the point over the world file instead of playing a hidden working copy. A
   server whose world is one of its labelled saves keeps that save as `<name>-point` the first
   time a restore replaces its world.
@@ -118,6 +131,12 @@ use Cloudflare DNS now contacts `https://api.ipify.org` when FSM starts and ever
 service sees your IP address. To use another service or check less often, change them
 under **FSM Settings → Advanced → Public IP**, where the check URL and schedule moved from the
 DNS / Cloudflare settings. Nothing to do on upgrade.
+
+**World previews no longer refresh by themselves on arm64**, such as a Raspberry Pi, where Factorio
+runs through x86 emulation and drawing them is slow. Click **Refresh** to draw one, or turn
+**Refresh world previews automatically** back on under **FSM Settings → Advanced**. Older versions stored
+every Advanced setting when you saved any of them, so an arm64 install that saved one before keeps
+previews as they were: turn them off there if you like. Other machines are unaffected.
 
 ### LAN discovery (host networking)
 

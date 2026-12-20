@@ -5,7 +5,7 @@ import type { AppContext } from '../context.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
 import { ValidationError } from '../lib/errors.js';
 import { dnsSettingsDto, getDnsSettings } from '../services/dnsSettings.js';
-import { ADVANCED, advanced, SCHEDULE_DEFAULTS, setAdvanced } from '../services/advancedSettings.js';
+import { advanced, advancedLimits, SCHEDULE_DEFAULTS, setAdvanced } from '../services/advancedSettings.js';
 import { factorioAccountDto, getFactorioAccount, setFactorioAccount, testFactorioAccount } from '../services/factorioAccount.js';
 import { playerNameSchema, parse } from '../lib/schemas.js';
 import { displayPrefs, displayPrefsSchema, setDisplayPrefs } from '../services/displayPrefs.js';
@@ -126,7 +126,7 @@ export function globalRouter(ctx: AppContext): Router {
     }),
   );
 
-  r.get('/advanced', (_req, res) => void res.json({ settings: advanced(ctx.db), limits: ADVANCED, scheduleDefaults: SCHEDULE_DEFAULTS }));
+  r.get('/advanced', (_req, res) => void res.json({ settings: advanced(ctx.db), limits: advancedLimits(), scheduleDefaults: SCHEDULE_DEFAULTS }));
 
   r.put('/advanced', (req, res) => {
     const patch = parse(z.record(z.string(), z.unknown()), req.body);
@@ -136,7 +136,7 @@ export function globalRouter(ctx: AppContext): Router {
     ctx.updateCheck.reschedule();
     ctx.playTime.reschedule();
     ctx.bookmarks.reschedule();
-    res.json({ settings, limits: ADVANCED, scheduleDefaults: SCHEDULE_DEFAULTS });
+    res.json({ settings, limits: advancedLimits(), scheduleDefaults: SCHEDULE_DEFAULTS });
   });
 
   r.get('/defaults', asyncHandler(async (_req, res) => res.json({ defaults: defaultsDto() })));

@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { kvSet, openDb } from '../src/db/index.js';
-import { ADVANCED_DEFAULTS, advanced, setAdvanced } from '../src/services/advancedSettings.js';
+import { advanced, advancedDefaults, advancedLimits, setAdvanced, useAdvancedSettingsDb } from '../src/services/advancedSettings.js';
 import { inWords } from '../src/jobs/restarts.js';
 import { say } from '../src/lib/i18n.js';
 
 test('advanced settings start at their defaults and keep only valid values', () => {
   const db = openDb(':memory:');
-  assert.deepEqual(advanced(db), ADVANCED_DEFAULTS);
+  assert.deepEqual(advanced(db), advancedDefaults());
   assert.equal(advanced(db).restartCountdownMinutes, 5);
   setAdvanced(db, { restartDelayMinutes: 60, restartCountdownMinutes: 2 });
   assert.equal(advanced(db).restartDelayMinutes, 60);
@@ -24,13 +24,36 @@ test('advanced settings start at their defaults and keep only valid values', () 
   db.close();
 });
 
-test('automatic world previews are a switch: on by default, 0 or 1 only', () => {
+test('automatic world previews are a switch: on by default, 0 or 1 only', t => {
   const db = openDb(':memory:');
+  useAdvancedSettingsDb(undefined, 'x64');
+  t.after(() => useAdvancedSettingsDb(undefined));
   assert.equal(advanced(db).autoPreviews, 1);
   setAdvanced(db, { autoPreviews: 0 });
   assert.equal(advanced(db).autoPreviews, 0);
   assert.throws(() => setAdvanced(db, { autoPreviews: 2 }), /from 0 to 1/);
   db.close();
+});
+
+test('automatic world previews are off by default on arm64, and a choice someone made is kept on either', t => {
+  const db = openDb(':memory:');
+  t.after(() => {
+    useAdvancedSettingsDb(undefined);
+    db.close();
+  });
+  useAdvancedSettingsDb(undefined, 'arm64');
+  assert.equal(advanced(db).autoPreviews, 0);
+  assert.deepEqual(advancedLimits().autoPreviews, { default: 0, min: 0, max: 1 });
+  setAdvanced(db, { previewsAtOnce: 1 });
+  useAdvancedSettingsDb(undefined, 'x64');
+  assert.equal(advanced(db).autoPreviews, 1, 'saving another setting is not a choice about this one');
+  assert.equal(advancedLimits().autoPreviews.default, 1);
+  setAdvanced(db, { autoPreviews: 1 });
+  useAdvancedSettingsDb(undefined, 'arm64');
+  assert.equal(advanced(db).autoPreviews, 1, 'turned on by hand');
+  setAdvanced(db, { autoPreviews: 0 });
+  useAdvancedSettingsDb(undefined, 'x64');
+  assert.equal(advanced(db).autoPreviews, 0, 'turned off by hand');
 });
 
 test('countdown times read naturally', () => {

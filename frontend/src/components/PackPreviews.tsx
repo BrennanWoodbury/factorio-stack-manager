@@ -69,8 +69,9 @@ export function PackPreviews({
   const wide = useWide();
   const [current, setCurrent] = useState(planets[0]?.key ?? 'nauvis');
   const [autoHere, setAuto] = useState(() => window.localStorage?.getItem(AUTO_KEY) !== 'off');
-  // FSM Settings → Advanced can turn automatic previews off for the whole host.
-  const autoAllowed = useAdvanced().autoPreviews !== 0;
+  // FSM Settings → Advanced can turn automatic previews off for the whole host. Nothing draws by itself until that's known.
+  const { autoPreviews } = useAdvanced();
+  const autoAllowed = autoPreviews === 1;
   const auto = autoAllowed && autoHere;
   const [size, setSize] = useState(savedSize);
   const [shots, setShots] = useState<Record<string, Shot>>({});
@@ -182,7 +183,7 @@ export function PackPreviews({
           checked={auto}
           disabled={!autoAllowed}
           label={t('pack_previews.refresh_automatically')}
-          title={autoAllowed ? undefined : t('pack_previews.turned_off_in_fsm_settings_advanced')}
+          title={autoPreviews !== 0 ? undefined : t('pack_previews.turned_off_in_fsm_settings_advanced')}
           onChange={(on) => {
             setAuto(on);
             window.localStorage?.setItem(AUTO_KEY, on ? 'on' : 'off');
