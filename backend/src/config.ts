@@ -44,6 +44,8 @@ const imageVersionFile = new URL('../build-version', import.meta.url);
 export const config = {
   /** Build identity, stamped into the image by CI from the release tag. */
   appVersion: existsSync(imageVersionFile) ? readFileSync(imageVersionFile, 'utf8').trim() : opt('APP_VERSION', 'dev'),
+  /** Whether FSM runs from its own Docker image, rather than from source. */
+  fromImage: existsSync(imageVersionFile),
   /** The web UI's port. Unset, it is 8080 on a bridge and HOST_NETWORK_PORT on the host's network (see webPort). */
   port: intOpt('PORT', 8080),
   /** Whether PORT was set explicitly, so the host-network default must not override it. */

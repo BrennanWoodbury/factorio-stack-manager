@@ -56,3 +56,21 @@ test('FSM Settings shows the version and a newer one', async () => {
   expect(screen.getByText(/^Factorio Stack Manager version:/)).toBeTruthy();
   expect(screen.getByRole('link', { name: 'v1.5.0 is available' }).getAttribute('href')).toBe('https://example.com/release');
 });
+
+test('FSM Settings shows a scratch build with its commit shortened, and its image tag as a separate item', async () => {
+  const version = `scratch-${'1a2b3c4d5e'.repeat(4)}`;
+  api.systemStatus.mockResolvedValue({ ...status, version, imageTag: 'scratch', update: { ...status.update, updateAvailable: false } });
+  render(<FsmVersion />);
+  expect((await screen.findByText('scratch-1a2b3c4')).title).toBe(version);
+  expect(screen.getByText('scratch')).toBeTruthy();
+  expect(screen.getByText(/Image tag:/)).toBeTruthy();
+  expect(screen.queryByText(/is available/)).toBeNull();
+});
+
+test('running from source reads as a development build, with no image tag', async () => {
+  api.systemStatus.mockResolvedValue({ ...status, version: 'dev', imageTag: null, update: { enabled: true, updateAvailable: false } });
+  render(<FsmVersion />);
+  expect(await screen.findByText(/Development build/)).toBeTruthy();
+  expect(screen.queryByText('dev')).toBeNull();
+  expect(screen.queryByText(/Image tag/)).toBeNull();
+});

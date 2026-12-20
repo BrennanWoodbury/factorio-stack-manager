@@ -1591,6 +1591,8 @@
     "docker_down": "Docker down",
     "public_ip_check_failed_ipproblem": "Public IP check failed: {{ipProblem}}",
     "factorio_stack_manager_version": "Factorio Stack Manager version:",
+    "development_build": "Development build",
+    "image_tag": "Image tag:",
     "public_ip_checked": "Public IP, checked {{time}}",
     "public_ip": "Public IP",
     "v_is_available": "v{{latestVersion}} is available"

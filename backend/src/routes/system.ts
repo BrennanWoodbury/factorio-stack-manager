@@ -38,9 +38,12 @@ export function systemRouter(ctx: AppContext): Router {
       // Docker hiccup), and this endpoint is polled every 10s — a local socket
       // call at that rate is not worth caching.
       const hostPorts = dockerOk ? await ctx.docker.hostPortsInUse() : undefined;
+      // Only shown, so it never fails the status.
+      const imageTag = dockerOk ? await ctx.docker.imageTag().catch(() => null) : null;
 
       res.json({
         version: ctx.config.appVersion,
+        imageTag,
         update: ctx.updateCheck.status(),
         telemetry: ctx.telemetry.status(),
         docker: { ok: dockerOk, error: dockerError },

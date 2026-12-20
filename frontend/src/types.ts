@@ -611,6 +611,8 @@ export interface PortCapacity {
 export interface SystemStatus {
   /** Build identity of the running manager ("dev" for a local build). */
   version?: string;
+  /** The image tag FSM's container was started with. Null when there is none or it can't be read. */
+  imageTag?: string | null;
   update?: {
     enabled: boolean;
     latestVersion?: string;
