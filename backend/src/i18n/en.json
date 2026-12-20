@@ -105,6 +105,7 @@
     "background_job": "Background job"
   },
   "history": {
+    "about_server": "{{server}}: {{message}}",
     "created": "Server created.",
     "stopped": "Stopped.",
     "started": "Started.",

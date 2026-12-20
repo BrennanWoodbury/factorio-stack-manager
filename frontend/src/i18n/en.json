@@ -1190,12 +1190,26 @@
     "default_server_template": "Default Server Template",
     "none": "None"
   },
+  "fsm_history_panel": {
+    "history": "Notification History",
+    "note": "Every notification from the bell, newest first, and who did each. They stay here after you clear the bell.",
+    "show": "Show",
+    "everything": "Everything",
+    "done": "Done",
+    "error": "Error",
+    "errors": "Errors",
+    "info": "Info",
+    "entries": "Notification history entries",
+    "empty": "No notifications yet.",
+    "empty_kind": "Nothing of this kind yet."
+  },
   "notifications_center": {
     "notifications": "Notifications",
     "notifications_unread_new": "Notifications, {{unread}} new",
     "clear": "Clear",
     "close": "Close",
-    "no_notifications_yet": "No notifications yet."
+    "no_notifications_yet": "No notifications yet.",
+    "see_more": "See more"
   },
   "pack_downloads": {
     "you_have_unsaved_changes_previews_use": "You have unsaved changes. Previews use the saved version, so they may not match.",
@@ -1588,6 +1602,7 @@
     "dns_cloudflare": "DNS / Cloudflare",
     "api_keys": "API keys",
     "logs": "Logs",
+    "history": "Notification History",
     "language_and_dates": "Language and dates",
     "advanced": "Advanced"
   },

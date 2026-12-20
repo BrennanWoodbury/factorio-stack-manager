@@ -4,10 +4,13 @@ import type { AppContext } from '../context.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
 import { listFactorioVersions } from '../services/factorioVersions.js';
 import { gameModeIssue } from '../services/imageProfile.js';
-import { factorioTagSchema, parse } from '../lib/schemas.js';
+import { addNotification, NOTIFICATION_KINDS, notifications } from '../db/history.js';
+import { factorioTagSchema, notificationSchema, parse } from '../lib/schemas.js';
 
 /** Game modes whose availability depends on the Factorio version. */
 const CHECKED_MODES = ['vanilla', 'space_age', 'space_age_no_quality', 'modded'];
+
+const newNotificationSchema = z.object({ kind: z.enum(NOTIFICATION_KINDS), message: notificationSchema });
 
 /** System-wide health/introspection for the dashboard header. */
 export function systemRouter(ctx: AppContext): Router {
@@ -20,6 +23,14 @@ export function systemRouter(ctx: AppContext): Router {
   r.get('/builtin-mods', asyncHandler(async (req, res) => {
     res.json(await ctx.packMods.builtinMods(String(req.query.tag || 'stable')));
   }));
+
+  // Notification History. The browser adds each notification it shows; restarts are added by addRestartEvent.
+  r.get('/notifications', (_req, res) => void res.json({ notifications: notifications(ctx.db) }));
+  r.post('/notifications', (req, res) => {
+    const { kind, message } = parse(newNotificationSchema, req.body);
+    addNotification(ctx.db, kind, message);
+    res.status(204).end();
+  });
 
   r.get(
     '/status',

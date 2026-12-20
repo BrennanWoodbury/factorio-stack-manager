@@ -474,3 +474,24 @@ test('v41 lets History lines keep a message key and values; lines already writte
     db.close();
   }
 });
+
+test('v42 adds FSM\'s own History, empty, without touching server History', t => {
+  const dir = tmpDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'manager.db');
+  const old = openDb(file);
+  old.exec(`
+    DROP TABLE notifications;
+    INSERT INTO servers (id, name, subdomain, game_port, rcon_port, rcon_password) VALUES ('s1', 'N', 'n', 1, 2, 'pw');
+    INSERT INTO server_events (server_id, at, kind, message, actor) VALUES ('s1', '2026-11-01T10:00:00Z', 'start', 'Started.', 'Admin');
+    PRAGMA user_version = 41;
+  `);
+  old.close();
+  const db = openDb(file);
+  try {
+    assert.equal(db.prepare<{ n: number }>('SELECT COUNT(*) AS n FROM notifications').get()?.n, 0);
+    assert.equal(db.prepare<{ n: number }>('SELECT COUNT(*) AS n FROM server_events').get()?.n, 1);
+  } finally {
+    db.close();
+  }
+});
