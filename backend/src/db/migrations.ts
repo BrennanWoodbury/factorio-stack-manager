@@ -140,8 +140,8 @@ const MIGRATIONS: Migration[] = [
   {
     version: 5,
     backwardCompatible: true,
-    // Per-server Factorio image tag (e.g. 'stable', 'latest', '2.0.55'). Empty => stable.
-    // Applied to the Factorio image repository in FSM Settings → Advanced.
+    // Per-server Factorio image tag (e.g. 'stable', 'latest', '2.0.55'). Empty =>
+    // use the global FACTORIO_IMAGE. Applied to the base repo of FACTORIO_IMAGE.
     up: (db) => db.exec('ALTER TABLE servers ADD COLUMN factorio_tag TEXT'),
   },
   {
