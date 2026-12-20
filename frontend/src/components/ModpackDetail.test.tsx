@@ -833,12 +833,12 @@ const configTab = () => fireEvent.click(within(screen.getByRole('navigation', { 
 test('config shows the global default until it is set, saves only itself, and can go back', async () => {
   await open();
   configTab();
-  const interval = (await screen.findByLabelText('Autosave interval (min)')) as HTMLInputElement;
+  const interval = (await screen.findByLabelText('Autosave interval (min, 0=off)')) as HTMLInputElement;
   expect(interval.value).toBe('10');
   expect(screen.getByText(/Added to the global list: gus/)).toBeTruthy();
   fireEvent.change(interval, { target: { value: '3' } });
-  expect(screen.getByRole('button', { name: 'Revert Autosave interval (min)' }).textContent).toBe('Revert to global (10)');
-  fireEvent.click(screen.getByRole('button', { name: 'Revert Autosave interval (min)' }));
+  expect(screen.getByRole('button', { name: 'Revert Autosave interval (min, 0=off)' }).textContent).toBe('Revert to global (10)');
+  fireEvent.click(screen.getByRole('button', { name: 'Revert Autosave interval (min, 0=off)' }));
   expect(screen.queryByRole('button', { name: 'Save draft' })).toBeNull();
   fireEvent.change(interval, { target: { value: '3' } });
   fireEvent.change(screen.getByLabelText('Max players (0 = unlimited)'), { target: { value: '8' } });
@@ -852,8 +852,8 @@ test('config shows the global default until it is set, saves only itself, and ca
 test('a config number the game would refuse keeps the draft from being saved', async () => {
   await open();
   configTab();
-  fireEvent.change(await screen.findByLabelText('Autosave interval (min)'), { target: { value: '0' } });
-  expect(screen.getByRole('alert').textContent).toBe('Autosave interval (min) must be 1 or more.');
+  fireEvent.change(await screen.findByLabelText('Autosave interval (min, 0=off)'), { target: { value: '-1' } });
+  expect(screen.getByRole('alert').textContent).toBe('Autosave interval (min, 0=off) must be 0 or more.');
   for (const button of screen.getAllByRole('button', { name: 'Save draft' }) as HTMLButtonElement[]) expect(button.disabled).toBe(true);
 });
 

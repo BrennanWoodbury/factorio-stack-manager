@@ -118,7 +118,7 @@ describe('Global Config', () => {
   test('applying the JSON keeps a change made in the form after the JSON opened', async () => {
     open();
     fireEvent.click(await screen.findByRole('button', { name: 'Edit game settings as JSON…' }));
-    fireEvent.change(screen.getByLabelText('Autosave interval (min)'), { target: { value: '29' } });
+    fireEvent.change(screen.getByLabelText('Autosave interval (min, 0=off)'), { target: { value: '29' } });
     const json = screen.getByLabelText('Game settings JSON') as HTMLTextAreaElement;
     fireEvent.change(json, { target: { value: json.value.replace('"autosave_interval": 10', '"autosave_interval": 10, "autosave_slots": 8') } });
     fireEvent.click(screen.getByRole('button', { name: 'Apply to form' }));

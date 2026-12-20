@@ -57,7 +57,7 @@ test('shows where each setting comes from, and saves only what changed', async (
   expect(within(row('Auto-restart on settings change')).getByText('Global default')).toBeTruthy();
   // Its own, with the way back.
   fireEvent.click(within(row('Max players (0 = unlimited)')).getByRole('button', { name: 'Revert Max players (0 = unlimited)' }));
-  const revert = within(row('Autosave interval (min)')).getByRole('button', { name: 'Revert Autosave interval (min)' });
+  const revert = within(row('Autosave interval (min, 0=off)')).getByRole('button', { name: 'Revert Autosave interval (min, 0=off)' });
   expect(revert.textContent).toBe('Revert to global (10)');
   fireEvent.click(revert);
   fireEvent.click(screen.getByLabelText('Auto-pause when empty'));
@@ -76,6 +76,22 @@ test('saving sends only the game settings changed here, so a password saved in a
   fireEvent.click(await screen.findByLabelText('Auto-pause when empty'));
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(apiMocks.updateSettings).toHaveBeenCalledWith('s1', { autosave_interval: 5, auto_pause: false }, ['auto_pause']));
+});
+
+test('a stored autosave interval of 0 (autosaves off) doesn\'t stop other settings saving', async () => {
+  apiMocks.getSettings.mockResolvedValueOnce({
+    settings: { autosave_interval: 0, auto_pause: true }, overridden: ['autosave_interval'],
+    globalDefaults: { autosave_interval: 10, auto_pause: true }, fromTemplate: [],
+    inherited: {
+      maxPlayers: inherited(0, 'global'), autoRestart: inherited(1, 'global'), autoRestartTemplates: inherited(1, 'global'),
+      autoRestartUpdates: inherited(0, 'global'), backupKeepManual: inherited(20, 'global'),
+    },
+  });
+  render(<ServerConfigTab server={server} onChanged={vi.fn()} />);
+  fireEvent.click(await screen.findByLabelText('Auto-pause when empty'));
+  expect(screen.queryByText(/must be 1 or more/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+  await waitFor(() => expect(apiMocks.updateSettings).toHaveBeenCalledWith('s1', { autosave_interval: 0, auto_pause: false }, ['auto_pause']));
 });
 
 test('a new server saves as you go, without a save bar', async () => {

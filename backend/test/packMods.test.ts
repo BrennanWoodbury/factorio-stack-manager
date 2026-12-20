@@ -722,7 +722,7 @@ test('an uploaded mod whose file is missing says so, enabled or not', async () =
 });
 
 const globals = await import('../src/services/globalDefaults.js');
-const { parseConfig, storeConfig, templateConfigSchema } = await import('../src/services/templateConfig.js');
+const { parseConfig, settingsProblem, storeConfig, templateConfigSchema } = await import('../src/services/templateConfig.js');
 
 function configHarness() {
   const h = harness();
@@ -848,7 +848,13 @@ test('clones keep settings; exported files leave out player names and the passwo
   assert.deepEqual(h.drafts.config(h.modpacks.importManifest({ ...file, name: 'In' }).id), { maxPlayers: 3, settings: { auto_pause: false } });
   h.packs.update(PACK, { config_json: storeConfig({ maxPlayers: 3, settings: { game_password: 'pw' } }) });
   assert.deepEqual(h.modpacks.exportManifest(PACK).config, { maxPlayers: 3 });
-  assert.equal(templateConfigSchema.safeParse({ settings: { autosave_interval: 0 } }).success, false);
+});
+
+test('an autosave interval of 0 turns autosaves off, the same for templates, servers and the global defaults', () => {
+  assert.equal(templateConfigSchema.safeParse({ settings: { autosave_interval: 0 } }).success, true);
+  assert.equal(templateConfigSchema.safeParse({ settings: { autosave_interval: -1 } }).success, false);
+  assert.equal(settingsProblem({ autosave_interval: 0 }), null);
+  assert.notEqual(settingsProblem({ autosave_interval: -1 }), null);
 });
 
 test('a new server tests the world it will have, and only an unchanged one counts', async () => {

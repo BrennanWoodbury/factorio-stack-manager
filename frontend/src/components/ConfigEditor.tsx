@@ -64,7 +64,7 @@ const GROUPS: { id: string; title: string; fields: Field[]; note?: string }[] = 
     id: 'autosaves',
     get title() { return t('config_editor.autosaves'); },
     fields: [
-      { key: 'autosave_interval', get label() { return t('config_editor.autosave_interval_min'); }, get about() { return t('config_editor.about.autosave_interval'); }, game: true, kind: 'number', min: 1 },
+      { key: 'autosave_interval', get label() { return t('config_editor.autosave_interval_min_0_off'); }, get about() { return t('config_editor.about.autosave_interval'); }, game: true, kind: 'number', min: 0 },
       { key: 'autosave_slots', get label() { return t('config_editor.autosave_slots'); }, get about() { return t('config_editor.about.autosave_slots'); }, game: true, kind: 'number', min: 1 },
       { key: 'non_blocking_saving', get label() { return t('config_editor.non_blocking_saving'); }, get about() { return t('config_editor.about.non_blocking_saving'); }, game: true, kind: 'bool' },
     ],
