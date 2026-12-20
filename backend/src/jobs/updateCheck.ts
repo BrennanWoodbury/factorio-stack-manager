@@ -11,12 +11,17 @@ interface GithubRelease {
   html_url: string;
 }
 
+/** What release.yml stamps on a release: MAJOR.MINOR.PATCH, never with a suffix. */
+const RELEASE = /^v?(\d+\.\d+\.\d+)$/;
+
 /**
- * Whether `latest` should be flagged as an update over `current`. "dev" (an
- * untagged local build) has nothing meaningful to compare against.
+ * Whether `latest` should be flagged as an update over `current`. Only a release has
+ * a version to compare: "dev" (run from source) and channel builds such as
+ * "scratch-<sha>" or "edge-<sha>" may well be newer than the latest release.
  */
 export function isUpdateAvailable(current: string, latest: string | undefined): boolean {
-  return current !== 'dev' && !!latest && compareVersions(latest, current) > 0;
+  const running = RELEASE.exec(current)?.[1];
+  return !!running && !!latest && compareVersions(latest, running) > 0;
 }
 
 /**

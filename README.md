@@ -323,7 +323,9 @@ It applies the `unraid` label automatically so reports remain searchable in this
 - **Top bar:** **Servers**, **Server Templates**, **Global Config**, and a gear for **FSM Settings**.
   On the left it shows whether Docker is reachable (red, with the reason on hover, when it isn't),
   the public IP once FSM knows it (with or without DNS), and how many servers are running, stopped and crash looping.
-  **FSM Settings** shows the running FSM version, with a link when a newer one is out.
+  **FSM Settings** shows the running FSM version, with a link when a newer one is out, and the image
+  tag FSM's container was started with, such as `latest`. Run from source, the version reads
+  **Development build**. Only a release says a newer one is out, never a test build such as `scratch` or `edge`.
   **Server Templates** (`/modpacks`) has tabs for the built-in and custom templates.
   **World Gen Presets** belong to a template, so they're made with its mods' planets and
   settings: a template's **World Gen Presets** tab lists its own (empty when it has none, and
@@ -688,7 +690,8 @@ For development builds on Unraid, set the manager's **Repository** to
 `brennanwoodbury/factorio-stack-manager:scratch`. Apply once, then use the normal container
 update action for subsequent builds. In Compose, set `FSM_TAG` in `.env` to `dev` or `scratch`
 and run `docker compose up -d --pull always manager`. The manager reports
-`dev-<commit SHA>` or `scratch-<commit SHA>` for the build you pulled.
+`dev-<commit SHA>` or `scratch-<commit SHA>` for the build you pulled. **FSM Settings** shortens the
+commit, with all of it on hover, and shows the tag beside it.
 
 #### Where the version number comes from
 
@@ -867,7 +870,7 @@ operations listed above.
 | POST | `/auth/login` `/auth/logout` · GET `/auth/me` | auth |
 | GET/POST | `/system/api-keys` | list keys or create a key (human session) |
 | DELETE | `/system/api-keys/:id` | revoke a key (human session) |
-| GET | `/system/status` | docker/dns/ddns health + port capacity |
+| GET | `/system/status` | FSM version and image tag, docker/dns/ddns health + port capacity |
 | GET | `/system/factorio-image?tag=` | what an image supports: version, bundled mods, unavailable game modes; while it isn't here, how far its download is and why the last one failed |
 | POST | `/system/factorio-image/download` | `{tag}`: start downloading an image that isn't here; answers right away |
 | GET/POST | `/servers` | list (active only) / create directly |

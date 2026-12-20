@@ -30,3 +30,16 @@ test('restart actions on a server that doesn\'t exist say so', async (t) => {
   assert.equal(list.status, 200);
   assert.deepEqual(list.body, { pending: {}, events: [] });
 });
+
+test('the status gives the image tag, and still answers when the tag can\'t be read', async (t) => {
+  const api = await startApi((ctx) => {
+    ctx.docker.ping = async () => {};
+    ctx.docker.hostPortsInUse = async () => new Set();
+  });
+  t.after(() => api.close());
+  const without = await api.call('GET', '/system/status');
+  assert.equal(without.status, 200, JSON.stringify(without.body));
+  assert.equal(without.body.imageTag, null);
+  api.ctx.docker.imageTag = async () => 'scratch';
+  assert.equal((await api.call('GET', '/system/status')).body.imageTag, 'scratch');
+});
