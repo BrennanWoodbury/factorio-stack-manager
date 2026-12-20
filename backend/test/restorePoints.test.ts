@@ -150,7 +150,8 @@ test('restoring an autosave of the run being played keeps the world it leaves an
   assert.equal(said, `Restored autosave #${a1}: biters wrecked the north wall.`);
   assert.equal(run.treeId, history.currentTree);
   const held = history.checkpoints.filter((c) => c.holds.includes(run.id)).map((c) => c.serial);
-  assert.ok(held.includes(a2) && !held.includes(a1), 'the autosaves after it are its fork');
+  assert.ok(held.includes(a2), 'the autosaves after it are its fork');
+  assert.ok(held.includes(a1), 'and the autosave it starts from is kept by it too');
 });
 
 test('Undo puts back the world a restore replaced, until anything is played', async () => {
@@ -186,7 +187,9 @@ test('a point from another run keeps the whole run left; an upload switches tree
 
   await h.manager.restorePoint(id, { serial: a2 });
   const after = h.manager.history(id);
-  assert.deepEqual(after.checkpoints.filter((c) => c.holds.includes(after.runs[0].id)).map((c) => c.runId), [branch], 'the whole branch left is held');
+  const held = after.checkpoints.filter((c) => c.holds.includes(after.runs[0].id));
+  assert.deepEqual(held.filter((c) => c.serial !== a2).map((c) => c.runId), [branch], 'the whole branch left is held');
+  assert.ok(held.some((c) => c.serial === a2), 'and so is the autosave the new branch starts from');
 
   const originalTree = after.currentTree;
   const up = await h.manager.uploadPoint(id, 'friends', world('friends base'), false);
@@ -457,6 +460,30 @@ test('retention keeps the newest autosaves of each tree, and never fewer than fi
   const old = view.trees.find((t) => t.id !== view.currentTree)!.id;
   const oldAll = view.checkpoints.filter((c) => c.available && view.runs.find((r) => r.id === c.runId)?.treeId === old).length;
   assert.equal(oldAll, 5, 'the tree left keeps what it had: a switch holds its run whole');
+});
+
+test('the autosave a branch starts from never ages out while the branch exists', async () => {
+  const h = harness();
+  const id = await server(h);
+  setAdvanced(h.db, { autosavesKeptPerTree: 5 });
+  const a1 = autosave(h, id, 'day 1');
+  const a2 = autosave(h, id, 'day 2');
+  await h.manager.restorePoint(id, { serial: a1 });
+  const branch = h.manager.history(id).runs[0].id;
+  for (let i = 1; i <= 6; i++) autosave(h, id, `branch day ${i}`);
+  const view = h.manager.history(id);
+  const source = view.checkpoints.find((c) => c.serial === a1)!;
+  assert.equal(source.available, true, 'the branch still starts from an autosave you can restore');
+  assert.deepEqual(source.holds, [branch], 'kept by the branch that starts from it');
+  assert.equal(view.checkpoints.find((c) => c.serial === a2)?.available, true, 'the fork left stays too');
+  assert.equal(view.checkpoints.filter((c) => c.available && !c.holds.length && !c.pinned).length, 5, 'the branch keeps its newest 5');
+
+  // Once the branch is gone, the autosave it started from ages out like the rest.
+  await h.manager.restorePoint(id, { serial: a2 });
+  h.manager.deleteBranch(id, branch);
+  for (let i = 1; i <= 5; i++) autosave(h, id, `day 2 again ${i}`);
+  const after = h.manager.history(id).checkpoints.find((c) => c.serial === a1)!;
+  assert.deepEqual({ available: after.available, holds: after.holds }, { available: false, holds: [] });
 });
 
 test('a pinned autosave never ages out; unpinned, it ages out like the rest', async () => {
@@ -794,6 +821,11 @@ for (const seed of [1, 7, 42]) {
         perTree.set(tree, (perTree.get(tree) ?? 0) + 1);
       }
       for (const [tree, count] of perTree) assert.ok(count <= 5, `step ${step}: tree ${tree} keeps ${count} free autosaves, more than 5`);
+      for (const r of after.runs.filter((x) => x.sourceSerial !== null)) {
+        const was = view.autosaves.find((a) => a.serial === r.sourceSerial)?.available;
+        const now = after.autosaves.find((a) => a.serial === r.sourceSerial);
+        if (was) assert.ok(now?.available && now.holds.includes(r.id), `step ${step}: autosave #${r.sourceSerial}, which run ${r.id} starts from, never ages out`);
+      }
     }
   });
 }

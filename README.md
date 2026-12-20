@@ -295,7 +295,7 @@ set when you make it.
 with **Save now** and **Download**. Its history is **timelines** of **branches**: each **Upload** and
 **New world** starts a timeline, and each **Restore** starts a branch. FSM archives Factorio's
 **autosaves** as they're written and keeps the newest 48 per timeline (FSM Settings → Advanced);
-**pin** one to keep it. **Saves** stay until you delete them. A restore stops the server, keeps the
+**pin** one to keep it. The autosave a branch starts from stays as long as the branch. **Saves** stay until you delete them. A restore stops the server, keeps the
 world it was playing as **Before restore**, copies the point into place and starts again; **Undo
 restore** puts it back while nothing has been played since. FSM never plays a save directly, so
 playing never changes one. **Export timeline** downloads a timeline as one zip that **Import** adds

@@ -614,7 +614,8 @@ function BranchView({ view, serverId, running, selected, busy, onOpen, onSetting
 
 /**
  * When this timeline's autosaves start ageing out. Each timeline keeps its newest `keep`; pinned
- * ones and those of branches you left (kept by the branch you went to) don't count and stay.
+ * ones, those of branches you left (kept by the branch you went to) and the one each branch
+ * starts from don't count and stay.
  */
 function AgingNote({ view, treeId }: { view: RestorePointsView; treeId: number }) {
   const runs = new Set(view.runs.filter((r) => r.treeId === treeId).map((r) => r.id));
