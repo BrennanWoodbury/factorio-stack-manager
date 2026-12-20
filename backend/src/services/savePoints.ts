@@ -11,7 +11,7 @@ import { kvJson, setKvJson, type DB } from '../db/index.js';
 export const POINT_KINDS = [
   'saved', // Save now, or a save made before restore points had kinds
   'uploaded',
-  'starting', // a world as it was made, before anyone played
+  'starting', // a world as a server or timeline began with it, before anyone played it there
   'before-restore',
   'before-new-world',
   'before-update',

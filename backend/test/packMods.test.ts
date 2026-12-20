@@ -491,6 +491,41 @@ test('a template without mods moves to a new release without a test load, and it
   assert.deepEqual(tested, [bookmarks]);
 });
 
+test('a template\'s first start records the exact version, so the next update check finds nothing new', async () => {
+  const h = harness();
+  h.packs.update(PACK, { published: 1, factorio_tag: 'stable', resolved_tag: null });
+  h.packs.replaceMods(PACK, [{ name: 'base', enabled: true }]);
+  h.addServer('srv');
+  h.servers.update('srv', { modpack_mounted: 1, applied_modpack_id: PACK, factorio_tag: 'stable' } as never);
+  let here = true;
+  let version = '2.1.25';
+  const job = new TemplateUpdateJob(h.packs, h.servers, h.drafts.events, {
+    image: (t: string) => t, pull: async () => { if (!here) throw new Error('offline'); }, nameImage: async () => true,
+    peek: async () => (here ? { imageId: 'i', gameVersion: version, mods: new Map([['base', { name: 'base', version, requires: [] }]]), derived: true } : null),
+    mods: () => ({ list: [], installed: [] }), testLoad: async () => null,
+    modUpdates: async () => ({ updates: [], unchecked: [] }),
+  });
+  // No image and no internet: nothing to record, and the start itself says what's wrong.
+  here = false;
+  await job.recordFirstVersion('srv');
+  assert.equal(h.packs.getById(PACK)!.resolved_tag, null);
+
+  here = true;
+  await job.recordFirstVersion('srv');
+  assert.equal(h.drafts.nextStart('srv')!.tag, '2.1.25');
+  assert.equal(h.servers.getById('srv')!.factorio_tag, '2.1.25');
+  const started = h.drafts.nextStart('srv');
+  await job.run();
+  assert.deepEqual(h.drafts.nextStart('srv'), started, 'the same game, so no restart');
+
+  // A later start never moves it to an untested release; the update check does.
+  version = '2.1.26';
+  await job.recordFirstVersion('srv');
+  assert.equal(h.packs.getById(PACK)!.resolved_tag, '2.1.25');
+  await job.run();
+  assert.equal(h.packs.getById(PACK)!.resolved_tag, '2.1.26');
+});
+
 test('the update job flags newer mod releases, skips templates that ignore them, and keeps unanswered ones', async () => {
   const h = harness();
   h.packs.update(PACK, { published: 1 });

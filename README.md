@@ -375,10 +375,10 @@ It applies the `unraid` label automatically so reports remain searchable in this
   - **Autosaves:** FSM archives each numbered Factorio autosave it sees (every 30 seconds on a
     running server, and on every start and stop) and keeps the newest 48 of each timeline (FSM
     Settings → Advanced, at least 5). **Keep** turns one into a restore point.
-  - **Restore points** stay until you delete them: Save now, uploads, a new world as it was made,
-    kept autosaves, and the copies FSM makes before a restore, a new world, a Factorio version
-    change or starting without mods the world uses. Points, branches and timelines take notes; timelines
-    take names.
+  - **Restore points** stay until you delete them: Save now, uploads, the world a server started
+    with (**Starting world**), a new world as it was made, kept autosaves, and the copies FSM makes
+    before a restore, a new world, a Factorio version change or starting without mods the world
+    uses. Points, branches and timelines take notes; timelines take names.
   - **Restore** works the same on any of them: the server stops (Factorio saves its world), the
     world it was playing is kept as a **Before restore** point, the point is copied into place,
     and the server starts on it. Nothing ever plays a point directly, so playing never changes

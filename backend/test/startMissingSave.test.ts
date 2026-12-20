@@ -391,6 +391,19 @@ test('a running server knows what its next start would change, and undoing it cl
   db.close();
 });
 
+test('a start records the exact Factorio version first, and goes ahead when it can\'t', async () => {
+  const { repo, manager } = harness('Hosting game at IP ADDR', true);
+  const id = await activeServer(repo, manager, 'exact');
+  repo.update(id, { factorio_tag: 'stable' } as never);
+  manager.recordVersion = async (server) => repo.update(server, { factorio_tag: '2.1.25' } as never);
+  await manager.start(id);
+  assert.equal(JSON.parse(repo.getById(id)!.applied_json!).tag, '2.1.25');
+  assert.deepEqual(manager.restartReasons(id), []);
+  manager.recordVersion = async () => { throw new Error('no Docker'); };
+  await manager.start(id);
+  assert.equal(repo.getById(id)!.status, 'running');
+});
+
 /** A save whose header lists these mods. */
 async function worldWith(names: string[]): Promise<Buffer> {
   const { default: AdmZip } = await import('adm-zip');
@@ -489,35 +502,96 @@ test('changing templates says what is lost, and refuses an older Factorio', asyn
 });
 
 
-test('a new server keeps its world, as it was made, as its timeline\'s starting save; one from an upload keeps the upload', async () => {
+/** What the Saves tab shows for a server that has started: one timeline, one branch, one kept save. */
+function onlyStartingWorld(db: ReturnType<typeof harness>['db'], manager: InstanceType<typeof ServerManager>, id: string, name: string) {
+  const view = manager.restorePointsView(id);
+  assert.deepEqual(view.trees.map((tree) => ({ id: tree.id, name: tree.name })), [{ id: view.currentTree, name }], 'one timeline, named after the server');
+  assert.deepEqual(view.runs.map((run) => run.treeId), [view.currentTree], 'with one branch');
+  assert.deepEqual(view.points.map((p) => ({ name: p.name, kind: p.kind, tree: p.tree })), [{ name: 'starting-world', kind: 'starting', tree: view.currentTree }], 'and one kept save, in that timeline');
+  assert.equal(savePoints(db, id).size, 1, 'the world itself has no label');
+}
+
+test('a new server with a tested world has one kept save, its starting world, in its timeline', async () => {
   const { db, repo, manager } = harness();
-  // A tested world: kept straight away when the server is created.
-  const tested = await manager.createDraft({ source: 'generate', name: 'Tested' });
-  const testedFile = path.join(os.tmpdir(), `tested-${tested.id}.zip`);
-  fs.writeFileSync(testedFile, world('tested map'));
-  manager.keepTestedWorld(tested.id, testedFile);
-  await manager.finalize(tested.id);
-  assert.equal(label(fs.readFileSync(serverFiles.savePath(tested.id, 'starting-world'))), 'tested map');
-  assert.equal(savePoints(db, tested.id).get('starting-world')?.kind, 'starting');
+  const { id } = await manager.createDraft({ source: 'generate', name: 'Tested', subdomain: 'tested', mapGen: { terrain_segmentation: 2 } });
+  const made = path.join(os.tmpdir(), `tested-${id}.zip`);
+  fs.writeFileSync(made, world('tested map'));
+  manager.keepTestedWorld(id, made);
+  await manager.finalize(id);
+  onlyStartingWorld(db, manager, id, 'Tested');
+  await manager.start(id);
+  await manager.scanHistory({ captureAutosaves: false });
+  onlyStartingWorld(db, manager, id, 'Tested');
+  assert.equal(label(fs.readFileSync(serverFiles.savePath(id, 'starting-world'))), 'tested map');
+  assert.equal(label(fs.readFileSync(serverFiles.savePath(id, repo.getById(id)!.save_name))), 'tested map');
+});
 
-  // A world Factorio makes at the first start: kept at the first check once it's there, once.
-  const made = await manager.createDraft({ source: 'generate', name: 'Made' });
-  await manager.finalize(made.id);
-  repo.setStatus(made.id, 'running', 'fake-container-id');
+test('a new server whose world Factorio makes keeps its starting world once, at the first check after the world is there', async () => {
+  const { db, repo, manager } = harness();
+  const { id } = await manager.createDraft({ source: 'generate', name: 'Made', subdomain: 'made' });
+  await manager.finalize(id);
+  await manager.start(id);
   await manager.scanHistory({ captureAutosaves: false });
-  assert.equal(serverFiles.saveExists(made.id, 'starting-world'), false, 'nothing yet');
-  serverFiles.writeSave(made.id, repo.getById(made.id)!.save_name, world('fresh map'));
+  assert.equal(serverFiles.saveExists(id, 'starting-world'), false, 'nothing yet');
+  const name = repo.getById(id)!.save_name;
+  serverFiles.writeSave(id, name, Buffer.from('half written'));
   await manager.scanHistory({ captureAutosaves: false });
-  assert.equal(label(fs.readFileSync(serverFiles.savePath(made.id, 'starting-world'))), 'fresh map');
-  serverFiles.writeSave(made.id, repo.getById(made.id)!.save_name, world('played'));
+  assert.equal(serverFiles.saveExists(id, 'starting-world'), false, 'not while Factorio is writing it');
+  serverFiles.writeSave(id, name, world('fresh map'));
   await manager.scanHistory({ captureAutosaves: false });
-  assert.equal(serverFiles.saveExists(made.id, 'starting-world-2'), false, 'only the first time');
+  serverFiles.writeSave(id, name, world('played'));
+  await manager.start(id);
+  await manager.scanHistory({ captureAutosaves: false });
+  onlyStartingWorld(db, manager, id, 'Made');
+  assert.equal(label(fs.readFileSync(serverFiles.savePath(id, 'starting-world'))), 'fresh map');
+});
 
-  // From an uploaded save: the upload itself is the kept copy, listed as uploaded.
-  const uploaded = await manager.createDraft({ source: 'save', name: 'Uploaded' });
-  await manager.stageDraftSave(uploaded.id, world('their world'), 'their.zip');
-  await manager.finalize(uploaded.id);
+test('a new server made directly, without the wizard, keeps its starting world the same way', async () => {
+  const { db, manager } = harness();
+  const { id } = await manager.create({ name: 'Direct', subdomain: 'direct' });
+  await manager.start(id);
+  serverFiles.writeSave(id, 'default', world('fresh map'));
   await manager.scanHistory({ captureAutosaves: false });
-  assert.equal(serverFiles.saveExists(uploaded.id, 'starting-world'), false);
-  assert.equal(manager.listSaves(uploaded.id).saves.find((s) => s.name === 'their')?.origin, 'uploaded');
+  await manager.start(id);
+  onlyStartingWorld(db, manager, id, 'Direct');
+});
+
+test('a new server from an uploaded save keeps that save, unplayed, as its starting world', async () => {
+  const { db, repo, manager } = harness();
+  const { id } = await manager.createDraft({ source: 'save', name: 'Uploaded', subdomain: 'uploaded' });
+  await manager.stageDraftSave(id, world('wrong one'), 'wrong.zip');
+  await manager.stageDraftSave(id, world('their world'), 'their.zip');
+  assert.equal(serverFiles.saveExists(id, 'wrong'), false, 'an upload replaced in the wizard leaves nothing behind');
+  await manager.finalize(id);
+  await manager.start(id);
+  await manager.scanHistory({ captureAutosaves: false });
+  onlyStartingWorld(db, manager, id, 'Uploaded');
+  assert.equal(repo.getById(id)!.save_name, 'their');
+  assert.equal(label(fs.readFileSync(serverFiles.savePath(id, 'their'))), 'their world');
+  assert.equal(label(fs.readFileSync(serverFiles.savePath(id, 'starting-world'))), 'their world');
+});
+
+test('an uploaded save whose version can\'t be read is kept as it was uploaded, not after it has been played', async () => {
+  const { db, manager } = harness();
+  const { id } = await manager.createDraft({ source: 'save', name: 'Odd', subdomain: 'odd' });
+  const zip = new AdmZip();
+  zip.addFile('world/level-init.dat', Buffer.from('odd'));
+  await manager.stageDraftSave(id, zip.toBuffer(), 'odd.zip');
+  await manager.finalize(id);
+  onlyStartingWorld(db, manager, id, 'Odd');
+  assert.deepEqual(fs.readFileSync(serverFiles.savePath(id, 'starting-world')), zip.toBuffer());
+});
+
+test('uploading a save after testing a generated world leaves only the upload', async () => {
+  const { db, manager } = harness();
+  const { id } = await manager.createDraft({ source: 'generate', name: 'Changed', subdomain: 'changed' });
+  const made = path.join(os.tmpdir(), `tested-${id}.zip`);
+  fs.writeFileSync(made, world('tested map'));
+  manager.keepTestedWorld(id, made);
+  await manager.updateDraft(id, { source: 'save' });
+  await manager.stageDraftSave(id, world('their world'), 'their.zip');
+  await manager.finalize(id);
+  await manager.start(id);
+  onlyStartingWorld(db, manager, id, 'Changed');
+  assert.equal(label(fs.readFileSync(serverFiles.savePath(id, 'starting-world'))), 'their world');
 });
