@@ -29,6 +29,7 @@ function row(over: Partial<ServerRow>): ServerRow {
     whitelist_json: null,
     factorio_tag: '',
     auto_restart: 0,
+    dns_enabled: 1,
     adminlist_json: null,
     desired_state: 'stopped',
     backup_keep_manual: 10,

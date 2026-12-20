@@ -380,6 +380,19 @@ test('a server made through the API without a template uses the default, Space A
   assert.equal((await a.call('POST', '/servers', { name: 'Gleba' })).body.server.templateName, 'Plain');
 });
 
+test('a server made with DNS turned off keeps it off, with or without a subdomain', async (t) => {
+  const a = await api(t);
+  const plain = await a.call('POST', '/servers', { name: 'Vulcanus', dnsEnabled: false, templateId: a.template });
+  assert.equal(plain.status, 201, JSON.stringify(plain.body));
+  assert.equal(plain.body.server.dnsEnabled, false);
+  assert.equal((await a.call('GET', `/servers/${plain.body.server.id}`)).body.server.dnsEnabled, false);
+  const named = await a.call('POST', '/servers', { name: 'Fulgora', subdomain: 'fulgora', dnsEnabled: false, templateId: a.template });
+  assert.equal(named.status, 201, JSON.stringify(named.body));
+  assert.equal((await a.call('GET', `/servers/${named.body.server.id}`)).body.server.dnsEnabled, false);
+  const left = await a.call('POST', '/servers', { name: 'Gleba', templateId: a.template });
+  assert.equal(left.body.server.dnsEnabled, true, 'left out, DNS stays on');
+});
+
 test('a server nobody has played yet shows a play time of 0 soon after it starts', async (t) => {
   const a = await api(t);
   const id = await newServer(a, 'Fresh');
