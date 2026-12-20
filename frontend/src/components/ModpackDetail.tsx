@@ -16,7 +16,7 @@ import { isLive, TemplateState } from './TemplateState';
 import { TemplateVersion } from './TemplateVersion';
 import { DeleteTemplateDialog } from './DeleteTemplateDialog';
 import { isCustomized, ResetTemplateDialog } from './ResetTemplateDialog';
-import { ConfigEditor, configProblem, tidyConfig, type ConfigPart } from './ConfigEditor';
+import { ConfigEditor, configProblem, tidyConfig } from './ConfigEditor';
 import { CloneDialog } from './CloneDialog';
 import { DraftBar, TemplateHistory } from './DraftBar';
 import { PackTemplates } from './PackTemplates';
@@ -94,7 +94,6 @@ export function ModpackDetail({
 
   const [cloning, setCloning] = useState(false);
   const [liveServers, setLiveServers] = useState<string[]>([]);
-  const [configTab, setConfigTab] = useState<ConfigPart>('factorio');
   const [config, setConfig] = useState<TemplateConfig | null>(null);
   const [savedConfig, setSavedConfig] = useState<TemplateConfigResult | null>(null);
   const [leaving, setLeaving] = useState(false);
@@ -571,23 +570,13 @@ export function ModpackDetail({
       </div>
 
       {shownTab === 'config' && id && (
-        <>
-          <TabBar
-            sub
-            label={t('modpack_detail.config_sections')}
-            tabs={[['factorio', t('config.factorio_settings')], ['fsm', t('config.fsm_settings')]] as const}
-            current={configTab}
-            onChange={setConfigTab}
-          />
-          <ConfigEditor
-            scope="template"
-            config={config}
-            base={savedConfig && { config: savedConfig.globals, from: () => 'global', names: savedConfig.globals }}
-            readOnly={live}
-            only={configTab}
-            onChange={setConfig}
-          />
-        </>
+        <ConfigEditor
+          scope="template"
+          config={config}
+          base={savedConfig && { config: savedConfig.globals, from: () => 'global', names: savedConfig.globals }}
+          readOnly={live}
+          onChange={setConfig}
+        />
       )}
       {shownTab === 'history' && id && <TemplateHistory key={detail?.pack.updatedAt} id={id} />}
       {turnOff && (

@@ -137,7 +137,6 @@ describe('App navigation', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Global Config' }));
     await screen.findByRole('heading', { name: 'Global Config' });
     expect(window.location.pathname).toBe('/config');
-    expect(screen.getByRole('navigation', { name: 'Global Config sections' }).classList.contains('sub-tabs')).toBe(false);
     expect(screen.getByRole('button', { name: 'Global Config' }).classList.contains('primary')).toBe(true);
 
     fireEvent.click(screen.getByRole('button', { name: 'FSM Settings' }));

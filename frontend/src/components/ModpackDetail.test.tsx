@@ -444,14 +444,8 @@ test('a live template says once, at the top, how to change it; its tabs don\'t r
   await screen.findByRole('button', { name: 'Config', current: 'page' });
   expect(screen.queryByText(/To change these, edit the template in a draft/)).toBeNull();
   expect(screen.getAllByRole('button', { name: 'Edit in a draft' })).toHaveLength(1);
-  // Factorio settings and FSM settings (its servers' restart switches), as everywhere else.
   expect(await screen.findByRole('region', { name: 'Players' })).toBeTruthy();
-  const parts = within(screen.getByRole('navigation', { name: 'Config sections' }));
-  expect(parts.getByRole('button', { name: 'Factorio settings', current: 'page' })).toBeTruthy();
-  fireEvent.click(parts.getByRole('button', { name: 'FSM settings' }));
-  expect(await screen.findByRole('region', { name: 'Restarts' })).toBeTruthy();
-  expect(screen.getByText('Auto-restart for new template versions')).toBeTruthy();
-  expect(screen.queryByRole('region', { name: 'Players' })).toBeNull();
+  expect(within(screen.getByRole('region', { name: 'Restarts' })).getByText('Auto-restart for new template versions')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Edit in a draft' }));
   await waitFor(() => expect(go).toHaveBeenCalledWith('d'));
 });

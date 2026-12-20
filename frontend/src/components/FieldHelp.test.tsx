@@ -1,12 +1,11 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
-import { FieldHelp, HelpLabel } from './FieldHelp';
+import { FieldHelp, HelpTip } from './FieldHelp';
 
 afterEach(cleanup);
 
-test('explains a labelled field on focus and dismisses with Escape', () => {
-  render(<><HelpLabel topic="Autosave slots" htmlFor="slots" /><input id="slots" type="number" /></>);
-  expect(screen.getByRole('spinbutton', { name: 'Autosave slots' })).toBeTruthy();
+test('explains on focus and dismisses with Escape', () => {
+  render(<HelpTip name="Autosave slots" text="How many are kept." />);
   const button = screen.getByRole('button', { name: 'Help for Autosave slots' });
   fireEvent.focus(button);
   expect(button.getAttribute('aria-describedby')).toBe(screen.getByRole('tooltip').id);
@@ -25,7 +24,7 @@ test('mouse hover shows transient help', () => {
 
 test('tap toggles help independently of the setting and an outside tap dismisses it', () => {
   const change = vi.fn();
-  render(<><label><input type="checkbox" onChange={change} />Enabled</label><FieldHelp topic="Enabled" /></>);
+  render(<><label><input type="checkbox" onChange={change} />Enabled</label><HelpTip name="Enabled" text="Keep this mod." /></>);
   const button = screen.getByRole('button');
   fireEvent.click(button);
   expect(screen.getByRole('tooltip')).toBeTruthy();

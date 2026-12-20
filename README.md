@@ -94,7 +94,8 @@ host's LAN IP, using the **same** external and internal ports:
 
 Do **not** forward the RCON range. The app never allocates a game port outside this range, so any
 server it creates is guaranteed reachable. The dashboard shows the ports and the IP to forward them
-to until you click **Got it**, and again if either changes.
+to until you click **Got it**, and again if either changes. **FSM Settings → Advanced → Notices**
+brings back notices you've closed.
 
 ### 2. Cloudflare DNS (optional)
 
@@ -330,8 +331,8 @@ It applies the `unraid` label automatically so reports remain searchable in this
   the template's default, which a new server on it starts with (the built-in Default unless you
   pick another with **Make default**). **Global Config**
   (`/config`) holds what every server starts from, in the same Config editor that Server
-  Templates and servers use (`/config#<group>`, such as `#whitelist`), in two tabs: Factorio
-  settings (`#factorio`) and FSM settings (`#fsm`). **FSM Settings** holds the default Server
+  Templates and servers use (`/config#<section>`, such as `#whitelist` or `#restarts`, opens at
+  that section). **FSM Settings** holds the default Server
   Template for new servers, the Factorio.com account, DNS / Cloudflare,
   API keys, logs and advanced timings, each with a direct link:
   `/settings#settings/<defaults|account|dns|api-keys|logs|dates|advanced>`.
@@ -352,11 +353,10 @@ It applies the `unraid` label automatically so reports remain searchable in this
   previews refresh by themselves as settings change (turn it off on a low-resource host; a
   preview is then only made on **Refresh**). Changes apply without restarting FSM.
 - **Config (cascade):** Global Config, a Server Template's **Config** tab and a server's
-  **Config** tab show the same editor. **Factorio settings** go to the game:
-  players (including the game password), gameplay, autosaves, and the whitelist and admin lists.
-  **FSM settings** are what FSM does around it: when servers restart by themselves. Both are tabs
-  on Global Config, each Server Template and each server. A template's restart switches reach
-  its servers as soon as it's published; its Factorio settings at their next start. A server uses its own
+  **Config** tab show the same editor: players (including the game password), gameplay,
+  autosaves, the whitelist and admin lists, and restarts. **Restarts** are FSM's: when servers
+  restart by themselves. The rest goes to the game. A template's restart switches reach
+  its servers as soon as it's published; its other settings at their next start. A server uses its own
   value, then its template's, then the global one. Grey rows are inherited, and a row you set has a
   **Revert** button. Saving Global Config pushes each value to every server that hasn't set
   its own. Exported templates leave out the player lists and the game password. New servers start
