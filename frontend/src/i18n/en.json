@@ -1324,6 +1324,7 @@
     "reset_template": "Reset template",
     "template_reset": "Template reset",
     "its_config_goes_back_to_the": "Its config goes back to the global defaults.",
+    "default_preset_goes_back": "Its new servers start with the Default World Gen Preset again.",
     "its_draft_is_discarded": "Its draft is discarded.",
     "presets_deleted_one": "Its {{count}} World Gen Preset is deleted.",
     "presets_deleted_other": "Its {{count}} World Gen Presets are deleted.",

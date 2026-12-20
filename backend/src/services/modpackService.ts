@@ -61,6 +61,8 @@ export interface ModpackDto {
   templateCount: number;
   /** It sets some config of its own. */
   hasConfig: boolean;
+  /** Its new servers start with a World Gen Preset other than the built-in Default. */
+  customDefaultPreset: boolean;
   modCount: number;
   createdAt: string;
   updatedAt: string;
@@ -132,10 +134,17 @@ export class ModpackService {
       factorioTag: row.factorio_tag,
       templateCount: this.templates?.listByModpack(row.id).length ?? 0,
       hasConfig: Object.keys(parseConfig(row.config_json)).length > 0,
+      customDefaultPreset: this.customDefaultPreset(row.default_preset_id),
       modCount: this.repo.listMods(row.id).filter((m) => !KNOWN_BUNDLED_MODS.has(m.name)).length,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
+  }
+
+  private customDefaultPreset(presetId: string | null | undefined): boolean {
+    if (!presetId) return false;
+    const preset = this.templates?.getById(presetId);
+    return !(preset?.builtin && preset.name === 'Default');
   }
 
   private modsDto(id: string): ModpackModDto[] {

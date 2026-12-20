@@ -138,6 +138,31 @@ test('built-in templates keep their mods and name, can be cloned, and cannot be 
   assert.equal((await call('POST', `/modpacks/${clone.body.pack.id}/reset`)).status, 409, 'only a built-in resets');
 });
 
+test('a built-in template whose default World Gen Preset was changed counts as customized, and Reset puts Default back', async (t) => {
+  const { call, ctx } = await api(t);
+  ctx.mapGenTemplates.ensureGlobals();
+  ensureBuiltins(ctx.modpacksRepo, ctx.mapGenTemplates, ctx.drafts);
+  const base = ((await call('GET', '/modpacks')).body.modpacks as { id: string; name: string }[]).find((p) => p.name === 'Base Game (Stable)')!;
+  const presets = (await call('GET', '/mapgen-templates')).body.templates as { id: string; name: string; builtin: boolean }[];
+  const builtin = (name: string) => presets.find((p) => p.builtin && p.name === name)!.id;
+  const pack = async () => (await call('GET', `/modpacks/${base.id}`)).body.pack;
+  assert.equal((await pack()).customDefaultPreset, false, 'a fresh built-in starts with Default');
+
+  // As if a draft choosing Death world had been published.
+  ctx.modpacksRepo.update(base.id, { default_preset_id: builtin('Death world') });
+  assert.equal((await pack()).customDefaultPreset, true);
+  ctx.modpacksRepo.update(base.id, { default_preset_id: builtin('Default') });
+  assert.equal((await pack()).customDefaultPreset, false, 'choosing Default itself changes nothing');
+
+  ctx.modpacksRepo.update(base.id, { default_preset_id: builtin('Death world') });
+  assert.equal((await call('POST', `/modpacks/${base.id}/draft`)).status, 201);
+  assert.equal((await call('POST', `/modpacks/${base.id}/reset`)).status, 200);
+  const after = await pack();
+  assert.equal(after.defaultPresetId, null);
+  assert.equal(after.customDefaultPreset, false);
+  assert.equal(after.draftId, null);
+});
+
 test('a template exports without player lists or the password and imports as a new one', async (t) => {
   const { call } = await api(t);
   const id = (await call('POST', '/modpacks', { name: 'Shared', mods: [{ name: 'rail', enabled: true, version: '1.0.0' }] })).body.pack.id;

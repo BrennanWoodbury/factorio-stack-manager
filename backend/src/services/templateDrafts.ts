@@ -296,7 +296,8 @@ export class TemplateDraftService {
   }
 
   /**
-   * Put a built-in template back as it came: its draft, its own presets and its config go.
+   * Put a built-in template back as it came: its draft, its own presets, its config and its
+   * default World Gen Preset go.
    * Servers using it get the change like a publish.
    */
   reset(id: string): void {
@@ -305,7 +306,7 @@ export class TemplateDraftService {
     if (this.packs.draftOf(id)) this.discard(id);
     this.db.transaction(() => {
       this.presets.deleteByModpack(id);
-      this.packs.update(id, { config_json: null });
+      this.packs.update(id, { config_json: null, default_preset_id: null });
       this.events.add(id, t('templates.reset_note'), 'reset');
     })();
     this.onPublished(id);

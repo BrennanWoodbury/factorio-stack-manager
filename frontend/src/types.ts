@@ -349,6 +349,8 @@ export interface Modpack {
   templateCount: number;
   /** It sets some config of its own. */
   hasConfig?: boolean;
+  /** Its new servers start with a World Gen Preset other than the built-in Default. */
+  customDefaultPreset?: boolean;
   modCount: number;
   createdAt: string;
   updatedAt: string;
