@@ -13,6 +13,8 @@ export interface ImportDeps {
   packs: ModpacksRepo;
   packMods: Pick<PackModsService, 'sync' | 'status'>;
   updateDraft: (id: string, patch: Partial<DraftState>) => Promise<unknown>;
+  /** The template the draft is importing now; another save may have replaced this one's. */
+  importOf: (id: string) => string | undefined;
 }
 
 /**
@@ -30,6 +32,14 @@ export async function importTemplateFromSave(deps: ImportDeps, draftId: string, 
   // Recorded before answering, so the page watches the downloads from its first look.
   await deps.updateDraft(draftId, { importTemplateId: pack.id, importDone: false, importMissing: [], importError: undefined });
 
+  // A save uploaded in the meantime starts over, so this template no longer belongs to the draft.
+  const current = () => {
+    try {
+      return deps.importOf(draftId) === pack.id;
+    } catch {
+      return false;
+    }
+  };
   const done = (async () => {
     try {
       await deps.packMods.sync(pack.id).catch(() => {});
@@ -41,11 +51,12 @@ export async function importTemplateFromSave(deps: ImportDeps, draftId: string, 
           .filter((m) => !gone.has(m.name))
           .map((m) => ({ name: m.name, enabled: m.enabled === 1, version: m.version })));
       }
+      if (!current()) return;
       await deps.modpacks.useForDraft(pack.id, draftId);
       await deps.updateDraft(draftId, { templateId: pack.id, importDone: true, importMissing: missing });
     } catch (err) {
       log.warn(`import for draft ${draftId} failed`, { error: err });
-      await deps.updateDraft(draftId, { importDone: true, importError: (err as Error).message }).catch(() => {});
+      if (current()) await deps.updateDraft(draftId, { importDone: true, importError: (err as Error).message }).catch(() => {});
     }
   })();
   return { templateId: pack.id, done };

@@ -835,6 +835,14 @@ export class ServerManager {
     // Read what the save needs straight out of its header, so the wizard can show
     // its mods and Factorio version immediately — no container, no boot.
     const patch: Partial<DraftState> = { saveStaged: true, saveFileName: name };
+    // A template made from the last save doesn't fit this one: the import starts over.
+    const prev = JSON.parse(draft.draft_state_json ?? '{}') as Partial<DraftState>;
+    const imported = prev.importTemplateId;
+    if (imported) {
+      Object.assign(patch, { importTemplateId: undefined, importDone: undefined, importMissing: undefined, importError: undefined });
+      if (prev.templateId === imported) patch.templateId = undefined;
+      if (draft.applied_modpack_id === imported) this.repo.setAppliedModpack(id, null);
+    }
     try {
       const header = requireHeader(openSave(serverFiles.savePath(id, name)));
       patch.saveGameVersion = header.gameVersion;

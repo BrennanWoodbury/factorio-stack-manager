@@ -904,7 +904,7 @@ test('importing a save makes a published template, leaves out mods the portal la
   const file = path.join(process.env.DATA_DIR!, 'import.zip');
   fs.writeFileSync(file, saveZip([{ name: 'base', version: '2.0.77' }, { name: 'foo', version: '1.0.0' }, { name: 'gone', version: '1.0.0' }]));
   const patches: Record<string, unknown>[] = [];
-  const deps = { modpacks: h.modpacks, packs: h.packs, packMods: h.packMods, updateDraft: async (_id: string, p: Record<string, unknown>) => void patches.push(p) };
+  const deps = { modpacks: h.modpacks, packs: h.packs, packMods: h.packMods, updateDraft: async (_id: string, p: Record<string, unknown>) => void patches.push(p), importOf: () => patches[0]?.importTemplateId as string };
   const { templateId, done } = await importTemplateFromSave(deps, 'd1', file, 'Old Host');
   assert.equal(h.packs.getById(templateId)!.published, 1, 'published straight away');
   assert.equal(h.packs.getById(templateId)!.factorio_tag, 'stable');
@@ -921,6 +921,22 @@ test('importing a save makes a published template, leaves out mods the portal la
   const newer = await importTemplateFromSave(deps, 'd2', file, 'Newer');
   assert.equal(h.packs.getById(newer.templateId)!.factorio_tag, 'latest');
   await newer.done;
+});
+
+test('an import whose save was replaced while its mods downloaded leaves the draft alone', async () => {
+  const h = harness();
+  h.addServer('d1', 'draft');
+  const file = path.join(process.env.DATA_DIR!, 'replaced.zip');
+  fs.writeFileSync(file, saveZip([{ name: 'base', version: '2.0.77' }, { name: 'foo', version: '1.0.0' }]));
+  const patches: Record<string, unknown>[] = [];
+  let importing: string | undefined;
+  const deps = { modpacks: h.modpacks, packs: h.packs, packMods: h.packMods, updateDraft: async (_id: string, p: Record<string, unknown>) => void patches.push(p), importOf: () => importing };
+  const { templateId, done } = await importTemplateFromSave(deps, 'd1', file, 'First');
+  importing = undefined; // another save was uploaded
+  await done;
+  assert.equal(patches.length, 1, 'only the start was recorded');
+  assert.equal(h.servers.getById('d1')!.applied_modpack_id ?? null, null);
+  assert.ok(templateId);
 });
 
 test('a template config from before scheduled backups were removed keeps everything else', () => {

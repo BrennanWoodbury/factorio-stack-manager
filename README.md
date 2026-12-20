@@ -260,7 +260,8 @@ your public IP, and how many servers are running, stopped or crash looping.
 Server Template (Space Age (Stable) unless you choose another in FSM Settings → Defaults) and its
 default World Gen Preset. **Bring a save** uploads a save from another host: its mods become a new
 template, FSM downloads the ones it can find and says which it couldn't, and the save becomes the
-world. **Custom** goes step by step: template, world (new, a map exchange string, or one read from
+world. Going back and uploading a different save starts over: the template made from the first one
+is deleted (unless a server uses it by now) and a new one is made from the new save. **Custom** goes step by step: template, world (new, a map exchange string, or one read from
 a save), details and settings, then **Test and create**, which boots the server once in a throwaway
 container and shows what went wrong (a bad mod, map settings Factorio refuses) before the server
 exists. A half-done server waits as a draft on its template's dashboard group, with **Resume** and

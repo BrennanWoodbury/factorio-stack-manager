@@ -92,6 +92,36 @@ test('discarding a brought save deletes the template made from it, unless a serv
   assert.equal((await a.call('GET', `/modpacks/${shared.made}`)).status, 200, 'a server uses it, so it stays');
 });
 
+test('bringing a different save starts the import over: the first save\'s template goes and a new one is made', async (t) => {
+  const { saveZip } = await import('./saveFixture.js');
+  const a = await api(t);
+  a.ctx.packMods.status = async () => ({ mods: [] }) as never;
+  const id = (await a.call('POST', '/servers/draft', { source: 'save', name: 'Brought' })).body.draft.id;
+  const state = async () => (await a.call('GET', `/servers/draft/${id}`)).body.state;
+  const imported = async (name: string) => {
+    const res = await a.call('POST', `/servers/draft/${id}/import`, { name });
+    assert.equal(res.status, 202, JSON.stringify(res.body));
+    for (let i = 0; i < 100 && !(await state()).importDone; i++) await new Promise((r) => setTimeout(r, 20));
+    return res.body.templateId as string;
+  };
+
+  assert.equal((await a.upload(`/servers/draft/${id}/save`, saveZip([{ name: 'base', version: '2.0.77' }]), 'base.zip')).status, 201);
+  const first = await imported('Base');
+  assert.equal((await state()).templateId, first);
+
+  const spaceAge = saveZip([{ name: 'base', version: '2.0.77' }, { name: 'space-age', version: '2.0.77' }, { name: 'quality', version: '2.0.77' }]);
+  assert.equal((await a.upload(`/servers/draft/${id}/save`, spaceAge, 'space.zip')).status, 201);
+  const after = await state();
+  for (const k of ['importTemplateId', 'importDone', 'importMissing', 'importError', 'templateId']) assert.equal(after[k], undefined, k);
+  assert.equal(a.ctx.manager.getDraft(id).applied_modpack_id, null, 'the draft has no template until the new one is made');
+  assert.equal((await a.call('GET', `/modpacks/${first}`)).status, 404, 'the template made from the first save is deleted');
+
+  const second = await imported('Space');
+  assert.notEqual(second, first);
+  assert.equal((await state()).templateId, second);
+  assert.equal(a.ctx.manager.getDraft(id).applied_modpack_id, second);
+});
+
 test('a server is renamed, its settings saved and reset, and each change is in its History', async (t) => {
   const a = await api(t);
   const id = await newServer(a, 'Vulcanus');

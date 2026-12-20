@@ -272,8 +272,18 @@ export function CreateServerForm({
     setUploading(true);
     await run(async () => {
       const { saveName, gameVersion, mods } = await api.uploadDraftSave(draftId, f);
+      const named = (s: string | null) => (s ?? '').replace(/\.zip$/i, '');
+      // Another save starts the import over: the server dropped the template made from the last one.
+      if (imported.importTemplateId) {
+        if (applied === imported.importTemplateId) {
+          setApplied('');
+          setTemplateId('');
+        }
+        setImported({});
+        setDownloads(null);
+      }
+      setTemplateName((n) => (!n || n === named(savedSaveName) ? named(saveName) : n));
       setSavedSaveName(saveName);
-      setTemplateName((n) => n || saveName.replace(/\.zip$/i, ''));
       setSaveInfo(gameVersion || mods ? { gameVersion, mods } : null);
       toastSuccess(t('create_server_form.uploaded_savename', { saveName }));
     });

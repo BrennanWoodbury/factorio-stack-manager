@@ -300,7 +300,7 @@ export function serversRouter(ctx: AppContext): Router {
       if (!serverFiles.saveExists(draft.id, draft.save_name)) throw new ValidationError(t('saves.errors.upload_first'));
       const { name } = parse(z.object({ name: nameSchema }), req.body);
       const { templateId } = await importTemplateFromSave(
-        { modpacks: ctx.modpacks, packs: ctx.modpacksRepo, packMods: ctx.packMods, updateDraft: (id, patch) => manager.updateDraft(id, patch) },
+        { modpacks: ctx.modpacks, packs: ctx.modpacksRepo, packMods: ctx.packMods, updateDraft: (id, patch) => manager.updateDraft(id, patch), importOf: (id) => draftBody(manager.getDraft(id)).state.importTemplateId },
         draft.id,
         serverFiles.savePath(draft.id, draft.save_name),
         name,
@@ -313,10 +313,14 @@ export function serversRouter(ctx: AppContext): Router {
     '/draft/:id/save',
     upload.single('file'),
     asyncHandler(async (req, res) => {
-      manager.getDraft(req.params.id); // 404 unless a draft
+      const draft = manager.getDraft(req.params.id); // 404 unless a draft
       if (!req.file) throw new ValidationError(t('errors.no_file'));
       const filename = (req.body?.name as string) || req.file.originalname || 'save.zip';
-      res.status(201).json(await manager.stageDraftSave(req.params.id, req.file.buffer, filename));
+      const imported = draftBody(draft).state.importTemplateId;
+      const staged = await manager.stageDraftSave(req.params.id, req.file.buffer, filename);
+      // Another save starts the import over; the template made from the last one goes, unless something uses it by now.
+      if (imported) ctx.modpacks.deleteIfUnused(imported);
+      res.status(201).json(staged);
     }),
   );
 

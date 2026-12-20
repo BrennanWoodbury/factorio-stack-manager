@@ -507,6 +507,24 @@ describe('CreateServerForm: steps', () => {
     await waitFor(() => expect(next.disabled).toBe(false));
   });
 
+  test('another save after the template is made starts the import over, named after the new save', async () => {
+    apiMocks.packDownloads.mockResolvedValue({ mods: [] });
+    apiMocks.uploadDraftSave.mockResolvedValue({ saveName: 'Space', gameVersion: '2.1.26', mods: [{ name: 'space-age', version: '2.1.26' }] });
+    renderWizard({
+      flow: 'import', step: 'upload', source: 'save', templateId: 'old', saveStaged: true, saveFileName: 'Base',
+      importTemplateId: 'old', importDone: true, importMissing: [],
+    });
+    const file = (await screen.findByLabelText('Save file (.zip)')) as HTMLInputElement;
+    fireEvent.change(file, { target: { files: [new File(['x'], 'Space.zip')] } });
+    await waitFor(() => expect(apiMocks.uploadDraftSave).toHaveBeenCalled());
+    fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('Factorio 2.1.26')).toBeTruthy();
+    const name = screen.getByLabelText('Name of the new template *') as HTMLInputElement;
+    expect(name.value).toBe('Space');
+    expect(name.disabled).toBe(false);
+    expect(screen.getByRole('button', { name: 'Make the template and get its mods' })).toBeTruthy();
+  });
+
   test('discarding an import says its template goes too; the server deletes it with the draft', async () => {
     const onClose = vi.fn();
     apiMocks.getDraft.mockResolvedValue({ state: { ...draftState, flow: 'import', step: 'mods', source: 'save', importTemplateId: 'new', importDone: true } });
