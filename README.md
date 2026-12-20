@@ -369,6 +369,11 @@ It applies the `unraid` label automatically so reports remain searchable in this
   **Revert** button. Saving Global Config pushes each value to every server that hasn't set
   its own. Exported templates leave out the player lists and the game password. New servers start
   out inheriting everything.
+- **Server cards:** on the dashboard and at the top of a server's page, small icons after the name
+  say who can get in: a globe when the server is **public** (in Factorio's server list), a lock when
+  it has a **password**, and a person with a tick when it is **whitelisted**, with the number of
+  players in the tooltip. They follow the server's Config, with what it inherits from its template
+  and Global Config. No icons means it's private, with no password and no whitelist.
 - **Lifecycle:** start / stop / restart / delete. Delete removes the container, DNS record,
   releases the ports and deletes the data dir.
 - **Console:** live RCON console + player list (over loopback / Docker network only).

@@ -186,6 +186,12 @@ export interface ServerDto {
   playing?: { timeline: string; branch: string | null } | null;
   /** Bytes its own files take on disk: saves, autosaves and backups (not its template's mods). */
   diskBytes?: number;
+  /** In Factorio's public server list, by its effective settings. This and the next two are left out when they can't be read. */
+  public?: boolean;
+  /** Players need a password to join. Never the password itself. */
+  hasPassword?: boolean;
+  /** Players on its effective whitelist (global, template and its own); 0 lets anyone join. */
+  whitelistCount?: number;
   /** The server runs on the pack's shared folder rather than its own copy. */
   modpackMounted: boolean;
   /** Per-server image tag ('' = global default). */
@@ -217,7 +223,7 @@ export function toDto(
   row: ServerRow,
   connectHost?: string,
   factorioImage?: string,
-  opts?: { hasFactorioCredentials?: boolean; hasWorld?: boolean; templateName?: string | null; folder?: string; playTime?: { seconds: number; at: string } | null; playing?: { timeline: string; branch: string | null } | null; diskBytes?: number },
+  opts?: { hasFactorioCredentials?: boolean; hasWorld?: boolean; templateName?: string | null; folder?: string; playTime?: { seconds: number; at: string } | null; playing?: { timeline: string; branch: string | null } | null; diskBytes?: number; access?: Pick<ServerDto, 'public' | 'hasPassword' | 'whitelistCount'> },
 ): ServerDto {
   return {
     id: row.id,
@@ -241,6 +247,7 @@ export function toDto(
     playTime: opts?.playTime,
     playing: opts?.playing,
     diskBytes: opts?.diskBytes,
+    ...opts?.access,
     modpackMounted: row.modpack_mounted === 1,
     factorioTag: row.factorio_tag ?? '',
     autoRestart: row.auto_restart === 1,
