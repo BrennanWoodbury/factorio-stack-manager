@@ -613,9 +613,16 @@ export function ModpackDetail({
             readOnly={live}
             templates={detail.templates}
             defaultPresetId={detail.pack.defaultPresetId ?? null}
-            onDefault={(presetId) => void run(() => api.updateModpack(id, { defaultPresetId: presetId }), t('modpack_detail.default_world_gen_preset_set')).then(() => load())}
+            // Only the default changes, so unsaved edits elsewhere on the page stay.
+            onDefault={(presetId) =>
+              void run(async () => {
+                const saved = (await api.updateModpack(id, { defaultPresetId: presetId }))?.pack;
+                setDetail((d) => d && { ...d, pack: { ...d.pack, ...saved, defaultPresetId: presetId } });
+              }, t('modpack_detail.default_world_gen_preset_set'))
+            }
             onOpen={onOpenTemplate}
-            onOpenPreset={(pack, preset) => (pack === id ? onOpenTemplate(preset) : onOpenPreset?.(pack, preset))}
+            // Built-in presets open over this page too, so its unsaved edits are there on Back.
+            onOpenPreset={(pack, preset) => (pack === id || pack === null ? onOpenTemplate(preset) : onOpenPreset?.(pack, preset))}
             onChanged={() => void reloadTemplates()}
           />
         </>

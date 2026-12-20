@@ -141,7 +141,7 @@ function ModpacksRoute() {
   return <ModpacksView onOpen={(id) => navigate(`/modpacks/${id}`)} onNew={() => navigate('/modpacks/new')} />;
 }
 
-/** A built-in World Gen Preset, opened from a template's World Gen Presets tab. Back returns there. */
+/** A built-in World Gen Preset by itself, previewed with a template of your choice. Back returns to where it was opened. */
 function PresetRoute() {
   const { presetId } = useParams();
   const navigate = useNavigate();

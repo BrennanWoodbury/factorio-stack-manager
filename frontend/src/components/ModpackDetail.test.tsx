@@ -990,3 +990,40 @@ test('the draft section shows the Factorio version, as it is picked on General',
   fireEvent.click(screen.getByRole('radio', { name: /^Experimental/ }));
   expect(draft.getByText('Experimental (automatic updates)')).toBeTruthy();
 });
+
+const presets = [
+  { id: 'b-default', name: 'Default', description: '', modpackId: null, builtin: true, settings: { seed: null } },
+  { id: 'b-death', name: 'Death world', description: '', modpackId: null, builtin: true, settings: { seed: null } },
+];
+
+test('making a preset the default keeps unsaved edits and queued mods', async () => {
+  api.getModpack.mockResolvedValue({ pack: { ...pack, draftOf: 'live' }, mods: [], usedBy: [], templates: presets });
+  api.updateModpack.mockResolvedValue({ pack: { ...pack, draftOf: 'live', defaultPresetId: 'b-death' } });
+  render(<ModpackDetail tab="mods" id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
+  await screen.findByDisplayValue('Pack');
+  await queueRail();
+  await queue().findByText('Rail Tools');
+  fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Biters everywhere' } });
+  fireEvent.click(screen.getByRole('button', { name: 'World Gen Presets' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Continue without saving' }));
+  await screen.findByRole('region', { name: 'World Gen Presets' });
+  const loads = api.getModpack.mock.calls.length;
+  fireEvent.click(screen.getByRole('button', { name: 'Make default' }));
+  await waitFor(() => expect(screen.getByText('Death world').parentElement!.textContent).toMatch(/Default for new servers/));
+  expect(api.updateModpack).toHaveBeenCalledWith('p', { defaultPresetId: 'b-death' });
+  expect(api.getModpack.mock.calls.length).toBe(loads);
+  expect((screen.getByLabelText('Description') as HTMLTextAreaElement).value).toBe('Biters everywhere');
+  expect(screen.getByRole('status').textContent).toBe('1 to add, 0 to remove');
+  expect(topBar().getByRole('button', { name: 'Save draft' })).toBeTruthy();
+});
+
+test('viewing a built-in preset opens it over the template, so its unsaved edits are there on Back', async () => {
+  api.getModpack.mockResolvedValue({ pack: { ...pack, draftOf: 'live' }, mods: [], usedBy: [], templates: presets });
+  const openTemplate = vi.fn();
+  const openPreset = vi.fn();
+  render(<ModpackDetail tab="templates" id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={openTemplate} onOpenPreset={openPreset} />);
+  await screen.findByRole('region', { name: 'World Gen Presets' });
+  fireEvent.click(screen.getAllByRole('button', { name: 'View' })[1]);
+  expect(openTemplate).toHaveBeenCalledWith('b-death');
+  expect(openPreset).not.toHaveBeenCalled();
+});
