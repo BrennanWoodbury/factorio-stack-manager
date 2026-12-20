@@ -138,6 +138,10 @@ runs through x86 emulation and drawing them is slow. Click **Refresh** to draw o
 every Advanced setting when you saved any of them, so an arm64 install that saved one before keeps
 previews as they were: turn them off there if you like. Other machines are unaffected.
 
+**Notifications are kept in FSM Settings → Notification History.** A database migration (additive: an
+older build still runs) adds a table for them. It starts empty and fills from the first notification after the
+upgrade. Nothing to do on upgrade.
+
 ### LAN discovery (host networking)
 
 Servers with **LAN** ticked under Config → Visibility can show up in Factorio's **Browse LAN

@@ -788,6 +788,24 @@ const MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    version: 42,
+    backwardCompatible: true,
+    // Notification History: everything that shows up under the bell. Additive: an older build ignores it.
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS notifications (
+          id             INTEGER PRIMARY KEY AUTOINCREMENT,
+          at             TEXT NOT NULL,
+          kind           TEXT NOT NULL,
+          message        TEXT NOT NULL,
+          message_key    TEXT,
+          message_params TEXT,
+          actor          TEXT NOT NULL
+        )
+      `);
+    },
+  },
 ];
 
 /** Highest migration this build knows how to apply. */

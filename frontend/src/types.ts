@@ -461,6 +461,16 @@ export interface ServerEvent {
   by: string;
 }
 
+/** Something that showed up under the bell, for FSM Settings → Notification History. */
+export interface Notification {
+  id: number;
+  at: string;
+  kind: 'error' | 'success' | 'info';
+  message: string;
+  /** Admin, an API key, or FSM. */
+  by: string;
+}
+
 export interface Restarts {
   pending: Record<string, PendingRestart>;
   events: RestartEvent[];

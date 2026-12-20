@@ -41,7 +41,8 @@ export async function refreshRestarts(): Promise<void> {
   // The first visit only takes note of where things are.
   if (stored === null) return;
   for (const e of [...events].reverse()) {
-    toast(`${e.server}: ${e.message}`, e.kind === 'failed' ? 'error' : e.kind === 'restarted' ? 'success' : 'info');
+    // Every open browser shows these; FSM keeps its own copy in History when they happen.
+    toast(`${e.server}: ${e.message}`, e.kind === 'failed' ? 'error' : e.kind === 'restarted' ? 'success' : 'info', { saved: true });
   }
 }
 

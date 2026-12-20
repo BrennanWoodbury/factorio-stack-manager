@@ -338,8 +338,11 @@ It applies the `unraid` label automatically so reports remain searchable in this
   Templates and servers use (`/config#<section>`, such as `#whitelist` or `#restarts`, opens at
   that section). **FSM Settings** holds the default Server
   Template for new servers, the Factorio.com account, DNS / Cloudflare,
-  API keys, logs and advanced timings, each with a direct link:
-  `/settings#settings/<defaults|account|dns|api-keys|logs|dates|advanced>`.
+  API keys, logs, notification history and advanced timings, each with a direct link:
+  `/settings#settings/<defaults|account|dns|api-keys|logs|history|dates|advanced>`.
+- **Notification History:** FSM Settings → Notification History keeps the newest 500 notifications from
+  the bell, with when each happened and who did it. They're the same in every browser and stay after you clear the
+  bell. **See more** under the bell opens it.
 - **Language and dates:** FSM Settings → Language and dates sets FSM's language (Browser default,
   the default, follows each browser; English is the only translation so far, see
   [Translations](#translations)) and how every date and time in FSM is shown, for
@@ -873,6 +876,7 @@ operations listed above.
 | GET/POST | `/system/api-keys` | list keys or create a key (human session) |
 | DELETE | `/system/api-keys/:id` | revoke a key (human session) |
 | GET | `/system/status` | FSM version and image tag, docker/dns/ddns health + port capacity |
+| GET/POST | `/system/notifications` | Notification History, newest first / add a notification: `{ kind: error\|success\|info, message }` (human session) |
 | GET | `/system/factorio-image?tag=` | what an image supports: version, bundled mods, unavailable game modes; while it isn't here, how far its download is and why the last one failed |
 | POST | `/system/factorio-image/download` | `{tag}`: start downloading an image that isn't here; answers right away |
 | GET/POST | `/servers` | list (active only) / create directly |

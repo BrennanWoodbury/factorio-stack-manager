@@ -8,6 +8,7 @@ import { FactorioAccountPanel } from './FactorioAccountPanel';
 import { NeedsFactorioAccount } from './NeedsFactorioAccount';
 import { DnsSettingsPanel } from './DnsSettingsPanel';
 import { AdvancedPanel } from './AdvancedPanel';
+import { FsmHistoryPanel } from './FsmHistoryPanel';
 import { DatesTimesPanel } from './DatesTimesPanel';
 import { NewServersPanel } from './NewServersPanel';
 import { FsmVersion } from './SystemChips';
@@ -20,6 +21,7 @@ const TABS: { key: string; label: string; render: () => ReactNode }[] = [
   { key: 'dns', get label() { return t('settings_view.dns_cloudflare'); }, render: () => <DnsSettingsPanel /> },
   { key: 'api-keys', get label() { return t('settings_view.api_keys'); }, render: () => <ApiKeysPanel /> },
   { key: 'logs', get label() { return t('settings_view.logs'); }, render: () => <ManagerLogsPanel /> },
+  { key: 'history', get label() { return t('settings_view.history'); }, render: () => <FsmHistoryPanel /> },
   { key: 'dates', get label() { return t('settings_view.language_and_dates'); }, render: () => <DatesTimesPanel /> },
   { key: 'advanced', get label() { return t('settings_view.advanced'); }, render: () => <AdvancedPanel /> },
 ];
@@ -32,7 +34,7 @@ const MOVED: Record<string, string> = {
   'manager-logs': '/settings#settings/logs',
 };
 
-/** FSM's own settings: defaults for new servers, the Factorio.com account, DNS, API keys, logs and advanced timings. Addresses are `#settings/<tab>`. */
+/** FSM's own settings: defaults for new servers, the Factorio.com account, DNS, API keys, logs, Notification History and advanced timings. Addresses are `#settings/<tab>`. */
 export function SettingsView() {
   const { hash } = useLocation();
   const navigate = useNavigate();
