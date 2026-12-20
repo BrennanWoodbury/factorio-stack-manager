@@ -170,9 +170,29 @@ table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
 th { color: var(--muted); font-weight: 500; font-size: 12px; }
 
-.tabs { display: flex; gap: 6px; margin-bottom: 16px; border-bottom: 1px solid var(--border); }
-.tab { padding: 8px 14px; cursor: pointer; border-bottom: 2px solid transparent; color: var(--muted); }
-.tab.active { color: var(--text); border-bottom-color: var(--accent); }
+/* A page's main tabs (TabBar): bold, with a copper tint and a thick underline on the open one. Every tab is the
+   same weight, so nothing shifts when one opens; the -1px puts the underline on the bar's own line. Tabs inside
+   a tab have their own, plainer rules below, so each can change alone. */
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 16px; border-bottom: 1px solid var(--border); }
+.tab {
+  padding: 10px 18px; margin-bottom: -1px; font: inherit; font-size: 15px; font-weight: 600;
+  color: var(--muted); background: transparent; cursor: pointer;
+  border-width: 0 0 3px; border-bottom-color: transparent; border-radius: 0;
+}
+.tab:hover { color: var(--text); background: color-mix(in srgb, var(--accent-2) 12%, transparent); }
+.tab:disabled { color: var(--muted); background: transparent; border-bottom-color: transparent; cursor: not-allowed; }
+.tab.active { color: var(--text); background: color-mix(in srgb, var(--accent) 14%, transparent); border-bottom-color: var(--accent); }
+.tab:focus-visible { outline: 2px solid var(--accent-2); outline-offset: -2px; }
+/* Narrower on a phone, so a server's tabs take no more rows than they need. */
+@media (max-width: 660px) { .tab { padding: 9px 12px; } }
+
+/* Tabs inside a tab (SubTabs): a step smaller, and closer to what's above. */
+.sub-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: -6px; margin-bottom: 16px; border-bottom: 1px solid var(--border); }
+.sub-tab {
+  padding: 6px 12px; font: inherit; font-size: 14px; color: var(--muted); background: transparent; cursor: pointer;
+  border-width: 0 0 2px; border-bottom-color: transparent; border-radius: 0;
+}
+.sub-tab.active { color: var(--text); border-bottom-color: var(--accent); }
 
 /* Collapsible "drawer" (disclosure) */
 .drawer {
@@ -363,13 +383,9 @@ th { color: var(--muted); font-weight: 500; font-size: 12px; }
   .mapgen-preview { position: static; }
 }
 
-/* Keep the server header and tabs aligned as panels change size or need a scrollbar. */
-html:has(.server-tabs) { scrollbar-gutter: stable; }
-.server-tabs { flex-wrap: wrap; }
-.server-tabs .tab { background: transparent; border-width: 0 0 2px; border-radius: 0; font: inherit; }
-/* Tabs inside a tab: the same underlined tabs, a step smaller, like the Mods panel's. */
-.sub-tabs { margin-top: -6px; }
-.sub-tabs .tab { padding: 6px 12px; font-size: 14px; }
+/* Keep the page header and tabs aligned as panels change size or need a scrollbar. */
+html:has(.tabs) { scrollbar-gutter: stable; }
+html:has(.sub-tabs) { scrollbar-gutter: stable; }
 .history-list, .history-holds { list-style: none; padding: 0; margin: 0; }
 .history-list > li, .history-holds > li {
   display: flex; align-items: baseline; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap;
@@ -694,9 +710,12 @@ input[type="checkbox"]:disabled, input[type="radio"]:disabled { filter: grayscal
 
 /* Making a new server. */
 .choice-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-@media (max-width: 900px) { .choice-cards { grid-template-columns: 1fr; } }
+.choice-cards:has(> :nth-child(2):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 900px) { .choice-cards, .choice-cards:has(> :nth-child(2):last-child) { grid-template-columns: 1fr; } }
 .choice-card-icon { display: flex; color: var(--accent); font-size: 26px; }
 .choice-card { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left; padding: 16px 18px; height: auto; white-space: normal; }
+.choice-cards:has(.is-picked) { margin-bottom: 16px; }
+.choice-card.is-picked { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .new-server-steps { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
 .new-server-step { display: inline-flex; align-items: center; gap: 8px; border-radius: 999px; padding: 6px 14px; background: transparent; }
 .new-server-step.active { border-color: var(--accent); color: var(--accent); font-weight: 600; }

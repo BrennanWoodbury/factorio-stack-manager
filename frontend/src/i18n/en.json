@@ -355,7 +355,6 @@
     "template": "Template",
     "it_decides_the_mods_the_factorio": "It decides the mods, the Factorio version and the starting settings.",
     "world": "World",
-    "where_the_world_settings_come_from": "Where the world settings come from",
     "map_exchange_string": "Map exchange string",
     "enpj": ">>>eNpj...",
     "decoding": "Decoding…",
@@ -410,9 +409,8 @@
     "the_world_will_come_from_the": "The world will come from the new choice instead, and the uploaded save is deleted.",
     "remove_it": "Remove it",
     "mods_in_name": "Mods in {{name}}",
-    "template_mod_sections": "Template mod sections",
     "loading_its_mods": "Loading its mods…",
-    "no_mods_from_the_mod_portal": "No mods from the mod portal: only the game's own (see Built-in Mods).",
+    "no_mods_from_the_mod_portal": "No mods from the mod portal: only the game's own.",
     "mods_in_value1": "Mods in {{value1}}",
     "loading_the_built_in_mods": "Loading the built-in mods…",
     "built_in_mods_in_value1": "Built-in mods in {{value1}}",
@@ -424,7 +422,6 @@
     "new_server": "New server",
     "new_world": "New world",
     "map_string": "Map string",
-    "a_save": "A save",
     "a_save_not_uploaded_yet": "A save, not uploaded yet",
     "from_a_map_string": "From a map string",
     "map_string_not_decoded_yet": "Map string, not decoded yet",
@@ -436,7 +433,9 @@
     "finish_steps_first": "Finish the steps before this one first.",
     "the_template_couldnt_be_set_up_2": "The template couldn't be set up: {{importError}}",
     "mod_couldnt_be_found_on_the": "{{length}} mod{{value}} couldn't be found on the mod portal: {{value2}}. The server may not load this save without {{value3}}.",
-    "create_anyway": "Create anyway"
+    "create_anyway": "Create anyway",
+    "new_world_blurb": "Choose the map settings yourself, starting from a World Gen Preset.",
+    "map_string_blurb": "Paste a map exchange string from Factorio, or read one from a save."
   },
   "custom_mods": {
     "custom_mods": "Custom mods",
@@ -1140,8 +1139,6 @@
     "mod_update_2": "{{length}} mod update{{value}}"
   },
   "mods_panel": {
-    "mod_sections": "Mod sections",
-    "built_in_mods": "Built-in Mods",
     "mods": "Mods",
     "the_official_mods_that_ship_with": "The official mods that ship with Factorio, such as Space Age and Quality, on or off for this server. They are never downloaded.",
     "mods_from_the_factorio_mod_portal": "Mods from the Factorio mod portal, or uploaded to the template, with the version this server loads.",
@@ -1158,7 +1155,8 @@
     "only_the_base_game": "Only the base game.",
     "on": "On",
     "off": "Off",
-    "no_mods_from_the_mod_portal": "No mods from the mod portal."
+    "no_mods_from_the_mod_portal": "No mods from the mod portal.",
+    "mods_on_this_server": "Mods on this server"
   },
   "name_rows": {
     "factorio_username": "Factorio username",
@@ -1259,9 +1257,6 @@
     "clone": "Clone",
     "export": "Export",
     "delete": "Delete",
-    "world_gen_preset_sections": "World Gen Preset sections",
-    "this_templates_world_gen_presets": "This template's World Gen Presets",
-    "built_in_world_gen_presets": "Built-in World Gen Presets",
     "world_gen_presets": "World Gen Presets",
     "factorios_own_presets_clone_one_into": "Factorio's own presets. Clone one into this template to change it, or make it the default.",
     "import": "Import",
@@ -1274,7 +1269,8 @@
     "none_own": "None of its own yet. Make one, or clone one from Built-in.",
     "seed_2": "· seed {{value}}",
     "none_builtin": "No built-in World Gen Presets.",
-    "this_templates_own_world_settings_note": "This template's own world settings, made with its mods' planets and settings. A new server starts with the default; you can pick another while making it."
+    "this_templates_own_world_settings_note": "World settings for servers on this template. A new server starts with the default; you can pick another while making it.",
+    "custom_note": "This template's own presets, made with its mods' planets and settings."
   },
   "preview_starting": {
     "starting_a_temporary_factorio_container_with": "Starting a temporary Factorio container with this template's mods. This takes a moment the first time, then previews are quicker."

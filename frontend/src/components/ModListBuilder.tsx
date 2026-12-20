@@ -9,7 +9,7 @@ import { ModProgress } from './PackDownloads';
 import { useModSearch, type PickedMod } from '../useModSearch';
 import { formatCount } from '../format';
 import { ModDependencyDialog } from './ModDependencyDialog';
-import { TabBar } from './PageHeader';
+import { SubTabs } from './PageHeader';
 import { PanelHead } from './Panel';
 import { Button } from './Button';
 import { Checkbox } from './Checkbox';
@@ -299,8 +299,7 @@ export function ModListBuilder({
   return (
     <div className="mod-list-builder">
       {!onlyBuiltin && (
-        <TabBar
-          sub
+        <SubTabs
           label={t('mod_list_builder.mod_sections')}
           tabs={[
             ['pack', tabText(t('mods.tab'), kept.length, leaving.length + changed)],

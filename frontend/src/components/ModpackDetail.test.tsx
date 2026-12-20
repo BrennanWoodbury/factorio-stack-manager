@@ -214,7 +214,7 @@ test('save and continue saves first, then opens templates', async () => {
   await queue().findByText('Rail Tools');
   fireEvent.click(screen.getByRole('button', { name: 'World Gen Presets' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Save draft and continue' }));
-  await screen.findByRole('navigation', { name: 'World Gen Preset sections' });
+  await screen.findByRole('region', { name: 'World Gen Presets' });
   expect(api.setModpackMods).toHaveBeenCalledOnce();
 });
 
@@ -256,7 +256,7 @@ test('World Gen Presets always shows, empty when a live template has none of its
     render(<ModpackDetail tab="mods" id="p" startOnTemplates onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
     await screen.findByText(draftOf ? 'Draft: editing' : 'Live: view only');
     const shown = !!screen.queryByRole('button', { name: 'World Gen Presets' });
-    const empty = !!screen.queryByRole('button', { name: 'Custom (0)' });
+    const empty = !!screen.queryByRole('region', { name: 'Custom (0)' });
     cleanup();
     return [shown, empty];
   };
