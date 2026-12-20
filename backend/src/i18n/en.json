@@ -558,6 +558,7 @@
     "errors": {
       "schedule": "DDNS schedule: {{problem}}",
       "ip_http": "IP check returned HTTP {{status}}",
+      "public_ip": "Couldn't find your public IP: {{error}}. You can change the address FSM asks under FSM Settings → Advanced → Public IP.",
       "ip_odd": "Unexpected IP check response: {{reply}}",
       "test_failed": "DNS configuration test failed",
       "activation": "DNS activation failed: {{failures}}",

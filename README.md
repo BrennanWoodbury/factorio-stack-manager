@@ -127,9 +127,8 @@ runs at startup, and **Sync DNS now** in the settings page reports each repaired
 **FSM looks up your public IP with or without DNS**, to show it in the top bar and in the
 address of a server without a DNS name. It asks
 `https://api.ipify.org` when it starts and every 5 minutes, so that service sees your IP address;
-FSM sends it nothing else about your install. To use another service or check less often, change the
-**Public-IP check URL** and **DDNS check schedule** in the same settings. Without DNS, untick
-**Manage DNS with Cloudflare** first, and they can be saved on their own.
+FSM sends it nothing else about your install. To use another service or check less often, change them
+under **FSM Settings → Advanced → Public IP**.
 
 ### 3. Configure and launch
 
@@ -248,8 +247,9 @@ It applies the `unraid` label automatically so reports remain searchable in this
 | `APTABASE_APP_KEY`      |          | —                               | This app's key on that collector |
 | `LOG_LEVEL`             |          | `info`                         | Winston level for manager console output (e.g. `error`, `warn`, `info`, `debug`). Settings control the retained manager log. |
 
-> **DNS / Cloudflare is not configured via env** — set the server domain, Zone ID, API token, DDNS
-> schedule and IP-check URL in the dashboard (**DNS / Cloudflare settings**). The host record is
+> **DNS / Cloudflare is not configured via env** — set the server domain, Zone ID and API token in
+> the dashboard (**DNS / Cloudflare settings**), and how your public IP is checked under
+> **FSM Settings → Advanced → Public IP**. The host record is
 > derived automatically; settings are stored in the database.
 
 > **Anonymous usage statistics.** Once at startup and nightly, the manager sends one small ping to
@@ -345,7 +345,8 @@ It applies the `unraid` label automatically so reports remain searchable in this
   schedules in the server's time: checking templates for updates, checking for a new FSM
   version, reading in-game time, and checking your bookmarked mods. Pick a preset (every 5 minutes to every 6 hours), **Every
   day at…** a time, or **Custom (cron)**; each shows when it runs next. Each job also runs once
-  when FSM starts. The rest: the restart countdown and how much **Delay restart** adds, how long a test server
+  when FSM starts. **Public IP** sets how often FSM checks your public IP and which address it
+  asks. The rest: the restart countdown and how much **Delay restart** adds, how long a test server
   keeps running while you read its log, when an unused world preview closes and how many run at once, and
   how many mods download at once and how often a download is retried, and whether world
   previews refresh by themselves as settings change (turn it off on a low-resource host; a
