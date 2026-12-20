@@ -107,6 +107,8 @@ export interface DraftState {
   exchangeString?: string;
   /** The map string the world settings were decoded from; another string means they are stale. */
   decodedString?: string;
+  /** The world was changed by hand; another template's default preset doesn't replace it. */
+  mapGenEdited?: boolean;
   saveStaged?: boolean;
   saveFileName?: string;
   saveGameVersion?: string;

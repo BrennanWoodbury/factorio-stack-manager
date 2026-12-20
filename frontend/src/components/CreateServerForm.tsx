@@ -142,10 +142,9 @@ export function CreateServerForm({
         setName(state.name ?? '');
         setSubdomain(state.subdomain ?? '');
         setDescription(state.description ?? '');
-        if (state.mapGen) {
-          setMapGen(state.mapGen);
-          setMapGenEdited(true);
-        }
+        if (state.mapGen) setMapGen(state.mapGen);
+        // Drafts from before mapGenEdited was kept count any world as changed by hand.
+        setMapGenEdited(state.mapGenEdited ?? !!state.mapGen);
         if (state.mapSettings) setMapSettings(state.mapSettings);
         if (state.exchangeString) setExchangeString(state.exchangeString);
         if (state.source === 'import' && state.exchangeString && state.mapGen && state.decodedString === state.exchangeString) setImportDecoded(true);
@@ -174,6 +173,7 @@ export function CreateServerForm({
       name,
       subdomain,
       description,
+      mapGenEdited,
       ...(source === 'generate' && mapGen ? { mapGen, mapSettings } : {}),
       ...(source === 'import'
         ? {
@@ -183,7 +183,7 @@ export function CreateServerForm({
           }
         : {}),
     }),
-    [name, subdomain, description, mapGen, mapSettings, exchangeString, importDecoded, source],
+    [name, subdomain, description, mapGenEdited, mapGen, mapSettings, exchangeString, importDecoded, source],
   );
 
   // Save as fields change.

@@ -363,6 +363,25 @@ describe('CreateServerForm: Server Template', () => {
     step('World');
     expect(await screen.findByText('world {"water":9}')).toBeTruthy();
   });
+
+  test('after a reload, a world nobody changed still takes the next template\'s default preset', async () => {
+    apiMocks.getModpack.mockImplementation(async (id: string) => ({ pack: { defaultPresetId: id === 't2' ? 'p3' : null }, mods: [] }));
+    renderWizard({ flow: 'custom', step: 'template', mapGen: { preset: 'p1' }, mapGenEdited: false });
+    await waitFor(() => expect(apiMocks.updateDraft).toHaveBeenCalledWith('d1', expect.objectContaining({ mapGenEdited: false })));
+    fireEvent.click(await screen.findByRole('radio', { name: /^Other/ }));
+    await waitFor(() => expect(apiMocks.setDraftTemplate).toHaveBeenLastCalledWith('d1', 't2'));
+    fireEvent.click(screen.getByRole('button', { name: /^\d World$/ }));
+    expect(await screen.findByText('world {"preset":"p3"}')).toBeTruthy();
+  });
+
+  test('after a reload, a world changed by hand stays when another template is picked', async () => {
+    apiMocks.getModpack.mockImplementation(async (id: string) => ({ pack: { defaultPresetId: id === 't2' ? 'p3' : null }, mods: [] }));
+    renderWizard({ flow: 'custom', step: 'template', mapGen: { water: 9 }, mapGenEdited: true });
+    fireEvent.click(await screen.findByRole('radio', { name: /^Other/ }));
+    await waitFor(() => expect(apiMocks.setDraftTemplate).toHaveBeenLastCalledWith('d1', 't2'));
+    fireEvent.click(screen.getByRole('button', { name: /^\d World$/ }));
+    expect(await screen.findByText('world {"water":9}')).toBeTruthy();
+  });
 });
 
 describe('CreateServerForm: while Factorio downloads', () => {
