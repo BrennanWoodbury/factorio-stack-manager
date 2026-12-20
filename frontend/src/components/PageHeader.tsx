@@ -34,28 +34,24 @@ export interface TabOptions {
   title?: string;
 }
 
-/**
- * Every row of tabs in the app: a page's tabs under its title, and (with `sub`) the
- * smaller tabs inside a tab, such as Factorio settings / FSM settings. Leave a tab out of
- * `tabs` to hide it.
- */
-export function TabBar<K extends string>({ label, tabs, current, sub = false, onChange }: {
+interface TabsProps<K extends string> {
   /** Names the tabs for screen readers, such as "Global Config sections". */
   label: string;
-  /** Tabs inside another tab, drawn smaller. */
-  sub?: boolean;
-  /** [key, label] or [key, label, { disabled, title }]. */
+  /** [key, label] or [key, label, { disabled, title }]. Leave a tab out to hide it. */
   tabs: readonly (readonly [K, ReactNode] | readonly [K, ReactNode, TabOptions])[];
   current: K;
   onChange: (key: K) => void;
-}) {
+}
+
+/** What both kinds of tabs do. It has no look of its own: each kind brings its own classes. */
+function Tabs<K extends string>({ label, tabs, current, onChange, barClass, tabClass }: TabsProps<K> & { barClass: string; tabClass: string }) {
   return (
-    <nav className={`tabs server-tabs${sub ? ' sub-tabs' : ''}`} aria-label={label}>
+    <nav className={barClass} aria-label={label}>
       {tabs.map(([key, text, options]) => (
         <Button
           key={key}
           type="button"
-          className={`tab ${current === key ? 'active' : ''}`}
+          className={`${tabClass} ${current === key ? 'active' : ''}`}
           aria-current={current === key ? 'page' : undefined}
           disabled={options?.disabled}
           title={options?.title}
@@ -66,4 +62,17 @@ export function TabBar<K extends string>({ label, tabs, current, sub = false, on
       ))}
     </nav>
   );
+}
+
+/** A page's main tabs, under its title. For tabs inside one of those, or inside a step or panel, use `SubTabs`. */
+export function TabBar<K extends string>(props: TabsProps<K>) {
+  return <Tabs {...props} barClass="tabs" tabClass="tab" />;
+}
+
+/**
+ * The smaller tabs inside a tab, for big, separate jobs done one at a time, such as a template's
+ * Mods and Add Mods. Short or related lists are `PanelSection`s instead. Styled apart from `TabBar`, so either can change alone.
+ */
+export function SubTabs<K extends string>(props: TabsProps<K>) {
+  return <Tabs {...props} barClass="sub-tabs" tabClass="sub-tab" />;
 }

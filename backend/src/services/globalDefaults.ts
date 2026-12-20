@@ -57,9 +57,9 @@ export interface CascadeDef {
 
 export const CASCADE: CascadeDef[] = [
   { key: 'maxPlayers', kv: 'default_max_players', col: 'max_players', ovr: 'max_players_overridden', type: 'int', fallback: 0, min: 0 },
-  { key: 'autoRestart', kv: 'default_auto_restart', col: 'auto_restart', ovr: 'auto_restart_overridden', type: 'bool', fallback: 0 },
-  { key: 'autoRestartTemplates', kv: 'default_auto_restart_templates', col: 'auto_restart_templates', ovr: 'auto_restart_templates_overridden', type: 'bool', fallback: 0 },
-  { key: 'autoRestartUpdates', kv: 'default_auto_restart_updates', col: 'auto_restart_updates', ovr: 'auto_restart_updates_overridden', type: 'bool', fallback: 0 },
+  { key: 'autoRestart', kv: 'default_auto_restart', col: 'auto_restart', ovr: 'auto_restart_overridden', type: 'bool', fallback: 1 },
+  { key: 'autoRestartTemplates', kv: 'default_auto_restart_templates', col: 'auto_restart_templates', ovr: 'auto_restart_templates_overridden', type: 'bool', fallback: 1 },
+  { key: 'autoRestartUpdates', kv: 'default_auto_restart_updates', col: 'auto_restart_updates', ovr: 'auto_restart_updates_overridden', type: 'bool', fallback: 1 },
   { key: 'backupKeepManual', kv: 'default_backup_keep_manual', col: 'backup_keep_manual', ovr: 'backup_keep_manual_overridden', type: 'int', fallback: 10, min: 1 },
 ];
 

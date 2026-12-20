@@ -175,6 +175,18 @@ export function containerIdCandidates(text: string): string[] {
   return [...new Set([...named, ...any])];
 }
 
+/**
+ * The tag in the image name a container was created with: `latest` when it names none, as
+ * Docker reads it, and null for a bare image ID or a digest, which have no tag.
+ */
+export function imageTagOf(image: string | undefined | null): string | null {
+  const [name, digest] = (image ?? '').trim().split('@');
+  if (!name || /^(sha256:)?[0-9a-f]{12,64}$/.test(name)) return null;
+  // After the last slash, so a registry's port isn't taken for a tag.
+  const tag = /:([^:/]+)$/.exec(name)?.[1];
+  return tag ?? (digest ? null : 'latest');
+}
+
 export class DockerService {
   private readonly docker: Docker;
   /** Image IDs are immutable, so their Factorio-version labels are safe to retain. */
@@ -533,6 +545,27 @@ export class DockerService {
       }
     })();
     return this.hostNetworkPromise;
+  }
+
+  /**
+   * The image tag FSM's own container was started with, such as `scratch` or `latest`. Null when
+   * FSM runs from source (that container's image isn't FSM's), can't find its container, or the
+   * image has no tag. It can't change while FSM runs, so it's read once; a failed read is retried.
+   */
+  private imageTagPromise?: Promise<string | null>;
+  async imageTag(): Promise<string | null> {
+    if (!this.config.fromImage) return null;
+    this.imageTagPromise ??= (async () => {
+      const id = await this.selfContainerId();
+      if (!id) return null;
+      try {
+        return imageTagOf((await this.docker.getContainer(id).inspect()).Config?.Image);
+      } catch {
+        this.imageTagPromise = undefined;
+        return null;
+      }
+    })();
+    return this.imageTagPromise;
   }
 
   /**

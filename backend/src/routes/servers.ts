@@ -149,6 +149,15 @@ export function serversRouter(ctx: AppContext): Router {
     return playTimeFits(time, world) ? { seconds: time.seconds, at: time.at } : null;
   };
 
+  // Who can find and join it. One server's damaged config doesn't fail the list.
+  const accessOf = (id: string) => {
+    try {
+      return manager.access(id);
+    } catch {
+      return undefined;
+    }
+  };
+
   const dtoOf = (row: Parameters<typeof toDto>[0]) =>
     toDto(row, manager.connectHost(row), ctx.docker.imageFor(row), {
       // Credentials are a single global setting now; the same flag applies to every server.
@@ -159,6 +168,7 @@ export function serversRouter(ctx: AppContext): Router {
       playTime: currentPlayTime(row.id),
       playing: manager.playing(row.id),
       diskBytes: serverFiles.diskUsage(row.id),
+      access: accessOf(row.id),
     });
 
   // ---- CRUD ----
@@ -247,8 +257,10 @@ export function serversRouter(ctx: AppContext): Router {
       const draft = manager.getDraft(req.params.id); // 404 unless a draft
       ctx.modpacks.requirePublished(draft.applied_modpack_id);
       const { start } = parse(z.object({ start: z.boolean().optional() }), req.body ?? {});
-      ctx.newServerTests.clear(req.params.id);
+      // A passed test still counts if creating fails; any other ends here.
+      if (!ctx.newServerTests.passed(req.params.id)) ctx.newServerTests.clear(req.params.id);
       const row = await manager.finalize(req.params.id);
+      ctx.newServerTests.clear(row.id);
       ctx.modpacks.linkNew(row.id);
       let started = false;
       if (start) {

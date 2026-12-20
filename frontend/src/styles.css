@@ -111,12 +111,38 @@ input, textarea, select {
   font-size: 13px;
   width: 100%;
 }
-input[type="checkbox"], input[type="radio"] { width: auto; }
+/* One size everywhere, with or without a label. */
+input[type="checkbox"], input[type="radio"] { flex: none; width: 18px; height: 18px; margin: 0; }
 /* Native controls (checkboxes, radios, range sliders, progress bars) use the palette, not the system accent. */
 input, progress { accent-color: var(--accent-2); }
 /* Checkbox (components/Checkbox.tsx). */
-.checkbox { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text); }
+.checkbox { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text); font-size: 14px; cursor: pointer; }
+.checkbox input { cursor: inherit; }
+.checkbox:has(input:disabled) { cursor: not-allowed; }
 .checkbox.small { font-size: 12px; }
+.checkbox.small input { width: 14px; height: 14px; }
+/* Switch (components/Switch.tsx): a small slider right of its name. */
+.switch { display: inline-flex; align-items: center; gap: 10px; margin: 0; color: var(--text); font-size: 14px; cursor: pointer; }
+.switch input {
+  appearance: none; position: relative; flex: none; width: 34px; height: 18px; margin: 0; padding: 0; cursor: inherit;
+  border: 1px solid var(--border); border-radius: 999px; background: var(--bg); transition: background .15s;
+}
+.switch input::before {
+  content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%;
+  background: var(--muted); transition: transform .15s;
+}
+.switch input:checked { background: var(--accent-2); border-color: var(--accent-2); }
+.switch input:checked::before { background: var(--text); transform: translateX(16px); }
+.switch input:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+.switch:has(input:disabled) { cursor: not-allowed; }
+/* SuggestField (components/SuggestField.tsx). */
+.suggest { position: relative; max-width: 320px; }
+.suggest-list {
+  position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; right: 0; max-height: 240px; overflow-y: auto;
+  margin: 0; padding: 4px; list-style: none; background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px;
+}
+.suggest-list li { padding: 6px 10px; border-radius: 4px; font-size: 13px; cursor: pointer; }
+.suggest-list li:hover, .suggest-list li[aria-selected='true'] { background: color-mix(in srgb, var(--accent-2) 25%, transparent); }
 input[type="number"] { appearance: textfield; }
 input[type="number"]::-webkit-inner-spin-button,
 input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
@@ -144,9 +170,29 @@ table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
 th { color: var(--muted); font-weight: 500; font-size: 12px; }
 
-.tabs { display: flex; gap: 6px; margin-bottom: 16px; border-bottom: 1px solid var(--border); }
-.tab { padding: 8px 14px; cursor: pointer; border-bottom: 2px solid transparent; color: var(--muted); }
-.tab.active { color: var(--text); border-bottom-color: var(--accent); }
+/* A page's main tabs (TabBar): bold, with a copper tint and a thick underline on the open one. Every tab is the
+   same weight, so nothing shifts when one opens; the -1px puts the underline on the bar's own line. Tabs inside
+   a tab have their own, plainer rules below, so each can change alone. */
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 16px; border-bottom: 1px solid var(--border); }
+.tab {
+  padding: 10px 18px; margin-bottom: -1px; font: inherit; font-size: 15px; font-weight: 600;
+  color: var(--muted); background: transparent; cursor: pointer;
+  border-width: 0 0 3px; border-bottom-color: transparent; border-radius: 0;
+}
+.tab:hover { color: var(--text); background: color-mix(in srgb, var(--accent-2) 12%, transparent); }
+.tab:disabled { color: var(--muted); background: transparent; border-bottom-color: transparent; cursor: not-allowed; }
+.tab.active { color: var(--text); background: color-mix(in srgb, var(--accent) 14%, transparent); border-bottom-color: var(--accent); }
+.tab:focus-visible { outline: 2px solid var(--accent-2); outline-offset: -2px; }
+/* Narrower on a phone, so a server's tabs take no more rows than they need. */
+@media (max-width: 660px) { .tab { padding: 9px 12px; } }
+
+/* Tabs inside a tab (SubTabs): a step smaller, and closer to what's above. */
+.sub-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: -6px; margin-bottom: 16px; border-bottom: 1px solid var(--border); }
+.sub-tab {
+  padding: 6px 12px; font: inherit; font-size: 14px; color: var(--muted); background: transparent; cursor: pointer;
+  border-width: 0 0 2px; border-bottom-color: transparent; border-radius: 0;
+}
+.sub-tab.active { color: var(--text); border-bottom-color: var(--accent); }
 
 /* Collapsible "drawer" (disclosure) */
 .drawer {
@@ -337,13 +383,9 @@ th { color: var(--muted); font-weight: 500; font-size: 12px; }
   .mapgen-preview { position: static; }
 }
 
-/* Keep the server header and tabs aligned as panels change size or need a scrollbar. */
-html:has(.server-tabs) { scrollbar-gutter: stable; }
-.server-tabs { flex-wrap: wrap; }
-.server-tabs .tab { background: transparent; border-width: 0 0 2px; border-radius: 0; font: inherit; }
-/* Tabs inside a tab: the same underlined tabs, a step smaller, like the Mods panel's. */
-.sub-tabs { margin-top: -6px; }
-.sub-tabs .tab { padding: 6px 12px; font-size: 14px; }
+/* Keep the page header and tabs aligned as panels change size or need a scrollbar. */
+html:has(.tabs) { scrollbar-gutter: stable; }
+html:has(.sub-tabs) { scrollbar-gutter: stable; }
 .history-list, .history-holds { list-style: none; padding: 0; margin: 0; }
 .history-list > li, .history-holds > li {
   display: flex; align-items: baseline; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap;
@@ -366,7 +408,7 @@ html:has(.server-tabs) { scrollbar-gutter: stable; }
 .pre-restore-save p { margin: 4px 0 8px; }
 .pre-restore-save #capture-name { width: 100%; }
 
-.help-label { display: flex; align-items: baseline; gap: 4px; }
+.help-label { display: flex; align-items: center; gap: 4px; }
 .field-help { display: inline-flex; position: relative; vertical-align: middle; }
 button.field-help-trigger {
   border: 0; background: transparent; color: var(--muted); cursor: default;
@@ -414,14 +456,6 @@ button.field-help-trigger:hover, button.field-help-trigger:focus-visible { color
 }
 
 
-.manager-log-fields { align-items: flex-end; }
-.manager-log-fields label { flex: 1 1 110px; margin: 0; }
-.manager-log-fields input, .manager-log-fields select { display: block; margin-top: 4px; }
-.manager-log-toolbar { flex-wrap: wrap; margin-bottom: 10px; }
-.manager-log-toolbar h2 { margin: 0; }
-.manager-log-actions { align-items: center; gap: 8px; }
-.manager-log-actions label { display: inline-flex; align-items: center; gap: 4px; margin: 0; }
-.manager-log-actions input { width: auto; }
 .manager-log-output { overflow-wrap: anywhere; }
 
 /* Modpack editor */
@@ -429,7 +463,6 @@ button.field-help-trigger:hover, button.field-help-trigger:focus-visible { color
   position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
   padding: 10px 0; margin-bottom: 8px; background: var(--bg);
 }
-.pack-fields { display: grid; grid-template-columns: 1.2fr 2fr 1fr; gap: 0 16px; align-items: start; }
 .mod-sections { display: flex; flex-direction: column; gap: 16px; }
 .mod-builder { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
 .mod-pane { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--border); border-radius: var(--radius); }
@@ -454,10 +487,9 @@ button.field-help-trigger:hover, button.field-help-trigger:focus-visible { color
 @media (max-width: 1100px) {
   .mod-builder { grid-template-columns: 1fr; }
   .mod-builder .mod-pane-list { height: auto; min-height: 0; max-height: 60vh; }
-  .pack-fields { grid-template-columns: 1fr 1fr; }
 }
 @media (max-width: 660px) {
-  .pack-fields, .wide .mapgen-layout { grid-template-columns: 1fr; }
+  .wide .mapgen-layout { grid-template-columns: 1fr; }
   .mod-row { flex-wrap: wrap; }
 }
 
@@ -466,11 +498,17 @@ button.field-help-trigger:hover, button.field-help-trigger:focus-visible { color
 .mod-downloaded, .mod-included, .mod-disabled { color: var(--muted); }
 .mod-downloading, .mod-waiting, .mod-missing { color: var(--warn); }
 .mod-failed, .preview-error { color: var(--red); }
-.pack-warning {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
-  margin-bottom: 14px; padding: 10px 14px; border: 1px solid var(--warn); border-radius: var(--radius);
-  background: color-mix(in srgb, var(--warn) 10%, transparent);
-}
+/* Banner (components/Banner.tsx): an icon in its own strip, then the message. Its kind sets --tone. */
+.banner { display: flex; margin-bottom: 14px; overflow: hidden; border: 1px solid var(--tone); border-radius: var(--radius); background: color-mix(in srgb, var(--tone) 10%, transparent); }
+.banner.info { --tone: var(--accent-2); }
+.banner.warning { --tone: var(--warn); }
+.banner.error { --tone: var(--red); }
+.banner.success { --tone: var(--green); }
+.banner-icon { display: flex; flex: none; align-items: center; justify-content: center; width: 48px; background: color-mix(in srgb, var(--tone) 30%, transparent); color: var(--tone); }
+.banner-icon svg { font-size: 26px; }
+.banner-body { display: flex; flex: 1; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; min-width: 0; min-height: 56px; padding: 10px 14px; }
+.banner-text { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.banner-text > strong { display: block; }
 .template-fields { display: grid; grid-template-columns: 1fr 2fr; gap: 0 16px; }
 .preview-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 6px; }
 .preview-tools > input[type=number] { width: 150px; }
@@ -501,19 +539,27 @@ button.field-help-trigger:hover, button.field-help-trigger:focus-visible { color
 fieldset.plain { border: 0; margin: 0; padding: 0; min-width: 0; }
 .draft-bar { display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; border-color: var(--warn); }
 .draft-summary { flex: 1 1 360px; }
+.draft-version { display: flex; flex-direction: column; align-items: flex-end; }
 .draft-summary ul { margin: 6px 0; padding-left: 18px; max-height: 180px; overflow: auto; }
-.draft-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; align-content: flex-start; }
-.draft-publish textarea { width: 100%; max-width: 640px; }
 
 [hidden] { display: none !important; }
 
 input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-allowed; background: var(--panel-2); border-style: dashed; }
+/* Checkboxes, radio buttons and switches you can't change are all grey, whatever the browser does by itself. */
+input[type="checkbox"]:disabled, input[type="radio"]:disabled { filter: grayscale(1); border-style: solid; }
 .template-state { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; border: 1px solid; font-size: 13px; font-weight: 600; }
 .template-state.is-live { color: var(--muted); }
 .template-state.is-draft { color: var(--accent-text); background: var(--warn); border-color: var(--warn); }
 
 .draft-test { flex: 1 0 100%; background: var(--panel-2); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 8px; padding: 14px 16px 6px; margin: 4px 0 8px; }
-.test-start { font-size: 15px; padding: 9px 18px; display: inline-flex; align-items: center; gap: 6px; }
+.test-stage { font-size: 16px; }
+.test-next { margin-top: 2px; color: var(--muted); }
+/* The main button keeps its place as it goes from starting the test to finishing. */
+.test-actions { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; margin: 12px 0 8px; padding-top: 12px; border-top: 1px solid var(--border); }
+.test-extra { display: flex; flex: 1 1 260px; flex-direction: column; gap: 6px; align-self: center; }
+.test-buttons { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
+.test-extra textarea { width: 100%; max-width: 640px; }
+.test-main { min-width: 140px; }
 .test-passed { color: var(--green); }
 .test-problems { margin: 8px 0; padding-left: 18px; white-space: pre-wrap; }
 .test-log { max-height: 320px; overflow: auto; font-size: 11px; white-space: pre-wrap; background: var(--bg); padding: 10px; border-radius: 6px; }
@@ -524,7 +570,8 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-a
   overflow: hidden; border-radius: 6px; background: var(--bg); color: var(--muted);
 }
 .mod-thumb img { width: 100%; height: 100%; object-fit: cover; }
-.mod-pick { flex: none; width: auto; }
+.mod-item.is-removed strong { text-decoration: line-through; color: var(--muted); }
+.mod-item.is-removed .mod-thumb { opacity: .45; }
 .mod-details { padding: 0 12px 12px; overflow-wrap: anywhere; }
 .mod-details p { margin: 0 0 8px; }
 .mod-details dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0 0 8px; }
@@ -545,6 +592,7 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-a
 /* Two columns. The title and the buttons are one height, so the text under each is level. */
 .mod-header h2, .mod-header-buttons button, .mod-header-actions button { min-height: 36px; margin: 0; }
 .mod-header h2 { display: flex; align-items: center; }
+.mod-header-buttons .button-link { display: inline-flex; align-items: center; min-height: 36px; }
 .mod-header-actions { display: flex; flex-direction: column; align-items: flex-end; max-width: 100%; }
 .mod-header-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 /* A note under the buttons wraps to their width, so it never widens the column and moves them. */
@@ -553,8 +601,6 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-a
 .mod-update-check { min-width: 180px; }
 
 /* Room is kept for the message, so nothing moves when it changes. */
-.draft-publish { display: flex; flex: 1 0 100%; flex-direction: column; gap: 6px; border-top: 1px solid var(--border); padding-top: 12px; }
-.draft-blocked { min-height: 1.4em; }
 
 /* A short explanation under a title or button. */
 .info-note { margin-top: 4px; }
@@ -564,14 +610,21 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-a
 .custom-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .template-buttons { flex: none; flex-wrap: nowrap; align-items: center; margin-left: 16px; }
 
-/* The Config tab: a label, its control, and where the value comes from. */
-.config-group { padding: 14px 0; border-top: 1px solid var(--border); }
-.config-row { display: grid; grid-template-columns: 280px 260px 1fr; gap: 16px; align-items: center; min-height: 40px; }
-.config-row label { margin: 0; }
-.config-row input[type='number'], .config-row select { width: 160px; }
-.config-row input[type='checkbox'] { width: auto; }
-.config-row.is-inherited input, .config-row.is-inherited select { opacity: .55; }
-.config-checks { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+/* SaveButtons (components/ConfigEditor.tsx). */
+.save-buttons { align-items: center; }
+/* PanelSection (components/Panel.tsx): a part of a panel under its own heading. */
+.panel-section { padding: 14px 0; border-top: 1px solid var(--border); }
+/* SettingRow (components/Panel.tsx): the name, the control and what's beside it line up on the
+   control's own line, whatever is under them. */
+.setting-row { --line: 36px; display: grid; grid-template-columns: minmax(0, 1fr) 260px 220px; gap: 16px; align-items: start; padding: 6px 0; }
+.setting-label label { margin: 0; color: var(--text); font-size: 13px; font-weight: 700; line-height: 20px; padding-top: 8px; }
+.setting-control, .setting-side { display: flex; align-items: center; gap: 8px; min-height: var(--line); }
+.setting-control > input[type='number'] { width: 100px; }
+.setting-control > select { width: 160px; }
+.setting-row.is-inherited input, .setting-row.is-inherited select { opacity: .55; }
+@media (max-width: 800px) { .setting-row { grid-template-columns: minmax(0, 1fr); gap: 4px; } }
+.config-checks { display: flex; flex-wrap: wrap; gap: 0 16px; }
+.config-checks > .checkbox { min-height: var(--line); }
 .config-checks .lan-note { flex-basis: 100%; }
 .dns-step { padding: 14px 0; border-top: 1px solid var(--border); margin-top: 14px; }
 .dns-step h3 { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; font-size: 15px; }
@@ -584,9 +637,8 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-a
 .dns-step.is-locked .dns-step-body a { pointer-events: none; }
 .dns-note { margin: 6px 0 10px; padding: 10px; border: 1px solid var(--border); border-radius: 6px; }
 .password-input { display: inline-flex; align-items: center; gap: 4px; }
-.config-row .password-input input { width: 200px; }
+.setting-row .password-input input { width: 200px; }
 .password-input button { display: inline-flex; padding: 6px 8px; font-size: 18px; }
-.config-checks label { display: flex; align-items: center; gap: 6px; }
 .config-names { max-width: 480px; margin-top: 10px; }
 
 /* Why a server needs a restart, on its card between the name and the buttons. */
@@ -618,7 +670,6 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-a
 @media (max-width: 1100px) { .container:has(.template-layout) .template-layout { grid-template-columns: 1fr; } }
 .container:has(.template-layout) .mapgen-preview img { width: 100% !important; }
 
-.new-server-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
 .new-server-note { text-align: right; }
 
 .template-change { display: grid; gap: 8px; max-height: 50vh; overflow-y: auto; }
@@ -652,9 +703,14 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-a
 
 /* Making a new server. */
 .choice-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-@media (max-width: 900px) { .choice-cards { grid-template-columns: 1fr; } }
+.choice-cards:has(> :nth-child(2):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 900px) { .choice-cards, .choice-cards:has(> :nth-child(2):last-child) { grid-template-columns: 1fr; } }
 .choice-card-icon { display: flex; color: var(--accent); font-size: 26px; }
 .choice-card { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left; padding: 16px 18px; height: auto; white-space: normal; }
+/* Inside the card, so a popup's scrolling edge doesn't cut it off. */
+a.choice-card:focus-visible { outline-offset: -2px; }
+.choice-cards:has(.is-picked) { margin-bottom: 16px; }
+.choice-card.is-picked { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .new-server-steps { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
 .new-server-step { display: inline-flex; align-items: center; gap: 8px; border-radius: 999px; padding: 6px 14px; background: transparent; }
 .new-server-step.active { border-color: var(--accent); color: var(--accent); font-weight: 600; }
@@ -705,8 +761,12 @@ button.icon-button { padding: 2px 5px; line-height: 0; }
 .server-addresses .copy-value .mono { min-width: 0; }
 .mod-updates-flag { border-color: var(--warn); }
 .mod-updates-badge { color: var(--warn); }
+/* A server's name and the icons after it, which stay beside a long name. */
+.server-name { display: flex; align-items: center; gap: 8px; }
+.server-access { display: inline-flex; flex: none; gap: 6px; }
 /* A stopped server's card: one line, the height of its name. */
 .server-card.server-row.server-collapsed { flex-direction: row; align-items: center; justify-content: space-between; padding-top: 8px; padding-bottom: 8px; }
+.server-collapsed .server-name { min-width: 0; }
 .server-collapsed strong { font-size: 15px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .server-collapsed .lifecycle button { padding: 2px 10px; line-height: 18px; }
 /* A page's title row: title and a line about it on the left, its buttons on the right. */
@@ -716,12 +776,7 @@ button.icon-button { padding: 2px 5px; line-height: 0; }
 .tab-head { align-items: center; }
 .tab-head .page-head-actions { margin-top: 0; }
 /* FSM Settings → Advanced: what a setting does on the left, its value and default on the right. */
-.advanced-row { display: grid; grid-template-columns: minmax(0, 1fr) 220px 140px; gap: 16px; align-items: center; padding: 10px 0; border-top: 1px solid var(--border); }
-.advanced-row-label label { margin: 0; color: var(--text); }
-.advanced-row-control { display: flex; align-items: center; gap: 8px; }
-.advanced-row-control input { width: 100px; }
-.advanced-row-default { text-align: right; }
-.advanced-images { border-top: 1px solid var(--border); padding-top: 10px; }
+.advanced-images { padding-top: 10px; }
 .advanced-images-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .advanced-images-list { list-style: none; margin: 10px 0 0; padding: 0; }
 .advanced-images-list li { display: flex; justify-content: space-between; gap: 16px; padding: 4px 0; }
@@ -731,8 +786,11 @@ button.icon-button { padding: 2px 5px; line-height: 0; }
 
 .preset-list-title { margin: 0 0 8px; font-size: 15px; }
 
-/* A top bar button with only an icon, such as FSM Settings. */
+/* A button with only an icon, such as FSM Settings in the top bar. */
 button.icon-only { display: inline-flex; align-items: center; justify-content: center; padding: 6px 10px; }
+
+/* The top bar's buttons sit closer together on a laptop, so the bar still fits on one line at 1366px. */
+@media (max-width: 1500px) { .app-header > .row:last-child { column-gap: 6px; } }
 
 /* Modal: every popup (components/Modal.tsx). */
 .modal-backdrop {

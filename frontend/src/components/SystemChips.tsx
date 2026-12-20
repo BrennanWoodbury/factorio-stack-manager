@@ -34,20 +34,29 @@ export function SystemChips() {
   );
 }
 
-/** The running FSM version, and a link when a newer one is out. For FSM Settings. */
+/** A test build is named by its channel and full commit, such as scratch-<40 letters>: the first 7 are enough to read. */
+function shortVersion(version: string): string {
+  return version.replace(/^(.+-[0-9a-f]{7})[0-9a-f]{33}$/, '$1');
+}
+
+/** The running FSM version, a link when a newer one is out, and the image tag its container uses. For FSM Settings. */
 export function FsmVersion() {
   const system = useSystemStatus();
   if (!system?.version) return null;
-  const update = system.update;
+  const { version, imageTag, update } = system;
+  const short = shortVersion(version);
   return (
     <span className="small muted">
-      {t('system_chips.factorio_stack_manager_version')} <span className="mono">{system.version}</span>
+      {t('system_chips.factorio_stack_manager_version')} {version === 'dev'
+        ? t('system_chips.development_build')
+        : <span className="mono" title={short === version ? undefined : version}>{short}</span>}
       {update?.updateAvailable && update.url && (
         <>
           {' · '}
           <a href={update.url} target="_blank" rel="noreferrer" className="text-warn"><Trans i18nKey="system_chips.v_is_available" values={{ latestVersion: update.latestVersion }} /></a>
         </>
       )}
+      {imageTag && <>{' · '}{t('system_chips.image_tag')} <span className="mono">{imageTag}</span></>}
     </span>
   );
 }

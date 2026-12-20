@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
 import type { GlobalDefaults, ServerConfig } from '../types';
 import { toastSuccess, run } from '../ui';
-import { ConfigEditor, configKey, configProblem, SaveButtons, tidyConfig, type ConfigPart } from './ConfigEditor';
+import { ConfigEditor, configKey, configProblem, SaveButtons, tidyConfig } from './ConfigEditor';
 import { t } from '../i18n';
 
 interface Saved {
@@ -30,7 +30,7 @@ async function loadGlobals(): Promise<Saved> {
 }
 
 /** The settings every server starts from, in the same editor as a template's or a server's. */
-export function GlobalServerSettings({ focus, only }: { focus?: string | null; only?: ConfigPart }) {
+export function GlobalServerSettings({ focus }: { focus?: string | null }) {
   const [saved, setSaved] = useState<Saved | null>(null);
   const [config, setConfig] = useState<ServerConfig | null>(null);
   const [saving, setSaving] = useState(false);
@@ -81,7 +81,6 @@ export function GlobalServerSettings({ focus, only }: { focus?: string | null; o
         base={null}
         raw
         focus={focus}
-        only={only}
         actions={<SaveButtons dirty={configDirty} saving={saving} problem={problem} onSave={() => void save()} onUndo={undo} />}
         onChange={setConfig}
       />

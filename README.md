@@ -93,7 +93,9 @@ host's LAN IP, using the **same** external and internal ports:
 | Internal ports | `34197-34297` (same range — do **not** remap)    |
 
 Do **not** forward the RCON range. The app never allocates a game port outside this range, so any
-server it creates is guaranteed reachable.
+server it creates is guaranteed reachable. The dashboard shows the ports and the IP to forward them
+to until you click **Got it**, and again if either changes. **FSM Settings → Advanced → Notices**
+brings back notices you've closed.
 
 ### 2. Cloudflare DNS (optional)
 
@@ -108,8 +110,8 @@ token. The server domain may be the selected zone (`example.com`) or a namespace
 `factorio-stack-manager.<server-domain>`; each instance remains reachable at
 `<instance>.<server-domain>`. **Test configuration** validates the unsaved values, resolves the
 read-only zone name from the Zone ID, and checks for a conflicting CNAME without changing DNS;
-**Save & enable DNS** then stores them in the app database and takes effect immediately — no restart,
-nothing in `.env`. To get the values:
+once it passes, **Manage DNS with Cloudflare** turns on, and **Save changes** stores everything in
+the app database and takes effect immediately — no restart, nothing in `.env`. To get the values:
 
 1. Your domain's DNS must be managed by Cloudflare.
 2. Create an API token at **Cloudflare → My Profile → API Tokens → Create Token → Custom token**
@@ -126,9 +128,8 @@ runs at startup, and **Sync DNS now** in the settings page reports each repaired
 **FSM looks up your public IP with or without DNS**, to show it in the top bar and in the
 address of a server without a DNS name. It asks
 `https://api.ipify.org` when it starts and every 5 minutes, so that service sees your IP address;
-FSM sends it nothing else about your install. To use another service or check less often, change the
-**Public-IP check URL** and **DDNS check schedule** in the same settings. Without DNS, untick
-**Manage DNS with Cloudflare** first, and they can be saved on their own.
+FSM sends it nothing else about your install. To use another service or check less often, change them
+under **FSM Settings → Advanced → Public IP**.
 
 ### 3. Configure and launch
 
@@ -194,11 +195,6 @@ The Factorio servers it creates appear in Unraid's Docker tab without templates 
 that's expected; manage them from this app. They also survive a manager update, and are left
 running if you remove the manager (`STOP_SERVERS_ON_SHUTDOWN` changes that).
 
-Several managers can share one Docker host (a release beside a scratch build, say), each with its
-own data folder. Each labels the containers it makes with its servers folder, and stops, lists and
-cleans up only its own: `STOP_SERVERS_ON_SHUTDOWN` leaves the other's servers running, and an
-unused Factorio image is removed only if this manager used it while another is on the host.
-
 For Unraid-specific installation or runtime help, use the
 [Unraid support form](https://github.com/BrennanWoodbury/factorio-stack-manager/issues/new?template=unraid-support.yml).
 It applies the `unraid` label automatically so reports remain searchable in this repository.
@@ -215,6 +211,82 @@ It applies the `unraid` label automatically so reports remain searchable in this
 > bind mounts must be expressed in host paths, and guessing wrong yields a server that starts
 > with none of its saves.
 
+### Running more than one FSM
+
+One FSM runs many Factorio servers, so most people need only one. A second one on the same machine
+is useful to try a test build beside your release, or to keep two people's servers apart. Each FSM
+handles only its own servers, as long as these differ:
+
+| What | First FSM (defaults) | Second FSM (example) | Set with |
+| --- | --- | --- | --- |
+| Folder with `docker-compose.yml` | `factorio-stack-manager` | `factorio-stack-manager-2` | the folder's name |
+| Container name | `factorio-stack-manager` | `factorio-stack-manager-2` | `FSM_CONTAINER_NAME` |
+| Web UI port | `34190` | `34191` | `WEB_PORT` |
+| Data folder | `/opt/factorio-tools-manager` | `/opt/factorio-stack-manager-2` | `FSM_DATA_DIR` |
+| Game ports (UDP) | `34197-34297` | `34300-34399` | `GAME_PORT_RANGE` |
+| RCON ports (TCP) | `27015-27115` | `27200-27299` | `RCON_PORT_RANGE` |
+| Server domain, if both use Cloudflare DNS | `games.example.com` | `test.example.com` | **DNS / Cloudflare settings** |
+
+If you changed the first FSM's ports or folders, pick values for the second that don't overlap them.
+Both need a version newer than 2.3.4: older ones don't mark which servers are theirs.
+
+1. Get a second copy of the files, in a folder with a **different name**. Compose names its project
+   after the folder, so with the same name it would replace the first FSM:
+
+   ```bash
+   git clone https://github.com/BrennanWoodbury/factorio-stack-manager.git factorio-stack-manager-2
+   cd factorio-stack-manager-2
+   cp .env.example .env
+   ```
+
+2. In the new `.env`, set these. Change the lines that are already there, and add the others:
+
+   ```bash
+   ADMIN_PASSWORD=your-password
+   FSM_CONTAINER_NAME=factorio-stack-manager-2
+   WEB_PORT=34191
+   FSM_DATA_DIR=/opt/factorio-stack-manager-2
+   GAME_PORT_RANGE=34300-34399
+   RCON_PORT_RANGE=27200-27299
+   ```
+
+3. Start it from that folder, then open `http://<host>:34191`:
+
+   ```bash
+   docker compose pull
+   docker compose up -d
+   ```
+
+4. Forward the second game range on your router too, as in [step 1](#1-forward-a-udp-port-range-on-your-router).
+   If the host has a firewall, allow the new web UI port.
+
+Update, stop or remove each FSM from its own folder.
+
+**On Unraid,** add a second container from the same template and change its **Name**, **Appdata**,
+**Web UI Port (Host network)** (on Bridge, **WebUI Port**), **Game Port Range** and **RCON Port
+Range**. Leave **Data Dir** as it is.
+
+Good to know:
+
+- **Start with an empty data folder, not a copy of the first one.** Copied servers keep their IDs, and
+  so their container names, and the two FSMs would stop and replace each other's. To bring a world
+  over, download its save or export its timeline.
+- **Keep the port ranges apart.** FSM skips ports that running containers use, but can't see the ports
+  of the other FSM's stopped servers. If a server's port is taken when it starts, FSM moves it to
+  another, and players have to use the new address.
+- **Signing in to one may sign you out of the other.** Browsers share cookies between ports at the
+  same address, so `http://<host>:34190` and `http://<host>:34191` share one sign-in. Open one by IP
+  and the other by host name, or use two browsers. Or put the same `JWT_SECRET` in both, so that
+  signing in or out of one does the same for the other.
+- **Give each its own server domain.** Both can use the same Cloudflare zone and token. With the same
+  server domain they'd share the `factorio-stack-manager.<server-domain>` record, and one could
+  delete or take over records the other uses.
+- **Nothing else needs changing.** Both use the `factorio-net` network, and both announce their servers
+  for [LAN discovery](#lan-discovery-browse-lan-games). `STOP_SERVERS_ON_SHUTDOWN` and
+  `RESUME_SERVERS_ON_STARTUP` affect only an FSM's own servers. Image cleanup never removes a Factorio
+  image that a container uses, even a stopped one, whichever FSM it belongs to. One that no container
+  uses may be removed, and is downloaded again when it's needed.
+
 ---
 
 ## Environment variables
@@ -223,6 +295,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
 | ----------------------- | -------- | ------------------------------ | ------- |
 | `ADMIN_PASSWORD`        | ✅       | —                              | Web UI login password |
 | `FSM_TAG`               |          | `latest`                       | FSM image tag the prod compose file runs: `latest`, an exact release (`X.Y.Z`), or a test build (`scratch`, `dev`) |
+| `FSM_CONTAINER_NAME`    |          | `factorio-stack-manager`       | Name of the manager's container (prod compose); change it for a [second FSM](#running-more-than-one-fsm) |
 | `WEB_PORT`              |          | `34190` (prod) / `5173` (dev)  | Host port for the web UI (the prod compose file passes it as `PORT`); `API_PORT` (dev only) for the backend |
 | `PORT`                  |          | `8080` (bridge) / `34190` (host network) | Port the manager listens on inside its container; on host networking, the web UI's port on the host |
 | `JWT_SECRET`            |          | derived                        | Signs session cookies; set your own (`openssl rand -hex 32`) |
@@ -247,8 +320,9 @@ It applies the `unraid` label automatically so reports remain searchable in this
 | `APTABASE_APP_KEY`      |          | —                               | This app's key on that collector |
 | `LOG_LEVEL`             |          | `info`                         | Winston level for manager console output (e.g. `error`, `warn`, `info`, `debug`). Settings control the retained manager log. |
 
-> **DNS / Cloudflare is not configured via env** — set the server domain, Zone ID, API token, DDNS
-> schedule and IP-check URL in the dashboard (**DNS / Cloudflare settings**). The host record is
+> **DNS / Cloudflare is not configured via env** — set the server domain, Zone ID and API token in
+> the dashboard (**DNS / Cloudflare settings**), and how your public IP is checked under
+> **FSM Settings → Advanced → Public IP**. The host record is
 > derived automatically; settings are stored in the database.
 
 > **Anonymous usage statistics.** Once at startup and nightly, the manager sends one small ping to
@@ -303,7 +377,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
   **Download** saves the same snapshot, even after you clear the viewer. Scripts can read it with
   `GET /api/servers/:id/logs/active` with an API key or FSM session cookie. Refresh for newer
   entries. `HEAD` checks availability without reading log lines or reporting a byte count.
-- **Manager logs:** Open **FSM Settings → Logs** to follow the last 500
+- **FSM's logs:** Open **FSM Settings → Logs** to follow the last 500
   lines or download the active file or an older ZIP. **View full log** opens the entire active
   file as plain text in a new tab. For troubleshooting scripts, send
   `GET /api/system/manager-logs/active` with an API key or FSM session cookie.
@@ -312,16 +386,20 @@ It applies the `unraid` label automatically so reports remain searchable in this
   To investigate an upgrade, turn debug **On** before updating, or
   choose **On for…** and set a duration that covers both builds. The setting survives a restart.
   FSM keeps the files under `DATA_DIR/logs`. By default it rotates after 7 days or 10 MB,
-  whichever comes first, and keeps three ZIP archives. **Advanced logging** lets you change
+  whichever comes first, and keeps three ZIP archives. **Log settings** lets you change
   the rotation age, file size, and archive count. Sizes over 100 MB display a warning and
   can still be saved. Set saved archives to zero to keep only the active file.
 - **Factorio.com account:** one global account (username + token), set under **FSM Settings**,
   used by **every** server for mod-portal downloads and the public server listing. There are no
   per-server credentials.
-- **Top bar:** **Servers**, **Server Templates**, **Global Config**, and a gear for **FSM Settings**.
+- **Top bar:** **Servers**, **Server Templates**, **Global Config**, a gear for **FSM Settings**,
+  and a speech bubble for **Feedback**, which opens a popup to report a problem, suggest an idea or
+  get help with Unraid. Each opens a short form on GitHub in a new tab, with FSM's version filled in where the form asks for it.
   On the left it shows whether Docker is reachable (red, with the reason on hover, when it isn't),
   the public IP once FSM knows it (with or without DNS), and how many servers are running, stopped and crash looping.
-  **FSM Settings** shows the running FSM version, with a link when a newer one is out.
+  **FSM Settings** shows the running FSM version, with a link when a newer one is out, and the image
+  tag FSM's container was started with, such as `latest`. Run from source, the version reads
+  **Development build**. Only a release says a newer one is out, never a test build such as `scratch` or `edge`.
   **Server Templates** (`/modpacks`) has tabs for the built-in and custom templates.
   **World Gen Presets** belong to a template, so they're made with its mods' planets and
   settings: a template's **World Gen Presets** tab lists its own (empty when it has none, and
@@ -329,11 +407,14 @@ It applies the `unraid` label automatically so reports remain searchable in this
   the template's default, which a new server on it starts with (the built-in Default unless you
   pick another with **Make default**). **Global Config**
   (`/config`) holds what every server starts from, in the same Config editor that Server
-  Templates and servers use (`/config#<group>`, such as `#whitelist`), in two tabs: Factorio
-  settings (`#factorio`) and FSM settings (`#fsm`). **FSM Settings** holds the default Server
+  Templates and servers use (`/config#<section>`, such as `#whitelist` or `#restarts`, opens at
+  that section). **FSM Settings** holds the default Server
   Template for new servers, the Factorio.com account, DNS / Cloudflare,
-  API keys, logs and advanced timings, each with a direct link:
-  `/settings#settings/<defaults|account|dns|api-keys|logs|dates|advanced>`.
+  API keys, logs, notification history and advanced timings, each with a direct link:
+  `/settings#settings/<defaults|account|dns|api-keys|logs|history|dates|advanced>`.
+- **Notification History:** FSM Settings → Notification History keeps the newest 500 notifications from
+  the bell, with when each happened and who did it. They're the same in every browser and stay after you clear the
+  bell. **See more** under the bell opens it.
 - **Language and dates:** FSM Settings → Language and dates sets FSM's language (Browser default,
   the default, follows each browser; English is the only translation so far, see
   [Translations](#translations)) and how every date and time in FSM is shown, for
@@ -344,21 +425,27 @@ It applies the `unraid` label automatically so reports remain searchable in this
   schedules in the server's time: checking templates for updates, checking for a new FSM
   version, reading in-game time, and checking your bookmarked mods. Pick a preset (every 5 minutes to every 6 hours), **Every
   day at…** a time, or **Custom (cron)**; each shows when it runs next. Each job also runs once
-  when FSM starts. The rest: the restart countdown and how much **Delay restart** adds, how long a test server
-  waits for **Looks good**, when an unused world preview closes and how many run at once, and
+  when FSM starts. **Public IP** sets how often FSM checks your public IP and which address it
+  asks. The rest: the restart countdown and how much **Delay restart** adds, how long a test server
+  keeps running while you read its log, when an unused world preview closes and how many run at once, and
   how many mods download at once and how often a download is retried, and whether world
   previews refresh by themselves as settings change (turn it off on a low-resource host; a
-  preview is then only made on **Refresh**). Changes apply without restarting FSM.
+  preview is then only made on **Refresh**). That one is off by default on arm64, such as a Raspberry
+  Pi, where Factorio runs through x86 emulation and previews are slow. Changes apply without restarting FSM.
 - **Config (cascade):** Global Config, a Server Template's **Config** tab and a server's
-  **Config** tab show the same editor. **Factorio settings** go to the game:
-  players (including the game password), gameplay, autosaves, and the whitelist and admin lists.
-  **FSM settings** are what FSM does around it: when servers restart by themselves. Both are tabs
-  on Global Config, each Server Template and each server. A template's restart switches reach
-  its servers as soon as it's published; its Factorio settings at their next start. A server uses its own
+  **Config** tab show the same editor: players (including the game password), gameplay,
+  autosaves, the whitelist and admin lists, and restarts. **Restarts** are FSM's: when servers
+  restart by themselves. The rest goes to the game. A template's restart switches reach
+  its servers as soon as it's published; its other settings at their next start. A server uses its own
   value, then its template's, then the global one. Grey rows are inherited, and a row you set has a
   **Revert** button. Saving Global Config pushes each value to every server that hasn't set
   its own. Exported templates leave out the player lists and the game password. New servers start
   out inheriting everything.
+- **Server cards:** on the dashboard and at the top of a server's page, small icons after the name
+  say who can get in: a globe when the server is **public** (in Factorio's server list), a lock when
+  it has a **password**, and a person with a tick when it is **whitelisted**, with the number of
+  players in the tooltip. They follow the server's Config, with what it inherits from its template
+  and Global Config. No icons means it's private, with no password and no whitelist.
 - **Lifecycle:** start / stop / restart / delete. Delete removes the container, DNS record,
   releases the ports and deletes the data dir.
 - **Console:** live RCON console + player list (over loopback / Docker network only).
@@ -375,10 +462,10 @@ It applies the `unraid` label automatically so reports remain searchable in this
   - **Autosaves:** FSM archives each numbered Factorio autosave it sees (every 30 seconds on a
     running server, and on every start and stop) and keeps the newest 48 of each timeline (FSM
     Settings → Advanced, at least 5). **Keep** turns one into a restore point.
-  - **Restore points** stay until you delete them: Save now, uploads, a new world as it was made,
-    kept autosaves, and the copies FSM makes before a restore, a new world, a Factorio version
-    change or starting without mods the world uses. Points, branches and timelines take notes; timelines
-    take names.
+  - **Restore points** stay until you delete them: Save now, uploads, the world a server started
+    with (**Starting world**), a new world as it was made, kept autosaves, and the copies FSM makes
+    before a restore, a new world, a Factorio version change or starting without mods the world
+    uses. Points, branches and timelines take notes; timelines take names.
   - **Restore** works the same on any of them: the server stops (Factorio saves its world), the
     world it was playing is kept as a **Before restore** point, the point is copied into place,
     and the server starts on it. Nothing ever plays a point directly, so playing never changes
@@ -462,8 +549,8 @@ It applies the `unraid` label automatically so reports remain searchable in this
   Only the fields a server sets are stored, so the rest keep tracking its template and the global
   settings. A server's name, description, DNS and delete are on its **General** tab.
 - **Restarts:** a running server that needs a restart to pick up a change shows **Restart
-  pending** with the reason; restart it, or every server that's waiting. Three switches, off by
-  default for new setups, restart a server by itself: **Auto-restart on settings change**, **for
+  pending** with the reason; restart it, or every server that's waiting. Three switches, on by
+  default, restart a server by itself: **Auto-restart on settings change**, **for
   new template versions** and **for game updates**. They're set on Global Config, a Server Template
   or a server, like other config. An empty server restarts at once; otherwise players get a
   countdown in chat (5 minutes by default) that can be delayed or canceled and survives a manager
@@ -472,8 +559,9 @@ It applies the `unraid` label automatically so reports remain searchable in this
 - **Whitelist & admin list:** global, per-template and per-server player whitelists and admin
   lists. Each effective list is written to `server-whitelist.json` / `server-adminlist.json`
   on start; an empty whitelist leaves the server open. Applies on next start/restart.
-- **Factorio version:** each Server Template picks its version: **Stable**, **Experimental**, or
-  an exact version (e.g. `2.0.55`), as a tag of the configured base repo (`FACTORIO_IMAGE`). Its
+- **Factorio version:** each Server Template picks its version on its **General** tab: with **Automatic
+  updates** on it follows **Stable** or **Experimental**, and with it off it stays on one version
+  (e.g. `2.0.55`), as a tag of the configured base repo (`FACTORIO_IMAGE`). Its
   servers run the exact version recorded on the template, so a start or a crash can't bring in an
   untested release. Servers don't pick their own version.
 - **Updates:** on their schedules (every 30 minutes by default; FSM Settings → Advanced → Schedules) FSM checks each published Server Template, and GitHub for a new FSM release.
@@ -481,7 +569,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
     its mods load in it, and its servers restart according to their **Auto-restart for game
     updates** setting. A release its mods don't support is held, with the reason on the template.
     A template without mods moves straight away.
-    To keep a template on one version, pick an exact version instead of Stable or Experimental.
+    To keep a template on one version, turn **Automatic updates** off.
   - **Mods:** newer releases of a template's mods that fit its Factorio version are flagged on the
     template. **Make an update draft** opens a draft with them, its note filled in as "Updating
     mods", ready to test and publish. While the template already has a draft, the button is greyed
@@ -684,7 +772,8 @@ For development builds on Unraid, set the manager's **Repository** to
 `brennanwoodbury/factorio-stack-manager:scratch`. Apply once, then use the normal container
 update action for subsequent builds. In Compose, set `FSM_TAG` in `.env` to `dev` or `scratch`
 and run `docker compose up -d --pull always manager`. The manager reports
-`dev-<commit SHA>` or `scratch-<commit SHA>` for the build you pulled.
+`dev-<commit SHA>` or `scratch-<commit SHA>` for the build you pulled. **FSM Settings** shortens the
+commit, with all of it on hover, and shows the tag beside it.
 
 #### Where the version number comes from
 
@@ -863,7 +952,8 @@ operations listed above.
 | POST | `/auth/login` `/auth/logout` · GET `/auth/me` | auth |
 | GET/POST | `/system/api-keys` | list keys or create a key (human session) |
 | DELETE | `/system/api-keys/:id` | revoke a key (human session) |
-| GET | `/system/status` | docker/dns/ddns health + port capacity |
+| GET | `/system/status` | FSM version and image tag, docker/dns/ddns health + port capacity |
+| GET/POST | `/system/notifications` | Notification History, newest first / add a notification: `{ kind: error\|success\|info, message }` (human session) |
 | GET | `/system/factorio-image?tag=` | what an image supports: version, bundled mods, unavailable game modes; while it isn't here, how far its download is and why the last one failed |
 | POST | `/system/factorio-image/download` | `{tag}`: start downloading an image that isn't here; answers right away |
 | GET/POST | `/servers` | list (active only) / create directly |

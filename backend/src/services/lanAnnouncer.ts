@@ -39,6 +39,8 @@ type Interfaces = NodeJS.Dict<os.NetworkInterfaceInfo[]>;
 
 export interface Lan {
   name: string;
+  /** This computer's own address on it. */
+  address: string;
   broadcast: string;
 }
 
@@ -82,7 +84,7 @@ export function findLans(interfaces: Interfaces, flags: (name: string) => number
       const f = flags(name);
       if (f !== null && (!(f & IFF_BROADCAST) || f & IFF_POINTOPOINT)) continue;
       const broadcast = toIp((toInt(a.address) | ~mask) >>> 0);
-      if (!lans.some((l) => l.broadcast === broadcast)) lans.push({ name, broadcast });
+      if (!lans.some((l) => l.broadcast === broadcast)) lans.push({ name, address: a.address, broadcast });
     }
   }
   return lans;
@@ -99,6 +101,8 @@ export function announcement(gamePort: number): Buffer {
 export interface LanStatus {
   /** FSM is on the host's network, so it announces servers on the LAN. */
   hostNetwork: boolean;
+  /** The computer's own addresses, one per LAN; empty on a Docker network, where FSM can't see them. */
+  addresses: string[];
 }
 
 export class LanAnnouncer {
@@ -140,7 +144,7 @@ export class LanAnnouncer {
   }
 
   status(): LanStatus {
-    return { hostNetwork: this.on };
+    return { hostNetwork: this.on, addresses: this.on ? this.lans().map((l) => l.address) : [] };
   }
 
   /** Announce every running server with LAN visibility on, on every LAN, once. */

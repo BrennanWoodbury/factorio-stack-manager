@@ -12,9 +12,8 @@ import { t } from '../lib/i18n.js';
 export interface DnsSettings {
   revision: number;
   /**
-   * The user's on/off switch, independent of whether DNS is configured. Turning
-   * automation off must not mean deleting a token and a zone ID the user then has
-   * to type back in.
+   * The user's on/off switch. It's never on without a full setup (see dnsSwitch), but
+   * turning it off keeps the token and zone ID, so nobody has to type them back in.
    */
   enabled: boolean;
   baseDomain: string;
@@ -74,15 +73,21 @@ export function setStoredHostRecordName(db: DB, name: string): void {
   kvSet(db, K.hostRecordName, name);
 }
 
+/**
+ * The on/off switch: on only where DNS is fully set up, unless it was turned off. So a new install
+ * starts with it off, removing the token turns it off, and an install from before the switch
+ * existed, whose DNS is running, keeps it on.
+ */
+export function dnsSwitch(db: DB, s: Omit<DnsSettings, 'enabled'>): boolean {
+  return kvGet(db, K.enabled) !== '0' && dnsConfigured(s);
+}
+
 export function getDnsSettings(db: DB): DnsSettings {
   const interval = Number(kvGet(db, K.interval));
   const revision = Number(kvGet(db, K.revision));
   const baseDomain = kvGet(db, K.baseDomain) ?? '';
-  return {
+  const settings = {
     revision: Number.isSafeInteger(revision) && revision >= 0 ? revision : 0,
-    // Absent means on: installations that predate the switch had DNS running
-    // whenever it was configured, and an upgrade must not silently stop it.
-    enabled: kvGet(db, K.enabled) !== '0',
     baseDomain,
     hostRecordName: deriveHostRecordName(baseDomain),
     cloudflareZoneId: kvGet(db, K.zoneId) ?? '',
@@ -92,6 +97,7 @@ export function getDnsSettings(db: DB): DnsSettings {
     ddnsSchedule: ddnsScheduleOf(kvGet(db, K.schedule), Number.isFinite(interval) && interval > 0 ? interval : DEFAULT_DDNS_INTERVAL),
     ipCheckUrl: kvGet(db, K.ipCheckUrl) || DEFAULT_IP_CHECK_URL,
   };
+  return { ...settings, enabled: dnsSwitch(db, settings) };
 }
 
 export interface DnsSettingsPatch {
@@ -156,7 +162,7 @@ export function setDnsSettings(db: DB, patch: DnsSettingsPatch): void {
 }
 
 /** Everything DNS automation needs is present — says nothing about the switch. */
-export function dnsConfigured(s: DnsSettings): boolean {
+export function dnsConfigured(s: Omit<DnsSettings, 'enabled'>): boolean {
   return Boolean(s.cloudflareToken && s.cloudflareZoneId && s.baseDomain && s.hostRecordName);
 }
 
@@ -199,7 +205,7 @@ export function dnsSettingsDto(s: DnsSettings) {
     ddnsIntervalSeconds: s.ddnsIntervalSeconds,
     ddnsSchedule: s.ddnsSchedule,
     ipCheckUrl: s.ipCheckUrl,
-    /** The switch — what the checkbox binds to. */
+    /** The switch. */
     enabled: s.enabled,
     /** Whether the settings are complete enough to run. */
     configured: dnsConfigured(s),

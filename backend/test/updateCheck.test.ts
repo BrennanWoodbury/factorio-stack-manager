@@ -20,8 +20,17 @@ test('isUpdateAvailable', async (t) => {
     assert.equal(isUpdateAvailable('1.0.0', 'v1.0.1'), false);
   });
 
-  await t.test('never flags an update for an untagged dev build', () => {
-    assert.equal(isUpdateAvailable('dev', '1.0.0'), false);
+  await t.test('a running version with a leading "v" is still a release', () => {
+    assert.equal(isUpdateAvailable('v1.4.2', '1.5.0'), true);
+    assert.equal(isUpdateAvailable('v1.4.2', '1.4.2'), false);
+  });
+
+  await t.test('never flags an update for a build that is not a release', () => {
+    const sha = '1a2b3c4d5e'.repeat(4);
+    // A sha on its own can start with a digit, and still isn't a version.
+    for (const build of ['dev', `dev-${sha}`, `scratch-${sha}`, `edge-${sha}`, 'arm64-smoke', '1.4.2-rc.1', '1.4.2+edge', sha, '']) {
+      assert.equal(isUpdateAvailable(build, '99.0.0'), false, build);
+    }
   });
 
   await t.test('has nothing to compare when no release has been fetched yet', () => {

@@ -15,6 +15,8 @@ const apiMocks = vi.hoisted(() => ({
   setGlobalAdminlist: vi.fn(),
   listModpacks: vi.fn(),
   listMapGenTemplates: vi.fn(),
+  getFactorioAccount: vi.fn(),
+  getDns: vi.fn(),
 }));
 
 vi.mock('../api', () => ({ api: apiMocks }));
@@ -35,6 +37,8 @@ beforeEach(() => {
   apiMocks.setGlobalAdminlist.mockResolvedValue({ adminlist: [] });
   apiMocks.listModpacks.mockResolvedValue({ modpacks: [] });
   apiMocks.listMapGenTemplates.mockResolvedValue({ templates: [] });
+  apiMocks.getFactorioAccount.mockResolvedValue({ factorio: { username: 'me', hasToken: true, configured: true } });
+  apiMocks.getDns.mockResolvedValue({ dns: { ddnsSchedule: '*/5 * * * *', ipCheckUrl: 'https://api.ipify.org' } });
 });
 
 afterEach(() => {
@@ -49,7 +53,33 @@ const open = () =>
     </MemoryRouter>,
   );
 
+test('FSM Settings warns at the top without a Factorio.com account, and its button opens that tab', async () => {
+  const page = () => render(
+    <MemoryRouter initialEntries={['/settings#settings/defaults']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <SettingsView />
+    </MemoryRouter>,
+  );
+  page();
+  await waitFor(() => expect(apiMocks.getFactorioAccount).toHaveBeenCalled());
+  expect(screen.queryByText(/can't download mods until you add/)).toBeNull();
+  cleanup();
+  apiMocks.getFactorioAccount.mockResolvedValue({ factorio: { username: '', hasToken: false, configured: false } });
+  page();
+  fireEvent.click(await screen.findByRole('button', { name: 'Set up account' }));
+  expect(await screen.findByRole('button', { name: 'Factorio.com account', current: 'page' })).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByText(/can't download mods until you add/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Set up account' }), 'already there').toBeNull();
+});
+
 describe('Global Config', () => {
+  test('warns that servers can\'t be public without a Factorio.com account, with a button to add one', async () => {
+    apiMocks.getFactorioAccount.mockResolvedValue({ factorio: { username: '', hasToken: false, configured: false } });
+    open();
+    expect(await screen.findByText(/can't be listed in the public server browser until/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Set up account' })).toBeTruthy();
+  });
+
   test('shows the lists and a masked password, and saves only what changed', async () => {
     open();
     expect(await screen.findByDisplayValue('WhitelistUser')).toBeTruthy();
@@ -112,32 +142,29 @@ describe('Defaults', () => {
   });
 });
 
-describe('Global Config tabs', () => {
-  test('Factorio settings and FSM settings are separate tabs that share one save', async () => {
-    render(
-      <MemoryRouter initialEntries={['/config']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-        <GlobalConfigView />
-      </MemoryRouter>,
-    );
-    const tabs = within(screen.getByRole('navigation', { name: 'Global Config sections' }));
-    expect(tabs.getByRole('button', { name: 'Factorio settings', current: 'page' })).toBeTruthy();
-    expect(await screen.findByRole('region', { name: 'Players' })).toBeTruthy();
-    expect(screen.queryByRole('region', { name: 'Restarts' })).toBeNull();
-    fireEvent.change(screen.getByLabelText('Autosave slots'), { target: { value: '30' } });
+describe('Global Config sections', () => {
+  const at = (path: string) => render(
+    <MemoryRouter initialEntries={[path]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <GlobalConfigView />
+    </MemoryRouter>,
+  );
 
-    fireEvent.click(tabs.getByRole('button', { name: 'FSM settings' }));
-    expect(await screen.findByRole('region', { name: 'Restarts' })).toBeTruthy();
-    expect(screen.queryByRole('region', { name: 'Players' })).toBeNull();
-    expect(screen.getByRole('status').textContent).toBe('Unsaved changes');
+  test('everything is in one panel, with Restarts as a section and no tabs', async () => {
+    at('/config');
+    await screen.findByRole('region', { name: 'Players' });
+    expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label')))
+      .toEqual(['Players', 'Gameplay', 'Autosaves', 'Player whitelist', 'Server admins', 'Restarts', 'Advanced']);
+    expect(screen.queryByRole('navigation')).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Save changes' })).toHaveLength(1);
   });
 
-  test('a link to a group opens its tab', async () => {
-    render(
-      <MemoryRouter initialEntries={['/config#restarts']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-        <GlobalConfigView />
-      </MemoryRouter>,
-    );
-    expect(await screen.findByRole('button', { name: 'FSM settings', current: 'page' })).toBeTruthy();
+  test('a link to a section opens at it, and so does the old one to the FSM settings tab', async () => {
+    for (const path of ['/config#restarts', '/config#fsm']) {
+      at(path);
+      const first = await screen.findByLabelText('Auto-restart on settings change');
+      await waitFor(() => expect(document.activeElement, path).toBe(first));
+      cleanup();
+    }
   });
 });
 
@@ -166,7 +193,7 @@ describe('Advanced', () => {
     expect(screen.getByText('From 1 to 60')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Save changes' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(countdown, { target: { value: '2' } });
-    expect(screen.getByRole('button', { name: 'Reset Countdown before a restart to 5' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Revert Countdown before a restart to 5' }).textContent).toBe('Revert to default (5)');
     // A schedule: a preset, or every day at a time.
     expect((screen.getByLabelText('Read in-game time') as HTMLSelectElement).selectedOptions[0].textContent).toBe('Every 10 minutes');
     fireEvent.change(screen.getByLabelText('Read in-game time'), { target: { value: 'daily' } });
@@ -198,7 +225,7 @@ describe('Advanced', () => {
     expect(box.type).toBe('checkbox');
     expect(box.checked).toBe(true);
     fireEvent.click(box);
-    expect(screen.getByRole('button', { name: 'Reset Refresh world previews automatically to on' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Revert Refresh world previews automatically to on' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(setAdvanced).toHaveBeenCalledWith({ autoPreviews: 0 }));
   });

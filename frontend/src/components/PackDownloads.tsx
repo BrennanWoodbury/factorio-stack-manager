@@ -5,6 +5,7 @@ import type { DownloadRecord, PackDownloads, PackModStatus } from '../types';
 import { HistoryList } from './HistoryList';
 import { Modal } from './Modal';
 import { Button } from './Button';
+import { Banner } from './Banner';
 import { useLoad } from '../useLoad';
 import { formatBytes } from '../format';
 import { t } from '../i18n';
@@ -33,17 +34,17 @@ export function PreviewWarning({
   const notice = downloadNotice(downloads);
   if (!unsaved && !notice) return null;
   return (
-    <div className="pack-warning" role="alert">
-      <div>
-        {unsaved && <div>{t('pack_downloads.you_have_unsaved_changes_previews_use')}</div>}
-        {notice && <div><Trans i18nKey="pack_downloads.previews_wait_until_every_mod_is_2" values={{ notice }} /></div>}
-      </div>
-      {downloads && !downloads.ready && !downloads.working && (
+    <Banner
+      kind="warning"
+      actions={downloads && !downloads.ready && !downloads.working && (
         <Button size="small" onClick={onRetry}>
           {downloads.mods.some((m) => m.state === 'failed') || downloads.error ? t('pack_downloads.retry') : t('pack_downloads.download')}
         </Button>
       )}
-    </div>
+    >
+      {unsaved && <div>{t('pack_downloads.you_have_unsaved_changes_previews_use')}</div>}
+      {notice && <div><Trans i18nKey="pack_downloads.previews_wait_until_every_mod_is_2" values={{ notice }} /></div>}
+    </Banner>
   );
 }
 

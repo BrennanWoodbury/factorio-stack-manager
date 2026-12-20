@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { api } from '../api';
 import {
   clearHistory,
   getHistory,
   subscribeHistory,
+  subscribeToasts,
   type Notice,
 } from '../ui';
-import { Button } from './Button';
+import { Button, buttonClass } from './Button';
 import { formatClock } from '../format';
 import type { ReactNode } from 'react';
 import CheckCircleOutline from '@mui/icons-material/CheckCircleOutlined';
@@ -20,10 +23,25 @@ const kindIcon: Record<Notice['kind'], ReactNode> = {
   info: <InfoOutlined fontSize="small" className="muted" />,
 };
 
+/** The longest text the backend takes (notificationSchema). */
+const MAX_MESSAGE = 2000;
+
+/** Keep a notice in Notification History. If that fails it's dropped: a notification about it would only fail too. */
+async function keep(n: Notice): Promise<void> {
+  if (n.saved) return;
+  try {
+    await api.addNotification(n.kind, n.message.length > MAX_MESSAGE ? `${n.message.slice(0, MAX_MESSAGE - 1)}…` : n.message);
+  } catch {
+    /* still under the bell */
+  }
+}
+
 /**
- * Header bell that opens a persistent log of every notification (the same ones
- * shown as toasts, including inline errors). Shows an unread count for notices
- * that arrived since the panel was last opened.
+ * Header bell that lists every notification since the page loaded or the list was
+ * cleared (the same ones shown as toasts, including inline errors), with an unread
+ * count for those that arrived since the panel was last opened. Each one is also
+ * kept in FSM Settings → Notification History. The bell is only there when signed in, so nothing
+ * is sent from the login page.
  */
 export function NotificationsCenter() {
   const [items, setItems] = useState<Notice[]>(getHistory());
@@ -31,6 +49,7 @@ export function NotificationsCenter() {
   const [lastSeen, setLastSeen] = useState(Date.now());
 
   useEffect(() => subscribeHistory((h) => setItems([...h])), []);
+  useEffect(() => subscribeToasts((n) => void keep(n)), []);
 
   const unread = items.filter((n) => n.time > lastSeen).length;
 
@@ -47,9 +66,19 @@ export function NotificationsCenter() {
 
   return (
     <div style={{ position: 'relative' }}>
-      <Button variant="ghost" onClick={toggle} title={t('notifications_center.notifications')} aria-label={unread > 0 ? t('notifications_center.notifications_unread_new', { unread }) : t('notifications_center.notifications')} icon={<NotificationsNone fontSize="small" />}>
-        {unread > 0 && <span className="notif-badge">{unread > 99 ? '99+' : unread}</span>}
-      </Button>
+      <Button
+        variant="ghost"
+        iconOnly
+        onClick={toggle}
+        title={t('notifications_center.notifications')}
+        aria-label={unread > 0 ? t('notifications_center.notifications_unread_new', { unread }) : t('notifications_center.notifications')}
+        icon={
+          <>
+            <NotificationsNone fontSize="small" />
+            {unread > 0 && <span className="notif-badge">{unread > 99 ? '99+' : unread}</span>}
+          </>
+        }
+      />
 
       {open && (
         <>
@@ -81,6 +110,11 @@ export function NotificationsCenter() {
                   </div>
                 </div>
               ))}
+            </div>
+            <div className="row" style={{ padding: '8px 12px', borderTop: '1px solid var(--border)', justifyContent: 'center' }}>
+              <Link to="/settings#settings/history" onClick={close} className={buttonClass({ variant: 'ghost', size: 'small' }, 'button-link')}>
+                {t('notifications_center.see_more')}
+              </Link>
             </div>
           </div>
         </>

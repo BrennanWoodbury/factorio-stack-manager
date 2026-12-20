@@ -13,6 +13,7 @@ import { randomSeed } from './MapPreview';
 import { useAdvanced } from '../useAdvanced';
 import { Modal } from './Modal';
 import { Button } from './Button';
+import { Checkbox } from './Checkbox';
 import { t } from '../i18n';
 
 const AUTO_KEY = 'fsm.autoPreview';
@@ -68,8 +69,9 @@ export function PackPreviews({
   const wide = useWide();
   const [current, setCurrent] = useState(planets[0]?.key ?? 'nauvis');
   const [autoHere, setAuto] = useState(() => window.localStorage?.getItem(AUTO_KEY) !== 'off');
-  // FSM Settings → Advanced can turn automatic previews off for the whole host.
-  const autoAllowed = useAdvanced().autoPreviews !== 0;
+  // FSM Settings → Advanced can turn automatic previews off for the whole host. Nothing draws by itself until that's known.
+  const { autoPreviews } = useAdvanced();
+  const autoAllowed = autoPreviews === 1;
   const auto = autoAllowed && autoHere;
   const [size, setSize] = useState(savedSize);
   const [shots, setShots] = useState<Record<string, Shot>>({});
@@ -148,14 +150,7 @@ export function PackPreviews({
   return (
     <div>
       <div className="preview-tools">
-        {forServer ? (
-          <span className="small">{t('pack_previews.map_seed')}</span>
-        ) : (
-          <label className="mod-check">
-            <input type="checkbox" disabled={readOnly} checked={seedLocked} onChange={(e) => onSeedLocked?.(e.target.checked)} />
-            {t('pack_previews.use_a_specific_seed')}
-          </label>
-        )}
+        <span className="small">{t('pack_previews.map_seed')}</span>
         <input
           type="number"
           aria-label={t('pack_previews.map_seed')}
@@ -174,19 +169,26 @@ export function PackPreviews({
           disabled={seed === null}
           onClick={() => void copyText(String(seed)).then(() => toastSuccess(t('pack_previews.copied_seed')), () => toastError(t('pack_previews.couldnt_copy_the_seed')))} icon={<ContentCopy fontSize="inherit" />}>
                   </Button>
-        <span className="grow" />
-        <label className="mod-check" title={autoAllowed ? undefined : t('pack_previews.turned_off_in_fsm_settings_advanced')}>
-          <input
-            type="checkbox"
-            disabled={!autoAllowed}
-            checked={auto}
-            onChange={(e) => {
-              setAuto(e.target.checked);
-              window.localStorage?.setItem(AUTO_KEY, e.target.checked ? 'on' : 'off');
-            }}
+        {!forServer && (
+          <Checkbox
+            checked={seedLocked}
+            disabled={readOnly}
+            label={t('pack_previews.use_a_specific_seed')}
+            title={t('pack_previews.use_a_specific_seed_tooltip')}
+            onChange={(on) => onSeedLocked?.(on)}
           />
-          {t('pack_previews.refresh_automatically')}
-        </label>
+        )}
+        <span className="grow" />
+        <Checkbox
+          checked={auto}
+          disabled={!autoAllowed}
+          label={t('pack_previews.refresh_automatically')}
+          title={autoPreviews !== 0 ? undefined : t('pack_previews.turned_off_in_fsm_settings_advanced')}
+          onChange={(on) => {
+            setAuto(on);
+            window.localStorage?.setItem(AUTO_KEY, on ? 'on' : 'off');
+          }}
+        />
         <Button
           size="small"
           disabled={!ready || seed === null}

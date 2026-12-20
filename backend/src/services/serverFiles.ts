@@ -192,9 +192,9 @@ export class ServerFilesService {
       auto_pause: true,
       only_admins_can_pause_the_game: true,
       autosave_only_on_server: true,
-      // Off: Factorio calls forking to autosave experimental, with a risk of losing saves.
-      // The game pauses for a moment during each autosave instead.
-      non_blocking_saving: false,
+      // On: the game keeps running during an autosave instead of pausing for a moment.
+      // Factorio calls this experimental, with a risk of losing saves.
+      non_blocking_saving: true,
     };
   }
 

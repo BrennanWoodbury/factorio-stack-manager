@@ -13,6 +13,9 @@ export const nameSchema = z.string().trim().min(1).max(100);
 /** A free-text description. */
 export const descriptionSchema = z.string().max(1000);
 
+/** A notification's text. The browser cuts longer ones to this (NotificationsCenter). */
+export const notificationSchema = z.string().trim().min(1).max(2000);
+
 /** A Factorio player name, as in a whitelist or admin list. */
 export const playerNameSchema = z.string().max(100);
 

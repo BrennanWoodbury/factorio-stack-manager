@@ -2,15 +2,17 @@ import { useState, type MutableRefObject, type ReactNode } from 'react';
 import { isBuiltin } from '../builtinMods';
 import ArrowBack from '@mui/icons-material/ArrowBack';
 import ArrowForward from '@mui/icons-material/ArrowForward';
+import CloseIcon from '@mui/icons-material/Close';
 import type { ModpackMod, PackDownloads, PackModStatus } from '../types';
 import { ModItem } from './ModItem';
 import { ModProgress } from './PackDownloads';
 import { useModSearch, type PickedMod } from '../useModSearch';
 import { formatCount } from '../format';
 import { ModDependencyDialog } from './ModDependencyDialog';
-import { TabBar } from './PageHeader';
+import { SubTabs } from './PageHeader';
 import { PanelHead } from './Panel';
 import { Button } from './Button';
+import { Checkbox } from './Checkbox';
 import { t } from '../i18n';
 import { Trans } from 'react-i18next';
 
@@ -25,8 +27,8 @@ const TITLES: Record<ModTab, string> = { get pack() { return t('mod_list_builder
 export type ModTab = 'pack' | 'add' | 'builtin' | 'custom';
 
 /**
- * Edits a template's mods as one draft. Two builders, each on its own tab with its queue on the right:
- * the saved mods and what to remove, and the mod portal and what to add.
+ * Edits a template's mods as one draft, on two tabs: the saved mods, where a removed one is crossed
+ * out in place, and the mod portal with what to add queued on the right.
  * The parent owns the draft and saves it; nothing here changes the stored pack.
  */
 export function ModListBuilder({
@@ -88,7 +90,6 @@ export function ModListBuilder({
   addRef?: MutableRefObject<((name: string) => Promise<void>) | null>;
 }) {
   const [filter, setFilter] = useState('');
-  const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
 
   const mods = allMods.filter((m) => !isBuiltin(m.name));
   const kept = mods.filter((m) => !removed.has(m.name));
@@ -108,28 +109,15 @@ export function ModListBuilder({
   const states = new Map(downloads?.mods.map((m) => [m.name, m]));
 
   const status = (name: string) =>
-    removed.has(name) ? t('mod_list_builder.queued_for_removal') : inPack.has(name) ? t('mod_list_builder.in_template') : t('mod_list_builder.queued');
+    removed.has(name) ? t('mod_list_builder.being_removed') : inPack.has(name) ? t('mod_list_builder.in_template') : t('mod_list_builder.queued');
 
   const needle = filter.trim().toLowerCase();
-  const shown = kept.filter((m) => m.name.toLowerCase().includes(needle));
-  const picked = kept.filter((m) => checked.has(m.name)).map((m) => m.name);
-  const allChecked = shown.length > 0 && shown.every((m) => checked.has(m.name));
-
-  const toggleAll = () =>
-    setChecked(
-      allChecked
-        ? without(checked, shown.map((m) => m.name))
-        : new Set([...checked, ...shown.map((m) => m.name)]),
-    );
-
-  const queueRemoval = (names: string[]) => {
-    onRemoved(new Set([...removed, ...names]));
-    setChecked(without(checked, names));
-  };
+  const shown = mods.filter((m) => m.name.toLowerCase().includes(needle));
+  const removable = shown.filter((m) => !removed.has(m.name)).map((m) => m.name);
+  const remove = (names: string[]) => onRemoved(new Set([...removed, ...names]));
   const leaving = mods.filter((m) => removed.has(m.name));
 
   const packSection = (
-    <div className={readOnly ? undefined : 'mod-builder'}>
       <section className="mod-pane" aria-label={t('mod_list_builder.in_this_template')}>
         <div className="mod-pane-head mod-pack-tools">
           <strong><Trans i18nKey="mod_list_builder.current_mods_2" values={{ length: kept.length }} /></strong>
@@ -137,11 +125,6 @@ export function ModListBuilder({
             <span className={`small ${downloads.ready ? 'muted' : 'mod-waiting'}`}><Trans i18nKey="mod_list_builder.of_downloaded" values={{ done: downloads.done, total: downloads.total }} /></span>
           )}
           {downloads?.error && <span className="small mod-failed">{downloads.error}</span>}
-          {downloads && (downloads.total > 0 || downloads.error) && !downloads.working && !downloads.ready && (
-            <Button size="small" onClick={() => onDownload()}>
-              {t('mod_list_builder.retry_downloads')}
-            </Button>
-          )}
           <input
             aria-label={t('mod_list_builder.filter_mods_in_this_template')}
             placeholder={t('mod_list_builder.filter')}
@@ -150,23 +133,19 @@ export function ModListBuilder({
           />
           {!readOnly && (
             <>
-              <label className="mod-check">
-                <input type="checkbox" checked={allChecked} disabled={shown.length === 0} onChange={toggleAll} />
-                {t('mod_list_builder.select_all')}
-              </label>
-              <Button variant="danger" disabled={picked.length === 0} onClick={() => queueRemoval(picked)}><Trans i18nKey="mod_list_builder.queue_removal_3" values={{ length: picked.length }} /></Button>
+              {leaving.length > 0 && <Button variant="ghost" onClick={() => onRemoved(new Set())}>{t('mod_list_builder.undo_all')}</Button>}
+              <Button variant="danger" disabled={removable.length === 0} onClick={() => remove(removable)}>
+                {needle && removable.length > 0 ? t('mod_list_builder.remove_these', { count: removable.length }) : t('mod_list_builder.remove_all')}
+              </Button>
             </>
           )}
         </div>
         <div className="mod-pane-list">
-          {kept.length === 0 && (
-            <div className="small muted">
-              {mods.length === 0 ? t('mod_list_builder.no_mods_in_this_template') : t('mod_list_builder.every_mod_is_queued_for_removal')}
-            </div>
-          )}
-          {kept.length > 0 && shown.length === 0 && <div className="small muted">{t('mod_list_builder.no_mods_match_the_filter')}</div>}
+          {mods.length === 0 && <div className="small muted">{t('mod_list_builder.no_mods_in_this_template')}</div>}
+          {mods.length > 0 && shown.length === 0 && <div className="small muted">{t('mod_list_builder.no_mods_match_the_filter')}</div>}
           {shown.map((m) => {
             const state = states.get(m.name);
+            const gone = removed.has(m.name);
             return (
               <ModItem
                 key={m.name}
@@ -175,18 +154,13 @@ export function ModListBuilder({
                 version={state?.version ?? m.version}
                 size={state?.size}
                 included={state?.state === 'included' || m.uploaded}
-                before={!readOnly && (
-                  <input
-                    type="checkbox"
-                    className="mod-pick"
-                    aria-label={t('mod_list_builder.select_name', { name: m.name })}
-                    checked={checked.has(m.name)}
-                    onChange={() =>
-                      setChecked(checked.has(m.name) ? without(checked, [m.name]) : new Set([...checked, m.name]))
-                    }
-                  />
-                )}
-                after={
+                removed={gone}
+                after={gone ? (
+                  <>
+                    <span className="small muted">{t('mod_list_builder.removed_on_save')}</span>
+                    <Button size="small" aria-label={t('mod_list_builder.undo_removing', { name: m.name })} onClick={() => onRemoved(without(removed, [m.name]))}>{t('mod_list_builder.undo')}</Button>
+                  </>
+                ) : (
                   <>
                     {m.uploaded && <span className="small muted">{t('mod_list_builder.custom')}</span>}
                     {state && inDownloads(state) && !m.uploaded ? (
@@ -199,56 +173,17 @@ export function ModListBuilder({
                         onCancel={() => onCancelDownload(m.name)}
                       />
                     )}
-                    <label className="mod-check">
-                      <input
-                        type="checkbox"
-                        aria-label={`${m.name} enabled`}
-                        checked={m.enabled}
-                        disabled={readOnly}
-                        onChange={(e) => onToggle(m.name, e.target.checked)}
-                      />
-                      {t('mod_list_builder.enabled')}
-                    </label>
+                    <Checkbox aria-label={`${m.name} enabled`} checked={m.enabled} disabled={readOnly} onChange={(on) => onToggle(m.name, on)} label={t('mod_list_builder.enabled')} />
                     {!readOnly && (
-                      <Button size="small" aria-label={t('mod_list_builder.queue_removal_of_name', { name: m.name })} title={t('mod_list_builder.queue_removal_2')} onClick={() => queueRemoval([m.name])} icon={<ArrowForward fontSize="inherit" />}>
-                                              </Button>
+                      <Button variant="danger-ghost" size="small" iconOnly aria-label={t('mod_list_builder.remove_name', { name: m.name })} title={t('mod_list_builder.remove')} onClick={() => remove([m.name])} icon={<CloseIcon fontSize="inherit" />} />
                     )}
                   </>
-                }
+                )}
               />
             );
           })}
         </div>
       </section>
-
-      {!readOnly && (
-        <section className="mod-pane" aria-label={t('mod_list_builder.queued_to_remove')}>
-          <div className="mod-pane-head spread">
-            <strong><Trans i18nKey="mod_list_builder.queued_to_remove_3" values={{ length: leaving.length }} /></strong>
-            <Button variant="ghost" size="small" disabled={leaving.length === 0} onClick={() => onRemoved(new Set())}>
-              {t('mod_list_builder.clear')}
-            </Button>
-          </div>
-          <div className="mod-pane-list">
-            {leaving.length === 0 && <div className="small muted">{t('mod_list_builder.mods_you_take_out_appear_here')}</div>}
-            {leaving.map((m) => (
-              <ModItem
-                key={m.name}
-                name={m.name}
-                tag={factorioTag}
-                version={states.get(m.name)?.version ?? m.version}
-                size={states.get(m.name)?.size}
-                included={states.get(m.name)?.state === 'included' || m.uploaded}
-                before={
-                  <Button aria-label={t('mod_list_builder.keep_name', { name: m.name })} title={t('mod_list_builder.keep')} onClick={() => onRemoved(without(removed, [m.name]))} icon={<ArrowBack fontSize="inherit" />}>
-                                      </Button>
-                }
-              />
-            ))}
-          </div>
-        </section>
-      )}
-    </div>
   );
 
   const addSection = (
@@ -364,8 +299,7 @@ export function ModListBuilder({
   return (
     <div className="mod-list-builder">
       {!onlyBuiltin && (
-        <TabBar
-          sub
+        <SubTabs
           label={t('mod_list_builder.mod_sections')}
           tabs={[
             ['pack', tabText(t('mods.tab'), kept.length, leaving.length + changed)],

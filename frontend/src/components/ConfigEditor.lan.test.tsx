@@ -11,7 +11,7 @@ afterEach(() => {
 });
 
 function renderEditor() {
-  render(<ConfigEditor scope="global" config={{ settings: { visibility: { public: false, lan: true } } }} base={null} only="factorio" onChange={() => {}} />);
+  render(<ConfigEditor scope="global" config={{ settings: { visibility: { public: false, lan: true } } }} base={null} onChange={() => {}} />);
 }
 
 test('on a bridge, the LAN checkbox says FSM must run on Host networking and how to switch', async () => {

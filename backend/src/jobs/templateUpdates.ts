@@ -31,7 +31,7 @@ interface Deps {
   pull(image: string): Promise<void>;
   peek(image: string): Promise<ImageProfile | null>;
   /** Make `version` name an image that is already here. */
-  nameImage(from: string, version: string): Promise<unknown>;
+  nameImage(from: string, version: string): Promise<boolean | void>;
   mods(templateId: string): { list: ModListEntry[]; installed: InstalledMod[] };
   testLoad(templateId: string, image: string): Promise<string | null>;
   /** Newer mod releases that fit the template's Factorio version. */
@@ -109,6 +109,38 @@ export class TemplateUpdateJob {
     this.packs.setModUpdates(t.id, all.length > 0 ? JSON.stringify({ checkedAt: new Date().toISOString(), updates: all } satisfies ModUpdatesFound) : null);
   }
 
+  /**
+   * A server is about to start. If its template follows Stable or Experimental and has no exact
+   * version yet, as on a fresh install, record the one it would run. Otherwise the next check
+   * would record it, and the running server would look like it has an update.
+   */
+  async recordFirstVersion(serverId: string): Promise<void> {
+    const server = this.servers.getById(serverId);
+    const id = server?.modpack_mounted === 1 ? server.applied_modpack_id : null;
+    const unset = () => {
+      const t = id ? this.packs.getById(id) : undefined;
+      return t?.published && !t.draft_of && followsReleases(t.factorio_tag) && !t.resolved_tag && !t.held_json ? t : null;
+    };
+    const t = unset();
+    if (!t) return;
+    const image = this.deps.image(t.factorio_tag);
+    // Without the registry, the copy that is already here is the one the server runs.
+    await this.deps.pull(image).catch((err: Error) => log.warn(`pull ${image}`, { error: err }));
+    const version = (await this.deps.peek(image))?.gameVersion;
+    if (!version || !/^\d+\.\d+\.\d+$/.test(version)) return;
+    if ((await this.deps.nameImage(image, version)) === false) return;
+    // Changed, or recorded by an update check, in the meantime.
+    if (unset()?.factorio_tag === t.factorio_tag) this.moveTo(t.id, version);
+  }
+
+  /** The template and its servers run this version from now on. */
+  private moveTo(templateId: string, version: string): void {
+    this.packs.update(templateId, { resolved_tag: version, held_json: null });
+    for (const s of this.servers.listByModpack(templateId)) {
+      if (s.modpack_mounted === 1) this.servers.update(s.id, { factorio_tag: version } as never);
+    }
+  }
+
   async check(t: ModpackRow, pulled = new Set<string>()): Promise<void> {
     if (!t.published || t.draft_of || !followsReleases(t.factorio_tag)) return;
     const image = this.deps.image(t.factorio_tag);
@@ -154,8 +186,7 @@ export class TemplateUpdateJob {
       return;
     }
     await this.deps.nameImage(image, version);
-    this.packs.update(t.id, { resolved_tag: version, held_json: null });
-    for (const s of linked) this.servers.update(s.id, { factorio_tag: version } as never);
+    this.moveTo(t.id, version);
     if (t.resolved_tag) this.events.add(t.id, `Factorio ${from} → ${version}`);
   }
 }

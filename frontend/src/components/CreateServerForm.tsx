@@ -1,6 +1,8 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import DataObject from '@mui/icons-material/DataObject';
+import Public from '@mui/icons-material/Public';
 import { api } from '../api';
-import type { DraftSource, DraftState, DraftTest, MapGenSettings, Modpack, ModpackMod, NewServerFlow, PackDownloads, Server } from '../types';
+import type { DraftSource, DraftState, MapGenSettings, Modpack, ModpackMod, NewServerFlow, PackDownloads, Server } from '../types';
 import { toastError, toastSuccess, run } from '../ui';
 import { defaultWorld } from '../defaultPreset';
 import { builtinStates, builtinTitle, isBuiltin } from '../builtinMods';
@@ -15,7 +17,8 @@ import { SaveFileInput } from './SaveFileInput';
 import { usePublishedTemplates } from '../publishedTemplates';
 import { startNewServer } from './NewServerStart';
 import { Button, BackButton } from './Button';
-import { TabBar } from './PageHeader';
+import { Banner } from './Banner';
+import { ChoiceCards } from './ChoiceCards';
 import { ModItem, ModList } from './ModItem';
 import { Loading } from './Loading';
 import { Checkbox } from './Checkbox';
@@ -24,7 +27,8 @@ import { usePoll } from '../usePoll';
 import { useLoad } from '../useLoad';
 import { useFactorioImage } from '../useFactorioImage';
 import { FactorioDownload } from './FactorioDownload';
-import { Panel } from './Panel';
+import { NeedsFactorioAccount } from './NeedsFactorioAccount';
+import { Panel, PanelSection } from './Panel';
 import { t } from '../i18n';
 import { Trans } from 'react-i18next';
 
@@ -49,7 +53,6 @@ const FLOW_TITLE: Record<NewServerFlow, string> = {
   get import() { return t('create_server_form.bring_a_save'); },
   get custom() { return t('create_server_form.new_server'); },
 };
-const SOURCE_LABEL: Record<DraftSource, string> = { get generate() { return t('create_server_form.new_world'); }, get import() { return t('create_server_form.map_string'); }, get save() { return t('create_server_form.a_save'); } };
 
 /**
  * Making a new server, from a draft that saves as you go and survives restarts. The flow it was
@@ -111,11 +114,9 @@ export function CreateServerForm({
   const [downloads, setDownloads] = useState<PackDownloads | null>(null);
 
   const [draftServer, setDraftServer] = useState<Server | null>(null);
-  const [creating, setCreating] = useState(false);
   const [discarding, setDiscarding] = useState(false);
   const [leavingSave, setLeavingSave] = useState<DraftSource | null>(null);
-  const [startAfter, setStartAfter] = useState(false);
-  const [test, setTest] = useState<DraftTest | null>(null);
+  const [startAfter, setStartAfter] = useState(true);
   /** Goes up when the draft is saved, to see whether its test still fits. */
   const [savedRound, setSavedRound] = useState(0);
   const finalized = useRef(false);
@@ -350,7 +351,6 @@ export function CreateServerForm({
   };
 
   const create = async () => {
-    setCreating(true);
     await run(async () => {
       await api.updateDraft(draftId, patch); // the latest field values first
       const { server } = await api.finalizeDraft(draftId, startAfter);
@@ -358,7 +358,6 @@ export function CreateServerForm({
       toastSuccess(t('create_server_form.created_name', { name: server.name }));
       onCreated(server.id);
     });
-    setCreating(false);
   };
 
   const latestPatch = useRef(patch);
@@ -387,12 +386,21 @@ export function CreateServerForm({
 
   // A draft made when a save could be the world shows the Map string tab, where a save's string is read.
   const shownWorldTab: 'generate' | 'import' = worldTab === 'generate' || worldTab === 'import' ? worldTab : source === 'save' ? 'import' : source;
+  const pickWorld = (picked: 'generate' | 'import') => {
+    if (picked === shownWorldTab) return;
+    setWorldTab(picked);
+    if (picked === source) return;
+    if (source === 'save' && savedSaveName) setLeavingSave(picked);
+    else void switchSource(picked);
+  };
   const worldReady = source === 'generate' ? !!mapGen : source === 'import' ? importDecoded : !!savedSaveName;
   const importReady = flow !== 'import' || (!!imported.importDone && !imported.importError);
   const finalizeReady = !!templateId && !pending && worldReady && importReady;
-  const canCreate = finalizeReady && name.trim().length > 0;
-  const testing = test?.state === 'running';
-  const tested = test?.state === 'passed' && test.current === true;
+  const cantTest = finalizeReady ? null
+    : waiting ? t('create_server_form.after_factorio_downloads')
+      : pending ? t('create_server_form.getting_the_template_ready')
+        : t('create_server_form.finish_steps_first');
+  const cantCreate = cantTest ?? (name.trim() ? null : t('create_server_form.add_a_name_before_creating_this'));
 
   const steps = STEPS[flow];
   const at = steps.indexOf(step);
@@ -485,17 +493,12 @@ export function CreateServerForm({
     ),
     world: (
       <Panel title={t('create_server_form.world')}>
-        <TabBar
-          label={t('create_server_form.where_the_world_settings_come_from')}
+        <ChoiceCards
           current={shownWorldTab}
-          tabs={(['generate', 'import'] as const).map((source) => [source, SOURCE_LABEL[source]] as const)}
-          onChange={(picked) => {
-            if (picked === shownWorldTab) return;
-            setWorldTab(picked);
-            if (picked === source) return;
-            if (source === 'save' && savedSaveName) setLeavingSave(picked);
-            else void switchSource(picked);
-          }}
+          choices={[
+            { key: 'generate', icon: <Public fontSize="inherit" />, title: t('create_server_form.new_world'), blurb: t('create_server_form.new_world_blurb'), onPick: () => pickWorld('generate') },
+            { key: 'import', icon: <DataObject fontSize="inherit" />, title: t('create_server_form.map_string'), blurb: t('create_server_form.map_string_blurb'), onPick: () => pickWorld('import') },
+          ]}
         />
         {shownWorldTab === 'generate' && worldEditor}
         {shownWorldTab === 'import' && (
@@ -591,7 +594,7 @@ export function CreateServerForm({
     mods: (
       <Panel title={t('create_server_form.mods')}>
         {imported.importError ? (
-          <div className="pack-warning" role="alert"><Trans i18nKey="create_server_form.the_template_couldnt_be_set_up_2" values={{ importError: imported.importError }} /></div>
+          <Banner kind="error"><Trans i18nKey="create_server_form.the_template_couldnt_be_set_up_2" values={{ importError: imported.importError }} /></Banner>
         ) : (
           <>
             <div className="small muted info-note mb-12">
@@ -621,7 +624,7 @@ export function CreateServerForm({
               <div className="small muted">{t('create_server_form.this_save_uses_no_mods_beyond')}</div>
             )}
             {imported.importDone && (imported.importMissing ?? []).length > 0 && (
-              <div className="pack-warning mt-12" role="alert"><Trans i18nKey="create_server_form.mod_couldnt_be_found_on_the" values={{ length: imported.importMissing!.length, value: imported.importMissing!.length === 1 ? '' : 's', value2: imported.importMissing!.join(', '), value3: imported.importMissing!.length === 1 ? 'it' : 'them' }} /></div>
+              <Banner kind="warning" className="mt-12"><Trans i18nKey="create_server_form.mod_couldnt_be_found_on_the" values={{ length: imported.importMissing!.length, value: imported.importMissing!.length === 1 ? '' : 's', value2: imported.importMissing!.join(', '), value3: imported.importMissing!.length === 1 ? 'it' : 'them' }} /></Banner>
             )}
           </>
         )}
@@ -663,26 +666,13 @@ export function CreateServerForm({
             key={draftId}
             id={draftId}
             source={testSource}
-            blocked={finalizeReady ? null : waiting ? t('create_server_form.after_factorio_downloads') : pending ? t('create_server_form.getting_the_template_ready') : t('create_server_form.finish_steps_first')}
+            blocked={cantTest}
             reloadKey={`${applied} ${savedRound} ${savedSaveName}`}
-            onTest={setTest}
+            finish={{ label: t('create_server_form.create_server'), anyway: t('create_server_form.create_anyway'), busy: t('create_server_form.creating'), blocked: cantCreate, run: create }}
+            skip={t('create_server_form.create_without_testing')}
+            option={<Checkbox checked={startAfter} onChange={setStartAfter} label={t('create_server_form.start_server_after_creating')} />}
           />
-          <div className="new-server-actions">
-            <Checkbox checked={startAfter} onChange={setStartAfter} label={t('create_server_form.start_server_after_creating')} />
-            <div className="row">
-              {!tested && (
-                <Button variant="ghost" disabled={creating || testing || !canCreate} onClick={() => void create()}>
-                  {t('create_server_form.create_without_testing')}
-                </Button>
-              )}
-              <Button variant="primary" disabled={creating || !tested || !canCreate} onClick={() => void create()}>
-                {creating ? t('create_server_form.creating') : t('create_server_form.create_server')}
-              </Button>
-            </div>
-          </div>
-          <div className="small muted info-note new-server-note">
-            {!name.trim() ? t('create_server_form.add_a_name_before_creating_this') : waiting ? t('create_server_form.create_after_factorio_downloads') : t('create_server_form.saved_as_you_go_close_this')}
-          </div>
+          <div className="small muted info-note new-server-note">{t('create_server_form.saved_as_you_go_close_this')}</div>
         </Panel>
       </>
     ),
@@ -695,8 +685,12 @@ export function CreateServerForm({
     ...(dnsEnabled ? [[t('create_server_form.subdomain'), subdomain.trim() || 'none']] as [string, string][] : []),
   ];
 
+  // Until its mods are here, unless the save is known to have none.
+  const mayNeedAccount = flow === 'import' && !imported.importDone && (!saveInfo?.mods || saveInfo.mods.some((m) => !isBuiltin(m.name)));
+
   return (
     <>
+      {mayNeedAccount && <NeedsFactorioAccount why="save" />}
       <div className="save-bar">
         <BackButton onClick={onBack ?? onClose}>{onBack ? t('create_server_form.back_to_the_start') : t('create_server_form.back_to_servers')}</BackButton>
         <span className="grow" />
@@ -790,24 +784,23 @@ function TemplateMods({ name, tag, mods, baseGame, ready }: {
   const states = builtins && mods && baseGame ? builtinStates(builtins, baseGame, mods) : null;
   const builtinList = builtins?.filter((m) => m.name !== 'base') ?? [];
   const on = states ? builtinList.filter((m) => states.get(m.name)).length : null;
-  const [picked, setPicked] = useState<'mods' | 'builtin' | null>(null);
-  // Mods from the portal first, unless the template has none.
-  const tab = picked ?? (shown && shown.length === 0 ? 'builtin' : 'mods');
   return (
     <section className="new-server-template-mods" aria-labelledby="new-template-mods">
       <h3 id="new-template-mods">{name ? t('create_server_form.mods_in_name', { name }) : t('create_server_form.mods')}</h3>
-      <TabBar
-        sub
-        label={t('create_server_form.template_mod_sections')}
-        current={tab}
-        onChange={setPicked}
-        tabs={[
-          ['mods', shown ? t('mods.tab_count', { count: shown.length }) : t('mods.tab')],
-          ['builtin', on !== null ? t('mods.builtin_tab_count', { count: on }) : t('mods.builtin_tab')],
-        ]}
-      />
-      {tab === 'mods' ? (
-        !shown ? (
+      <PanelSection title={on !== null ? t('mods.builtin_tab_count', { count: on }) : t('mods.builtin_tab')}>
+        {!states ? (
+          <div className="small muted">{t('create_server_form.loading_the_built_in_mods')}</div>
+        ) : (
+          <ModList label={t('create_server_form.built_in_mods_in_value1', { value1: name ?? 'the template' })}>
+            {builtinList.map((m) => (
+              <ModItem key={m.name} name={m.name} title={builtinTitle(m.name)} tag={version} version={game?.gameVersion ?? null} included
+                after={<span className="small muted">{states.get(m.name) ? t('create_server_form.on') : t('create_server_form.off')}</span>} />
+            ))}
+          </ModList>
+        )}
+      </PanelSection>
+      <PanelSection title={shown ? t('mods.tab_count', { count: shown.length }) : t('mods.tab')}>
+        {!shown ? (
           <div className="small muted">{t('create_server_form.loading_its_mods')}</div>
         ) : shown.length === 0 ? (
           <div className="small muted">{t('create_server_form.no_mods_from_the_mod_portal')}</div>
@@ -817,17 +810,8 @@ function TemplateMods({ name, tag, mods, baseGame, ready }: {
               <ModItem key={m.name} name={m.name} tag={version} version={m.version} />
             ))}
           </ModList>
-        )
-      ) : !states ? (
-        <div className="small muted">{t('create_server_form.loading_the_built_in_mods')}</div>
-      ) : (
-        <ModList label={t('create_server_form.built_in_mods_in_value1', { value1: name ?? 'the template' })}>
-          {builtinList.map((m) => (
-            <ModItem key={m.name} name={m.name} title={builtinTitle(m.name)} tag={version} version={game?.gameVersion ?? null} included
-              after={<span className="small muted">{states.get(m.name) ? t('create_server_form.on') : t('create_server_form.off')}</span>} />
-          ))}
-        </ModList>
-      )}
+        )}
+      </PanelSection>
     </section>
   );
 }

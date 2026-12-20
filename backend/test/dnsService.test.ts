@@ -680,11 +680,23 @@ test('switching DNS off stops all automation but keeps the settings', async () =
   assert.equal(writes.length, 1, 'switching back on resumes without retyping anything');
 });
 
-test('DNS defaults to on for installations that predate the switch', () => {
+test('DNS starts off on a new install, and stays on for one that set it up before the switch existed', () => {
   const db = openDb(':memory:');
+  assert.equal(getDnsSettings(db).enabled, false, 'new install');
   configureDns(db);
   assert.equal(kvGet(db, 'dns_enabled'), undefined, 'nothing stored');
   assert.equal(getDnsSettings(db).enabled, true);
+});
+
+test('DNS is never on without a full setup, so removing the token turns it off', () => {
+  const db = openDb(':memory:');
+  setDnsSettings(db, { enabled: true });
+  assert.equal(getDnsSettings(db).enabled, false, 'nothing to run with yet');
+  configureDns(db);
+  assert.equal(getDnsSettings(db).enabled, true);
+  setDnsSettings(db, { cloudflareToken: '' });
+  assert.equal(getDnsSettings(db).enabled, false);
+  assert.equal(getDnsSettings(db).baseDomain, 'games.example.com', 'the rest stays saved');
 });
 
 test('reconciliation sends the record name on every SRV write too', async () => {

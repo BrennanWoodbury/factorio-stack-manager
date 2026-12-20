@@ -2,8 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import type { CascadeKey, Server, ServerConfig } from '../types';
 import { toastSuccess, run } from '../ui';
-import { ConfigEditor, configKey, configPart, configProblem, SaveButtons, tidyConfig, type ConfigBase, type ConfigPart } from './ConfigEditor';
-import { TabBar } from './PageHeader';
+import { ConfigEditor, configKey, configProblem, SaveButtons, tidyConfig, type ConfigBase } from './ConfigEditor';
 import { t } from '../i18n';
 
 /** The server's own settings that are columns of its own, not game settings. */
@@ -68,11 +67,9 @@ export async function saveServerConfig(id: string, was: ServerConfig, now: Serve
  * A server's config: the same editor as the global defaults and its Server Template.
  * On a server page it saves from a bar; a new server's saves as you go.
  */
-export function ServerConfigTab({ server, focus, autoSave = false, tabs = false, onChanged }: {
+export function ServerConfigTab({ server, focus, autoSave = false, onChanged }: {
   server: Server;
   focus?: string | null;
-  /** Split it into Factorio settings and FSM settings, as Global Config is. */
-  tabs?: boolean;
   /** Save each change after a moment, as a new server's draft does. */
   autoSave?: boolean;
   onChanged: () => void;
@@ -81,11 +78,6 @@ export function ServerConfigTab({ server, focus, autoSave = false, tabs = false,
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [config, setConfig] = useState<ServerConfig | null>(null);
   const [saving, setSaving] = useState(false);
-  const [part, setPart] = useState<ConfigPart>(focus ? configPart(focus) : 'factorio');
-  // A link to a group, such as Autosaves from the Saves tab, opens its part.
-  useEffect(() => {
-    if (focus) setPart(configPart(focus));
-  }, [focus]);
 
   const load = useCallback(async () => {
     await run(async () => {
@@ -126,28 +118,16 @@ export function ServerConfigTab({ server, focus, autoSave = false, tabs = false,
   }, [autoSave, dirty, problem, saving, config]);
 
   return (
-    <>
-      {tabs && (
-        <TabBar
-          sub
-          label={t('server_config_tab.config_sections')}
-          tabs={[['factorio', t('config.factorio_settings')], ['fsm', t('config.fsm_settings')]] as const}
-          current={part}
-          onChange={setPart}
-        />
+    <ConfigEditor
+      scope="server"
+      config={config}
+      base={loaded?.base ?? null}
+      raw={!autoSave}
+      focus={focus}
+      actions={autoSave ? undefined : (
+        <SaveButtons dirty={dirty} saving={saving} problem={problem} onSave={() => config && void save(config)} onUndo={() => setConfig(loaded?.own ?? null)} />
       )}
-      <ConfigEditor
-        scope="server"
-        config={config}
-        base={loaded?.base ?? null}
-        raw={!autoSave}
-        focus={focus}
-        only={tabs ? part : undefined}
-        actions={autoSave ? undefined : (
-          <SaveButtons dirty={dirty} saving={saving} problem={problem} onSave={() => config && void save(config)} onUndo={() => setConfig(loaded?.own ?? null)} />
-        )}
-        onChange={setConfig}
-      />
-    </>
+      onChange={setConfig}
+    />
   );
 }

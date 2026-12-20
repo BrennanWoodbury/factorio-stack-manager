@@ -232,6 +232,45 @@ test('New world plays a fresh map in a tree of its own and keeps the world it le
   assert.equal(h.game.running, true);
 });
 
+test('a new server can go back to its starting world, which is never changed by playing', async () => {
+  const h = harness();
+  const { id } = await h.manager.createDraft({ source: 'generate', name: 'Nauvis', subdomain: 'nauvis' });
+  const made = path.join(os.tmpdir(), `made-${id}.zip`);
+  fs.writeFileSync(made, world('day 0'));
+  h.manager.keepTestedWorld(id, made);
+  await h.manager.finalize(id);
+  await h.manager.start(id);
+  autosave(h, id, 'day 1');
+  const tree = h.manager.history(id).currentTree;
+
+  await h.manager.restorePoint(id, { save: 'starting-world' });
+  assert.equal(worldOf(h, id), 'day 0');
+  assert.equal(h.manager.history(id).currentTree, tree, 'still its own timeline');
+  h.game.playing = 'day 1 again';
+  await h.manager.stop(id);
+  assert.equal(label(serverFiles.savePath(id, 'starting-world')), 'day 0');
+  assert.deepEqual(h.manager.restorePointsView(id).points.map((p) => [p.kind, p.tree]).sort(), [['before-restore', tree], ['starting', tree]]);
+});
+
+test('a New world on a server that has never started is kept once, not again as a starting world', async () => {
+  const h = harness();
+  const { id } = await h.manager.createDraft({ source: 'generate', name: 'Unstarted', subdomain: 'unstarted' });
+  await h.manager.finalize(id);
+  const { name, tree } = await h.manager.newWorldTree(id, 'fresh');
+  await h.manager.scanHistory({ captureAutosaves: false });
+  const view = h.manager.restorePointsView(id);
+  assert.deepEqual(view.points.map((p) => ({ name: p.name, kind: p.kind, tree: p.tree })), [{ name, kind: 'starting', tree }]);
+});
+
+test('New world leaves one copy of the new map and one of the world it left, each in its timeline', async () => {
+  const h = harness();
+  const id = await server(h);
+  const before = h.manager.history(id).currentTree;
+  const { tree } = await h.manager.newWorldTree(id, 'second');
+  await h.manager.scanHistory({ captureAutosaves: false });
+  assert.deepEqual(h.manager.restorePointsView(id).points.map((p) => [p.kind, p.tree]).sort(), [['before-new-world', before], ['starting', tree]]);
+});
+
 test('Save now records where it came from', async () => {
   const h = harness();
   const id = await server(h);

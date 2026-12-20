@@ -46,7 +46,7 @@ export const templateConfigSchema = z
   .object({
     settings: gameSettings,
     maxPlayers: z.number().int().min(0).max(500),
-    // FSM settings: when its servers restart by themselves.
+    // FSM's own: when its servers restart by themselves.
     autoRestart: z.boolean(),
     autoRestartTemplates: z.boolean(),
     autoRestartUpdates: z.boolean(),

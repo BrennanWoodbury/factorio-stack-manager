@@ -40,6 +40,12 @@ export interface Server {
   playing?: { timeline: string; branch: string | null } | null;
   /** Bytes its own files take on disk: saves, autosaves and backups (not its template's mods). */
   diskBytes?: number;
+  /** In Factorio's public server list, by its effective settings. This and the next two are missing when FSM couldn't read them. */
+  public?: boolean;
+  /** Players need a password to join. */
+  hasPassword?: boolean;
+  /** Players on its effective whitelist (global, template and its own); 0 lets anyone join. */
+  whitelistCount?: number;
   /** Its last start left out mods its world uses, or started from an older save. */
   worldWarning?: {
     at: string;
@@ -461,6 +467,16 @@ export interface ServerEvent {
   by: string;
 }
 
+/** Something that showed up under the bell, for FSM Settings → Notification History. */
+export interface Notification {
+  id: number;
+  at: string;
+  kind: 'error' | 'success' | 'info';
+  message: string;
+  /** Admin, an API key, or FSM. */
+  by: string;
+}
+
 export interface Restarts {
   pending: Record<string, PendingRestart>;
   events: RestartEvent[];
@@ -472,7 +488,7 @@ export interface TemplateConfig {
   maxPlayers?: number;
   whitelist?: string[];
   adminlist?: string[];
-  /** When its servers restart by themselves (FSM settings). */
+  /** When its servers restart by themselves. */
   autoRestart?: boolean;
   autoRestartTemplates?: boolean;
   autoRestartUpdates?: boolean;
@@ -611,6 +627,8 @@ export interface PortCapacity {
 export interface SystemStatus {
   /** Build identity of the running manager ("dev" for a local build). */
   version?: string;
+  /** The image tag FSM's container was started with. Null when there is none or it can't be read. */
+  imageTag?: string | null;
   update?: {
     enabled: boolean;
     latestVersion?: string;
@@ -637,7 +655,11 @@ export interface SystemStatus {
     rcon: PortCapacity;
   };
   /** LAN discovery: FSM announces servers on the LAN only on the host's network. */
-  lan?: { hostNetwork: boolean };
+  lan?: {
+    hostNetwork: boolean;
+    /** The computer's own addresses, one per LAN; empty when FSM can't see them. */
+    addresses?: string[];
+  };
 }
 
 export type DebugDurationUnit = 'minutes' | 'hours' | 'days';

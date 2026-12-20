@@ -27,6 +27,7 @@ import { TempContainersFlag } from './components/TempContainersFlag';
 import { NotificationsCenter } from './components/NotificationsCenter';
 import SettingsIcon from '@mui/icons-material/Settings';
 import { BrandMark } from './components/BrandMark';
+import { FeedbackButton } from './components/FeedbackButton';
 import { Footer } from './components/Footer';
 import { Toaster } from './ui';
 import { ConfirmHost } from './components/ConfirmHost';
@@ -163,6 +164,9 @@ function ModpackRoute() {
   const [dirty, setDirty] = useState(false);
   if (!id) return <Navigate to="/modpacks" replace />;
   if (id === 'new' && templateId) return <Navigate to="/modpacks/new" replace />;
+  // Going between a template and its draft stays on the open tab.
+  const open = searchParams.get('tab');
+  const sameTab = open ? `?tab=${encodeURIComponent(open)}` : '';
   return (
     <>
       <div hidden={!!templateId}>
@@ -171,12 +175,12 @@ function ModpackRoute() {
           id={id === 'new' ? undefined : id}
           startOnTemplates={!!templateId}
           tab={searchParams.get('tab')}
-          onTab={(next) => setSearchParams(next === 'mods' ? {} : { tab: next })}
+          onTab={(next) => setSearchParams(next === 'general' ? {} : { tab: next })}
           refreshKey={templateId ? 'template' : 'list'}
           onDirty={setDirty}
-          onOpenTemplatePage={(next) => navigate(`/modpacks/${next}`)}
+          onOpenTemplatePage={(next) => navigate(`/modpacks/${next}${sameTab}`)}
           onBack={() => navigate('/modpacks')}
-          onCreated={(made) => navigate(`/modpacks/${made}`, { replace: true })}
+          onCreated={(made) => navigate(`/modpacks/${made}${sameTab}`, { replace: true })}
           onOpenPreset={(pack, preset) => navigate(pack ? `/modpacks/${pack}/templates/${preset}` : `/presets/${preset}`)}
           onOpenTemplate={(next) => navigate(`/modpacks/${id}/templates/${next}`)}
         />
@@ -237,6 +241,7 @@ function Shell({ version, onLoggedOut }: { version?: string; onLoggedOut: () => 
               title={t('app.fsm_settings')}
               onClick={() => navigate('/settings')}
             />
+            <FeedbackButton version={version} />
             <Button
               variant="ghost"
               onClick={async () => {
@@ -268,7 +273,7 @@ function Shell({ version, onLoggedOut }: { version?: string; onLoggedOut: () => 
             <Route path="*" element={<Navigate to="/servers" replace />} />
           </Routes>
         </div>
-        <Footer version={version} />
+        <Footer />
       </div>
       <Toaster />
       <RestartWatcher />

@@ -71,7 +71,7 @@ describe('ServerDetail overview', () => {
     expect(screen.queryByText('Connect host')).toBeNull();
   });
 
-  const system = (dnsOn: boolean, lastIp?: string) => ({ docker: { ok: true }, dns: { enabled: dnsOn }, ddns: { lastIp } });
+  const system = (dnsOn: boolean, lastIp?: string) => ({ docker: { ok: true }, dns: { enabled: dnsOn }, ddns: { lastIp }, ports: { game: { range: [34197, 34296] } } });
   const row = (label: string) => screen.queryByText(label, { selector: 'th' })?.closest('tr')!.querySelector('td')!.textContent ?? null;
 
   test('without DNS, the address is at the top with a copy button and in the overview', async () => {

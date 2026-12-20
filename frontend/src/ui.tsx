@@ -9,6 +9,8 @@ export interface Notice {
   kind: NoticeKind;
   message: string;
   time: number;
+  /** FSM already has it in Notification History, so the browser doesn't send it. */
+  saved?: boolean;
 }
 
 let seq = 0;
@@ -42,8 +44,8 @@ export function clearHistory(): void {
 }
 
 /** Show a toast AND record it in the notifications history. */
-export function toast(message: string, kind: NoticeKind = 'info') {
-  const n: Notice = { id: ++seq, kind, message, time: Date.now() };
+export function toast(message: string, kind: NoticeKind = 'info', { saved }: Pick<Notice, 'saved'> = {}) {
+  const n: Notice = { id: ++seq, kind, message, time: Date.now(), saved };
   history = [n, ...history].slice(0, HISTORY_CAP);
   emitHistory();
   for (const l of toastListeners) l(n);

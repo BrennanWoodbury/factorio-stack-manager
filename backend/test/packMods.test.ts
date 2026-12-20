@@ -491,6 +491,41 @@ test('a template without mods moves to a new release without a test load, and it
   assert.deepEqual(tested, [bookmarks]);
 });
 
+test('a template\'s first start records the exact version, so the next update check finds nothing new', async () => {
+  const h = harness();
+  h.packs.update(PACK, { published: 1, factorio_tag: 'stable', resolved_tag: null });
+  h.packs.replaceMods(PACK, [{ name: 'base', enabled: true }]);
+  h.addServer('srv');
+  h.servers.update('srv', { modpack_mounted: 1, applied_modpack_id: PACK, factorio_tag: 'stable' } as never);
+  let here = true;
+  let version = '2.1.25';
+  const job = new TemplateUpdateJob(h.packs, h.servers, h.drafts.events, {
+    image: (t: string) => t, pull: async () => { if (!here) throw new Error('offline'); }, nameImage: async () => true,
+    peek: async () => (here ? { imageId: 'i', gameVersion: version, mods: new Map([['base', { name: 'base', version, requires: [] }]]), derived: true } : null),
+    mods: () => ({ list: [], installed: [] }), testLoad: async () => null,
+    modUpdates: async () => ({ updates: [], unchecked: [] }),
+  });
+  // No image and no internet: nothing to record, and the start itself says what's wrong.
+  here = false;
+  await job.recordFirstVersion('srv');
+  assert.equal(h.packs.getById(PACK)!.resolved_tag, null);
+
+  here = true;
+  await job.recordFirstVersion('srv');
+  assert.equal(h.drafts.nextStart('srv')!.tag, '2.1.25');
+  assert.equal(h.servers.getById('srv')!.factorio_tag, '2.1.25');
+  const started = h.drafts.nextStart('srv');
+  await job.run();
+  assert.deepEqual(h.drafts.nextStart('srv'), started, 'the same game, so no restart');
+
+  // A later start never moves it to an untested release; the update check does.
+  version = '2.1.26';
+  await job.recordFirstVersion('srv');
+  assert.equal(h.packs.getById(PACK)!.resolved_tag, '2.1.25');
+  await job.run();
+  assert.equal(h.packs.getById(PACK)!.resolved_tag, '2.1.26');
+});
+
 test('the update job flags newer mod releases, skips templates that ignore them, and keeps unanswered ones', async () => {
   const h = harness();
   h.packs.update(PACK, { published: 1 });
@@ -704,6 +739,51 @@ test('a template sets what its servers use, between the global defaults and thei
   assert.equal(h.servers.getById('srv')!.max_players, 2);
   globals.resetServerSetting(h.db, 'srv', 'maxPlayers');
   assert.equal(h.servers.getById('srv')!.max_players, 9);
+});
+
+test('servers restart themselves by default; turning it off globally, on a template or on a server still counts', async () => {
+  const h = configHarness();
+  const switches = () => {
+    const s = h.servers.getById('srv')!;
+    return [s.auto_restart, s.auto_restart_templates, s.auto_restart_updates];
+  };
+  const { autoRestart, autoRestartTemplates, autoRestartUpdates } = globals.getGlobalDefaults(h.db);
+  assert.deepEqual([autoRestart, autoRestartTemplates, autoRestartUpdates], [true, true, true]);
+  // An upgrade from when they were off: what FSM does as it starts.
+  h.servers.update('srv', { auto_restart: 0, auto_restart_templates: 0, auto_restart_updates: 0, auto_restart_updates_overridden: 1 } as never);
+  globals.refreshInherited(h.db);
+  assert.deepEqual(switches(), [1, 1, 0], 'the one set on the server stays off');
+  globals.setGlobalDefaults(h.db, { autoRestart: false });
+  globals.refreshInherited(h.db);
+  assert.equal(globals.getGlobalDefaults(h.db).autoRestart, false);
+  assert.deepEqual(switches(), [0, 1, 0]);
+});
+
+test('non-blocking saving is on by default in the file Factorio reads; off globally, on a template or on a server is kept', async () => {
+  const h = configHarness();
+  // What every start writes.
+  const written = () => {
+    const srv = h.servers.getById('srv')!;
+    serverFiles.writeServerSettings(srv, globals.inheritedSettings(h.db, srv));
+    const file = path.join(serverFiles.configDir('srv'), 'server-settings.json');
+    return (JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>).non_blocking_saving;
+  };
+  assert.equal(globals.getGlobalAdvancedSettings(h.db).non_blocking_saving, true, 'Global Config shows it on');
+  assert.equal(written(), true);
+  globals.setGlobalAdvancedSettings(h.db, { autosave_interval: 7 }, ['autosave_interval']);
+  assert.equal(written(), true, 'another setting saved on its own leaves the default');
+  globals.setGlobalAdvancedSettings(h.db, { non_blocking_saving: false });
+  assert.equal(globals.getGlobalAdvancedSettings(h.db).non_blocking_saving, false);
+  assert.equal(written(), false, 'an explicit off is kept');
+  // A template's value wins over the global one, and the server's own over both.
+  h.servers.update('srv', { template_config_json: storeConfig({ settings: { non_blocking_saving: true } }) } as never);
+  assert.equal(written(), true);
+  h.servers.setSettingsJson('srv', JSON.stringify({ non_blocking_saving: false }));
+  assert.equal(written(), false);
+  globals.setGlobalAdvancedSettings(h.db, {});
+  h.servers.setSettingsJson('srv', '{}');
+  h.servers.update('srv', { template_config_json: storeConfig({ settings: { non_blocking_saving: false } }) } as never);
+  assert.equal(written(), false, 'a template that turns it off keeps it off');
 });
 
 test('published settings reach a server at its next start', async () => {

@@ -303,3 +303,57 @@ test('a server nobody has played yet shows a play time of 0 soon after it starts
   t.mock.timers.reset();
   assert.equal((await a.call('GET', '/servers')).body.servers[0].playTime.seconds, 0);
 });
+
+test('the server list says whether a server is public, has a password and is whitelisted, wherever that was set', async (t) => {
+  const a = await api(t);
+  const id = await newServer(a, 'Fulgora');
+  const access = async () => {
+    const s = (await a.call('GET', '/servers')).body.servers.find((x: { id: string }) => x.id === id);
+    return [s.public, s.hasPassword, s.whitelistCount];
+  };
+  const ok = async (method: string, url: string, body: unknown) => assert.equal((await a.call(method, url, body)).status, 200, `${method} ${url}`);
+  const on = { visibility: { public: true, lan: true }, game_password: 'test-only-pass' };
+  const off = { visibility: { public: false, lan: true }, game_password: '' };
+  const template = (config: object) => {
+    a.ctx.modpacksRepo.update(a.template, { config_json: JSON.stringify(config) });
+    a.ctx.drafts.useNewest(id); // as its next start does
+  };
+  const own = (settings: object) => ok('PUT', `/servers/${id}/settings`, { settings });
+  assert.deepEqual(await access(), [false, false, 0], 'nothing set');
+
+  await ok('PUT', '/global/advanced-settings', { settings: on });
+  await ok('PUT', '/global/whitelist', { whitelist: ['alice'] });
+  assert.deepEqual(await access(), [true, true, 1], 'from Global Config');
+  template({ settings: off });
+  assert.deepEqual(await access(), [false, false, 1], 'its template turns both off');
+
+  await ok('PUT', '/global/advanced-settings', { settings: {} });
+  await ok('PUT', '/global/whitelist', { whitelist: [] });
+  template({ settings: on, whitelist: ['bob', 'carol'] });
+  assert.deepEqual(await access(), [true, true, 2], 'from its template');
+  await own(off);
+  assert.deepEqual(await access(), [false, false, 2], 'the server turns both off');
+
+  template({});
+  await own(on);
+  await ok('PUT', `/servers/${id}/whitelist`, { whitelist: ['dave'] });
+  assert.deepEqual(await access(), [true, true, 1], 'its own');
+  const listed = JSON.stringify((await a.call('GET', '/servers')).body) + JSON.stringify((await a.call('GET', `/servers/${id}`)).body);
+  assert.ok(!listed.includes(on.game_password), 'the password itself is never sent');
+
+  await ok('PUT', '/global/whitelist', { whitelist: ['alice', 'Dave'] });
+  template({ whitelist: ['ALICE', 'bob'] });
+  assert.equal((await access())[2], 3, 'alice, bob and dave count once each, whatever the capitals');
+});
+
+test('a server whose whitelist is damaged still lists, without saying who can join', async (t) => {
+  const a = await api(t);
+  const id = await newServer(a, 'Damaged');
+  await newServer(a, 'Fine');
+  a.ctx.db.prepare('UPDATE servers SET whitelist_json = ? WHERE id = ?').run('5', id);
+  const list = await a.call('GET', '/servers');
+  assert.equal(list.status, 200);
+  const [damaged, fine] = ['Damaged', 'Fine'].map((name) => list.body.servers.find((s: { name: string }) => s.name === name));
+  for (const key of ['public', 'hasPassword', 'whitelistCount']) assert.ok(!(key in damaged), key);
+  assert.equal(fine.whitelistCount, 0);
+});

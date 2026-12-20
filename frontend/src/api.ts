@@ -3,6 +3,7 @@ import type {
   PointRef,
   RestorePointsView,
   ServerEvent,
+  Notification,
   TemplateChange,
   Restarts,
   Inherited,
@@ -134,6 +135,8 @@ export const api = {
   setManagerLogRetention: (retention: ManagerLogRetention) =>
     req<ManagerLogStatus>('PUT', '/system/manager-logs/retention', retention),
   systemStatus: () => req<SystemStatus>('GET', '/system/status'),
+  notifications: () => req<{ notifications: Notification[] }>('GET', '/system/notifications'),
+  addNotification: (kind: Notification['kind'], message: string) => req<void>('POST', '/system/notifications', { kind, message }),
   factorioImageInfo: (tag: string) =>
     req<FactorioImageInfo>('GET', `/system/factorio-image?tag=${encodeURIComponent(tag)}`),
   /** Start downloading a Factorio version that isn't here; `factorioImageInfo` follows it. */

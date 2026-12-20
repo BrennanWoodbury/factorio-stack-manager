@@ -105,6 +105,7 @@
     "background_job": "Background job"
   },
   "history": {
+    "about_server": "{{server}}: {{message}}",
     "created": "Server created.",
     "stopped": "Stopped.",
     "started": "Started.",
@@ -126,7 +127,7 @@
     "changed_whitelist_other": "Changed the whitelist ({{count}} players).",
     "changed_admins_one": "Changed the admins ({{count}} player).",
     "changed_admins_other": "Changed the admins ({{count}} players).",
-    "kept_starting_world": "Kept the world as it was made, before anyone played, as {{name}}.",
+    "kept_starting_world": "Kept a copy of the starting world as {{name}}.",
     "renamed_save_usable": "Renamed save {{from}} to {{to}}, a name FSM can use.",
     "renamed_backup_usable": "Renamed backup {{from}} to {{to}}, a name FSM can use.",
     "deleted_save": "Deleted save {{name}}.",
@@ -378,6 +379,7 @@
       "running": "A test is already running.",
       "mods_not_ready": "Every mod has to be downloaded before they can be tested.",
       "stopped": "The test was stopped.",
+      "changed": "Something changed during the test. Run it again.",
       "live_template": "This template is live. Test its draft."
     },
     "failed": {
@@ -557,6 +559,7 @@
     "errors": {
       "schedule": "DDNS schedule: {{problem}}",
       "ip_http": "IP check returned HTTP {{status}}",
+      "public_ip": "Couldn't find your public IP: {{error}}. You can change the address FSM asks under FSM Settings → Advanced → Public IP.",
       "ip_odd": "Unexpected IP check response: {{reply}}",
       "test_failed": "DNS configuration test failed",
       "activation": "DNS activation failed: {{failures}}",

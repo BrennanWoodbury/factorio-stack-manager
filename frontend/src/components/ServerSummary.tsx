@@ -2,7 +2,9 @@ import Group from '@mui/icons-material/Group';
 import type { Server, ServerStatus, SystemStatus } from '../types';
 import { formatBytes, formatTime, playTime, uptime } from '../format';
 import { serverAddress } from '../serverAddress';
+import { forwarding } from '../portForwarding';
 import { useRestarts } from '../useRestarts';
+import { ServerAccessIcons } from './ServerAccessIcons';
 import { StatusBadge } from './StatusBadge';
 import { LifecycleControls } from './LifecycleControls';
 import { WorldWarning } from './WorldWarning';
@@ -36,13 +38,14 @@ export function ServerSummary({ server: s, status: st, system, page = false, inT
   const status = st?.status ?? s.status;
   const running = st?.running ?? s.status === 'running';
   const { dnsName, ipPort } = serverAddress(s, system);
+  const forwardingHint = system ? t('port_forwarding.hint', { ports: forwarding(system, window.location.hostname).ports }) : '';
   const open = onOpen && (() => onOpen(s.id));
 
   // On the dashboard a stopped server is one line: its name and Start. One that needs looking at keeps its card.
   if (!page && status === 'stopped' && !running && !s.worldWarning) {
     return (
       <div className="server-card server-row server-collapsed" onClick={open}>
-        <strong>{s.name}</strong>
+        <span className="server-name"><strong>{s.name}</strong><ServerAccessIcons server={s} /></span>
         <span className="row items-center gap-12">
           <StatusBadge status={status} />
           <LifecycleControls id={s.id} running={false} onChanged={onChanged} small />
@@ -54,7 +57,10 @@ export function ServerSummary({ server: s, status: st, system, page = false, inT
   return (
     <div className={`server-card server-row${page ? ' server-summary-page' : ''}`} onClick={open}>
       <div className="spread">
-        {page ? <h1 className="page-title m-0">{s.name}</h1> : <strong style={{ fontSize: 15 }}>{s.name}</strong>}
+        <span className="server-name">
+          {page ? <h1 className="page-title m-0">{s.name}</h1> : <strong style={{ fontSize: 15 }}>{s.name}</strong>}
+          <ServerAccessIcons server={s} />
+        </span>
         <span className="row items-center gap-12">
           {running && st?.players && (
             <span className="small muted inline-icon" title={t('server_summary.players_online')}>
@@ -67,10 +73,10 @@ export function ServerSummary({ server: s, status: st, system, page = false, inT
       </div>
       <div className="spread" style={{ alignItems: 'flex-start' }}>
         <div className="small muted server-addresses">
-          {dnsName && <CopyValue label={t('server_summary.subdomain')} value={dnsName} />}
+          {dnsName && <CopyValue label={t('server_summary.subdomain')} value={dnsName} title={t('server_summary.subdomain_hint', { forwarding: forwardingHint })} />}
           {/* The address already ends with the port. */}
           {ipPort
-            ? <CopyValue label={t('server_summary.address')} value={ipPort} title={t('server_summary.address_hint')} />
+            ? <CopyValue label={t('server_summary.address')} value={ipPort} title={t('server_summary.address_hint', { forwarding: forwardingHint })} />
             : <span><Trans i18nKey="server_summary.port_2" values={{ gamePort: s.gamePort }} components={{ c1: <span className="mono" /> }} /></span>}
           <ServerFolder folder={s.folder} short={!page} />
         </div>
