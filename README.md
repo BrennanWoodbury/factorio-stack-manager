@@ -345,7 +345,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
   version, reading in-game time, and checking your bookmarked mods. Pick a preset (every 5 minutes to every 6 hours), **Every
   day at…** a time, or **Custom (cron)**; each shows when it runs next. Each job also runs once
   when FSM starts. The rest: the restart countdown and how much **Delay restart** adds, how long a test server
-  waits for **Looks good**, when an unused world preview closes and how many run at once, and
+  keeps running while you read its log, when an unused world preview closes and how many run at once, and
   how many mods download at once and how often a download is retried, and whether world
   previews refresh by themselves as settings change (turn it off on a low-resource host; a
   preview is then only made on **Refresh**). Changes apply without restarting FSM.

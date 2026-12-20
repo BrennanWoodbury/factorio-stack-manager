@@ -378,6 +378,7 @@
       "running": "A test is already running.",
       "mods_not_ready": "Every mod has to be downloaded before they can be tested.",
       "stopped": "The test was stopped.",
+      "changed": "Something changed during the test. Run it again.",
       "live_template": "This template is live. Test its draft."
     },
     "failed": {

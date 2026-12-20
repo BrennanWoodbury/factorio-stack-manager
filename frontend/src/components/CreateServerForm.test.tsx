@@ -114,29 +114,48 @@ const testIs = (state: string, more = {}) =>
   (current = { state, step: 'Loading', ready: false, problems: [], log: 'the log', current: true, factorioVersion: '2.1.25', ...more });
 
 describe('CreateServerForm: testing', () => {
-  test('uses the template test: what is on screen is saved, tested, and called good', async () => {
+  test('what is on screen is saved and tested, and one click then creates it', async () => {
     apiMocks.startNewServerTest.mockImplementation(async () => void testIs('running', { ready: true, wait: 0 }));
     apiMocks.approveNewServerTest.mockImplementation(async () => void testIs('passed'));
     const { onCreated } = renderWizard();
     const start = (await screen.findByRole('button', { name: 'Test server' })) as HTMLButtonElement;
     await waitFor(() => expect(start.disabled).toBe(false));
-    expect((screen.getByRole('button', { name: 'Create server' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Create server' })).toBeNull();
     fireEvent.click(start);
     await waitFor(() => expect(apiMocks.startNewServerTest).toHaveBeenCalledWith('d1'));
     expect(apiMocks.updateDraft.mock.invocationCallOrder.slice(-1)[0]).toBeLessThan(apiMocks.startNewServerTest.mock.invocationCallOrder[0]);
     expect(await screen.findByText('the log')).toBeTruthy();
-    fireEvent.click(await screen.findByRole('button', { name: 'Looks good' }));
-    expect(await screen.findByText('Passed')).toBeTruthy();
+    expect(await screen.findByText('Your server works.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Create without testing' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Create server' }));
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith('srv1'));
+    expect(apiMocks.approveNewServerTest.mock.invocationCallOrder[0]).toBeLessThan(apiMocks.finalizeDraft.mock.invocationCallOrder[0]);
+  });
+
+  test('when creating fails, the passed test still counts and creating can be tried again', async () => {
+    testIs('running', { ready: true, wait: 0 });
+    apiMocks.approveNewServerTest.mockImplementation(async () => void testIs('passed'));
+    apiMocks.finalizeDraft.mockRejectedValueOnce(new Error('DNS is down'));
+    const { onCreated } = renderWizard();
+    const create = async () => {
+      const b = (await screen.findByRole('button', { name: 'Create server' })) as HTMLButtonElement;
+      await waitFor(() => expect(b.disabled).toBe(false));
+      fireEvent.click(b);
+    };
+    await create();
+    await waitFor(() => expect(toasts.toastError).toHaveBeenCalledWith('DNS is down'));
+    expect(await screen.findByText('Your server passed its test.')).toBeTruthy();
+    await create();
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith('srv1'));
+    expect(apiMocks.approveNewServerTest).toHaveBeenCalledTimes(1);
   });
 
   test('a result from before a change does not count', async () => {
     testIs('passed', { current: false });
     renderWizard();
-    expect(await screen.findByText(/Something changed after this test/)).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Create server' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(await screen.findByText(/Something changed after the last test/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Create server' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Test again' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Create without testing' })).toBeTruthy();
   });
 
@@ -152,7 +171,7 @@ describe('CreateServerForm: testing', () => {
     const start = (await screen.findByRole('button', { name: 'Test server' })) as HTMLButtonElement;
     await waitFor(() => expect(start.disabled).toBe(false));
     expect((screen.getByRole('button', { name: 'Create without testing' }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText('Add a name before creating this server.')).toBeTruthy();
+    expect(screen.getByText('Add a name to create your server.')).toBeTruthy();
   });
 
   test('a name is enough: the subdomain is optional and hidden while DNS is off', async () => {
@@ -169,8 +188,19 @@ describe('CreateServerForm: Server Template', () => {
     const create = (await screen.findByRole('button', { name: 'Create without testing' })) as HTMLButtonElement;
     await waitFor(() => expect(create.disabled).toBe(false));
     fireEvent.click(create);
-    await waitFor(() => expect(apiMocks.finalizeDraft).toHaveBeenCalledWith('d1', false));
+    await waitFor(() => expect(apiMocks.finalizeDraft).toHaveBeenCalledWith('d1', true));
     expect(onCreated).toHaveBeenCalledWith('srv1');
+  });
+
+  test('a new server starts once created, unless that is unticked', async () => {
+    renderWizard();
+    const start = (await screen.findByRole('checkbox', { name: 'Start server after creating' })) as HTMLInputElement;
+    expect(start.checked).toBe(true);
+    fireEvent.click(start);
+    const create = screen.getByRole('button', { name: 'Create without testing' }) as HTMLButtonElement;
+    await waitFor(() => expect(create.disabled).toBe(false));
+    fireEvent.click(create);
+    await waitFor(() => expect(apiMocks.finalizeDraft).toHaveBeenCalledWith('d1', false));
   });
 
   test('nothing can be tested or created until a published template is chosen', async () => {
@@ -337,7 +367,6 @@ describe('CreateServerForm: while Factorio downloads', () => {
 
     // The rest can be filled in meanwhile.
     fireEvent.change(screen.getByLabelText('Name *'), { target: { value: 'Mine' } });
-    expect(screen.getByText('You can create this server once Factorio is downloaded.')).toBeTruthy();
     expect(button('Create without testing').disabled).toBe(true);
 
     apiMocks.factorioImageInfo.mockResolvedValue(progress(42));

@@ -114,6 +114,8 @@ interface Run {
   /** Someone looked at it and called it good. */
   approved?: boolean;
   stop: () => void;
+  /** Settles once its result is kept. */
+  done?: Promise<void>;
 }
 
 /** What is being tested, and where its result is kept. */
@@ -159,12 +161,19 @@ export abstract class BootTests {
     run?.stop();
   }
 
-  /** Looks good: the test passes and its server stops. */
-  approve(id: string): void {
+  /**
+   * Call the test good: its server stops and it passes. Waits until the result and the tested
+   * world are kept, so what comes next (creating, publishing) can rely on them.
+   */
+  async approve(id: string): Promise<void> {
     const run = this.running.get(id);
+    if (!run && this.passed(id)) return; // it ended by itself just before
     if (!run?.test.ready) throw new ConflictError(t('tests.errors.not_long_enough'));
     run.approved = true;
     run.stop();
+    await run.done;
+    if (run.test.state !== 'passed') throw new ConflictError(run.test.problems[0]?.text ?? t('tests.errors.stopped'));
+    if (!this.passed(id)) throw new ConflictError(t('tests.errors.changed'));
   }
 
   /** What was tested changed: stop its test server and drop the result and log. */
@@ -205,7 +214,7 @@ export abstract class BootTests {
       if (this.running.get(id) === run) this.running.delete(id);
       throw new ConflictError(t('tests.errors.stopped'));
     }
-    void this.run(id, run, subject)
+    run.done = this.run(id, run, subject)
       .catch((err: Error) => {
         test.state = 'failed';
         test.problems = [{ mod: null, text: t('tests.couldnt_run', { error: err.message }), serious: true }];
@@ -255,7 +264,9 @@ export abstract class BootTests {
       // The script writes a step's code; its words come from src/i18n.
       const step = read('step').trim();
       if (step) test.step = hasKey(`tests.step.${step}`) ? t(`tests.step.${step}`) : step;
-      test.log = read('log').slice(-LOG_BYTES);
+      const text = read('log');
+      test.log = text.slice(-LOG_BYTES);
+      test.problems = readProblems(text);
       test.ready = fs.existsSync(path.join(dir, 'ready'));
       test.wait = Math.max(0, READY_SECONDS - (Number(read('up')) || 0));
     }, 1000);
@@ -280,7 +291,9 @@ export abstract class BootTests {
       });
       test.log = read('log').slice(-LOG_BYTES);
       test.problems = readProblems(read('log'));
-      if (run.approved) {
+      // Nobody answered, but it ran the whole time without an error, so it's good.
+      const clean = !stopped && exitCode === UNANSWERED && !test.problems.some((p) => p.serious);
+      if (run.approved || clean) {
         // What is kept has to be what was tested.
         if (!run.dropped && this.exists(id) && test.revision === this.revision(id)) this.passedWith(id, dir);
         test.state = 'passed';
@@ -399,7 +412,7 @@ export class NewServerTestService extends BootTests {
   }
 }
 
-/** A test nobody answers stops by itself after `runSeconds` (Advanced settings). */
+/** A test nobody answers stops by itself after `runSeconds` (Advanced settings), and passes if its log has no errors. */
 const script = (runSeconds: number) => `
 d=/tmp/test; mkdir -p $d/mods $d/data; log=/work/log; : > $log
 for f in /packmods/*.zip; do [ -e "$f" ] && ln -s "$f" $d/mods/; done

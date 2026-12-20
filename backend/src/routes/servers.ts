@@ -247,8 +247,10 @@ export function serversRouter(ctx: AppContext): Router {
       const draft = manager.getDraft(req.params.id); // 404 unless a draft
       ctx.modpacks.requirePublished(draft.applied_modpack_id);
       const { start } = parse(z.object({ start: z.boolean().optional() }), req.body ?? {});
-      ctx.newServerTests.clear(req.params.id);
+      // A passed test still counts if creating fails; any other ends here.
+      if (!ctx.newServerTests.passed(req.params.id)) ctx.newServerTests.clear(req.params.id);
       const row = await manager.finalize(req.params.id);
+      ctx.newServerTests.clear(row.id);
       ctx.modpacks.linkNew(row.id);
       let started = false;
       if (start) {

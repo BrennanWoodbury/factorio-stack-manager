@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
-import type { DraftSource, DraftState, DraftTest, MapGenSettings, Modpack, ModpackMod, NewServerFlow, PackDownloads, Server } from '../types';
+import type { DraftSource, DraftState, MapGenSettings, Modpack, ModpackMod, NewServerFlow, PackDownloads, Server } from '../types';
 import { toastError, toastSuccess, run } from '../ui';
 import { defaultWorld } from '../defaultPreset';
 import { builtinStates, builtinTitle, isBuiltin } from '../builtinMods';
@@ -111,11 +111,9 @@ export function CreateServerForm({
   const [downloads, setDownloads] = useState<PackDownloads | null>(null);
 
   const [draftServer, setDraftServer] = useState<Server | null>(null);
-  const [creating, setCreating] = useState(false);
   const [discarding, setDiscarding] = useState(false);
   const [leavingSave, setLeavingSave] = useState<DraftSource | null>(null);
-  const [startAfter, setStartAfter] = useState(false);
-  const [test, setTest] = useState<DraftTest | null>(null);
+  const [startAfter, setStartAfter] = useState(true);
   /** Goes up when the draft is saved, to see whether its test still fits. */
   const [savedRound, setSavedRound] = useState(0);
   const finalized = useRef(false);
@@ -350,7 +348,6 @@ export function CreateServerForm({
   };
 
   const create = async () => {
-    setCreating(true);
     await run(async () => {
       await api.updateDraft(draftId, patch); // the latest field values first
       const { server } = await api.finalizeDraft(draftId, startAfter);
@@ -358,7 +355,6 @@ export function CreateServerForm({
       toastSuccess(t('create_server_form.created_name', { name: server.name }));
       onCreated(server.id);
     });
-    setCreating(false);
   };
 
   const latestPatch = useRef(patch);
@@ -390,9 +386,11 @@ export function CreateServerForm({
   const worldReady = source === 'generate' ? !!mapGen : source === 'import' ? importDecoded : !!savedSaveName;
   const importReady = flow !== 'import' || (!!imported.importDone && !imported.importError);
   const finalizeReady = !!templateId && !pending && worldReady && importReady;
-  const canCreate = finalizeReady && name.trim().length > 0;
-  const testing = test?.state === 'running';
-  const tested = test?.state === 'passed' && test.current === true;
+  const cantTest = finalizeReady ? null
+    : waiting ? t('create_server_form.after_factorio_downloads')
+      : pending ? t('create_server_form.getting_the_template_ready')
+        : t('create_server_form.finish_steps_first');
+  const cantCreate = cantTest ?? (name.trim() ? null : t('create_server_form.add_a_name_before_creating_this'));
 
   const steps = STEPS[flow];
   const at = steps.indexOf(step);
@@ -663,26 +661,13 @@ export function CreateServerForm({
             key={draftId}
             id={draftId}
             source={testSource}
-            blocked={finalizeReady ? null : waiting ? t('create_server_form.after_factorio_downloads') : pending ? t('create_server_form.getting_the_template_ready') : t('create_server_form.finish_steps_first')}
+            blocked={cantTest}
             reloadKey={`${applied} ${savedRound} ${savedSaveName}`}
-            onTest={setTest}
+            finish={{ label: t('create_server_form.create_server'), anyway: t('create_server_form.create_anyway'), busy: t('create_server_form.creating'), blocked: cantCreate, run: create }}
+            skip={t('create_server_form.create_without_testing')}
+            option={<Checkbox checked={startAfter} onChange={setStartAfter} label={t('create_server_form.start_server_after_creating')} />}
           />
-          <div className="new-server-actions">
-            <Checkbox checked={startAfter} onChange={setStartAfter} label={t('create_server_form.start_server_after_creating')} />
-            <div className="row">
-              {!tested && (
-                <Button variant="ghost" disabled={creating || testing || !canCreate} onClick={() => void create()}>
-                  {t('create_server_form.create_without_testing')}
-                </Button>
-              )}
-              <Button variant="primary" disabled={creating || !tested || !canCreate} onClick={() => void create()}>
-                {creating ? t('create_server_form.creating') : t('create_server_form.create_server')}
-              </Button>
-            </div>
-          </div>
-          <div className="small muted info-note new-server-note">
-            {!name.trim() ? t('create_server_form.add_a_name_before_creating_this') : waiting ? t('create_server_form.create_after_factorio_downloads') : t('create_server_form.saved_as_you_go_close_this')}
-          </div>
+          <div className="small muted info-note new-server-note">{t('create_server_form.saved_as_you_go_close_this')}</div>
         </Panel>
       </>
     ),
