@@ -1,30 +1,25 @@
 import express from 'express';
-import cookieParser from 'cookie-parser';
-import cors from 'cors';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { config, getHostServersDir, setHostServersDir } from './config.js';
+import { config, getHostServersDir, setHostModpacksDir, setHostServersDir, WEB_PORT_FILE, webPort } from './config.js';
 import { buildContext } from './context.js';
+import { createApiApp } from './app.js';
 import { SchemaTooNewError } from './db/migrations.js';
 import { writeStartupFailure } from './services/managerLogStartupFailure.js';
 import { kvGet, kvSet } from './db/index.js';
 import { getFactorioAccount, setFactorioAccount } from './services/factorioAccount.js';
-import { authRouter } from './routes/auth.js';
-import { ApiKeys } from './services/apiKeys.js';
-import { apiKeysRouter } from './routes/apiKeys.js';
-import { serversRouter } from './routes/servers.js';
-import { modsRouter } from './routes/mods.js';
-import { modpacksRouter } from './routes/modpacks.js';
-import { mapGenTemplatesRouter } from './routes/mapGenTemplates.js';
-import { globalRouter } from './routes/global.js';
-import { managerLogsRouter } from './routes/managerLogs.js';
+import { refreshInherited, seedDefaultTemplate } from './services/globalDefaults.js';
+import { downloadDefaultImage } from './services/defaultImage.js';
+import { ensureBuiltins } from './services/builtinTemplates.js';
 import { defaultManagerLogRetention, ManagerLogSettings } from './services/managerLogSettings.js';
 import { ManagerLogStore } from './services/managerLogStore.js';
-import { systemRouter } from './routes/system.js';
-import { requireAuth } from './middleware/auth.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { attachManagerLog, describeError, getLogger, setManagerDebug } from './lib/logger.js';
+import { Scheduled } from './lib/schedule.js';
+
+/** How often FSM looks for new autosaves on running servers: every 30 seconds. */
+const HISTORY_SCAN = '*/30 * * * * *';
 
 const startupLog = getLogger('startup');
 const serverLog = getLogger('server');
@@ -56,6 +51,12 @@ async function fatal(err: unknown) {
     process.exit(1);
   }
 }
+
+// A promise started without waiting for it (a job kicked off by a request) that fails is a bug
+// to log, not a reason to stop managing every server. Errors thrown outright still stop FSM.
+process.on('unhandledRejection', (reason) => {
+  serverLog.error('unhandled rejection', { error: reason });
+});
 
 async function main() {
   // Buffer the version marker and DB migration messages before SQLite can
@@ -118,20 +119,40 @@ async function main() {
     kvSet(ctx.db, 'factorio_account_migrated', '1');
   }
 
-  // Seed the built-in map-generation templates once (same delete-safe kv guard).
-  if (kvGet(ctx.db, 'default_map_templates_seeded') !== '1') {
-    try {
-      ctx.mapGenTemplates.seedDefaults();
-    } catch (err) {
-      startupLog.warn('map template seed skipped', { error: err });
+  // Templates belong to a modpack; give the ones from before that a home.
+  try {
+    if (kvGet(ctx.db, 'vanilla_modpack_seeded') !== '1') {
+      ctx.mapGenTemplates.seedVanillaPack();
+      kvSet(ctx.db, 'vanilla_modpack_seeded', '1');
     }
-    kvSet(ctx.db, 'default_map_templates_seeded', '1');
+    ctx.mapGenTemplates.adoptOrphans();
+    ensureBuiltins(ctx.modpacksRepo, ctx.mapGenTemplates, ctx.drafts);
+    seedDefaultTemplate(ctx.db);
+    // A default may have changed with this version: servers that inherit it follow.
+    refreshInherited(ctx.db);
+    // The built-in presets live in one list every template can use; point defaults at it.
+    ctx.db.transaction(() => {
+      ctx.mapGenTemplates.ensureGlobals((from, to) => {
+        ctx.db.prepare('UPDATE modpacks SET default_preset_id = ? WHERE default_preset_id = ?').run(to, from);
+      });
+    })();
+  } catch (err) {
+    startupLog.warn('map template adoption skipped', { error: err });
   }
 
   // When containerised, learn our own Docker identity before anything spawns a
   // server: it tells us the host path behind DATA_DIR (so sibling containers get
   // valid bind mounts without an identity mount or HOST_SERVERS_DIR), and lets us
   // join the Factorio network ourselves so RCON works on a plain bridge install.
+  //
+  // On the host's network (Unraid's Network Type: Host, compose's network_mode: host)
+  // FSM dials RCON on the host's loopback and announces servers on the LAN.
+  const hostNetwork = await ctx.docker.onHostNetwork();
+  const port = webPort(config, hostNetwork);
+  if (hostNetwork) {
+    ctx.rcon.hostNetwork = true;
+    startupLog.info('on host networking: RCON uses 127.0.0.1, servers are announced on the LAN');
+  }
   await ctx.docker
     .ensureNetwork()
     .then(() => ctx.docker.ensureSelfOnNetwork())
@@ -144,7 +165,16 @@ async function main() {
       startupLog.info(`host data dir resolved to ${hostData}`);
     }
   }
+  // The modpack folder has its own mapping: HOST_SERVERS_DIR only covers servers.
+  const hostDataDir = await ctx.docker.resolveHostPath(config.dataDir).catch(() => null);
+  if (hostDataDir) setHostModpacksDir(path.join(hostDataDir, 'ModPacks'));
   startupLog.info(`Factorio containers bind-mount from ${getHostServersDir()}`);
+  await ctx.docker
+    .removeLeftoverTemp()
+    .then((n) => n > 0 && startupLog.info(`removed ${n} leftover temporary container(s)`))
+    .catch((err) => startupLog.warn('temporary container cleanup skipped', { error: err }));
+  ctx.packWorldGen.cleanScratch();
+  void downloadDefaultImage(ctx.db, ctx.modpacksRepo, ctx.docker);
 
   // One-time: repoint everything at the new DNS host label the rebrand introduced,
   // before the ordinary reconcile/DDNS loop starts touching the same records.
@@ -163,31 +193,17 @@ async function main() {
       .catch((err) => startupLog.warn('DNS reconciliation failed', { error: err }))
       .finally(() => ctx.ddns.start());
   } else ctx.ddns.start();
-  const historyTimer = setInterval(() => {
-    void ctx.manager.scanHistory().catch(err => serverLog.warn('history capture failed', { error: err }));
-  }, 10_000);
-  ctx.backups.start();
-  ctx.draftPrune.start();
+  // Running servers only; autosave slots are reused far less often than this.
+  const historyScan = new Scheduled('history capture', () => HISTORY_SCAN, () => ctx.manager.scanHistory(), { fallback: HISTORY_SCAN, runNow: false });
+  historyScan.start();
+  ctx.playTime.start();
+  ctx.templateUpdates.start();
+  ctx.bookmarks.start();
   ctx.updateCheck.start();
   ctx.telemetry.start();
+  if (hostNetwork) ctx.lanAnnouncer.start();
 
-  const app = express();
-  app.use(cors({ origin: true, credentials: true }));
-  app.use(express.json({ limit: '2mb' }));
-  app.use(cookieParser());
-
-  // Unauthenticated auth endpoints.
-  app.use('/api/auth', authRouter(ctx));
-  const apiKeys = new ApiKeys(ctx.db);
-  app.use('/api', requireAuth(config, apiKeys));
-  app.use('/api/system/api-keys', apiKeysRouter(apiKeys));
-  app.use('/api/servers', serversRouter(ctx));
-  app.use('/api/mods', modsRouter(ctx));
-  app.use('/api/modpacks', modpacksRouter(ctx));
-  app.use('/api/mapgen-templates', mapGenTemplatesRouter(ctx));
-  app.use('/api/global', globalRouter(ctx));
-  app.use('/api/system/manager-logs', managerLogsRouter(settings, store));
-  app.use('/api/system', systemRouter(ctx));
+  const app = createApiApp(ctx, { settings, store });
 
   // Serve the built SPA if present (single-container deployment).
   const here = path.dirname(fileURLToPath(import.meta.url));
@@ -202,33 +218,47 @@ async function main() {
 
   app.use(errorHandler);
 
-  const server = app.listen({ port: config.port, host: config.listenHost }, () => {
-    serverLog.info(`listening on :${config.port}`);
+  const server = app.listen({ port, host: config.listenHost }, () => {
+    serverLog.info(`listening on :${port}`);
+    // The health check reads this, since an unset PORT means different ports on a bridge and on the host's network.
+    try {
+      fs.writeFileSync(WEB_PORT_FILE, String(port));
+    } catch {
+      /* not fatal: the health check falls back to PORT, then 8080 */
+    }
     serverLog.info(`DNS ${ctx.dns.enabled ? 'enabled' : 'disabled'}, ` +
       `game ports ${config.gamePortRange.join('-')}, rcon ${config.rconPortRange.join('-')}`);
   });
 
-  server.on('error', fatal);
+  server.on('error', (err: NodeJS.ErrnoException) => {
+    // On host networking nothing maps the port, so another program may already hold it.
+    if (err.code === 'EADDRINUSE') {
+      void fatal(new Error(`port ${port} is already in use by another program; set PORT to a free port`));
+    } else void fatal(err);
+  });
 
   // Resume servers that were running before the manager stopped. In the background
   // (may pull images / take a while) so the API is available immediately.
   let shuttingDown = false;
   void ctx.manager.reconcileStartupServers(config.resumeServersOnStartup)
     .catch(err => startupLog.error('startup recovery or resume failed', { error: err }))
-    .finally(() => { if (!shuttingDown) ctx.serverUpdates.start(); });
+    .finally(() => { if (!shuttingDown) ctx.restarts.start(); });
 
   const shutdown = async () => {
     if (shuttingDown) return; // ignore repeated signals while stopping
     shuttingDown = true;
     shutdownLog.info('shutting down');
-    clearInterval(historyTimer);
+    historyScan.stop();
     ctx.manager.stopHistoryScans();
+    await ctx.previews.stopAll().catch(() => {});
     ctx.ddns.stop();
-    ctx.backups.stop();
-    ctx.draftPrune.stop();
-    const updatesDrained = ctx.serverUpdates.stop();
+    ctx.playTime.stop();
+    ctx.templateUpdates.stop();
+    ctx.bookmarks.stop();
+    ctx.restarts.stop();
     ctx.updateCheck.stop();
     ctx.telemetry.stop();
+    ctx.lanAnnouncer.stop();
     if (config.stopServersOnShutdown) {
       try {
         const n = await ctx.manager.stopManagedOnShutdown(config.shutdownStopTimeoutSecs);
@@ -236,19 +266,6 @@ async function main() {
       } catch (err) {
         shutdownLog.warn('stopping managed containers failed', { error: err });
       }
-    }
-    // Start the stop sweep promptly even if a registry or RCON request is slow.
-    // Allow an update already switching containers to record its recovery state.
-    let drainTimer: NodeJS.Timeout | undefined;
-    try {
-      await Promise.race([updatesDrained, new Promise<void>(resolve => {
-        drainTimer = setTimeout(() => {
-          shutdownLog.warn('Image update still pending at shutdown');
-          resolve();
-        }, config.stopServersOnShutdown ? 5_000 : 60_000);
-      })]);
-    } finally {
-      clearTimeout(drainTimer);
     }
     await ctx.manager.captureHistory();
     await ctx.rcon.disconnectAll();

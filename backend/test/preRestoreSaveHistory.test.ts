@@ -48,7 +48,7 @@ test('a restore links its own capture across restart, pruning, deletion and name
     const timeline = history.view(id, 0);
     assert.deepEqual(timeline.runs[0].preRestoreSave, { name, available: true });
     assert.equal(timeline.checkpoints[0].available, false);
-    assert.equal(serverFiles.readSave(id, name).toString(), 'first capture');
+    assert.equal(fs.readFileSync(serverFiles.savePath(id, name)).toString(), 'first capture');
 
     serverFiles.deleteSave(id, name);
     assert.deepEqual(history.view(id, 0).runs[0].preRestoreSave, { name, available: false });

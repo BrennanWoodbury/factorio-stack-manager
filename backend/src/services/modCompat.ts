@@ -1,4 +1,5 @@
 import { parseDependencies, type ImageProfile, type ModDependency } from './imageProfile.js';
+import { t } from '../lib/i18n.js';
 
 /**
  * Pre-start checks on a server's mod set, mirroring what the game itself refuses
@@ -55,6 +56,8 @@ export interface ModProblem {
   mod: string;
   /** One sentence, phrased as the game phrases it where there's an equivalent. */
   detail: string;
+  /** The mod that would have to be added. */
+  missing?: string;
 }
 
 /**
@@ -83,10 +86,18 @@ export function compareVersions(a: string, b: string): number {
   return 0;
 }
 
-/** Saves store three integers, while a mod manifest or portal release can spell 0.1.1 as 0.1.01. */
+/**
+ * Whether two mod versions are the same release. Factorio reads versions as integers, so a
+ * pin of 0.1.1 is the portal's 0.1.01; anything but plain x.y.z must match exactly.
+ */
 export function sameModVersion(a: string, b: string): boolean {
   const triple = /^\d+\.\d+\.\d+$/;
   return a === b || (triple.test(a) && triple.test(b) && compareVersions(a, b) === 0);
+}
+
+/** The release with this version, spelled exactly the same if there is one. */
+export function findVersion<T extends { version: string }>(releases: T[], version: string): T | undefined {
+  return releases.find((r) => r.version === version) ?? releases.find((r) => sameModVersion(r.version, version));
 }
 
 /** `>=`, `>`, `=`, `<=` or `<` followed by a version. Factorio allows only one. */
@@ -162,7 +173,7 @@ export function validateModSet(
       problems.push({
         kind: 'not-installed',
         mod: entry.name,
-        detail: `Enabled but not downloaded — no ${entry.name} zip in the mods folder.`,
+        detail: t('mods.problems.not_downloaded', { name: entry.name }),
       });
       continue;
     }
@@ -171,7 +182,7 @@ export function validateModSet(
       problems.push({
         kind: 'game-version',
         mod: entry.name,
-        detail: `Incompatible Factorio version (current: ${series}, required: ${mod.factorioVersion}).`,
+        detail: t('mods.problems.game_version', { series, required: mod.factorioVersion }),
       });
     }
 
@@ -181,7 +192,7 @@ export function validateModSet(
           problems.push({
             kind: 'conflict',
             mod: entry.name,
-            detail: `Cannot be enabled at the same time as ${dep.name}.`,
+            detail: t('mods.problems.conflict', { name: dep.name }),
           });
         }
         continue;
@@ -192,13 +203,14 @@ export function validateModSet(
         problems.push({
           kind: 'missing-dependency',
           mod: entry.name,
-          detail: `Missing required dependency ${named}.`,
+          missing: dep.name,
+          detail: t('mods.problems.missing_dependency', { name: named }),
         });
       } else if (!isEnabled(dep.name)) {
         problems.push({
           kind: 'disabled-dependency',
           mod: entry.name,
-          detail: `Requires ${named}, which is installed but disabled.`,
+          detail: t('mods.problems.disabled_dependency', { name: named }),
         });
       } else {
         // Only meaningful once the dependency is present and on: the game reports
@@ -209,7 +221,7 @@ export function validateModSet(
           problems.push({
             kind: 'dependency-version',
             mod: entry.name,
-            detail: `Dependency ${named} is not satisfied (active: ${dep.name} ${active}).`,
+            detail: t('mods.problems.dependency_version', { name: named, have: `${dep.name} ${active}` }),
           });
         }
       }
@@ -221,9 +233,5 @@ export function validateModSet(
 /** One multi-line message for a start that was refused. */
 export function describeProblems(problems: readonly ModProblem[]): string {
   const lines = problems.map((p) => `  • ${p.mod}: ${p.detail}`);
-  return (
-    `This mod set cannot load, so the server would fail to start and keep restarting:\n` +
-    `${lines.join('\n')}\n` +
-    `Fix the mod list (or disable the mods above) and start again.`
-  );
+  return [t('mods.problems.cant_load'), ...lines, t('mods.problems.fix')].join('\n');
 }

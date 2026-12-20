@@ -1,107 +1,126 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import type { DebugDurationUnit, ManagerDebugChange, ManagerLogRetention, ManagerLogStatus } from '../types';
-import { Collapsible } from './Collapsible';
+import { toastError, toastSuccess } from '../ui';
+import { Banner } from './Banner';
+import { SaveButtons } from './ConfigEditor';
+import { Loading } from './Loading';
+import { Panel, SettingRow } from './Panel';
+import { formatBytes, formatTime } from '../format';
+import { Checkbox } from './Checkbox';
+import { Button, ButtonLink } from './Button';
+import { usePoll } from '../usePoll';
+import { t } from '../i18n';
+import { Trans } from 'react-i18next';
 
 const base = '/api/system/manager-logs';
-
-function size(bytes: number) {
-  const units = ['B', 'kB', 'MB', 'GB', 'TB', 'PB', 'EB'];
-  let index = 0;
-  while (bytes >= 1000 && index < units.length - 1) {
-    bytes /= 1000;
-    index++;
-  }
-  return `${bytes.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${units[index]}`;
-}
 
 function whole(value: string, min: number) {
   return value !== '' && Number.isSafeInteger(Number(value)) && Number(value) >= min;
 }
 
-function DebugControl({ debug, busy, save }: {
-  debug: ManagerLogStatus['debug']; busy: boolean; save: (change: ManagerDebugChange) => Promise<boolean>;
+/** Debug logging as picked but not saved yet. */
+interface DebugDraft { mode: ManagerLogStatus['debug']['mode']; duration: string; unit: DebugDurationUnit }
+
+/** `draft` is null until something is picked; a timer that is already running has no duration to show. */
+function DebugRows({ debug, draft, busy, onChange }: {
+  debug: ManagerLogStatus['debug']; draft: DebugDraft | null; busy: boolean; onChange: (draft: DebugDraft) => void;
 }) {
-  const [editingTimer, setEditingTimer] = useState(false);
-  const [duration, setDuration] = useState('15');
-  const [unit, setUnit] = useState<DebugDurationUnit>('minutes');
-  const timed = editingTimer || debug.mode === 'timed';
-
-  async function apply(change: ManagerDebugChange) {
-    if (await save(change)) setEditingTimer(false);
-  }
-
+  const mode = draft?.mode ?? debug.mode;
+  const timer = { mode: 'timed' as const, duration: draft?.duration ?? '', unit: draft?.unit ?? 'minutes' };
   return (
     <>
-      <div className="row manager-log-fields">
-        <label>Debug logging
-          <select value={timed ? 'timed' : debug.mode} disabled={busy} onChange={(e) => {
-            if (e.target.value === 'timed') setEditingTimer(true);
-            else void apply({ mode: e.target.value as 'off' | 'on' });
-          }}>
-            <option value="off">Off</option><option value="on">On</option><option value="timed">On for…</option>
+      <SettingRow
+        label={t('manager_logs_panel.debug_logging')}
+        htmlFor="log-debug"
+        about={<span role="status">
+          {debug.expiresAt !== null
+            ? <>{t('manager_logs_panel.debug_is_on_until')} <time dateTime={new Date(debug.expiresAt).toISOString()}>{formatTime(debug.expiresAt)}</time>.</>
+            : debug.mode === 'on' ? t('manager_logs_panel.debug_is_on_until_you_turn') : t('manager_logs_panel.debug_is_off_info_warning_and')}
+        </span>}
+      >
+        <select id="log-debug" value={mode} disabled={busy} onChange={(e) => onChange({ mode: e.target.value as DebugDraft['mode'], duration: '15', unit: 'minutes' })}>
+          <option value="off">{t('manager_logs_panel.off')}</option><option value="on">{t('manager_logs_panel.on')}</option><option value="timed">{t('manager_logs_panel.on_for')}</option>
+        </select>
+      </SettingRow>
+      {mode === 'timed' && (
+        <SettingRow
+          label={t('manager_logs_panel.duration')}
+          htmlFor="log-debug-duration"
+          about={draft ? t('manager_logs_panel.duration_about') : t('manager_logs_panel.duration_running')}
+        >
+          <input id="log-debug-duration" type="number" min="1" step="1" value={timer.duration} disabled={busy} onChange={(e) => onChange({ ...timer, duration: e.target.value })} />
+          <select aria-label={t('manager_logs_panel.unit')} value={timer.unit} disabled={busy} style={{ width: 'auto' }} onChange={(e) => onChange({ ...timer, unit: e.target.value as DebugDurationUnit })}>
+            <option value="minutes">{t('manager_logs_panel.minutes')}</option><option value="hours">{t('manager_logs_panel.hours')}</option><option value="days">{t('manager_logs_panel.days')}</option>
           </select>
-        </label>
-        {timed && <>
-          <label>Duration
-            <input type="number" min="1" step="1" value={duration} disabled={busy} onChange={(e) => setDuration(e.target.value)} />
-          </label>
-          <label>Unit
-            <select value={unit} disabled={busy} onChange={(e) => setUnit(e.target.value as DebugDurationUnit)}>
-              <option value="minutes">Minutes</option><option value="hours">Hours</option><option value="days">Days</option>
-            </select>
-          </label>
-          <button disabled={busy || !whole(duration, 1)} onClick={() => void apply({ mode: 'timed', duration: Number(duration), unit })}>
-            Apply timer
-          </button>
-        </>}
-      </div>
-      <p className="small muted" role="status">
-        {debug.expiresAt !== null
-          ? <>Debug is on until <time dateTime={new Date(debug.expiresAt).toISOString()}>{new Date(debug.expiresAt).toLocaleString()}</time>.</>
-          : debug.mode === 'on' ? 'Debug is on until you turn it off.' : 'Debug is off. Info, warning and error messages are recorded.'}
-      </p>
+        </SettingRow>
+      )}
     </>
   );
 }
 
 const retentionFields = [
-  { key: 'days', label: 'Rotate after (days)', min: 1 },
-  { key: 'maxMB', label: 'Maximum active file size (MB)', min: 1 },
-  { key: 'archives', label: 'Saved ZIP archives', min: 0 },
+  { key: 'days', get label() { return t('manager_logs_panel.rotate_after'); }, get about() { return t('manager_logs_panel.rotate_after_about'); }, get unit() { return t('manager_logs_panel.days_unit'); }, min: 1 },
+  { key: 'maxMB', get label() { return t('manager_logs_panel.largest_file'); }, get about() { return t('manager_logs_panel.largest_file_about'); }, unit: 'MB', min: 1 },
+  { key: 'archives', get label() { return t('manager_logs_panel.archives_to_keep'); }, get about() { return t('manager_logs_panel.archives_to_keep_about'); }, unit: '', min: 0 },
 ] as const;
 
-function RetentionForm({ retention, archiveCount, busy, save }: {
-  retention: ManagerLogRetention; archiveCount: number; busy: boolean; save: (value: ManagerLogRetention) => void;
-}) {
-  const [draft, setDraft] = useState({
-    days: String(retention.days), maxMB: String(retention.maxMB), archives: String(retention.archives),
-  });
-  const valid = retentionFields.every(({ key, min }) => whole(draft[key], min));
-  const days = Number(draft.days), maxMB = Number(draft.maxMB), archives = Number(draft.archives);
-  const remove = archiveCount - archives;
+interface LogChanges { debug?: ManagerDebugChange; retention?: ManagerLogRetention }
+
+/** Debug logging and how much log to keep, saved together. */
+function LogSettings({ status, busy, save }: { status: ManagerLogStatus; busy: boolean; save: (changes: LogChanges) => Promise<boolean> }) {
+  const { retention } = status;
+  const saved = { days: String(retention.days), maxMB: String(retention.maxMB), archives: String(retention.archives) };
+  const [draft, setDraft] = useState(saved);
+  const [debugDraft, setDebugDraft] = useState<DebugDraft | null>(null);
+  // Picking what it already is changes nothing, except a timer, which starts again.
+  const debug = debugDraft && (debugDraft.mode === 'timed' || debugDraft.mode !== status.debug.mode) ? debugDraft : null;
+  const bad = retentionFields.find(({ key, min }) => !whole(draft[key], min));
+  const problem = debug?.mode === 'timed' && !whole(debug.duration, 1)
+    ? t('config_editor.label_must_be_min_or_more', { label: t('manager_logs_panel.duration'), min: 1 })
+    : bad ? t('config_editor.label_must_be_min_or_more', { label: bad.label, min: bad.min }) : null;
+  const limitsChanged = retentionFields.some(({ key }) => draft[key] !== saved[key]);
+  const maxMB = Number(draft.maxMB), archives = Number(draft.archives);
+  const remove = status.archives.length - archives;
+  const warnings = {
+    days: null,
+    maxMB: whole(draft.maxMB, 1) && maxMB > 100
+      && <Trans i18nKey="manager_logs_panel.the_active_log_can_grow_to_2" values={{ value: formatBytes(maxMB * 1_000_000) }} />,
+    archives: whole(draft.archives, 0) && remove > 0
+      && <Trans i18nKey="manager_logs_panel.saving_will_remove_existing_archive" values={{ remove, value: remove === 1 ? '' : 's' }} />,
+  };
   return (
-    <form onSubmit={(e) => { e.preventDefault(); if (valid) save({ days, maxMB, archives }); }}>
-      <div className="row manager-log-fields">
-        {retentionFields.map(({ key, label, min }) => (
-          <label key={key}>{label}
-            <input type="number" min={min} step="1" required value={draft[key]} disabled={busy}
-              onChange={(e) => setDraft({ ...draft, [key]: e.target.value })} />
-          </label>
-        ))}
-      </div>
+    <Panel
+      title={t('manager_logs_panel.log_settings')}
+      actions={<SaveButtons
+        dirty={!!debug || limitsChanged}
+        saving={busy}
+        problem={problem}
+        onUndo={() => { setDraft(saved); setDebugDraft(null); }}
+        onSave={() => void save({
+          debug: !debug ? undefined : debug.mode === 'timed' ? { mode: 'timed', duration: Number(debug.duration), unit: debug.unit } : { mode: debug.mode },
+          retention: limitsChanged ? { days: Number(draft.days), maxMB, archives } : undefined,
+        }).then((ok) => {
+          if (!ok) return;
+          setDebugDraft(null);
+          // As the server has them, so 07 doesn't still look like a change from 7.
+          setDraft({ days: String(Number(draft.days)), maxMB: String(maxMB), archives: String(archives) });
+        })}
+      />}
+    >
+      {problem && <div className="small mod-failed" role="alert">{problem}</div>}
+      <DebugRows debug={status.debug} draft={debugDraft} busy={busy} onChange={setDebugDraft} />
+      {retentionFields.map(({ key, label, about, unit, min }) => (
+        <SettingRow key={key} label={label} htmlFor={`log-${key}`} about={<>{about}{warnings[key] && <div className="log-warn">{warnings[key]}</div>}</>}>
+          <input id={`log-${key}`} type="number" min={min} step="1" value={draft[key]} disabled={busy} aria-invalid={bad?.key === key || undefined}
+            onChange={(e) => setDraft({ ...draft, [key]: e.target.value })} />
+          {unit && <span className="small muted">{unit}</span>}
+        </SettingRow>
+      ))}
       {whole(draft.maxMB, 1) && whole(draft.archives, 0) && (
-        <p className="small muted">Estimated space before compression: {size(maxMB * 1_000_000 * (1 + archives))} for the active file and retained archives.</p>
+        <div className="small muted mt-8"><Trans i18nKey="manager_logs_panel.estimated_space_before_compression_for_the" values={{ value: formatBytes(maxMB * 1_000_000 * (1 + archives)) }} /></div>
       )}
-      {whole(draft.maxMB, 1) && maxMB > 100 && (
-        <p className="small log-warn">The active log can grow to {size(maxMB * 1_000_000)} before size-based rotation. Compression may temporarily need additional disk space.</p>
-      )}
-      {whole(draft.archives, 0) && archives === 0 && <p className="small muted">Only the active file will be retained.</p>}
-      {whole(draft.archives, 0) && remove > 0 && (
-        <p className="small log-warn">Saving will remove {remove} existing archive{remove === 1 ? '' : 's'}.</p>
-      )}
-      <button className="primary" disabled={busy || !valid}>Save</button>
-    </form>
+    </Panel>
   );
 }
 
@@ -148,31 +167,29 @@ function LogViewer({ refresh }: { refresh: () => void }) {
     if (follow && box.current) box.current.scrollTop = box.current.scrollHeight;
   }, [lines, follow]);
   return (
-    <section className="panel">
-      <div className="spread manager-log-toolbar">
-        <div className="row manager-log-actions">
-          <h2>Active log</h2>
+    <Panel
+      title={t('manager_logs_panel.active_log')}
+      actions={
+        <div className="row items-center wrap gap-8">
           <span className={`log-dot ${live ? 'on' : ''}`} />
-          <span className="small muted">{live ? 'Live' : 'Connecting…'}</span>
+          <span className="small muted">{live ? t('manager_logs_panel.live') : t('manager_logs_panel.connecting')}</span>
+          <Checkbox small checked={follow} onChange={setFollow} label={t('manager_logs_panel.follow')} />
+          <Button variant="ghost" size="small" onClick={() => setLines([])}>{t('manager_logs_panel.clear')}</Button>
+          <ButtonLink size="small" variant="ghost" href={base + '/active'} target="_blank" rel="noopener noreferrer">{t('manager_logs_panel.view_full_log')}</ButtonLink>
+          <ButtonLink size="small" variant="ghost" href={base + '/download/active'} download>{t('manager_logs_panel.download_active_log')}</ButtonLink>
         </div>
-        <div className="row manager-log-actions">
-          <label><input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} /> Follow</label>
-          <button className="small ghost" onClick={() => setLines([])}>Clear</button>
-          <a href={base + '/active'} target="_blank" rel="noopener noreferrer">View full log</a>
-          <a href={base + '/download/active'} download>Download active log</a>
-        </div>
+      }
+    >
+      <div className="console manager-log-output" ref={box} tabIndex={0} role="region" aria-label={t('manager_logs_panel.active_log_output')}>
+        {lines.length ? lines.map((line, index) => <div key={index} className={severityClass(line)}>{line}</div>) : <span className="muted">{t('manager_logs_panel.waiting_for_output')}</span>}
       </div>
-      <div className="console manager-log-output" ref={box} tabIndex={0} role="region" aria-label="Active log output">
-        {lines.length ? lines.map((line, index) => <div key={index} className={severityClass(line)}>{line}</div>) : <span className="muted">Waiting for output…</span>}
-      </div>
-    </section>
+    </Panel>
   );
 }
 
 export function ManagerLogsPanel() {
   const [status, setStatus] = useState<ManagerLogStatus | null>(null);
   const [error, setError] = useState('');
-  const [saveMessage, setSaveMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
   const pendingRead = useRef<Promise<ManagerLogStatus> | null>(null);
@@ -192,19 +209,8 @@ export function ManagerLogsPanel() {
       if (pendingRead.current === read) pendingRead.current = null;
     }
   }, []);
-  useEffect(() => {
-    void refresh();
-    const visibleRefresh = () => { if (!document.hidden) void refresh(); };
-    const timer = setInterval(visibleRefresh, 30_000);
-    document.addEventListener('visibilitychange', visibleRefresh);
-    window.addEventListener('focus', visibleRefresh);
-    return () => {
-      pendingRead.current = null;
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', visibleRefresh);
-      window.removeEventListener('focus', visibleRefresh);
-    };
-  }, [refresh]);
+  usePoll(refresh, 30_000, [refresh]);
+  useEffect(() => () => { pendingRead.current = null; }, [refresh]);
   useEffect(() => {
     const expiry = status?.debug.expiresAt;
     if (expiry == null) return;
@@ -215,19 +221,20 @@ export function ManagerLogsPanel() {
     return () => clearTimeout(timer);
   }, [status, refresh]);
 
-  async function save(change: () => Promise<ManagerLogStatus>, message: string) {
+  async function save({ debug, retention }: LogChanges) {
     if (saving.current) return false;
     pendingRead.current = null;
     saving.current = true;
     setBusy(true);
-    setSaveMessage('');
     try {
-      setStatus(await change());
+      // The limits go first: if they're refused, debug logging hasn't changed either.
+      if (retention) setStatus(await api.setManagerLogRetention(retention));
+      if (debug) setStatus(await api.setManagerDebug(debug));
       setError('');
-      setSaveMessage(message);
+      toastSuccess(t('manager_logs_panel.settings_saved'));
       return true;
     } catch (e) {
-      setSaveMessage((e as Error).message);
+      toastError((e as Error).message);
       return false;
     } finally {
       saving.current = false;
@@ -236,42 +243,32 @@ export function ManagerLogsPanel() {
   }
   return (
     <>
-      <section className="panel">
-        <h2>Manager logs</h2>
-        {error && <p role="alert">{error} <button onClick={() => void refresh()}>Retry</button></p>}
-        {!status && !error && <p>Loading…</p>}
-        {status && <>
-          {status.error && <p className="log-err" role="alert">{status.error}</p>}
-          <DebugControl debug={status.debug} busy={busy} save={(change) => save(() => api.setManagerDebug(change), 'Debug setting saved.')} />
-          <Collapsible title="Advanced logging">
-            <RetentionForm key={JSON.stringify(status.retention)} retention={status.retention} archiveCount={status.archives.length}
-              busy={busy} save={(value) => void save(() => api.setManagerLogRetention(value), 'Logging limits saved.')} />
-          </Collapsible>
-          {saveMessage && <p role="status">{saveMessage}</p>}
-        </>}
-      </section>
+      {error && <Banner kind="error" actions={<Button onClick={() => void refresh()}>{t('manager_logs_panel.retry')}</Button>}>{error}</Banner>}
+      {status?.error && <Banner kind="error">{status.error}</Banner>}
+      {status ? (
+        <LogSettings status={status} busy={busy} save={save} />
+      ) : !error && <Loading panel />}
       <LogViewer refresh={refresh} />
-      {status && <section className="panel">
-        <h2>Saved archives</h2>
-        {status.archives.length === 0 ? <p className="small muted">No saved archives.</p> : (
+      {status && <Panel title={t('manager_logs_panel.saved_archives')}>
+        {status.archives.length === 0 ? <p className="small muted">{t('manager_logs_panel.no_saved_archives')}</p> : (
           <ul className="history-list">
             {status.archives.map((file) => {
-              const range = `${new Date(file.start).toLocaleString()} – ${new Date(file.end).toLocaleString()}`;
+              const range = `${formatTime(file.start)} – ${formatTime(file.end)}`;
               return (
                 <li key={file.name}>
                   <div>
-                    <span>{range}</span> <span className="small muted">· {size(file.bytes)}</span>
+                    <span>{range}</span> <span className="small muted">· {formatBytes(file.bytes)}</span>
                   </div>
-                  <a href={base + '/download/' + encodeURIComponent(file.name)}
-                    download={file.name} aria-label={`Download ZIP for ${range}`}>
-                    Download ZIP
-                  </a>
+                  <ButtonLink size="small" variant="ghost" href={base + '/download/' + encodeURIComponent(file.name)}
+                    download={file.name} aria-label={t('manager_logs_panel.download_zip_for_range', { range })}>
+                    {t('manager_logs_panel.download_zip')}
+                  </ButtonLink>
                 </li>
               );
             })}
           </ul>
         )}
-      </section>}
+      </Panel>}
     </>
   );
 }

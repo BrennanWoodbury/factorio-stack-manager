@@ -4,9 +4,10 @@
 Self-hosted tooling for running Factorio dedicated servers.
 
 **Factorio Stack Manager** runs many Factorio servers on one host from a single web
-UI — creation wizard with a pre-flight test boot, live RCON console and container
-logs, saves and scheduled backups, mods and shared modpacks, map-generation settings
-with per-planet previews, whitelists, and a per-server Factorio version. Each server
+UI — Server Templates that share mods, Factorio version and settings across servers,
+changed in a draft and tested before publishing; new servers with a pre-flight test boot;
+live RCON console and container logs; saves, autosave history and restores; a History of
+each server; map-generation settings with per-planet previews; and whitelists. Each server
 runs as its own container, so games keep running across a manager update.
 
 It can also give every server its own subdomain with no port number to type, using

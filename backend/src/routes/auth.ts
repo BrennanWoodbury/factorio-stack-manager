@@ -1,13 +1,19 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import type { AppContext } from '../context.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
 import { clearSessionCookie, issueToken, setSessionCookie } from '../middleware/auth.js';
 
+/** Compare without the time taken saying how much of the password was right. */
+function samePassword(given: string, expected: string): boolean {
+  const digest = (v: string) => createHash('sha256').update(v).digest();
+  return timingSafeEqual(digest(given), digest(expected));
+}
+
 /**
- * Minimal single-admin auth. A correct password (from ADMIN_PASSWORD) mints a
- * signed session cookie. Timing-safe-ish via constant work isn't attempted here
- * because there's a single credential and rate is human-driven; keep it simple.
+ * Single-admin auth. A correct password (from ADMIN_PASSWORD) mints a signed session
+ * cookie. FSM runs on a home network, never exposed publicly, so wrong passwords aren't limited.
  */
 export function authRouter(ctx: AppContext): Router {
   const r = Router();
@@ -16,7 +22,7 @@ export function authRouter(ctx: AppContext): Router {
     '/login',
     asyncHandler(async (req, res) => {
       const body = z.object({ password: z.string() }).safeParse(req.body);
-      if (!body.success || body.data.password !== ctx.config.adminPassword) {
+      if (!body.success || !samePassword(body.data.password, ctx.config.adminPassword)) {
         res.status(401).json({ error: { code: 'BAD_CREDENTIALS', message: 'Incorrect password' } });
         return;
       }

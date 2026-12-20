@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import { AppError } from '../lib/errors.js';
 import { getLogger } from '../lib/logger.js';
+import { t } from '../lib/i18n.js';
 
 const log = getLogger('error');
 
@@ -30,6 +31,6 @@ export function errorHandler(
     return;
   }
   log.error('unhandled', { error: err });
-  const message = err instanceof Error ? err.message : 'Internal server error';
+  const message = err instanceof Error ? err.message : t('errors.internal');
   res.status(500).json({ error: { code: 'INTERNAL', message } });
 }

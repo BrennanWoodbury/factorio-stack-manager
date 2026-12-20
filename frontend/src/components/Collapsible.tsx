@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react';
+import ChevronRight from '@mui/icons-material/ChevronRight';
 
 /**
  * A reusable disclosure "drawer": a bordered header with a rotating chevron and a
@@ -29,9 +30,7 @@ export function Collapsible({
       onToggle={(e) => onOpenChange?.((e.target as HTMLDetailsElement).open)}
     >
       <summary className="drawer-summary">
-        <span className="drawer-chevron" aria-hidden>
-          ▸
-        </span>
+        <ChevronRight className="drawer-chevron" fontSize="small" aria-hidden />
         <span className="drawer-titles">
           <span className="drawer-title">{title}</span>
           {hint != null && <span className="drawer-hint">{hint}</span>}

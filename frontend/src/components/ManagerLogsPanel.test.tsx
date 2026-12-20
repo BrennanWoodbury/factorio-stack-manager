@@ -1,7 +1,8 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { SettingsView } from './SettingsView';
+import { stubFetch } from '../test-fetch';
 
 const base = '/api/system/manager-logs';
 const archive = { name: 'manager 1.zip', start: 1_700_000_000_000, end: 1_700_000_100_000, bytes: 2000 };
@@ -42,7 +43,7 @@ const request = vi.fn(async (url: string, init: RequestInit) => {
 
 beforeEach(() => {
   server = structuredClone(initial);
-  vi.stubGlobal('fetch', request);
+  stubFetch(request);
   vi.stubGlobal('EventSource', Stream);
 });
 afterEach(() => {
@@ -62,33 +63,55 @@ function change(label: string, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 }
 
-test('advanced limits start collapsed, preview large files and archive pruning, and survive reopening', async () => {
+const saveChanges = () => fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+test('debug logging and the limits are saved together, and Undo puts both back', async () => {
+  openPanel();
+  const value = (label: string) => (screen.getByLabelText(label) as HTMLInputElement).value;
+  await screen.findByLabelText('Debug logging');
+  const writes = () => request.mock.calls.filter(([, init]) => init.method === 'PUT').map(([url]) => url.replace(base, ''));
+  change('Debug logging', 'timed');
+  change('Archives to keep', '5');
+  expect(screen.getByText('Unsaved changes')).toBeTruthy();
+  change('Turn off after', '0');
+  expect((screen.getByRole('button', { name: 'Save changes' }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Undo unsaved changes' }));
+  expect([value('Debug logging'), value('Archives to keep')]).toEqual(['off', '3']);
+  expect(screen.queryByLabelText('Turn off after')).toBeNull();
+  expect(writes()).toEqual([]);
+
+  change('Debug logging', 'on');
+  change('Archives to keep', '5');
+  saveChanges();
+  expect(await screen.findByText(/debug is on until you turn it off/i)).toBeTruthy();
+  expect(writes()).toEqual(['/retention', '/debug']);
+  await waitFor(() => expect(screen.queryByText('Unsaved changes')).toBeNull());
+  expect(value('Archives to keep')).toBe('5');
+});
+
+test('limits preview large files and archive pruning, and survive reopening', async () => {
   const page = openPanel();
-  const summary = (await screen.findByText('Advanced logging')).closest('summary')!;
-  expect(summary.closest('details')!.open).toBe(false);
-  fireEvent.click(summary);
+  await screen.findByLabelText('Largest log file');
   expect(screen.getByText(/40 MB/)).toBeTruthy();
-  change('Maximum active file size (MB)', '100');
-  change('Saved ZIP archives', '30');
+  change('Largest log file', '100');
+  change('Archives to keep', '30');
   expect(screen.getByText(/3.1 GB/)).toBeTruthy();
   expect(screen.queryByText(/before size-based rotation/)).toBeNull();
-  change('Maximum active file size (MB)', '1000000');
-  change('Rotate after (days)', '365');
-  change('Saved ZIP archives', '0');
+  change('Largest log file', '1000000');
+  change('Start a new file after', '365');
+  change('Archives to keep', '0');
   expect(screen.getByText(/1 TB before size-based rotation/)).toBeTruthy();
   expect(screen.getByText(/remove 1 existing archive/)).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
   expect(await screen.findByText(/no saved archives/i)).toBeTruthy();
   expect(server.retention).toEqual({ days: 365, maxMB: 1000000, archives: 0 });
   page.unmount();
   openPanel();
-  const fresh = (await screen.findByText('Advanced logging')).closest('summary')!;
-  expect(fresh.closest('details')!.open).toBe(false);
-  fireEvent.click(fresh);
+  await screen.findByLabelText('Largest log file');
   expect(screen.getByDisplayValue('365')).toBeTruthy();
   expect(screen.getByDisplayValue('1000000')).toBeTruthy();
-  change('Saved ZIP archives', '-1');
-  expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+  change('Archives to keep', '-1');
+  expect((screen.getByRole('button', { name: 'Save changes' }) as HTMLButtonElement).disabled).toBe(true);
 });
 
 test('shows the active expiry when an operator switches directly from On to a timer', async () => {
@@ -96,13 +119,16 @@ test('shows the active expiry when an operator switches directly from On to a ti
   openPanel();
   await screen.findByLabelText('Debug logging');
   change('Debug logging', 'timed');
-  change('Duration', '3');
+  change('Turn off after', '3');
   change('Unit', 'hours');
-  fireEvent.click(screen.getByRole('button', { name: 'Apply timer' }));
+  expect(server.debug.mode, 'nothing changes until it is saved').toBe('on');
+  saveChanges();
+  await waitFor(() => expect(server.debug.mode).toBe('timed'));
   const expiry = server.debug.expiresAt!;
   expect(await screen.findByText(new Date(expiry).toLocaleString())).toBeTruthy();
   expect(expiry - Date.now()).toBeCloseTo(3 * 3600000, -3);
   change('Debug logging', 'off');
+  saveChanges();
   await screen.findByText(/debug is off/i);
   expect(screen.queryByText(new Date(expiry).toLocaleString())).toBeNull();
 });
@@ -124,9 +150,9 @@ test('shows refreshed writer health and retrieves current debug status at expiry
 
 test('follows incoming lines while paused and replaces stale history on reconnect', async () => {
   const page = openPanel();
-  await screen.findByRole('heading', { name: 'Manager logs' });
-  const nav = within(screen.getByRole('group', { name: 'Manager config' }));
-  expect(nav.getByRole('button', { name: 'Manager logs', current: 'page' })).toBeTruthy();
+  await screen.findByRole('heading', { name: 'Log settings' });
+  const nav = within(screen.getByRole('navigation', { name: 'FSM Settings sections' }));
+  expect(nav.getByRole('button', { name: 'Logs', current: 'page' })).toBeTruthy();
   expect(stream.url).toBe(base + '/stream');
   const output = screen.getByRole('region', { name: 'Active log output' });
   Object.defineProperty(output, 'scrollHeight', { configurable: true, value: 800 });
@@ -170,7 +196,7 @@ test('displays a slow inventory read even when it spans a polling interval', asy
     await new Promise((resolve) => setTimeout(resolve, 45_000));
     return Response.json(server);
   });
-  vi.stubGlobal('fetch', slowRead);
+  stubFetch(slowRead);
   await act(async () => { openPanel(); });
   await act(() => vi.advanceTimersByTimeAsync(45_000));
   expect(screen.getByText(/debug is off/i)).toBeTruthy();
@@ -186,7 +212,8 @@ test('ignores an earlier inventory response when debug changes during the read',
     return previous;
   });
   await act(async () => { window.dispatchEvent(new Event('focus')); });
-  await act(async () => { change('Debug logging', 'on'); });
+  act(() => change('Debug logging', 'on'));
+  await act(async () => saveChanges());
   await act(() => vi.advanceTimersByTimeAsync(5000));
   expect(screen.getByText(/debug is on until you turn it off/i)).toBeTruthy();
 });

@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { Button } from './components/Button';
+import Close from '@mui/icons-material/Close';
+import { t } from './i18n';
 
 export type NoticeKind = 'error' | 'success' | 'info';
 export interface Notice {
@@ -6,6 +9,8 @@ export interface Notice {
   kind: NoticeKind;
   message: string;
   time: number;
+  /** FSM already has it in Notification History, so the browser doesn't send it. */
+  saved?: boolean;
 }
 
 let seq = 0;
@@ -39,8 +44,8 @@ export function clearHistory(): void {
 }
 
 /** Show a toast AND record it in the notifications history. */
-export function toast(message: string, kind: NoticeKind = 'info') {
-  const n: Notice = { id: ++seq, kind, message, time: Date.now() };
+export function toast(message: string, kind: NoticeKind = 'info', { saved }: Pick<Notice, 'saved'> = {}) {
+  const n: Notice = { id: ++seq, kind, message, time: Date.now(), saved };
   history = [n, ...history].slice(0, HISTORY_CAP);
   emitHistory();
   for (const l of toastListeners) l(n);
@@ -68,9 +73,7 @@ function ToastItem({ notice, onDismiss }: { notice: Notice; onDismiss: () => voi
       onMouseLeave={startTimer}
     >
       <span className="toast-msg">{notice.message}</span>
-      <button className="toast-close" onClick={onDismiss} title="Dismiss" aria-label="Dismiss">
-        ×
-      </button>
+      <Button className="toast-close" iconOnly icon={<Close fontSize="small" />} onClick={onDismiss} title={t('ui.dismiss')} aria-label={t('ui.dismiss')} />
     </div>
   );
 }
@@ -87,8 +90,8 @@ export function Toaster() {
   const dismiss = (id: number) => setItems((cur) => cur.filter((x) => x.id !== id));
   return (
     <div className="toast-stack">
-      {items.map((t) => (
-        <ToastItem key={t.id} notice={t} onDismiss={() => dismiss(t.id)} />
+      {items.map((toast) => (
+        <ToastItem key={toast.id} notice={toast} onDismiss={() => dismiss(toast.id)} />
       ))}
     </div>
   );

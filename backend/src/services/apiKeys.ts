@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { DB } from '../db/index.js';
 import { NotFoundError } from '../lib/errors.js';
 import { getLogger } from '../lib/logger.js';
+import { msg, t } from '../lib/i18n.js';
 
 export type ApiKeyAccess = 'read' | 'write';
 
@@ -52,7 +53,7 @@ export class ApiKeys {
 
   revoke(id: string): void {
     const { changes } = this.db.prepare('DELETE FROM api_keys WHERE id = ?').run(id);
-    if (!changes) throw new NotFoundError('API key');
+    if (!changes) throw new NotFoundError(msg('things.api_key'));
     const listeners = this.listeners.get(id);
     this.listeners.delete(id);
     for (const callback of listeners ?? []) {

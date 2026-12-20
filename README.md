@@ -1,789 +1,366 @@
 # Factorio Stack Manager
 
-Self-hosted web app to run **many Factorio dedicated servers on one home host** behind a
-consumer NAT router. Each server is reachable by players at its own subdomain
-(`factory1.mydomain.com`) with **no port number to type** and **no reverse proxy** — the
-routing is done entirely by DNS **SRV records**.
+Factorio Stack Manager (FSM) is a self-hosted web app that runs **many Factorio dedicated servers
+on one home machine** behind an ordinary home router. Players reach each server at its own name,
+such as `factory1.mydomain.com`, with **no port number to type** and **no reverse proxy**: DNS
+**SRV records** do the routing. DNS is optional; without it players connect by `IP:port`.
 
-- Backend: Node.js + TypeScript (Express, `dockerode`, `node:sqlite`, `rcon-client`)
-- Frontend: React + TypeScript (Vite)
-- DNS/DDNS: Cloudflare REST API
-- Runs as a single container that manages sibling Factorio containers via the Docker socket.
+FSM runs as one container and starts each Factorio server as a container of its own, through the
+Docker socket.
 
-Already running it? [UPGRADING.md](UPGRADING.md) covers which image tag to track, how to roll
-back, and what will and won't change under you. Published changes are listed in
-[GitHub Releases](https://github.com/BrennanWoodbury/factorio-stack-manager/releases), with
-[CHANGELOG.md](CHANGELOG.md) retained for optional curated history.
-Project stewardship and review requirements are documented in [MAINTAINERS.md](MAINTAINERS.md).
-
----
+Already running it? [UPGRADING.md](UPGRADING.md) covers which image tag to follow, how to roll
+back, and what changes under you. More documents are listed under [More docs](#more-docs).
 
 ## How the networking works
 
-Factorio's client (v1.1.67+) resolves connections via DNS SRV records. When a player enters
-`factory1.mydomain.com`, the client looks up:
+Factorio (1.1.67 and newer) looks up a DNS SRV record when a player enters a name. For
+`factory1.mydomain.com` it asks for:
 
 ```
-_factorio._udp.factory1.mydomain.com   SRV   0 0 <gamePort>   host.mydomain.com
+_factorio._udp.factory1.mydomain.com   SRV   0 0 <gamePort>   factorio-stack-manager.mydomain.com
 ```
 
-and connects to `host.mydomain.com:<gamePort>` over UDP. So:
+and connects to `factorio-stack-manager.mydomain.com:<gamePort>` over UDP. So:
 
-1. **One SRV record per server**, created/updated/removed automatically by this app. Its
-   `target` is always the single stable hostname `host.mydomain.com` (SRV targets must be a
-   hostname, never an IP or CNAME), and its `port` is that server's unique game port.
-2. **One shared A record** `host.mydomain.com` points at your current public IP. Because your
-   home IP is dynamic, a background **DDNS job** keeps that one A record in sync. Every server's
-   SRV points at it, so a single update follows the WAN IP for all servers at once.
-3. **Ports are 1:1, never translated — all the way to the container.** You forward a contiguous
-   UDP range **once, by hand** on your router to this host. The app only ever allocates game ports
-   from inside that range, advertises exactly that port in the SRV record, publishes it on the same
-   host port, and binds Factorio *inside* the container to that same port (via the image's `PORT`
-   → `--port`). So `external port == host port == container port == SRV port`, with no rewriting at
-   any hop. That end-to-end match is what keeps Factorio's public server listing / NAT
-   punch-through pointed at the port players can actually reach.
+1. **One SRV record per server**, which FSM makes, updates and removes. Its target is always the
+   same host name (an SRV target must be a name, not an IP or a CNAME), and its port is that
+   server's own game port.
+2. **One shared host record** points at your public IP. A home IP changes, so FSM keeps that one
+   record up to date (DDNS), and every server follows it.
+3. **Ports are never translated.** You forward one range of UDP ports on your router once, by hand.
+   FSM gives each server a port from that range and uses the same number everywhere: on the router,
+   on the host, inside the container and in the SRV record. That's what keeps Factorio's public
+   server list and NAT punch-through pointed at a port players can reach.
 
-**RCON** (server admin protocol) is treated completely separately: allocated from its own range,
-published only on host loopback (`127.0.0.1`) and reached by the backend over the internal Docker
-network. It is **never forwarded and never appears in DNS**.
+**RCON** (Factorio's admin console) is separate: it has its own port range, is published only on
+the host's `127.0.0.1`, and FSM reaches it over Docker's network (or `127.0.0.1` on host
+networking). It's never forwarded and never in DNS.
 
-> Players on Factorio clients older than 1.1.67 don't do SRV lookups and would have to enter
-> `host.mydomain.com:<port>` manually. That's an inherent limitation of the SRV approach.
+> Factorio older than 1.1.67 doesn't look up SRV records. Players on it have to type
+> `<host record>:<port>`.
 
----
+### LAN discovery (Browse LAN games)
+
+A server with **LAN** ticked under Config → Visibility announces itself on UDP port 34196 every
+couple of seconds, and Factorio's **Browse LAN games** lists what it hears. A game on a Docker
+bridge only announces inside the bridge, so when FSM runs on the host's network it announces those
+servers on your LAN for them. Other machines list them and join at `<host's LAN IP>:<game port>`. A
+change to the LAN box counts from the server's next start, as in Factorio.
+
+- **Unraid:** Network Type **Host** (the template's default for new installs). The web UI is on
+  **Web UI Port (Host network)**, 34190 when it's empty.
+- **Docker Compose:** `docker-compose.yml` uses host networking. The web UI is on `WEB_PORT`, 34190
+  when it's empty.
+
+Only real LAN interfaces get the announcements: not Docker's (`docker*`, `br-*`, `veth*`), VM NAT
+bridges (`virbr*`) or tunnels such as WireGuard. Unraid's `br0` counts, and `shim-br0` on the same
+subnet isn't announced on twice. The Visibility row in Config says whether it's on. FSM only sends
+to port 34196 and never listens on it, so a Factorio game on the same machine can still browse LAN
+games. The game servers themselves stay on `factorio-net` with their ports published as before.
 
 ## One-time setup
 
 ### 1. Forward a UDP port range on your router
 
-In your router's NAT / port-forwarding settings, forward a **contiguous UDP range** to this
-host's LAN IP, using the **same** external and internal ports:
+In your router's port forwarding, forward one **unbroken range of UDP ports** to this host's LAN IP,
+with the **same** external and internal ports:
 
 | Setting        | Value                                            |
 | -------------- | ------------------------------------------------ |
-| Protocol       | **UDP**                                           |
-| External ports | `34197-34297` (or whatever you set `GAME_PORT_RANGE` to) |
-| Internal IP    | your host's LAN IP (e.g. `192.168.1.50`)         |
-| Internal ports | `34197-34297` (same range — do **not** remap)    |
+| Protocol       | **UDP**                                          |
+| External ports | `34197-34297` (or your `GAME_PORT_RANGE`)        |
+| Internal IP    | the host's LAN IP (such as `192.168.1.50`)       |
+| Internal ports | `34197-34297` (the same range: don't remap)      |
 
-Do **not** forward the RCON range. The app never allocates a game port outside this range, so any
-server it creates is guaranteed reachable.
+Don't forward the RCON range. FSM never gives a server a port outside this range, so every server it
+makes can be reached. The dashboard shows the ports and the IP to forward them to until you click
+**Got it**, and again if either changes. **FSM Settings → Advanced → Notices** brings back notices
+you've closed.
 
 ### 2. Cloudflare DNS (optional)
 
-Skip this to run without DNS (players connect by `IP:port`). To enable automatic SRV + DDNS,
-open the dashboard → **DNS / Cloudflare settings** and enter your server domain, Zone ID and API
-token. The server domain may be the selected zone (`example.com`) or a namespace beneath it
-(`games.example.com`). The shared DDNS target is generated as
-`factorio-stack-manager.<server-domain>`; each instance remains reachable at
-`<instance>.<server-domain>`. **Test configuration** validates the unsaved values, resolves the
-read-only zone name from the Zone ID, and checks for a conflicting CNAME without changing DNS;
-**Save & enable DNS** then stores them in the app database and takes effect immediately — no restart,
-nothing in `.env`. To get the values:
+Without DNS, players connect by `IP:port`, which each server shows as its **Address**, with a copy
+button. They type it into **Connect to address** in Factorio; on your own network they may need
+the host's LAN IP instead ([why](#cant-connect-by-domain-name-from-the-same-network-as-the-host)).
 
-1. Your domain's DNS must be managed by Cloudflare.
-2. Create an API token at **Cloudflare → My Profile → API Tokens → Create Token → Custom token**
-   with **Permissions:** `Zone` → `DNS` → `Edit`, **Zone Resources:** `Include` → `Specific zone`
-   → *your domain*.
-3. Find your **Zone ID** in the API section of the domain's Cloudflare overview page; do not use the
-   Account ID. See [Cloudflare's current instructions](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/).
+To turn on SRV records and DDNS, open **FSM Settings → DNS / Cloudflare** and enter your server
+domain, Zone ID and API token. The server domain can be the zone itself (`example.com`) or a name
+under it (`games.example.com`). The shared host record is `factorio-stack-manager.<server-domain>`,
+and each server is `<server>.<server-domain>`. **Test configuration** checks the unsaved values,
+finds the zone's name from its ID and looks for a CNAME in the way, without changing DNS. Once it
+passes, turn on **Manage DNS with Cloudflare** and **Save changes**: it works at once, with no
+restart and nothing in `.env`. To get the values:
 
-The app creates DNS-only (unproxied) records — it never enables the orange-cloud proxy, which
-can't carry Factorio's UDP protocol. Enabling or changing DNS reconciles the shared A record and
-every active server's SRV record before the new settings become authoritative. Reconciliation also
-runs at startup, and **Sync DNS now** in the settings page reports each repaired record or error.
+1. Your domain's DNS must be on Cloudflare.
+2. Make an API token at **Cloudflare → My Profile → API Tokens → Create Token → Custom token** with
+   **Permissions:** `Zone` → `DNS` → `Edit` and **Zone Resources:** `Include` → `Specific zone` →
+   *your domain*.
+3. The **Zone ID** is in the API section of the domain's Cloudflare overview page (not the Account
+   ID). See [Cloudflare's instructions](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/).
 
-### 3. Configure and launch
+FSM makes DNS-only records and never turns on Cloudflare's proxy (the orange cloud), which can't
+carry Factorio's UDP. Saving DNS settings, and every start of FSM, repairs the host record and every
+server's SRV record; **Sync DNS now** does it on demand and lists what it fixed.
+
+**FSM looks up your public IP with or without DNS**, to show it in the top bar and in the address
+of a server without a DNS name. It asks `https://api.ipify.org` at startup and every 5 minutes, so
+that service sees your IP address; FSM sends it nothing else. Change the service or how often under
+**FSM Settings → Advanced → Public IP**.
+
+### 3. Install with Docker Compose
 
 ```bash
 git clone https://github.com/BrennanWoodbury/factorio-stack-manager.git
 cd factorio-stack-manager
 cp .env.example .env
-# edit .env — at minimum set ADMIN_PASSWORD (that's the only required var)
+# edit .env: ADMIN_PASSWORD is the only thing you must set
 docker compose pull
 docker compose up -d
 ```
 
-Open `http://<host>:8080` and log in with `ADMIN_PASSWORD`.
+Open `http://<host>:34190` (or your `WEB_PORT`) and sign in with `ADMIN_PASSWORD`.
 
-To update a Portainer stack that tracks `latest`, redeploy the stack with **Re-pull image**
-enabled. Pulling an image alone leaves the existing container running. To check the release
-label on the exact manager image in use, run this on the Docker host:
+> **Upgrading an older Compose install?** `docker-compose.yml` now uses host networking, which
+> moves the web UI from port 8080 to 34190 unless `WEB_PORT` is set. Read
+> [Docker Compose now uses host networking](UPGRADING.md#docker-compose-now-uses-host-networking)
+> first, above all if you use a reverse proxy.
+
+To update a Portainer stack that follows `latest`, redeploy it with **Re-pull image** on; pulling
+the image alone leaves the old container running. To see the release of the image FSM runs, run
+this on the Docker host:
 
 ```bash
 docker image inspect "$(docker inspect --format '{{.Image}}' factorio-stack-manager)" \
   --format '{{index .Config.Labels "org.opencontainers.image.version"}}'
 ```
 
-### 4. Or on Unraid
+### 4. Or install on Unraid
 
-The published image is a **single container** — API and web UI in one — so it installs
-like any other Unraid app. A template lives at
-[`templates/factorio-stack-manager.xml`](templates/factorio-stack-manager.xml).
+The image holds the whole app, so it installs like any other Unraid app, from
+[`templates/factorio-stack-manager.xml`](templates/factorio-stack-manager.xml). Until it's listed
+in Community Applications, add it by hand: **Docker → Add Container → Template → paste the raw
+template URL**, or put the XML in `/boot/config/plugins/dockerMan/templates-user/` and pick it from
+the template list.
 
-Until it's listed in Community Applications, install it by hand: **Docker → Add Container →
-Template → paste the raw template URL**, or drop the XML into
-`/boot/config/plugins/dockerMan/templates-user/` and pick it from the template dropdown.
+Set **Admin Password**, and **Game Port Range** if you forwarded a different range in step 1.
+Everything else has a working default. New installs use Network Type **Host**, so the web UI is on
+port **34190** (or **Web UI Port (Host network)**; pick a port nothing else uses) and servers with
+LAN ticked show up in Browse LAN games. An install on **Bridge** keeps working, without LAN
+discovery: there FSM joins `factorio-net` by itself when it starts, which it needs to reach RCON.
+Without that, servers play fine but the console and player list fail with `ENOTFOUND`.
 
-Only two things need setting: **Admin Password**, and the **Game Port Range** if you didn't
-use the default — it has to match the UDP range you forwarded in step 1. Everything else has
-a working default.
+The Factorio servers show in Unraid's Docker tab without templates of their own; manage them from
+FSM. They keep running through an FSM update, and if you remove FSM (`STOP_SERVERS_ON_SHUTDOWN`
+changes that).
 
-Two things make this work without any manual wiring on Unraid, and are worth knowing about
-because they're what a plain `bridge` install would otherwise get wrong:
+For help with Unraid, use the
+[Unraid support form](https://github.com/BrennanWoodbury/factorio-stack-manager/issues/new?template=unraid-support.yml),
+which labels the issue `unraid`.
 
-- **The manager attaches itself to `factorio-net` at startup.** It has to be on that network
-  to reach each server's RCON, but the network doesn't exist until the manager first runs, so
-  it can't be selected at install time. Getting this wrong fails *quietly* — servers run and
-  play fine while the console and player list report `ENOTFOUND`.
-- **The host path behind the data mount is detected from the manager's own mount table.** The
-  Factorio containers are siblings on the host daemon, so their bind mounts have to be host
-  paths. That means the appdata mount can be an ordinary `/mnt/user/appdata/… → /data`, with no
-  identity mount and no `HOST_SERVERS_DIR` to keep in sync.
+### The data folder
 
-The Factorio servers it creates appear in Unraid's Docker tab without templates of their own —
-that's expected; manage them from this app. They also survive a manager update, and are left
-running if you remove the manager (`STOP_SERVERS_ON_SHUTDOWN` changes that).
+FSM keeps its database and each server's saves, mods and settings in one folder:
+`/opt/factorio-tools-manager` with Compose (set `FSM_DATA_DIR` to move it, such as
+`$HOME/.factorio-stack-manager`; the old name `FTM_DATA_DIR` still works when `FSM_DATA_DIR`
+isn't set), and the **Appdata** path on Unraid.
 
-For Unraid-specific installation or runtime help, use the
-[Unraid support form](https://github.com/BrennanWoodbury/factorio-stack-manager/issues/new?template=unraid-support.yml).
-It applies the `unraid` label automatically so reports remain searchable in this repository.
+The Factorio containers run on the host's Docker, so their folders must be given as host paths.
+FSM reads its own mounts at startup to find the host path behind its data folder, so any mapping
+works, such as Unraid's `/mnt/user/appdata/… → /data`. Compose mounts the folder at the same path
+inside and outside anyway. `HOST_SERVERS_DIR` is there only to override what FSM finds.
 
-> **Data location.** Persistent data (SQLite DB + per-server saves/mods/config) is stored at
-> `/opt/factorio-tools-manager`. Override with `FSM_DATA_DIR` (e.g.
-> `FSM_DATA_DIR=$HOME/.factorio-stack-manager`). `FTM_DATA_DIR`, its pre-rebrand name, is still
-> honored if `FSM_DATA_DIR` is unset — an existing install's `.env` needs no changes.
->
-> The compose file bind-mounts it at the *same* path inside and outside the container. That's
-> tidy but no longer required: the manager reads its own mount table at startup to learn the
-> host path behind its data dir, so any mapping works and `HOST_SERVERS_DIR` only exists as an
-> override. That matters because the Factorio containers are siblings on the host daemon — their
-> bind mounts must be expressed in host paths, and guessing wrong yields a server that starts
-> with none of its saves.
+### Running more than one FSM
 
----
+Most people need only one FSM. To run a second on the same machine, see
+[docs/multiple-fsms.md](docs/multiple-fsms.md).
 
 ## Environment variables
 
-| Variable                | Required | Default                        | Meaning |
-| ----------------------- | -------- | ------------------------------ | ------- |
-| `ADMIN_PASSWORD`        | ✅       | —                              | Web UI login password |
-| `WEB_PORT`              |          | `8080` (prod) / `5173` (dev)   | Host port for the web UI; `API_PORT` (dev only) for the backend |
-| `JWT_SECRET`            |          | derived                        | Signs session cookies; set your own (`openssl rand -hex 32`) |
-| `FSM_DATA_DIR`          |          | `/opt/factorio-tools-manager`  | Data location; identity-mounted host↔container (prod compose) |
-| `FTM_DATA_DIR`          |          | `FSM_DATA_DIR`                 | Pre-rebrand name for the same variable; still honored if `FSM_DATA_DIR` is unset |
-| `DATA_DIR`              |          | `FSM_DATA_DIR`                 | In-container data path (host-mode dev defaults to `../data`) |
-| `HOST_SERVERS_DIR`      |          | autodetected                   | Host bind-mount source; detected from the manager's own mounts, only set it to override |
-| `GAME_PORT_RANGE`       |          | `34197-34297`                  | Pre-forwarded UDP game-port pool |
-| `RCON_PORT_RANGE`       |          | `27015-27115`                  | Loopback-only RCON port pool |
-| `FACTORIO_IMAGE`        |          | `factoriotools/factorio:stable`| Base game server image; per-server tag overrides just the tag |
-| `FACTORIO_NETWORK`      |          | `factorio-net`                 | Shared Docker network for manager↔RCON |
-| `RCON_MODE`             |          | `network`                      | `network` (containerized) or `loopback` (local dev) |
-| `PUID` / `PGID`         |          | `845`                          | UID/GID the Factorio image runs as |
-| `STOP_SERVERS_ON_SHUTDOWN` |       | `false`                        | Stop all Factorio containers when the manager shuts down |
-| `RESUME_SERVERS_ON_STARTUP` |      | `true`                         | On startup, resume servers that were running |
-| `SKIP_DB_BACKUP`        |          | `false`                        | Migrate without snapshotting the DB first (makes the upgrade one-way) |
-| `APP_VERSION`           |          | `dev`                          | Version override for source runs. Docker images report their embedded build version. |
-| `UPDATE_CHECK_ENABLED`  |          | `true`                         | Check GitHub for a newer release on startup and nightly; set `false` for an offline install |
-| `UPDATE_CHECK_REPO`     |          | `BrennanWoodbury/factorio-stack-manager` | Repo the update check queries |
-| `TELEMETRY_ENABLED`     |          | `true`                         | Send an anonymous daily usage ping; set `false` to disable |
-| `APTABASE_HOST`         |          | —                               | Self-hosted [telemetry collector](https://github.com/BrennanWoodbury/telemetry-collector-aptabase) URL |
-| `APTABASE_APP_KEY`      |          | —                               | This app's key on that collector |
-| `LOG_LEVEL`             |          | `info`                         | Winston level for manager console output (e.g. `error`, `warn`, `info`, `debug`). Settings control the retained manager log. |
+FSM reads these when it starts. The **Compose** column says whether `docker-compose.yml` passes a
+variable from your `.env` to FSM. For one marked "add it", put it under `environment:` in
+`docker-compose.yml` (or a `docker-compose.override.yml`), as `NAME: value`; setting it in `.env`
+alone does nothing. On Unraid, add it to the container as a Variable.
 
-> **DNS / Cloudflare is not configured via env** — set the server domain, Zone ID, API token, DDNS
-> interval and IP-check URL in the dashboard (**DNS / Cloudflare settings**). The host record is
-> derived automatically; settings are stored in the database.
+| Variable | Default | Meaning | Compose |
+| --- | --- | --- | --- |
+| `ADMIN_PASSWORD` | required | The web UI's password | passed |
+| `JWT_SECRET` | made from `ADMIN_PASSWORD` | Signs sign-in cookies. Set your own (`openssl rand -hex 32`); changing it signs everyone out | passed |
+| `FSM_TAG` | `latest` | The FSM image Compose runs: `latest`, a release (`X.Y.Z`), or a test build (`scratch`, `dev`) | Compose itself |
+| `FSM_CONTAINER_NAME` | `factorio-stack-manager` | FSM's container name; change it for a [second FSM](docs/multiple-fsms.md) | Compose itself |
+| `WEB_PORT` | `34190` | The web UI's port; Compose passes it to FSM as `PORT` | Compose itself |
+| `PORT` | `8080` on a bridge, `34190` on host networking | The port FSM listens on. With Compose set `WEB_PORT` instead | from `WEB_PORT` |
+| `LISTEN_HOST` | every address | The address FSM listens on, such as `127.0.0.1` to keep the web UI to this machine | add it |
+| `FSM_DATA_DIR` | `/opt/factorio-tools-manager` | The [data folder](#the-data-folder), mounted at the same path inside and outside; sets `DATA_DIR` | Compose itself |
+| `FTM_DATA_DIR` | — | The old name for `FSM_DATA_DIR`, used when that isn't set | Compose itself |
+| `DATA_DIR` | `../data` from source | The data folder as FSM sees it. Compose sets it from `FSM_DATA_DIR`; the Unraid template sets `/data` | from `FSM_DATA_DIR` |
+| `DB_PATH` | `DATA_DIR/manager.db` | FSM's database file | add it |
+| `HOST_SERVERS_DIR` | found by FSM | The host path of `DATA_DIR/servers`; set it only to override what FSM finds | add it |
+| `GAME_PORT_RANGE` | `34197-34297` | The UDP game ports you forwarded | passed |
+| `RCON_PORT_RANGE` | `27015-27115` | RCON ports, on `127.0.0.1` only | passed |
+| `FACTORIO_IMAGE` | `factoriotools/factorio:stable` | Read once, on first start, as FSM Settings → Advanced → **Factorio image repository** (the tag is dropped); ignored after that | passed |
+| `FACTORIO_NETWORK` | `factorio-net` | The Docker network FSM and the servers share | set to `factorio-net` |
+| `RCON_MODE` | `network` | How FSM reaches RCON: `network` (in a container) or `loopback` (run from source). On host networking FSM always uses `127.0.0.1` | set to `network` |
+| `DOCKER_SOCKET` | `/var/run/docker.sock` | The Docker socket inside FSM's container | add it |
+| `PUID` / `PGID` | the image's own (845) | User and group the Factorio containers run as, which own the server files. Compose and Unraid set 845 | passed |
+| `STOP_SERVERS_ON_SHUTDOWN` | `false` | Stop this FSM's Factorio servers when FSM stops | passed |
+| `SHUTDOWN_STOP_TIMEOUT_SECONDS` | `30` | With the one above on, how long each server gets to save and stop before Docker kills it | add it |
+| `RESUME_SERVERS_ON_STARTUP` | `true` | At startup, start servers that were running and whose container isn't | passed |
+| `SKIP_DB_BACKUP` | `false` | Update the database without copying it first, which makes the upgrade one-way | add it |
+| `UPDATE_CHECK_ENABLED` | `true` | Check GitHub for a newer FSM on its schedule (FSM Settings → Advanced → Schedules); `false` for an offline install | add it |
+| `UPDATE_CHECK_REPO` | `BrennanWoodbury/factorio-stack-manager` | The repository the update check asks | add it |
+| `TELEMETRY_ENABLED` | `true` | `false` turns [usage statistics](#anonymous-usage-statistics) off and locks the switch; otherwise the switch on FSM Settings → Advanced decides | passed |
+| `APTABASE_HOST` | `https://metrics.bwoody.net` | The [collector](https://github.com/BrennanWoodbury/telemetry-collector-aptabase) usage statistics go to | add it |
+| `APTABASE_APP_KEY` | `A-SH-8471241288` | FSM's key on that collector (not a secret) | add it |
+| `LOG_LEVEL` | `info` | How much FSM prints to its console (`error`, `warn`, `info`, `debug`). FSM Settings → Logs sets what it keeps | passed |
+| `FORCE_SECURE_COOKIE` | `false` | `true` sends the sign-in cookie over HTTPS only; set it once FSM is behind TLS | add it |
+| `APP_VERSION` | `dev` | The version FSM reports when run from source; images report their own | — |
+| `FACTORIO_INSTALL_DIR`, `ICON_DOWNLOAD` | empty, `true` | Read, but not used by this version (meant for blueprint icons) | — |
 
-> **Anonymous usage statistics.** Once at startup and nightly, the manager sends one small ping to
-> a self-hosted, privacy-first [Aptabase](https://github.com/aptabase/aptabase) instance I run —
-> so I have a rough sense of how many installs exist and can prioritize fixes for real deployments.
-> The payload is a random id generated once for this install (stored locally, never derived from
-> your IP, MAC address, hostname, or anything else identifying), the app version, your OS
-> platform/version, and a count of how many servers you're managing — nothing about server names,
-> domains, players, saves, or mods. See
-> [jobs/telemetry.ts](backend/src/jobs/telemetry.ts) for the exact payload and
-> [telemetry-collector-aptabase](https://github.com/BrennanWoodbury/telemetry-collector-aptabase) for how it's
-> received and stored. Set `TELEMETRY_ENABLED=false` to turn it off entirely.
+DNS / Cloudflare isn't set with variables: it's in **FSM Settings → DNS / Cloudflare**, and how your
+public IP is checked is in **FSM Settings → Advanced → Public IP**. Both are kept in the database.
 
----
+### Anonymous usage statistics
 
-## Using it
+Once at startup and nightly, FSM sends one small ping to a self-hosted, privacy-first
+[Aptabase](https://github.com/aptabase/aptabase) instance I run, so I have a rough sense of how many
+installs exist and how they're set up, and can prioritize fixes for real deployments. Nothing about
+server names, domains, players, saves or mods is sent. The ping holds exactly this:
 
-- **Create a server (wizard):** a multi-step flow that starts from one of three sources —
-  **generate a new map**, **import a map exchange string**, or **load an existing save**. Progress is
-  kept server-side as a **draft**: a real server row in `lifecycle='draft'` with its ports already
-  reserved, so a half-finished server can never collide with a real one and never shows up on the
-  dashboard. Drafts are listed under "Continue new server", survive a restart, and are pruned
-  automatically after they expire. Only **finalize** promotes the row to `lifecycle='active'`,
-  allocating the subdomain and creating the SRV record. The mods step can **apply a saved modpack**
-  as well as search the portal, so a templated mod set can be chosen up front rather than rebuilt
-  by hand — the pack downloads into the draft, so **Test & Create** boots the real mod set.
-- **Test & Create:** before finalizing, the wizard can boot the server once in a throwaway
-  container and stream the result live (SSE). It reports the actual failure — bad mod, unloadable
-  map-gen settings, wrong game version — instead of leaving you to read a crash loop afterwards.
-  Anything it creates is discarded; only the generated map is kept.
-- **Test:** the same probe on its own. It reports pass or fail and stops there — nothing is
-  created — so a configuration can be tested, fixed and tested again before you commit to it. A
-  test doesn't need a name or subdomain yet, and editing anything that changes the world
-  (map-gen settings, game mode) discards the tested map so the next run really re-generates it.
-- **Load from save:** upload a `.zip` and the manager reads the save's own header (`level.dat0`, the
-  world as last saved — not the map-creation snapshot in `level-init.dat`, which goes stale as mods
-  change) directly — no container boot — to report the exact **Factorio version**, scenario and **full mod
-  list with pinned versions**, shown as chips the moment the upload finishes. That header is then
-  what decides the server's mod set, **on every path that creates it** — testing first is optional,
-  not how the mods get installed. Bundled expansion mods are switched on (and off) to match it
-  exactly; mod-portal mods are downloaded **at the versions the world was last saved with**. If a
-  required mod can't be fetched, creation fails loudly — which matters because Factorio itself does
-  *not* error on a save with missing mods, it silently drops them and hosts a gutted world. The
-  draft also adopts its **game mode from the save** (see below), so an uploaded world is never given
-  an expansion it was never built with, and the global default modpack is never layered on top of one.
-- **Container logs:** a live viewer for the container's stdout/stderr (separate from the RCON
-  console), streamed over SSE with scrollback, follow-tail, error/warning highlighting,
-  and automatic re-attach when the server restarts. Works on a stopped server too — you still see
-  the last container's output. **Copy** copies the viewer's buffer. **View full log** opens all
-  stdout and stderr Docker still retains for the current container as plain text in a new tab.
-  **Download** saves the same snapshot, even after you clear the viewer. Scripts can read it with
-  `GET /api/servers/:id/logs/active` with an API key or FSM session cookie. Refresh for newer
-  entries. `HEAD` checks availability without reading log lines or reporting a byte count.
-- **Manager logs:** Open **Settings → Manager config → Manager logs** to follow the last 500
-  lines or download the active file or an older ZIP. **View full log** opens the entire active
-  file as plain text in a new tab. For troubleshooting scripts, send
-  `GET /api/system/manager-logs/active` with an API key or FSM session cookie.
-  Each request returns a snapshot. Refresh for newer entries, or use `HEAD` to check the
-  size without reading the file. Each startup records the FSM build version.
-  To investigate an upgrade, turn debug **On** before updating, or
-  choose **On for…** and set a duration that covers both builds. The setting survives a restart.
-  FSM keeps the files under `DATA_DIR/logs`. By default it rotates after 7 days or 10 MB,
-  whichever comes first, and keeps three ZIP archives. **Advanced logging** lets you change
-  the rotation age, file size, and archive count. Sizes over 100 MB display a warning and
-  can still be saved. Set saved archives to zero to keep only the active file.
-- **Factorio.com account:** one global account (username + token), set on the Servers dashboard,
-  used by **every** server for mod-portal downloads and the public server listing. There are no
-  per-server credentials.
-- **Settings page:** the **Settings** tab groups shared server defaults and access lists,
-  server presets, and manager configuration. Find the Factorio.com account, DNS / Cloudflare,
-  API keys, and manager logs under **Manager config**. Each section has a direct link using
-  `#settings/<key>`.
-- **Server defaults (cascade):** the **Defaults** section sets global defaults for auto-restart and backup
-  config. These **cascade**: saving pushes the new value to every server that hasn't overridden it;
-  a server that overrode a setting keeps its own value until you click **"Reset to global default"**
-  on that field. New servers start out inheriting everything. Also sets a default **modpack** and
-  **world generation template** applied to new servers at creation (changeable in the wizard).
-- **Lifecycle:** start / stop / restart / delete. Delete removes the container, DNS record,
-  releases the ports and deletes the data dir.
-- **Console:** live RCON console + player list (over loopback / Docker network only).
-- **Saves:** the **Current Save** card shows the current save and, when the server is stopped,
-  what it will load next. Browse numbered autosaves and manage copies in the **Save library**.
-  **Back up now** captures the current world under a name
-  you choose. **Upload .zip** adds an existing world. Both stay in the library until you delete
-  them. Choose **Restore** to load a library entry immediately. A stopped server starts with that
-  world, and a running server restarts with it. To keep the running world first, check
-  **Save before restore** and accept or edit the suggested name. The server verifies the
-  manual save before it restarts. Each copy stays in the Save library until you delete it,
-  and the restore event in History links back to it.
-- **History:** each server has a timeline of runs. The manager archives the numbered Factorio
-  autosave slots it observes and assigns each checkpoint a new serial. Restoring an older
-  checkpoint starts a run at that point. The next autosave continues the server-wide sequence.
-  The newest checkpoints stay available according to **Autosave slots**. During a restore you
-  can also retain specific checkpoints beyond that window. Under **History → Retained saves**,
-  each hold names the restore that created it. Releasing the last hold returns a checkpoint to
-  normal retention. Expired checkpoints remain visible in their original runs.
-- **Scheduled backups:** configure the schedule and the number of scheduled copies to keep in
-  server Settings. These appear in the Save library alongside manual saves and uploads. Rotation
-  applies only to scheduled backups. Existing manual backup archives remain available.
-- **Map generation:** the in-game map-generation sliders — resource frequency/size/richness (iron,
-  copper, coal, stone, uranium, oil), water, trees, enemy bases, cliffs, starting-area size,
-  peaceful mode and map seed — available **in the create-server wizard** and on a per-server **Map
-  gen** tab. Written to `config/map-gen-settings.json` only when you customize it, and applied to the
-  **next new map generated** (for example, on first start with no save); doesn't
-  alter an existing world. `map-settings.json` (pollution/evolution/expansion) is left to the image's
-  version-matched example — Factorio validates it strictly against the exact binary version, so a
-  hand-written one isn't safe.
-- **Game modes:** each server is **Vanilla**, **Space Age**, **Space Age — without Quality**,
-  **Vanilla + modded** or **Space Age + modded** (chosen in the create wizard, editable on the Map
-  gen tab). The mode drives which map-gen sliders show — Vanilla is Nauvis-only; the Space Age
-  modes show curated **per-planet** resource sliders (Nauvis, Vulcanus, Gleba, Fulgora, Aquilo) —
-  and sets which bundled expansion mods are enabled on next start. The two **+ modded** modes name
-  which base a custom mod set sits on while leaving the mod list itself to whatever owns it (a
-  modpack, or an uploaded save's header); servers created before those existed show as **Modded**
-  and keep working. For a modded server, a **Detect resources from mods** button
-  runs the mod set once (`get_map_exchange_string` → parsed to JSON) to populate **dynamic sliders**
-  for that modpack's actual resource controls.
-- **Bundled mods are read from the image, not hardcoded:** which expansion mods a mode enables is
-  derived from the **dependency graph in the image's own `info.json` files**, read once per image
-  and cached. This is not incidental — it's the difference between working across Factorio releases
-  and breaking on each one:
-
-  | | `space-age` requires |
-  | --- | --- |
-  | **2.0.x** | `base`, `elevated-rails`, **`quality`** (hard) |
-  | **2.1.x** | `base`, `elevated-rails`, **`recycler`**, and `+ quality` (optional) |
-
-  So on 2.1 the new `recycler` mod is enabled automatically — nothing in this repo names it — while
-  on 2.0 the manager knows "Space Age without Quality" is impossible (`quality` comes back through
-  the closure) and **refuses it with an explanation** at start / Test & Create, rather than letting
-  the container die on `Missing required dependency quality >= 2.0.0`. The wizard greys the mode out
-  when the selected Factorio version can't run it. A future release that splits out another mod
-  needs no code change here.
-- **Map preview:** on the Map gen tab (and in the wizard), a **Preview map** button renders a PNG of
-  your current (unsaved) settings via a throwaway Factorio one-shot (`--generate-map-preview`, using
-  the server's mods) — click the thumbnail to expand it full-res, or reroll the seed. On Space Age
-  modes you get a preview **per planet**, each rendered with that planet's own surface settings.
-
-  > The modded map-gen paths (dynamic sliders, modded previews) are marked **Experimental** in the
-  > UI: they depend on each modpack exposing sane map-gen controls, and are not guaranteed to work
-  > with every mod set.
-- **Map exchange strings:** paste a `>>>…<<<` string from Factorio's in-game map generator to
-  **import** it — decoded to JSON by Factorio's own parser in a one-shot (needs the same version +
-  mods), which populates the sliders and attaches version-correct map settings — or **export** the
-  current settings and use **Copy exchange string** to share the full export. An **Advanced** section edits the raw
-  map-gen-settings JSON directly.
-- **World Generation Templates:** save a map-gen configuration as a named, reusable **template**
-  (e.g. "all ores at 300%") and pick it when creating a server. A template is just a JSON manifest +
-  DB record — no server link — that's **exportable/importable** for sharing. Managed under
-  **Settings → Server presets → World generation templates**; a couple ("Rich resources", "Peaceful") are seeded by default. "Save as
-  template" is available from any map-gen editor.
-- **Server settings:** edit the full `server-settings.json` (visibility, game password, autosave,
-  `allow_commands`, AFK kick, pause rules, non-blocking saving, …) via a structured form plus a
-  raw-JSON escape hatch. Set the global values under **Settings → Server defaults**. Autosave interval
-  and slots appear below scheduled backups. The other Factorio fields are under **Advanced defaults**.
-  Each server inherits a field until you override it. Use **reset to global** to resume tracking the default.
-- **Auto-restart on change:** an optional per-server toggle — when on, saving a change that only
-  takes effect at start (version/tag, server settings, mods, whitelist) automatically restarts the
-  server in the background if it's running (only when a value actually changed); otherwise changes
-  apply on the next manual start.
-- **Whitelist & admin list:** per-server *and* **global** player whitelists and admin lists. Each
-  effective list (global ∪ per-server) is written to `server-whitelist.json` / `server-adminlist.json`
-  on start; an empty whitelist leaves the server open. Applies on next start/restart.
-- **Per-server Factorio version:** each server picks its version from a dropdown — **stable**,
-  **latest (experimental)**, or **custom** (any image tag, e.g. `2.0.55`) — overriding just the tag
-  of the configured base repo (`FACTORIO_IMAGE`). The image is **pulled on every start/restart** to
-  pick up updates to moving tags; if the registry is unreachable it falls back to the local copy.
-- **Update a server image:** choose **Check for update** on the dashboard or server page to pull
-  the server's configured tag and compare it with its container. FSM detects rebuilds even when
-  the Factorio version is the same. Choose **Apply update** to save the running world, replace the
-  container and verify that it hosts that world again. The **Saves** tab keeps a recovery copy.
-  A stopped server stays stopped.
-- **Keep up to date:** enable this in the server's **Settings → Server image updates** and choose a
-  daily time and time zone. For example, 04:00 in `America/Los_Angeles` stays at 4 AM Pacific
-  through daylight saving changes. If the chosen time falls in a skipped hour, FSM checks the
-  next day. A repeated hour runs once. An unchanged image leaves the game running. If FSM misses
-  the scheduled check while offline, it checks at the next scheduled time.
-  - **Wait until empty** sends one in-game notice and checks every five minutes until everyone
-    leaves, even beyond the scheduled hour. FSM confirms the server is empty before stopping.
-  - **Skip until tomorrow** leaves an occupied server running until the next scheduled check.
-- **Mods:** search the Factorio Mod Portal by keyword and add mods with one click; upload a mod
-  `.zip` manually; enable/disable; update all to latest; delete all; export a shareable manifest.
-  With the global Factorio.com account set, enabled mods are downloaded on save. Changes apply on
-  next start.
-- **Modpacks (Settings → Server presets):** build named, reusable mod collections once and **apply them to
-  any server** (packs are manifests only — no binaries or credentials; mods are downloaded with the
-  global Factorio.com account). Create a pack from scratch, snapshot one from a server, or
-  **import/export** a pack as a JSON manifest to share it. Editing a pack doesn't auto-change
-  servers; re-apply is explicit ("re-apply to all N servers using this pack"). A built-in
-  **"Space Age"** modpack (`space-age` / `quality` / `elevated-rails`) is seeded on first run;
-  those official expansion mods ship with the game data (they need the Space Age DLC) and are
-  never downloaded from the portal — the manager just enables them in `mod-list.json`.
-
-### Mods: why the Mod Portal API (not `UPDATE_MODS_ON_START`)
-
-The manager downloads mods directly via the [Factorio Mod Portal API] instead of relying on the
-image's `UPDATE_MODS_ON_START`. This lets it **validate a mod name and surface download failures
-in the UI before the container starts**, rather than discovering a bad mod from a crash loop in
-container logs, and gives deterministic control over versions. Tradeoff: more code, and we handle
-mod-portal auth ourselves. Automatic dependency resolution is out of MVP scope — enabling a mod
-downloads that mod's latest release only.
-
-[Factorio Mod Portal API]: https://wiki.factorio.com/Mod_portal_API
-
----
-
-## Local development
-
-Host-mode development (both options below that run Node directly) expects the Node version
-pinned in [`.nvmrc`](.nvmrc) — run `nvm use` / `fnm use` from the repo root first.
-
-### Option 1 — Dev stack in containers (hot reload)
-
-The easiest path — nothing to install on the host:
-
-```bash
-docker compose -f docker-compose.dev.yml up   # run from the repo root
-```
-
-Both services run from bind-mounted source with live reload (backend via `tsx watch`,
-frontend via Vite HMR). The first `up` runs `npm install` into named volumes (slow once,
-fast after). The backend drives the host Docker daemon and joins `factorio-net`, so RCON
-works over the Docker network — same wiring as production. Open **http://localhost:5173**
-(default login `dev`). Run it from the repo root so the data dir resolves correctly.
-
-### Option 2 — On the host (no containers)
-
-[`scripts/init.sh`](scripts/init.sh) runs `npm install` in both `backend/` and `frontend/` in one
-step (requires Node to already be on `PATH` — see `.nvmrc` above):
-
-```bash
-./scripts/init.sh
-```
-
-```bash
-# Backend (API on :8080). RCON_MODE=loopback so it reaches the published RCON ports.
-# NB: the backend reads env vars directly — it does NOT load .env; pass them inline.
-cd backend
-ADMIN_PASSWORD=dev RCON_MODE=loopback DATA_DIR=$PWD/data npm run dev
-
-# Frontend (Vite dev server on :5173, proxies /api → :8080)
-cd frontend
-npm run dev
-```
-
-> ⚠️ **Host mode breaks once a Factorio container has written to the data dir.** The Factorio image
-> runs as `PUID`/`PGID` `845` and chowns the files it creates (config, saves, mods) to that uid. A
-> backend running on the host as *you* then gets `EACCES` on those paths. This only affects Option 2
-> — in the dev stack and in production the backend runs as root inside a container. Either use
-> Option 1, or `sudo chown -R $USER` the data dir between runs.
-
-To seed an isolated History preview, use a playable Factorio save ZIP and a new data directory.
-From `backend/`, run `node --import tsx scripts/seed-history.ts /path/to/world.zip /path/to/preview-data`.
-Start the manager with `DATA_DIR` pointing to that directory, `LISTEN_HOST=127.0.0.1` for a
-loopback-only preview, and open the server URL printed by
-the seed script. The fixture uses one world for all 17 checkpoints across four runs.
-Append `--saves` to seed the Saves tab with an upload, a manually created save, and both kinds of
-backup. The selected file initially matches autosave #17. This fixture uses the same server page,
-API and on-disk save files as a regular server.
-
-Typecheck, test and build:
-
-```bash
-cd backend  && npm run typecheck && npm test   # node:test
-cd frontend && npm run typecheck && npm test && npm run build   # vitest + jsdom
-```
-
-[`scripts/typecheck.sh`](scripts/typecheck.sh) and [`scripts/run-tests.sh`](scripts/run-tests.sh)
-run `npm run typecheck` / `npm test` in both `backend/` and `frontend/` in one step (neither runs
-the frontend build):
-
-```bash
-./scripts/typecheck.sh
-./scripts/run-tests.sh
-```
-
-Frontend tests run components for real under jsdom — which has no `EventSource`, so the log
-viewer's tests stub it and drive `ended` / `error` by hand. That makes reconnect behaviour
-(including its backoff) deterministic and assertable without a network or a container.
-
-### Frontend icons
-
-Use Material UI icons from `@mui/icons-material` for new UI icons. Import each
-component from its own module, as in the Settings field help:
-
-```tsx
-import InfoOutlined from '@mui/icons-material/InfoOutlined';
-```
-
-For an icon-only button, give the button an accessible name that describes its
-action (for example, `aria-label="Help for autosave slots"`).
-
-### Releases
-
-Reviewed changes release directly from their merge commit when they alter a shipped runtime
-surface. Runtime changes create patch releases, additive database migrations create minor
-releases, and breaking contracts require a manually reviewed one-step MAJOR increase. Changes
-limited to documentation, tests, CI, and maintainer tooling publish no release.
-
-```bash
-# Read-only local preview of a committed branch:
-git fetch origin main --tags
-node scripts/version-policy.mjs --base origin/main
-```
-
-`.github/workflows/release.yml` is the serialized main-merge coordinator. After acquiring its
-repository-wide lock it re-fetches tags, recalculates the version, verifies the merged pull
-request still has a current non-author maintainer approval, and reruns backend tests, frontend
-tests/build, and Unraid template validation. Only then does it create an annotated tag on the
-exact merge SHA and publish `1.2.3` / `1.2` / `1` / `latest`, stamping version `1.2.3` into
-the image. GitHub generates the Release notes from pull requests merged since the prior tag.
-
-To reconcile an interrupted release, run the release workflow from `main` and enter the full
-SHA of the original main commit. The workflow verifies the commit against main's first-parent
-history before running the coordinator. If a newer release already exists, reconciliation publishes
-only the older immutable version alias and GitHub Release; it never moves `latest`, major, or minor aliases backward. If
-invalid policy somehow reaches `main`, the workflow emits a prominent summary and stops before
-creating a tag, Docker image, or GitHub Release.
-
-Every push to `main` may still publish `edge` and `main-<short-sha>` for testing. `latest` — which
-the Unraid template tracks — moves only after a calculated release passes the coordinator.
-
-For development builds on Unraid, set the manager's **Repository** to
-`brennanwoodbury/factorio-stack-manager:dev`. To test changes on `scratch-pad`, use
-`brennanwoodbury/factorio-stack-manager:scratch`. Apply once, then use the normal container
-update action for subsequent builds. In Compose, set the `manager` service's `image` to the
-chosen value and run `docker compose up -d --pull always manager`. The manager reports
-`dev-<commit SHA>` or `scratch-<commit SHA>` for the build you pulled.
-
-#### Where the version number comes from
-
-`.version` holds only the manually controlled major:
-
-```
-MAJOR=1
-```
-
-The MAJOR may remain unchanged or increase by exactly one. Decreases and skipped values fail CI.
-A bump is reviewed in the pull request that made it necessary, so `MAJOR=2` and its documented
-upgrade path land in the same diff where a reviewer sees them together.
-
-Minor and patch are derived from the latest reachable valid `vMAJOR.MINOR.PATCH` tag and the
-detected change. A runtime change after `v1.0.0` becomes `v1.0.1`; an additive migration after
-`v1.0.7` becomes `v1.1.0`; the next runtime change becomes `v1.1.1`; and a manual `MAJOR=2`
-becomes `v2.0.0`. Malformed tags are ignored and versions compare numerically.
-
-Tags are the authoritative shipping record, so CI never commits version changes back to `main`.
-The private package manifests remain at neutral `0.0.0`; the tag and Docker build's
-`APP_VERSION` are what the application reports at runtime.
-
-#### The version policy check
-
-On every pull request, `scripts/version-policy.mjs` reports the detected release class, the files
-and rules responsible, the predicted version, and any policy violation:
-
-| Detected change | Release class |
+| Field | What it is |
 | --- | --- |
-| Manual one-step MAJOR increase | major, resetting minor and patch to zero |
-| One-way migration (`backwardCompatible: false`) | major; rejected without the manual increase |
-| Removed environment variable or Unraid `Config` target | major; rejected without the manual increase |
-| Changed default game/RCON port range or moved data mount | major; rejected without the manual increase |
-| Appended additive migration (`backwardCompatible: true`) | minor, resetting patch to zero |
-| Runtime source, production assets, dependencies, Docker/Compose, or Unraid runtime config | patch |
-| Documentation, tests, workflows, development Compose, or `scripts/` tooling alone | no release |
+| `instance_id` | A random id generated once for this install and stored locally, never derived from your IP, MAC address, hostname, or anything else identifying |
+| app version, OS | FSM's version and the OS platform and kernel version it runs on |
+| `arch` | The processor type, such as `x64` or `arm64` |
+| `host` | `unraid` on Unraid, otherwise `other` |
+| `network` | How FSM's own container is networked: `host`, `bridge`, or `unknown` (not in Docker, or it couldn't be read) |
+| `server_count` | How many servers you manage |
+| `servers_running` | How many of them FSM last saw running |
+| `server_drafts` | Unfinished New Server drafts |
+| `templates_custom` | Server Templates you made (not built-in) |
+| `dns_enabled` | Whether Cloudflare DNS is turned on and set up (`true` or `false`) |
+| time, session, event name | When it was sent, a new random id for each ping, and the name `heartbeat`, which Aptabase needs |
 
-Schema changes must append the next numbered migration and explicitly declare
-`backwardCompatible`. Editing an existing migration, changing schema without a migration, or
-adding a one-way migration without the next MAJOR fails the check. Release-only package version
-fields and the Unraid release-history link are normalized away so maintaining that metadata does
-not create a false patch release.
+The collector sees the address the ping comes from, as any website does; it isn't stored as an id
+(Aptabase keeps only a hash of it mixed with a value that changes every day). See
+[jobs/telemetry.ts](backend/src/jobs/telemetry.ts) for the exact payload and
+[telemetry-collector-aptabase](https://github.com/BrennanWoodbury/telemetry-collector-aptabase) for how it's
+received and stored.
 
-See [UPGRADING.md](UPGRADING.md) for the tag policy, rollback procedure, and what counts
-as a breaking change.
+To stop it, turn off **Send anonymous usage statistics** under **FSM Settings → Advanced**: no more pings
+are sent, and it stays off after a restart. Turning it back on resumes the nightly ping. Set
+`TELEMETRY_ENABLED=false` to turn it off for good: the switch then shows off and is greyed out.
 
-### Continuous integration
+## What you can do
 
-`.github/workflows/ci.yml` runs the backend (typecheck + `node:test`), frontend (typecheck +
-Vitest + Vite build), Unraid/template validation, version policy, impact validation, and policy
-unit tests. On `scratch-pad`, all six checks must pass on the proposed merge. BrennanWoodbury
-and OccamsChainsaw42 can then merge their own PRs. Pull requests into `development` follow the
-same review and CI policy as `main`, including code-owner review and a current non-author
-maintainer approval. Community Applications serves
-`templates/*.xml` and `ca_profile.xml` straight from `main`'s raw URLs, so a malformed template
-is live the moment it merges. On pushes to `main`, CI additionally builds and publishes `edge` and
-`main-<short-sha>`.
+The top bar has **Servers**, **Server Templates**, **Global Config**, a gear for **FSM Settings**,
+and **Feedback**, to report a problem or suggest an idea through a short form on GitHub. It also shows whether Docker can be reached,
+your public IP, and how many servers are running, stopped or crash looping.
 
-After a passing push build, each preview branch uploads the manager image as a seven-day CI
-artifact. The **Publish preview image** workflow on `main` checks the source run, image revision
-and current branch tip, then publishes `:scratch` from `scratch-pad` or `:dev` from `development`.
-For a transient publishing error, rerun the publisher while the artifact is available and the
-source commit is current. If the artifact expired, rerun all jobs in the current branch's CI run.
+**New servers.** **New server** offers three ways in. **Quick start** is one page, on the default
+Server Template (Space Age (Stable) unless you choose another in FSM Settings → Defaults) and its
+default World Gen Preset. **Bring a save** uploads a save from another host: its mods become a new
+template, FSM downloads the ones it can find and says which it couldn't, and the save becomes the
+world. **Custom** goes step by step: template, world (new, a map exchange string, or one read from
+a save), details and settings, then **Test and create**, which boots the server once in a throwaway
+container and shows what went wrong (a bad mod, map settings Factorio refuses) before the server
+exists. A half-done server waits as a draft on its template's dashboard group, with **Resume** and
+**Discard**. Factorio doesn't complain when a save's mods are missing (it drops them and hosts the
+world anyway), so FSM reads the mods from the save itself and lists any the template lacks before
+you create the server. A server that starts without mods its world uses gets a copy of that world
+kept first, and says so.
 
-Set the repository variable `DOCKERHUB_IMAGE` to the image repository. For registry access,
-configure the `dockerhub-publish` GitHub environment to allow only the branch named `main`.
-Store `PUBLISH_DOCKERHUB_USERNAME` and `PUBLISH_DOCKERHUB_TOKEN` as environment secrets.
-The token needs access to publish images and update the Hub overview. The preview builds use
-GitHub artifact storage. Forks can omit the image variable to skip the optional image jobs.
+**Server Templates** hold what servers share: mods, Factorio version, base game, World Gen Presets
+and settings. Every server on a template uses its mods folder. A template is changed in a draft and
+published with a note; when its mods or version changed, publishing needs a passed test on a
+temporary server. Servers pick up a new version at their next start, and each template keeps a
+History of its versions. Mods come from the Mod Portal (search, one click, the mods they need
+offered) or as uploaded `.zip`s; templates import and export as JSON, without player lists or the
+game password. The built-ins are Base Game and Space Age (each Stable or Experimental) and
+**Bookmarked Mods**, which puts the mods bookmarked on your Factorio.com account into its draft.
 
-When `DOCKERHUB.md` changes on `main`, `.github/workflows/dockerhub-description.yml` publishes its
-installation-focused documentation as the Docker Hub repository overview using that same image
-variable and credentials. It stays below Docker Hub's 25 KB limit while linking back to this full
-README. The action is pinned to an immutable commit so an upstream tag cannot silently change what
-runs with the token. CI checks the size and rejects relative links that Docker Hub cannot resolve.
+**The base game is set on the template.** Its **Built-in Mods** switch Space Age, Quality,
+Elevated Rails and Recycler on or off; they come with Factorio (Space Age needs the DLC) and are never
+downloaded. Turning one on turns on what it needs, which FSM reads from the Factorio image itself,
+so it stays right across releases: on 2.0 Space Age needs Quality, on 2.1 it doesn't. Whether Space
+Age is on decides which planets and map sliders a new world offers.
 
----
+**Worlds and map settings.** A new world's settings come from a World Gen Preset (the template's
+own, or Factorio's built-in ones to clone), from sliders, or from a map exchange string. **Preview
+map** draws it, one picture per planet; with mods it asks Factorio which planets and sliders they
+add (marked **Experimental**). A server's map settings only matter for its first world, so they're
+set when you make it.
 
-## Architecture / data model
+**Saves and timelines.** A server plays one world, shown on the Saves tab's **Current world** card
+with **Save now** and **Download**. Its history is **timelines** of **branches**: each **Upload** and
+**New world** starts a timeline, and each **Restore** starts a branch. FSM archives Factorio's
+**autosaves** as they're written and keeps the newest 48 per timeline (FSM Settings → Advanced);
+**pin** one to keep it. **Saves** stay until you delete them. A restore stops the server, keeps the
+world it was playing as **Before restore**, copies the point into place and starts again; **Undo
+restore** puts it back while nothing has been played since. FSM never plays a save directly, so
+playing never changes one. **Export timeline** downloads a timeline as one zip that **Import** adds
+here or on another FSM. Saves dropped into a server's `saves` folder by hand become timelines of
+their own, and backups from releases that had scheduled backups move into saves the first time the
+server's Saves tab opens or it starts. Factorio can't open a world saved in a newer version, patch
+releases included: when a template goes back a version, FSM keeps the newer world as a save and
+starts from the newest one that version can open, and says so; it won't restore a save that's too
+new.
 
-```
-frontend/  React SPA (built and served by the backend in production; vitest + jsdom tests)
-backend/
-  src/
-    config.ts            env-driven config
-    db/                  node:sqlite + schema + migrations + repos
-    services/
-      portAllocator.ts   atomic game/RCON port allocation (unit-tested)
-      dockerService.ts   create/start/stop/remove Factorio containers + one-shot probes (dockerode)
-      dnsService.ts      Cloudflare SRV records + shared host A record
-      dnsSettings.ts     DNS config persisted in the DB (not env)
-      rconService.ts     pooled RCON connections (loopback / docker network)
-      serverFiles.ts     per-server data dir, saves, server-settings.json, mod-list.json
-      saveInspect.ts     read a save's version + mod list straight from its header (no boot)
-      imageProfile.ts    bundled mods + dependency graph read from the Factorio image (cached)
-      modService.ts      Mod Portal API downloads
-      modpackService.ts  shared modpack registry (+ seeded "Space Age" pack)
-      mapGenTemplateService.ts  reusable map-gen templates
-      globalDefaults.ts  cascading global defaults
-      factorioAccount.ts the single global Factorio.com account
-      serverManager.ts   lifecycle + wizard/draft orchestration (ties it all together)
-    jobs/
-      ddns.ts            periodic public-IP → A-record sync
-      backup.ts          per-server scheduled automatic backups
-      draftPrune.ts      expire abandoned wizard drafts (releases their ports)
-    routes/              REST API (auth, servers, global, mods, modpacks, mapgen-templates, system)
-  test/                  node:test — port allocator, drafts, save headers, image profiles
-```
+**Config and restarts.** Global Config, a template's **Config** tab and a server's **Config** tab
+are the same editor: players and the game password, gameplay, autosaves, the whitelist and admin
+list, and restarts. A server uses its own value, then its template's, then Global Config's; grey rows
+are inherited and **Revert** goes back. **Edit game settings as JSON** covers the rest of
+`server-settings.json`. A server that needs a restart to take a change shows **Restart pending**.
+Three switches, on by default, restart servers by themselves: on settings changes, on new template
+versions and on game updates. An empty server restarts at once; with players on, they get a
+countdown in chat (5 minutes by default) that can be delayed or canceled.
 
-**SQLite tables:** `servers` (identity/config, including the `lifecycle` draft/active column and
-`draft_state_json`), `port_allocations` (atomic port registry, PK `(kind, port)` makes
-double-allocation impossible), `dns_records` (Cloudflare record bookkeeping for reconcile/cleanup),
-`modpacks` / `modpack_mods`, `map_gen_templates`, `kv` (singletons like last public IP / host
-A-record id). Schema changes ship as numbered migrations applied on boot.
+**Updates and Factorio images.** A template follows **Stable** or **Experimental**, or stays on one
+version with **Automatic updates** off; its servers run exactly the version recorded on it. On a
+schedule (every 30 minutes by default), FSM moves templates to a new Factorio release once their
+mods load in it, flags newer releases of their mods (**Make an update draft**), and checks GitHub
+for a new FSM. Each Factorio version is a Docker image of about 400 MB from the **Factorio image
+repository** in FSM Settings → Advanced (`factoriotools/factorio` by default). factoriotools no
+longer builds every release, so you can point FSM at another repository built the same way; servers
+move to it at their next start. FSM removes images nothing uses after each update check, and
+**Clean up old images** does it now.
 
-### Draft lifecycle
+**History, notifications and logs.** Each server's **History** tab lists what happened to it and who
+did it (Admin, an API key by name, or FSM). **FSM Settings → Notification History** keeps the bell's
+notifications. A server's **Console** tab has an RCON console and its **Container logs**, followed
+live and kept after it stops, with **View full log** and **Download**. **FSM Settings → Logs** does the same for FSM itself, with
+debug logging you can turn on for a while to catch a problem.
 
-Every server row carries a `lifecycle` of `draft` or `active`. A wizard run creates the row up
-front as a `draft` — with real ports reserved and a placeholder subdomain (`__draft_<id>`) — and
-stores wizard progress in `draft_state_json`. The repository's `list()` filters on
-`lifecycle='active'`, which is the single choke-point keeping drafts off the dashboard and out of
-DNS. Finalizing flips the row to `active` and assigns the real subdomain; abandoning it (or the
-prune job) deletes the row and releases its ports.
-
-### API keys for agents
-
-In **Settings → Manager config → API keys**, choose a name and access level. Copy the
-secret when it appears. FSM stores its hash and lists only the key’s name, access,
-ID, and creation time. Each key applies to every active server in this manager.
-
-| Access | Allowed operations |
-| --- | --- |
-| Read only | List servers, read server details and status, and read manager and container logs, including live streams and retained manager archives. |
-| Read and write | All read operations, plus start, stop, or restart a server, set manager debug capture, and edit `name`, `description`, `maxPlayers`, or `autoRestart` with `PATCH /api/servers/:id`. |
-
-Other operations require a human session, including key management, credentials, RCON commands,
-log retention, and deleting servers or saves. FSM records the key’s name and ID on write requests.
-Revoking a key rejects future requests and disconnects its live log viewers.
-
-Send the secret in the `Authorization: Bearer` header. With `FSM_URL` set to your manager’s
-base URL and `FSM_API_KEY` set to the issued secret, a read-only client can discover servers
-and fetch the full container log for a returned `SERVER_ID`.
-
-```sh
-curl --fail-with-body -H "Authorization: Bearer $FSM_API_KEY" "$FSM_URL/api/servers"
-curl --fail-with-body -H "Authorization: Bearer $FSM_API_KEY" "$FSM_URL/api/servers/$SERVER_ID/logs/active"
-```
-
-This request enables ten minutes of manager debug capture with a write key.
-
-```sh
-curl --fail-with-body -X PUT -H "Authorization: Bearer $FSM_API_KEY" \
-  -H 'Content-Type: application/json' -d '{"mode":"timed","duration":10,"unit":"minutes"}' \
-  "$FSM_URL/api/system/manager-logs/debug"
-```
-
-An invalid or revoked key returns `401`. A valid key used outside its permissions returns `403`.
-
-### REST API
-
-Paths below are relative to `/api`. The web UI uses a session cookie. API keys can access the
-operations listed above.
-
-| Method | Path | |
-| --- | --- | --- |
-| POST | `/auth/login` `/auth/logout` · GET `/auth/me` | auth |
-| GET/POST | `/system/api-keys` | list keys or create a key (human session) |
-| DELETE | `/system/api-keys/:id` | revoke a key (human session) |
-| GET | `/system/status` | docker/dns/ddns health + port capacity |
-| GET | `/system/factorio-image?tag=` | what an image supports: version, bundled mods, unavailable game modes |
-| GET/POST | `/servers` | list (active only) / create directly |
-| GET/POST | `/servers/draft` | list in-progress drafts / start a new one |
-| GET/PATCH/DELETE | `/servers/draft/:id` | draft state (resume) / patch wizard state / abandon |
-| POST | `/servers/draft/:id/save` | upload a save; returns its version + mods from the header |
-| GET | `/servers/draft/:id/test-create` | **SSE** — boot once and stream the result (Test & Create; `create=0` tests only) |
-| POST | `/servers/draft/:id/finalize` | promote draft → active (allocates subdomain + SRV) |
-| GET/PATCH/DELETE | `/servers/:id` | detail / update / delete |
-| POST | `/servers/:id/{start,stop,restart}` | lifecycle |
-| POST | `/servers/:id/image-update/{check,apply}` | check the configured tag or apply the checked image ID |
-| GET/PUT | `/servers/:id/image-update/schedule` | read or configure daily server image updates |
-| GET | `/servers/:id/status` | live state + players |
-| GET | `/servers/:id/logs` | container logs (one shot) |
-| GET/HEAD | `/servers/:id/logs/active` | inline plain-text snapshot of all retained current-container logs |
-| GET | `/servers/:id/logs/download` | text file of all available logs from the current container |
-| GET | `/servers/:id/logs/stream` | **SSE** — live container log stream (scrollback + follow) |
-| GET/PUT/PATCH | `/servers/:id/settings` | read effective settings, replace overrides, or update selected fields |
-| POST | `/servers/:id/settings/reset` | reset a cascading server setting to its global default |
-| GET/PUT | `/servers/:id/mapgen` | this server's map-gen-settings (new-map generation) |
-| POST | `/servers/:id/mapgen/{import,export,baseline,preview}` | exchange-string import/export · mod-detected sliders · render a preview PNG |
-| GET/POST/PATCH/DELETE | `/mapgen-templates[...]` | map-gen template registry (list/create/edit/delete) |
-| POST/GET | `/mapgen-templates/{import,from-server}` · `/:id/export` | import / snapshot / export a template |
-| GET/PUT | `/servers/:id/{whitelist,adminlist}` · `/global/{whitelist,adminlist}` | per-server / global whitelist + admin list |
-| GET/PUT | `/global/factorio` | the global Factorio.com account (mods + public listing) |
-| GET/PUT | `/global/defaults` | read or update cascading server defaults |
-| GET/PUT/PATCH | `/global/advanced-settings` | read global Factorio settings, replace overrides, or update selected fields |
-| GET/PUT | `/global/dns` · POST `/global/dns/test` | Cloudflare settings / test connection |
-| GET/POST/DELETE | `/servers/:id/saves[...]` | list / upload / create / select / restore / download / delete |
-| POST | `/servers/:id/saves/capture` | capture the current world as a named manual save |
-| GET/POST/DELETE | `/servers/:id/backups[...]` | list / create / download / restore / delete |
-| GET/PUT | `/servers/:id/mods` | get / apply mod list |
-| POST | `/servers/:id/mods/{upload,update,deleteAll}` · GET `/mods/export` | mod ops |
-| GET | `/mods/search?q=` | search the mod portal catalog |
-| GET/POST | `/modpacks` · `/modpacks/import` · `/modpacks/from-server` | list / create / import / snapshot |
-| GET/PATCH/DELETE | `/modpacks/:id` | detail / update / delete |
-| PUT/POST/GET | `/modpacks/:id/{mods,apply,apply-all,export}` | edit / apply / re-apply / export |
-| POST | `/servers/:id/rcon` | run an RCON command |
-
----
-
-## Error handling
-
-Realistic failure modes return structured JSON errors (`{ error: { code, message } }`):
-
-- **Port pool exhausted** → `409 PORT_POOL_EXHAUSTED`
-- **Duplicate subdomain** → `409 DUPLICATE_SUBDOMAIN`
-- **Cloudflare API failure** → `502 CLOUDFLARE_ERROR` (server creation is rolled back so no ports
-  are left claimed for an unreachable server)
-- **Docker daemon unreachable** → `502 DOCKER_ERROR`
-- **Container fails to start / bad mod** → surfaced live by **Test & Create** in the wizard, and via
-  the container **logs** endpoint / live log stream afterwards; mod download errors are reported
-  per-mod when applying a mod list
-- **Game mode impossible on the chosen Factorio version** → `400 VALIDATION` naming the conflict,
-  raised before any container starts (see bundled mods above)
-- **Save needs a mod we can't fetch** → creation fails with the mod named, *before* any container
-  starts. This is deliberate: Factorio does not error on a save whose mods are missing — it drops
-  them and hosts the world anyway — so the check has to happen from the save header, not the log
-- **Validation** (bad subdomain label, save name, etc.) → `400 VALIDATION`
-
----
+**FSM Settings** also holds the Factorio.com account every server uses for mod downloads and the
+public server list, **Language and dates**, API keys, and **Advanced** for schedules, timings and
+limits. Scripts and agents can use FSM with an API key: see [docs/API.md](docs/API.md).
 
 ## Troubleshooting
 
 ### Can't connect by domain name from the same network as the host
 
-Symptom: `factory1.mydomain.com` connects fine for players **outside** your network, but times
-out for anyone on the **same LAN** as the host — including the host itself — while
-`<lan-ip>:<port>` still works for them.
+Symptom: `factory1.mydomain.com` works for players **outside** your network but times out for
+anyone on the **same LAN** as the host, the host included, while `<lan-ip>:<port>` still works.
 
-This is **NAT hairpinning** (also called NAT loopback/reflection), not a misconfiguration in
-this app. The SRV lookup resolves to the single shared host record (see "How the networking
-works" above), which is your router's *public* IP. Many consumer routers refuse to route a LAN
-client's own traffic back in through their own WAN-facing NAT, so the packets vanish. There's no
-DNS trick this app can apply automatically — from the outside, that name should keep resolving
-to your public IP for everyone who isn't behind the same router.
+This is **NAT hairpinning** (NAT loopback or reflection), not a fault in FSM. The SRV record points
+at the shared host record, which is your router's *public* IP, and many home routers won't send a
+LAN machine's traffic back in through their own public address. FSM can't fix this in DNS: from
+outside, that name must keep pointing at your public IP.
 
-Two fixes, in order of preference:
+Three fixes, best first:
 
-1. **Turn on NAT loopback / NAT reflection in your router**, if it has the option (common on
-   pfSense/OPNsense, UniFi, and many ASUS/Merlin routers). Nothing else changes.
-2. **Add one local DNS override for the shared host record.** Because every server's SRV target
-   is that same record (shown as *Generated host record* on the DNS settings page, e.g.
-   `factorio-stack-manager.mydomain.com`), a single override fixes every server at once — you
-   don't need one per subdomain. Point it at the host's LAN IP in whatever resolves DNS for your
-   network: a Pi-hole/AdGuard Home local entry, a dnsmasq/Unbound override, or your router's own
-   DNS server. Depending on what that resolver supports, this might be a plain A-record override,
-   a CNAME, or a DNAME redirect — any of them work as long as only the shared host record is
-   affected, not the public zone.
-3. **No local DNS server? Edit the hosts file on each device that needs it.** This only fixes
-   *that one machine* (not every device on the LAN like option 2), and doesn't track a changing
-   LAN IP automatically, but it's the fastest fix for a single admin or player machine.
-   [`scripts/add-host-entry.sh`](scripts/add-host-entry.sh) (Linux/macOS, run with `sudo`) and
-   [`scripts/add-host-entry.ps1`](scripts/add-host-entry.ps1) (Windows, run from an elevated
-   PowerShell prompt) add/update the entry idempotently — safe to re-run if the LAN IP changes:
+1. **Turn on NAT loopback (NAT reflection) in your router**, if it has it (common on
+   pfSense/OPNsense, UniFi and many ASUS/Merlin routers). Nothing else changes.
+2. **Add one local DNS override for the shared host record.** Every server's SRV record points at
+   that one record (shown as *Generated host record* on the DNS settings page, such as
+   `factorio-stack-manager.mydomain.com`), so one override fixes every server. Point it at the
+   host's LAN IP in whatever answers DNS on your network: a Pi-hole or AdGuard Home local entry, a
+   dnsmasq or Unbound override, or your router's own DNS. An A record, CNAME or DNAME all work, as
+   long as only the shared host record changes, not the public zone.
+3. **No local DNS server? Edit the hosts file on each machine that needs it.** This fixes only that
+   machine and doesn't follow a changing LAN IP, but it's quickest for one admin or player.
+   [`scripts/add-host-entry.sh`](scripts/add-host-entry.sh) (Linux and macOS, with `sudo`) and
+   [`scripts/add-host-entry.ps1`](scripts/add-host-entry.ps1) (Windows, from an elevated
+   PowerShell) add or update the entry, and are safe to run again when the LAN IP changes:
 
    ```bash
    sudo ./scripts/add-host-entry.sh factorio-stack-manager.mydomain.com 192.168.1.50
@@ -793,27 +370,33 @@ Two fixes, in order of preference:
    .\scripts\add-host-entry.ps1 -HostRecord factorio-stack-manager.mydomain.com -LanIp 192.168.1.50
    ```
 
-   Both take the *generated host record* (not the per-server subdomain) and the host's LAN IP.
-   Review a script before running it with elevated privileges, as with any script that edits
-   system files.
-
----
+   Both take the *generated host record* (not a server's own name) and the host's LAN IP. Read a
+   script before running it with admin rights, as with any script that edits system files.
 
 ## Security notes
 
-- The UI can start/stop/delete infrastructure — it's gated by a single admin login. Put it behind
-  TLS (reverse proxy) and set `FORCE_SECURE_COOKIE=true` for production.
-- RCON is never exposed off-host.
-- The Docker socket is mounted into the manager (root-equivalent on the host) — treat access to
-  the UI accordingly.
+- The web UI can start, stop and delete servers behind a single admin password. Put it behind TLS
+  (a reverse proxy) and set `FORCE_SECURE_COOKIE=true`.
+- RCON is never reachable from outside the host.
+- FSM has the Docker socket, which is as good as root on the host: treat access to the web UI
+  that way.
 
----
+## More docs
+
+- [UPGRADING.md](UPGRADING.md): image tags, rolling back, and what counts as a breaking change.
+- [GitHub Releases](https://github.com/BrennanWoodbury/factorio-stack-manager/releases): what each
+  release changed; [CHANGELOG.md](CHANGELOG.md) keeps older notes.
+- [docs/API.md](docs/API.md): API keys, every route, and errors.
+- [docs/multiple-fsms.md](docs/multiple-fsms.md): a second FSM on the same machine.
+- [CONTRIBUTING.md](CONTRIBUTING.md): running from source, how FSM is built, translations,
+  releases and CI.
+- [MAINTAINERS.md](MAINTAINERS.md): who looks after the project and how changes are reviewed.
 
 ## License
 
 [MIT](LICENSE).
 
-Factorio itself, the Space Age expansion and the official expansion mods are not covered by
-this licence — they're Wube Software's, require your own copy of the game, and are used here
-through the [factoriotools](https://hub.docker.com/r/factoriotools/factorio) image. Nothing in
-this project redistributes game assets.
+Factorio, the Space Age expansion and the official expansion mods are Wube Software's, aren't
+covered by this license, and need your own copy of the game. FSM runs them through the Factorio
+image repository you choose (FSM Settings → Advanced), [factoriotools/factorio](https://hub.docker.com/r/factoriotools/factorio)
+by default. Nothing in this project redistributes game files.

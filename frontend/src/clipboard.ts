@@ -1,3 +1,4 @@
+import { t } from './i18n';
 export async function copyText(text: string): Promise<void> {
   if (navigator.clipboard?.writeText) {
     await navigator.clipboard.writeText(text);
@@ -15,7 +16,7 @@ export async function copyText(text: string): Promise<void> {
   try {
     field.select();
     if (!document.execCommand?.('copy')) {
-      throw new Error('Could not copy text to the clipboard');
+      throw new Error(t('clipboard.could_not_copy_text_to_the'));
     }
   } finally {
     field.remove();

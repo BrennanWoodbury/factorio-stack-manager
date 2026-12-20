@@ -1,4 +1,5 @@
 import { ValidationError } from '../lib/errors.js';
+import { t } from '../lib/i18n.js';
 
 /**
  * Turn Factorio's `data-raw-dump.json` into a slim prototype -> icon index.
@@ -196,7 +197,7 @@ export function buildIconManifest(
   meta: { version: string; mods?: string[] },
 ): IconManifest {
   if (dataRaw === null || typeof dataRaw !== 'object' || Array.isArray(dataRaw)) {
-    throw new ValidationError('data-raw dump was not a JSON object');
+    throw new ValidationError(t('icons.errors.dump_not_object'));
   }
 
   const icons: Record<string, IconEntry> = {};
