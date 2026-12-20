@@ -105,7 +105,7 @@ export function ApiKeysPanel() {
                 </select>
               </div>
               <Button type="submit" variant="primary" disabled={busy || !name.trim()}>{t('api_keys_panel.create_key')}</Button>
-              <p id="api-key-permissions" className="small muted" style={{ flexBasis: '100%', margin: 0 }}><Trans i18nKey="api_keys_panel.this_key_can_list_servers_check_2" values={{ value: access === 'write' && t('api_keys_panel.it_can_also_start_stop_and') }} /></p>
+              <p id="api-key-permissions" className="small muted" style={{ flexBasis: '100%', margin: 0 }}>{access === 'write' ? t('api_keys_panel.write_key_can') : t('api_keys_panel.read_key_can')}</p>
             </form>
           )}
 

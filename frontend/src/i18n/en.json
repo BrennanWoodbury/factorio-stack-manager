@@ -148,7 +148,6 @@
     "key_name": "Key name",
     "access": "Access",
     "create_key": "Create key",
-    "it_can_also_start_stop_and": " It can also start, stop, and restart servers, change debug capture, and edit each server's name, description, player limit, and auto-restart setting.",
     "active_keys": "Active keys",
     "no_api_keys": "No API keys.",
     "active_api_keys": "Active API keys",
@@ -160,7 +159,8 @@
     "read_only": "Read only",
     "read_and_write": "Read and write",
     "api_key_for_2": "API key for {{name}}",
-    "this_key_can_list_servers_check_2": "This key can list servers, check their status, and read logs.{{value}}"
+    "read_key_can": "This key can list servers, check their status, and read logs.",
+    "write_key_can": "This key can list servers, check their status, and read logs. It can also start, stop, and restart servers, change debug capture, and edit each server's name, description, player limit, and auto-restart setting."
   },
   "apply_modpack": {
     "this_template_cant_be_used": "This template can't be used",
