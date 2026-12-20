@@ -424,9 +424,9 @@ export const api = {
   getAdvanced: () => req<{ settings: AdvancedSettings; limits: AdvancedLimits; scheduleDefaults: Record<ScheduleKey, string> }>('GET', '/global/advanced'),
   setAdvanced: (settings: Partial<AdvancedSettings>) =>
     req<{ settings: AdvancedSettings; limits: AdvancedLimits; scheduleDefaults: Record<ScheduleKey, string> }>('PUT', '/global/advanced', settings),
-  getUnusedImages: () => req<{ unused: UnusedImage[] }>('GET', '/global/images'),
+  getUnusedImages: () => req<{ unused: UnusedImage[]; leftoverVolumes: number }>('GET', '/global/images'),
   cleanUpImages: () =>
-    req<{ removed: number; freedBytes: number; failed: { image: string; error: string }[] }>('POST', '/global/images/clean-up'),
+    req<{ removed: number; freedBytes: number; failed: { image: string; error: string }[]; volumesRemoved: number }>('POST', '/global/images/clean-up'),
   getGlobalDefaults: () => req<{ defaults: GlobalDefaults }>('GET', '/global/defaults'),
   setGlobalDefaults: (patch: Partial<Omit<GlobalDefaults, 'modpackName' | 'mapTemplateName'>>) =>
     req<{ defaults: GlobalDefaults }>('PUT', '/global/defaults', patch),

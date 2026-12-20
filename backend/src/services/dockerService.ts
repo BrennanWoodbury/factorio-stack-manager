@@ -10,7 +10,7 @@ import { DockerError, NotFoundError } from '../lib/errors.js';
 import { getLogger } from '../lib/logger.js';
 import { getHostServersDir } from '../config.js';
 import { StoppedByUserError, TempContainers, type TempHandle, type TempPurpose } from './tempContainers.js';
-import { sameName, type FactorioImage } from './imageCleanup.js';
+import { sameName, type FactorioImage, type UnusedVolume } from './imageCleanup.js';
 import { ImagePulls, type ImageDownload, type PullEvent } from './imagePulls.js';
 import { msg, t } from '../lib/i18n.js';
 
@@ -49,6 +49,9 @@ const TEMP_LABEL = 'factorio-stack-manager.temp';
  * and cleans up only what is its own.
  */
 export const INSTANCE_LABEL = 'factorio-stack-manager.instance';
+
+/** The label Docker (23 and later) puts on a volume it made for a container, rather than one someone named. */
+export const ANONYMOUS_VOLUME_LABEL = 'com.docker.volume.anonymous';
 
 type Listed = { Labels?: Record<string, string> };
 const serverIdOf = (c: Listed) => c.Labels?.[SERVER_ID_LABEL] ?? c.Labels?.[LEGACY_SERVER_ID_LABEL];
@@ -218,7 +221,7 @@ export class DockerService {
       all: true,
       filters: { label: [`${TEMP_LABEL}=${getHostServersDir()}`] },
     });
-    await Promise.all(list.map((c) => this.docker.getContainer(c.Id).remove({ force: true, v: false }).catch(() => {})));
+    await Promise.all(list.map((c) => this.docker.getContainer(c.Id).remove({ force: true, v: true }).catch(() => {})));
     return list.length;
   }
 
@@ -328,6 +331,46 @@ export class DockerService {
       return;
     }
     for (const tag of image.tags) await this.docker.getImage(tag).remove();
+  }
+
+  /**
+   * The volumes no container uses, running or stopped (Docker's `dangling` filter), with what
+   * the disk-usage API (`/system/df`) says of each: whether Docker labelled it anonymous
+   * (`com.docker.volume.anonymous`, set since Docker 23; older ones have no such label) and
+   * its size in bytes (`UsageData.Size`, null when Docker doesn't know it, which it reports as -1).
+   */
+  async unusedVolumes(): Promise<UnusedVolume[]> {
+    const [{ Volumes: dangling }, df] = await Promise.all([
+      this.docker.listVolumes({ filters: { dangling: ['true'] } }),
+      this.docker.df() as Promise<{ Volumes?: { Name: string; Labels?: Record<string, string> | null; UsageData?: { Size?: number; RefCount?: number } | null }[] | null }>,
+    ]);
+    const usage = new Map((df.Volumes ?? []).map((v) => [v.Name, v]));
+    return (dangling ?? []).map((v) => {
+      const u = usage.get(v.Name);
+      const size = u?.UsageData?.Size;
+      const labels = { ...(v.Labels ?? {}), ...(u?.Labels ?? {}) };
+      return {
+        name: v.Name,
+        anonymous: ANONYMOUS_VOLUME_LABEL in labels,
+        size: typeof size === 'number' && size >= 0 ? size : null,
+        // Counted again from the disk-usage answer, in case a container took it since the list.
+        inUse: (u?.UsageData?.RefCount ?? 0) > 0,
+      };
+    });
+  }
+
+  /**
+   * How many anonymous volumes no container uses, from the volume list alone (no disk-usage
+   * call, so it's cheap enough for a page load). Some may hold data and so are kept by a clean-up.
+   */
+  async anonymousUnusedVolumeCount(): Promise<number> {
+    const { Volumes } = await this.docker.listVolumes({ filters: { dangling: ['true'], label: [ANONYMOUS_VOLUME_LABEL] } });
+    return (Volumes ?? []).length;
+  }
+
+  /** Remove a volume. Never forced, so Docker refuses one a container uses. */
+  async removeVolume(name: string): Promise<void> {
+    await this.docker.getVolume(name).remove();
   }
 
   private readonly pulls = new ImagePulls((image, signal, onEvent) => this.runPull(image, signal, onEvent));
@@ -770,7 +813,7 @@ export class DockerService {
       throw new DockerError(t('docker.inspect', { error: (err as Error).message }));
     } finally {
       temp?.done();
-      if (container) await container.remove({ force: true, v: false }).catch(() => {});
+      if (container) await container.remove({ force: true, v: true }).catch(() => {});
     }
   }
 
@@ -812,7 +855,7 @@ export class DockerService {
       throw new DockerError(t('docker.one_shot', { error: (err as Error).message }));
     } finally {
       temp?.done();
-      if (container) await container.remove({ force: true, v: false }).catch(() => {});
+      if (container) await container.remove({ force: true, v: true }).catch(() => {});
     }
   }
 
@@ -874,11 +917,11 @@ export class DockerService {
       });
       await container.start();
     } catch (err) {
-      await container?.remove({ force: true, v: false }).catch(() => {});
+      await container?.remove({ force: true, v: true }).catch(() => {});
       throw new DockerError(t('docker.preview_start', { error: (err as Error).message }));
     }
     const running = container;
-    return { id: running.id, remove: () => running.remove({ force: true, v: false }).catch(() => {}) as Promise<void> };
+    return { id: running.id, remove: () => running.remove({ force: true, v: true }).catch(() => {}) as Promise<void> };
   }
 
   /** Run a shell script inside a running container and wait for it. */

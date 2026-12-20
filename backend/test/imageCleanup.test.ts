@@ -1,12 +1,13 @@
 import './env.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ImageCleanup, type FactorioImage } from '../src/services/imageCleanup.js';
+import { ImageCleanup, type FactorioImage, type UnusedVolume } from '../src/services/imageCleanup.js';
 
 const img = (id: string, tags: string[], size = 100): FactorioImage => ({ id, tags, size, version: '2.0.0' });
 
-function cleanup(images: FactorioImage[], opts: { wanted?: string[]; inContainers?: string[]; refuse?: string; shared?: boolean; own?: string[]; remembered?: string[] } = {}) {
+function cleanup(images: FactorioImage[], opts: { wanted?: string[]; inContainers?: string[]; refuse?: string; shared?: boolean; own?: string[]; remembered?: string[]; volumes?: UnusedVolume[] | Error; refuseVolume?: string } = {}) {
   const removed: string[] = [];
+  const volumesRemoved: string[] = [];
   let remembered = opts.remembered ?? [];
   const c = new ImageCleanup({
     images: async () => images.filter((i) => !removed.includes(i.id)),
@@ -20,8 +21,20 @@ function cleanup(images: FactorioImage[], opts: { wanted?: string[]; inContainer
     imagesInOwnContainers: async () => new Set(opts.own ?? []),
     remembered: () => remembered,
     remember: (ids) => { remembered = ids; },
+    unusedVolumes: async () => {
+      if (opts.volumes instanceof Error) throw opts.volumes;
+      return opts.volumes ?? [];
+    },
+    anonymousUnusedVolumeCount: async () => {
+      if (opts.volumes instanceof Error) throw opts.volumes;
+      return (opts.volumes ?? []).filter((v) => v.anonymous && !v.inUse).length;
+    },
+    removeVolume: async (name) => {
+      if (name === opts.refuseVolume) throw new Error('volume is in use');
+      volumesRemoved.push(name);
+    },
   });
-  return { c, removed, remembered: () => remembered };
+  return { c, removed, volumesRemoved, remembered: () => remembered };
 }
 
 test('beside another FSM install, only images this install has used are removed', async () => {
@@ -59,6 +72,37 @@ test('clean up removes every unused image now and reports the space freed and an
   assert.equal(r.removed, 2);
   assert.equal(r.freedBytes, 420);
   assert.deepEqual(r.failed.map((f) => f.image), ['x:2']);
+});
+
+const vol = (name: string, v: Partial<UnusedVolume> = {}): UnusedVolume => ({ name, anonymous: true, size: 0, inUse: false, ...v });
+
+test('clean up removes only empty, unused, anonymous volumes, and says how many', async () => {
+  const { c, removed, volumesRemoved } = cleanup([img('a', ['x:1'])], {
+    volumes: [
+      vol('empty-1'),
+      vol('named', { anonymous: false }), // someone named it: never touched
+      vol('taken', { inUse: true }), // a container took it since the list
+      vol('has-data', { size: 4096 }), // another program's data, perhaps
+      vol('size-unknown', { size: null }),
+      vol('empty-2'),
+    ],
+  });
+  const r = await c.cleanUp();
+  assert.deepEqual(removed, ['a'], 'images go as before');
+  assert.deepEqual(volumesRemoved, ['empty-1', 'empty-2']);
+  assert.equal(r.volumesRemoved, 2);
+});
+
+test('a volume that cannot be listed or removed is skipped, and the image clean-up still succeeds', async () => {
+  const refused = cleanup([img('a', ['x:1'], 50)], { volumes: [vol('busy'), vol('free')], refuseVolume: 'busy' });
+  const r = await refused.c.cleanUp();
+  assert.deepEqual(refused.volumesRemoved, ['free']);
+  assert.equal(r.volumesRemoved, 1);
+  assert.equal(r.removed, 1);
+  const unlisted = cleanup([img('a', ['x:1'], 50)], { volumes: new Error('Docker is too old') });
+  const r2 = await unlisted.c.cleanUp();
+  assert.deepEqual([r2.removed, r2.freedBytes, r2.volumesRemoved], [1, 50, 0]);
+  assert.equal(await unlisted.c.volumesLeft(), 0, "when Docker can't be asked, there are none to offer");
 });
 
 test('a template no server uses keeps no image, but servers and template drafts do', async () => {

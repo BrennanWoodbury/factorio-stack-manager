@@ -115,7 +115,8 @@ export function globalRouter(ctx: AppContext): Router {
   r.get(
     '/images',
     asyncHandler(async (_req, res) => {
-      res.json({ unused: await ctx.images.unused() });
+      const [unused, leftoverVolumes] = await Promise.all([ctx.images.unused(), ctx.images.volumesLeft()]);
+      res.json({ unused, leftoverVolumes });
     }),
   );
 

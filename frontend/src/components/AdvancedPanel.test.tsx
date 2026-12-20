@@ -2,8 +2,9 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AdvancedPanel } from './AdvancedPanel';
 import { Notice } from './Notice';
+import { clearHistory, getHistory } from '../ui';
 
-const api = vi.hoisted(() => ({ getAdvanced: vi.fn(), setAdvanced: vi.fn(), getDns: vi.fn(), setDns: vi.fn(), getUnusedImages: vi.fn() }));
+const api = vi.hoisted(() => ({ getAdvanced: vi.fn(), setAdvanced: vi.fn(), getDns: vi.fn(), setDns: vi.fn(), getUnusedImages: vi.fn(), cleanUpImages: vi.fn() }));
 vi.mock('../api', () => ({ api }));
 
 const schedules = { templateUpdateSchedule: '*/30 * * * *', updateCheckSchedule: '*/30 * * * *', playTimeSchedule: '*/10 * * * *', bookmarksSchedule: '15 * * * *' };
@@ -22,7 +23,7 @@ beforeEach(() => {
   api.setAdvanced.mockImplementation(async (patch: object) => ({ settings: { ...schedules, ...numbers, ...patch } }));
   api.getDns.mockResolvedValue({ dns });
   api.setDns.mockImplementation(async (patch: object) => ({ dns: { ...dns, ...patch } }));
-  api.getUnusedImages.mockResolvedValue({ unused: [] });
+  api.getUnusedImages.mockResolvedValue({ unused: [], leftoverVolumes: 0 });
 });
 afterEach(() => {
   cleanup();
@@ -110,4 +111,32 @@ test('every section sits in one container, with Save beside its title', async ()
   fireEvent.click(screen.getByRole('button', { name: /Schedules/ }));
   expect(screen.getByText(about)).toBeTruthy();
   expect(save().closest('.mod-header')!.querySelector('h2')!.textContent).toBe('Advanced settings');
+});
+
+test('Clean up says how many images and empty volumes it removed', async () => {
+  clearHistory();
+  api.getUnusedImages.mockResolvedValue({ unused: [{ id: 'old', tags: ['factoriotools/factorio:2.0.1'], size: 400 * 1024 * 1024, version: '2.0.1' }] });
+  api.cleanUpImages.mockResolvedValue({ removed: 1, freedBytes: 400 * 1024 * 1024, failed: [], volumesRemoved: 12 });
+  render(<AdvancedPanel />);
+  fireEvent.click(await screen.findByRole('button', { name: /Clean up old images/ }));
+  await waitFor(() => expect(getHistory().map((n) => n.message)).toContain('Removed 12 empty Docker volumes left behind'));
+  expect(getHistory().some((n) => n.message.startsWith('Removed 1 image,'))).toBe(true);
+});
+
+test('with only leftover volumes, Clean up is still offered, and says when only volumes went', async () => {
+  clearHistory();
+  api.getUnusedImages.mockResolvedValue({ unused: [], leftoverVolumes: 3 });
+  api.cleanUpImages.mockResolvedValue({ removed: 0, freedBytes: 0, failed: [], volumesRemoved: 3 });
+  render(<AdvancedPanel />);
+  expect(await screen.findByText('3 leftover Docker volumes no container uses.')).toBeTruthy();
+  const button = screen.getByRole('button', { name: /Clean up old images/ }) as HTMLButtonElement;
+  expect(button.disabled).toBe(false);
+  fireEvent.click(button);
+  await waitFor(() => expect(getHistory().map((n) => n.message)).toEqual(['Removed 3 empty Docker volumes left behind']));
+});
+
+test('with no unused images and no leftover volumes, Clean up is off', async () => {
+  render(<AdvancedPanel />);
+  await screen.findByText('Every Factorio image here is in use.');
+  expect((screen.getByRole('button', { name: /Clean up old images/ }) as HTMLButtonElement).disabled).toBe(true);
 });

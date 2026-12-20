@@ -285,7 +285,8 @@ Good to know:
   for [LAN discovery](#lan-discovery-browse-lan-games). `STOP_SERVERS_ON_SHUTDOWN` and
   `RESUME_SERVERS_ON_STARTUP` affect only an FSM's own servers. Image cleanup never removes a Factorio
   image that a container uses, even a stopped one, whichever FSM it belongs to. One that no container
-  uses may be removed, and is downloaded again when it's needed.
+  uses may be removed, and is downloaded again when it's needed. Volume cleanup removes only empty, unnamed
+  volumes that no container uses.
 
 ---
 
@@ -583,7 +584,11 @@ Good to know:
     nobody uses (such as a built-in Experimental one) doesn't
     keep its image; it downloads again when a server is made from it or it's tested. FSM removes unused images on each update check, and **Clean up old
     images** (FSM Settings → Advanced → **Factorio images**) removes them right away and shows
-    the space it frees. Before naming an image after an exact Factorio
+    the space it frees. Each clean-up also removes empty Docker volumes left behind by short-lived
+    containers: only ones Docker made for a container (not named ones), that no container uses
+    and that hold nothing, so another program's data on the same host is never touched. The
+    Factorio images section counts the leftover volumes, and **Clean up old images** works when
+    there are only those. FSM now removes these volumes with their containers. Before naming an image after an exact Factorio
     version, FSM checks the version stored in it, so a pinned template never runs another one.
 - **Server Templates** (`/modpacks`): named, reusable setups that servers follow: mods, Factorio
   version, base game, World Gen Presets and config. Every server on a template mounts its mods

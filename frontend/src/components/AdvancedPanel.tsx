@@ -167,13 +167,16 @@ const GROUPS: { id?: 'images'; title: string; note: string; rows: { key: Key; la
   },
 ];
 
-/** The Factorio images nothing uses now, and a button to remove them all. */
+/** The Factorio images nothing uses now and the Docker volumes left behind, and a button to remove them all. */
 function UnusedImages() {
   const [unused, setUnused] = useState<UnusedImage[] | null>(null);
+  const [volumes, setVolumes] = useState(0);
   const [cleaning, setCleaning] = useState(false);
   const load = useCallback(async () => {
     await run(async () => {
-      setUnused((await api.getUnusedImages()).unused);
+      const r = await api.getUnusedImages();
+      setUnused(r.unused);
+      setVolumes(r.leftoverVolumes ?? 0);
     });
   }, []);
   useEffect(() => {
@@ -186,6 +189,7 @@ function UnusedImages() {
       const r = await api.cleanUpImages();
       if (r.failed.length > 0) toastError(t('advanced_panel.couldnt_remove_value1', { value1: r.failed.map((f) => `${f.image} (${f.error})`).join(', ') }));
       if (r.removed > 0) toastSuccess(t('advanced_panel.removed_images', { count: r.removed, size: formatBytes(r.freedBytes) }));
+      if (r.volumesRemoved > 0) toastSuccess(t('advanced_panel.removed_volumes', { count: r.volumesRemoved }));
     });
     setCleaning(false);
     void load();
@@ -199,8 +203,9 @@ function UnusedImages() {
         <div>
           <strong>{t('advanced_panel.unused_now')}</strong>
           <div className="small muted">{unused.length === 0 ? t('advanced_panel.every_factorio_image_here_is_in') : t('advanced_panel.unused_images', { count: unused.length, size: formatBytes(total) })}</div>
+          {volumes > 0 && <div className="small muted">{t('advanced_panel.leftover_volumes', { count: volumes })}</div>}
         </div>
-        <Button disabled={unused.length === 0 || cleaning} onClick={() => void cleanUp()}>
+        <Button disabled={(unused.length === 0 && volumes === 0) || cleaning} onClick={() => void cleanUp()}>
           {cleaning ? t('advanced_panel.cleaning_up') : unused.length === 0 ? t('advanced_panel.clean_up_old_images') : t('advanced_panel.clean_up_old_images_frees_value1', { value1: formatBytes(total) })}
         </Button>
       </div>

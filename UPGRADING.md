@@ -84,6 +84,11 @@ uses on each update check; **FSM Settings → Advanced → Factorio images** lis
 remove them right away. A template's **Ignore mod updates** keeps
 its value, and is now changed in a draft like the rest of the template.
 
+Earlier versions left an empty Docker volume behind for each short-lived container (version
+checks, update tests, previews). The first image clean-up after updating (the update check,
+which also runs when FSM starts) removes them, and new ones go with their containers. Only
+empty, unnamed volumes no container uses are removed.
+
 **Scheduled backups are removed**: autosaves and their History on the Saves tab already keep
 the world over time. Their settings are dropped from Global Config, templates and servers.
 A template's Config tab now holds the restart switches, which templates can set too.

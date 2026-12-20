@@ -275,3 +275,74 @@ test('an image is named by a version only when it holds that version', async () 
   assert.equal(await service.nameImage('factoriotools/factorio:stable', '2.1.12'), true);
   assert.deepEqual(tags, [{ repo: 'factoriotools/factorio', tag: '2.1.12' }]);
 });
+
+test("short-lived containers are removed with their anonymous volumes, and a server's container keeps the usual removal", async () => {
+  const service = new DockerService(fakeConfig());
+  const removals: { id: string; v: boolean }[] = [];
+  const container = (id: string) => ({
+    id,
+    start: async () => {},
+    wait: async () => ({ StatusCode: 0 }),
+    logs: async () => Buffer.alloc(0),
+    stop: async () => {},
+    kill: async () => {},
+    remove: async (opts: { v: boolean }) => void removals.push({ id, v: opts.v }),
+  });
+  withFakeDocker(service, {
+    createContainer: async (opts: { name: string }) => container(opts.name),
+    getContainer: (id: string) => container(id),
+    listContainers: async () => [{ Id: 'left-from-last-run' }],
+  });
+  (service as unknown as { ensureImage: () => Promise<void> }).ensureImage = async () => {};
+  const server = { id: 's1', name: 'Base', factorio_tag: 'stable' } as Parameters<DockerService['runOneShot']>[0];
+
+  await service.runImageShell('factoriotools/factorio:stable', 'true');
+  await service.runOneShot(server, '/srv/s1', ['--version']);
+  await (await service.startIdle('factoriotools/factorio:stable', [])).remove();
+  await service.removeLeftoverTemp();
+  assert.equal(removals.length, 4);
+  assert.ok(removals.every((r) => r.v), 'every short-lived container takes its volumes with it');
+
+  removals.length = 0;
+  await service.remove('s1');
+  assert.deepEqual(removals.map((r) => r.v), [false], "a server's container is removed as before");
+});
+
+test('unused volumes say whether Docker made them for a container and how big they are, as the disk-usage API reports', async () => {
+  const service = new DockerService(fakeConfig());
+  const anon = { 'com.docker.volume.anonymous': '' };
+  withFakeDocker(service, {
+    listVolumes: async (opts: { filters: Record<string, string[]> }) => {
+      assert.deepEqual(opts.filters, { dangling: ['true'] }, 'only volumes no container uses, running or stopped');
+      return { Volumes: [{ Name: 'a', Labels: anon }, { Name: 'named', Labels: null }, { Name: 'unknown', Labels: anon }, { Name: 'not-in-df', Labels: anon }, { Name: 'taken', Labels: anon }] };
+    },
+    df: async () => ({
+      Volumes: [
+        { Name: 'a', Labels: anon, UsageData: { Size: 0, RefCount: 0 } },
+        { Name: 'named', Labels: {}, UsageData: { Size: 0, RefCount: 0 } },
+        { Name: 'unknown', Labels: anon, UsageData: { Size: -1, RefCount: -1 } },
+        { Name: 'taken', Labels: anon, UsageData: { Size: 0, RefCount: 1 } },
+        { Name: 'in-use', Labels: anon, UsageData: { Size: 0, RefCount: 2 } },
+      ],
+    }),
+  });
+  assert.deepEqual(await service.unusedVolumes(), [
+    { name: 'a', anonymous: true, size: 0, inUse: false },
+    { name: 'named', anonymous: false, size: 0, inUse: false },
+    { name: 'unknown', anonymous: true, size: null, inUse: false },
+    { name: 'not-in-df', anonymous: true, size: null, inUse: false },
+    { name: 'taken', anonymous: true, size: 0, inUse: true },
+  ]);
+});
+
+test('counting leftover volumes asks only the volume list, for anonymous ones no container uses', async () => {
+  const service = new DockerService(fakeConfig());
+  withFakeDocker(service, {
+    listVolumes: async (opts: { filters: Record<string, string[]> }) => {
+      assert.deepEqual(opts.filters, { dangling: ['true'], label: ['com.docker.volume.anonymous'] });
+      return { Volumes: [{ Name: 'a' }, { Name: 'b' }] };
+    },
+    df: async () => assert.fail('no disk-usage call on a page load'),
+  });
+  assert.equal(await service.anonymousUnusedVolumeCount(), 2);
+});
