@@ -48,7 +48,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-const row = (label: string) => screen.getByText(label, { selector: 'label' }).closest('.config-row') as HTMLElement;
+const row = (label: string) => screen.getByText(label, { selector: 'label' }).closest('.setting-row') as HTMLElement;
 
 test('shows where each setting comes from, and saves only what changed', async () => {
   render(<ServerConfigTab server={server} onChanged={vi.fn()} />);
@@ -78,14 +78,9 @@ test('a new server saves as you go, without a save bar', async () => {
   await waitFor(() => expect(apiMocks.updateSettings).toHaveBeenCalledWith('s1', { autosave_interval: 5, non_blocking_saving: true }));
 });
 
-test('on the server page it has Factorio and FSM tabs, and a link to a group opens its tab', async () => {
-  const { unmount } = render(<ServerConfigTab tabs server={server} onChanged={vi.fn()} />);
-  await screen.findByText('Game password');
-  expect(screen.queryByText('Auto-restart on settings change')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'FSM settings' }));
-  expect(await screen.findByText('Auto-restart on settings change')).toBeTruthy();
-  expect(screen.queryByText('Game password')).toBeNull();
-  unmount();
-  render(<ServerConfigTab tabs focus="restarts" server={server} onChanged={vi.fn()} />);
-  expect((await screen.findByRole('button', { name: 'FSM settings', current: 'page' }))).toBeTruthy();
+test('a link to a section opens at it', async () => {
+  render(<ServerConfigTab focus="restarts" server={server} onChanged={vi.fn()} />);
+  const first = await screen.findByLabelText('Auto-restart on settings change');
+  await waitFor(() => expect(document.activeElement).toBe(first));
+  expect(screen.getByText('Game password'), 'with everything else there too').toBeTruthy();
 });

@@ -6,7 +6,8 @@ import { SCHEDULE_PRESETS, ScheduleField, type SchedulePreset } from './Schedule
 import { formatBytes } from '../format';
 import { toastError, toastSuccess, run } from '../ui';
 import { SaveButtons } from './ConfigEditor';
-import { PanelHead } from './Panel';
+import { Panel, PanelSection, SettingRow } from './Panel';
+import { anyAcknowledged, clearAcknowledged } from '../acknowledged';
 import { advancedChanged } from '../useAdvanced';
 import { Button } from './Button';
 import { Loading } from './Loading';
@@ -217,6 +218,30 @@ function UnusedImages() {
   );
 }
 
+/** Brings back the notices closed with Got it. They're kept in the browser, so there's nothing to save. */
+function Notices() {
+  const [any, setAny] = useState(anyAcknowledged);
+  return (
+    <PanelSection
+      title={t('advanced_panel.notices')}
+      note={t('advanced_panel.notices_note')}
+      actions={
+        <Button
+          disabled={!any}
+          title={any ? undefined : t('advanced_panel.acknowledged_none')}
+          onClick={() => {
+            clearAcknowledged();
+            setAny(anyAcknowledged());
+            toastSuccess(t('advanced_panel.acknowledged_cleared'));
+          }}
+        >
+          {t('advanced_panel.clear_acknowledged')}
+        </Button>
+      }
+    />
+  );
+}
+
 /** FSM's timings and limits, each with what it does and its default. */
 export function AdvancedPanel() {
   const [saved, setSaved] = useState<Record<Key, string> | null>(null);
@@ -278,36 +303,38 @@ export function AdvancedPanel() {
   };
 
   return (
-    <>
-      {GROUPS.map((g, i) => (
-        <div key={g.title} className="panel">
-          <PanelHead
-            title={g.title}
-            note={g.note}
-            actions={i === 0 ? (
-              <SaveButtons dirty={changed.length > 0} saving={saving} problem={problem} onSave={() => void save()} onUndo={() => setForm(saved)} />
-            ) : undefined}
-          />
+    <Panel
+      title={t('advanced_panel.title')}
+      note={t('advanced_panel.title_note')}
+      actions={<SaveButtons dirty={changed.length > 0} saving={saving} problem={problem} onSave={() => void save()} onUndo={() => setForm(saved)} />}
+    >
+      <Notices />
+      {GROUPS.map((g) => (
+        <PanelSection key={g.title} title={g.title} note={g.note}>
           {g.rows.map((row) => {
             const id = `advanced-${row.key}`;
             const def = defaultOf(row.key);
             const bad = problemFor(row.key);
             return (
-              <div key={row.key} className="advanced-row">
-                <div className="advanced-row-label">
-                  <label htmlFor={id}>{row.label}</label>
-                  <div className="small muted">{row.about}</div>
-                </div>
-                <div className="advanced-row-control">
+              <SettingRow
+                key={row.key}
+                label={row.label}
+                htmlFor={id}
+                about={row.about}
+                side={bad && !row.schedule ? <span className="text-red">{bad}</span> : form[row.key] === String(def) ? t('advanced_panel.default') : (
+                    <Button variant="ghost" size="small" aria-label={t('advanced_panel.revert_row_to', { label: row.label, value: row.toggle ? t(def ? 'common.on' : 'common.off') : def })} onClick={() => setForm({ ...form, [row.key]: String(def) })}>
+                      {row.schedule ? t('advanced_panel.revert') : t('advanced_panel.revert_to', { value: row.toggle ? t(def ? 'common.on' : 'common.off') : def })}
+                    </Button>
+                  )}
+              >
                   {row.schedule ? (
                     <ScheduleField id={id} label={row.label} presets={row.presets} value={form[row.key]} onChange={(cron) => setForm({ ...form, [row.key]: cron })} />
                   ) : row.url ? (
                     <input id={id} type="url" className="mono" aria-invalid={bad ? true : undefined} value={form[row.key]} onChange={(e) => setForm({ ...form, [row.key]: e.target.value })} />
                   ) : row.toggle ? (
-                    <input className="w-auto"
+                    <input
                       id={id}
                       type="checkbox"
-                     
                       checked={form[row.key] === '1'}
                       onChange={(e) => setForm({ ...form, [row.key]: e.target.checked ? '1' : '0' })}
                     />
@@ -323,20 +350,12 @@ export function AdvancedPanel() {
                   />
                   )}
                   {row.unit && <span className="small muted">{row.unit}</span>}
-                </div>
-                <div className="small muted advanced-row-default">
-                  {bad && !row.schedule ? <span className="text-red">{bad}</span> : form[row.key] === String(def) ? t('advanced_panel.default') : (
-                    <Button variant="ghost" size="small" aria-label={t('advanced_panel.reset_row_to', { label: row.label, value: row.toggle ? t(def ? 'common.on' : 'common.off') : def })} onClick={() => setForm({ ...form, [row.key]: String(def) })}>
-                      {row.schedule ? t('advanced_panel.reset') : t('advanced_panel.reset_to', { value: row.toggle ? t(def ? 'common.on' : 'common.off') : def })}
-                    </Button>
-                  )}
-                </div>
-              </div>
+              </SettingRow>
             );
           })}
           {g.id === 'images' && <UnusedImages />}
-        </div>
+        </PanelSection>
       ))}
-    </>
+    </Panel>
   );
 }

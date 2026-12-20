@@ -2,7 +2,6 @@ import type { ReactNode } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { GlobalServerSettings } from './GlobalServerSettings';
 import { PageHeader, TabBar } from './PageHeader';
-import { configPart, type ConfigPart } from './ConfigEditor';
 import { ApiKeysPanel } from './ApiKeysPanel';
 import { ManagerLogsPanel } from './ManagerLogsPanel';
 import { FactorioAccountPanel } from './FactorioAccountPanel';
@@ -61,27 +60,17 @@ export function SettingsView() {
   );
 }
 
-/**
- * The settings every Factorio server starts from, in two tabs like FSM Settings:
- * `/config#factorio` and `/config#fsm`. `#<group>`, such as `#whitelist`, opens the tab it's on.
- */
+/** The settings every Factorio server starts from. `/config#<section>`, such as `#whitelist`, opens at it. */
 export function GlobalConfigView() {
   const { hash } = useLocation();
-  const navigate = useNavigate();
   const key = hash.replace(/^#/, '');
-  const part: ConfigPart = key === 'fsm' || key === 'factorio' ? key : configPart(key);
-  const focus = key === 'fsm' || key === 'factorio' ? null : key || null;
+  // From when it had two tabs.
+  const focus = key === 'fsm' ? 'restarts' : key === 'factorio' ? null : key || null;
   return (
     <>
       <NeedsFactorioAccount why="public" />
       <PageHeader title={t('settings_view.global_config')} description={t('settings_view.what_every_server_starts_from_game')} />
-      <TabBar
-        label={t('settings_view.global_config_sections')}
-        tabs={[['factorio', t('config.factorio_settings')], ['fsm', t('config.fsm_settings')]] as const}
-        current={part}
-        onChange={(k) => navigate(`/config#${k}`, { replace: true })}
-      />
-      <GlobalServerSettings focus={focus} only={part} />
+      <GlobalServerSettings focus={focus} />
     </>
   );
 }

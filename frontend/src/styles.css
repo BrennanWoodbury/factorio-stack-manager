@@ -369,7 +369,7 @@ html:has(.server-tabs) { scrollbar-gutter: stable; }
 .pre-restore-save p { margin: 4px 0 8px; }
 .pre-restore-save #capture-name { width: 100%; }
 
-.help-label { display: flex; align-items: baseline; gap: 4px; }
+.help-label { display: flex; align-items: center; gap: 4px; }
 .field-help { display: inline-flex; position: relative; vertical-align: middle; }
 button.field-help-trigger {
   border: 0; background: transparent; color: var(--muted); cursor: default;
@@ -576,14 +576,21 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-a
 .custom-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .template-buttons { flex: none; flex-wrap: nowrap; align-items: center; margin-left: 16px; }
 
-/* The Config tab: a label, its control, and where the value comes from. */
-.config-group { padding: 14px 0; border-top: 1px solid var(--border); }
-.config-row { display: grid; grid-template-columns: 280px 260px 1fr; gap: 16px; align-items: center; min-height: 40px; }
-.config-row label { margin: 0; }
-.config-row input[type='number'], .config-row select { width: 160px; }
-.config-row input[type='checkbox'] { width: auto; }
-.config-row.is-inherited input, .config-row.is-inherited select { opacity: .55; }
-.config-checks { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+/* SaveButtons (components/ConfigEditor.tsx). */
+.save-buttons { align-items: center; }
+/* PanelSection (components/Panel.tsx): a part of a panel under its own heading. */
+.panel-section { padding: 14px 0; border-top: 1px solid var(--border); }
+/* SettingRow (components/Panel.tsx): the name, the control and what's beside it line up on the
+   control's own line, whatever is under them. */
+.setting-row { --line: 36px; display: grid; grid-template-columns: minmax(0, 1fr) 260px 220px; gap: 16px; align-items: start; padding: 6px 0; }
+.setting-label label { margin: 0; color: var(--text); font-size: 13px; font-weight: 700; line-height: 20px; padding-top: 8px; }
+.setting-control, .setting-side { display: flex; align-items: center; gap: 8px; min-height: var(--line); }
+.setting-control > input[type='number'] { width: 100px; }
+.setting-control > select { width: 160px; }
+.setting-row.is-inherited input, .setting-row.is-inherited select { opacity: .55; }
+@media (max-width: 800px) { .setting-row { grid-template-columns: minmax(0, 1fr); gap: 4px; } }
+.config-checks { display: flex; flex-wrap: wrap; gap: 0 16px; }
+.config-checks > .checkbox { min-height: var(--line); }
 .config-checks .lan-note { flex-basis: 100%; }
 .dns-step { padding: 14px 0; border-top: 1px solid var(--border); margin-top: 14px; }
 .dns-step h3 { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; font-size: 15px; }
@@ -596,9 +603,8 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-a
 .dns-step.is-locked .dns-step-body a { pointer-events: none; }
 .dns-note { margin: 6px 0 10px; padding: 10px; border: 1px solid var(--border); border-radius: 6px; }
 .password-input { display: inline-flex; align-items: center; gap: 4px; }
-.config-row .password-input input { width: 200px; }
+.setting-row .password-input input { width: 200px; }
 .password-input button { display: inline-flex; padding: 6px 8px; font-size: 18px; }
-.config-checks label { display: flex; align-items: center; gap: 6px; }
 .config-names { max-width: 480px; margin-top: 10px; }
 
 /* Why a server needs a restart, on its card between the name and the buttons. */
@@ -727,12 +733,7 @@ button.icon-button { padding: 2px 5px; line-height: 0; }
 .tab-head { align-items: center; }
 .tab-head .page-head-actions { margin-top: 0; }
 /* FSM Settings → Advanced: what a setting does on the left, its value and default on the right. */
-.advanced-row { display: grid; grid-template-columns: minmax(0, 1fr) 220px 140px; gap: 16px; align-items: center; padding: 10px 0; border-top: 1px solid var(--border); }
-.advanced-row-label label { margin: 0; color: var(--text); }
-.advanced-row-control { display: flex; align-items: center; gap: 8px; }
-.advanced-row-control input { width: 100px; }
-.advanced-row-default { text-align: right; }
-.advanced-images { border-top: 1px solid var(--border); padding-top: 10px; }
+.advanced-images { padding-top: 10px; }
 .advanced-images-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .advanced-images-list { list-style: none; margin: 10px 0 0; padding: 0; }
 .advanced-images-list li { display: flex; justify-content: space-between; gap: 16px; padding: 4px 0; }

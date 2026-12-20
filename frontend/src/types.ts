@@ -472,7 +472,7 @@ export interface TemplateConfig {
   maxPlayers?: number;
   whitelist?: string[];
   adminlist?: string[];
-  /** When its servers restart by themselves (FSM settings). */
+  /** When its servers restart by themselves. */
   autoRestart?: boolean;
   autoRestartTemplates?: boolean;
   autoRestartUpdates?: boolean;

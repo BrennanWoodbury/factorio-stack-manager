@@ -142,32 +142,29 @@ describe('Defaults', () => {
   });
 });
 
-describe('Global Config tabs', () => {
-  test('Factorio settings and FSM settings are separate tabs that share one save', async () => {
-    render(
-      <MemoryRouter initialEntries={['/config']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-        <GlobalConfigView />
-      </MemoryRouter>,
-    );
-    const tabs = within(screen.getByRole('navigation', { name: 'Global Config sections' }));
-    expect(tabs.getByRole('button', { name: 'Factorio settings', current: 'page' })).toBeTruthy();
-    expect(await screen.findByRole('region', { name: 'Players' })).toBeTruthy();
-    expect(screen.queryByRole('region', { name: 'Restarts' })).toBeNull();
-    fireEvent.change(screen.getByLabelText('Autosave slots'), { target: { value: '30' } });
+describe('Global Config sections', () => {
+  const at = (path: string) => render(
+    <MemoryRouter initialEntries={[path]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <GlobalConfigView />
+    </MemoryRouter>,
+  );
 
-    fireEvent.click(tabs.getByRole('button', { name: 'FSM settings' }));
-    expect(await screen.findByRole('region', { name: 'Restarts' })).toBeTruthy();
-    expect(screen.queryByRole('region', { name: 'Players' })).toBeNull();
-    expect(screen.getByRole('status').textContent).toBe('Unsaved changes');
+  test('everything is in one panel, with Restarts as a section and no tabs', async () => {
+    at('/config');
+    await screen.findByRole('region', { name: 'Players' });
+    expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label')))
+      .toEqual(['Players', 'Gameplay', 'Autosaves', 'Player whitelist', 'Server admins', 'Restarts', 'Advanced']);
+    expect(screen.queryByRole('navigation')).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Save changes' })).toHaveLength(1);
   });
 
-  test('a link to a group opens its tab', async () => {
-    render(
-      <MemoryRouter initialEntries={['/config#restarts']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-        <GlobalConfigView />
-      </MemoryRouter>,
-    );
-    expect(await screen.findByRole('button', { name: 'FSM settings', current: 'page' })).toBeTruthy();
+  test('a link to a section opens at it, and so does the old one to the FSM settings tab', async () => {
+    for (const path of ['/config#restarts', '/config#fsm']) {
+      at(path);
+      const first = await screen.findByLabelText('Auto-restart on settings change');
+      await waitFor(() => expect(document.activeElement, path).toBe(first));
+      cleanup();
+    }
   });
 });
 
@@ -196,7 +193,7 @@ describe('Advanced', () => {
     expect(screen.getByText('From 1 to 60')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Save changes' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(countdown, { target: { value: '2' } });
-    expect(screen.getByRole('button', { name: 'Reset Countdown before a restart to 5' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Revert Countdown before a restart to 5' }).textContent).toBe('Revert to default (5)');
     // A schedule: a preset, or every day at a time.
     expect((screen.getByLabelText('Read in-game time') as HTMLSelectElement).selectedOptions[0].textContent).toBe('Every 10 minutes');
     fireEvent.change(screen.getByLabelText('Read in-game time'), { target: { value: 'daily' } });
@@ -228,7 +225,7 @@ describe('Advanced', () => {
     expect(box.type).toBe('checkbox');
     expect(box.checked).toBe(true);
     fireEvent.click(box);
-    expect(screen.getByRole('button', { name: 'Reset Refresh world previews automatically to on' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Revert Refresh world previews automatically to on' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(setAdvanced).toHaveBeenCalledWith({ autoPreviews: 0 }));
   });

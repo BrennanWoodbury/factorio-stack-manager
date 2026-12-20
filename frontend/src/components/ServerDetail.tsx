@@ -87,7 +87,7 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
       )}
       {tab === 'history' && <ServerEventsPanel id={id} refresh={`${status?.status ?? server.status}|${server.updatedAt ?? ''}`} />}
       {tab === 'mods' && <ModsPanel server={server} onChanged={() => void load()} />}
-      {tab === 'config' && <ServerConfigTab key={id} tabs server={server} focus={searchParams.get('section')} onChanged={() => void load()} />}
+      {tab === 'config' && <ServerConfigTab key={id} server={server} focus={searchParams.get('section')} onChanged={() => void load()} />}
       {tab === 'general' && <ServerGeneralTab server={server} onChanged={() => void load()} onDeleted={onBack} />}
     </>
   );
