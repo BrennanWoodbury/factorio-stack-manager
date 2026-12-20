@@ -305,7 +305,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
   **Download** saves the same snapshot, even after you clear the viewer. Scripts can read it with
   `GET /api/servers/:id/logs/active` with an API key or FSM session cookie. Refresh for newer
   entries. `HEAD` checks availability without reading log lines or reporting a byte count.
-- **Manager logs:** Open **FSM Settings → Logs** to follow the last 500
+- **FSM's logs:** Open **FSM Settings → Logs** to follow the last 500
   lines or download the active file or an older ZIP. **View full log** opens the entire active
   file as plain text in a new tab. For troubleshooting scripts, send
   `GET /api/system/manager-logs/active` with an API key or FSM session cookie.
@@ -314,7 +314,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
   To investigate an upgrade, turn debug **On** before updating, or
   choose **On for…** and set a duration that covers both builds. The setting survives a restart.
   FSM keeps the files under `DATA_DIR/logs`. By default it rotates after 7 days or 10 MB,
-  whichever comes first, and keeps three ZIP archives. **Advanced logging** lets you change
+  whichever comes first, and keeps three ZIP archives. **Log settings** lets you change
   the rotation age, file size, and archive count. Sizes over 100 MB display a warning and
   can still be saved. Set saved archives to zero to keep only the active file.
 - **Factorio.com account:** one global account (username + token), set under **FSM Settings**,

@@ -456,14 +456,6 @@ button.field-help-trigger:hover, button.field-help-trigger:focus-visible { color
 }
 
 
-.manager-log-fields { align-items: flex-end; }
-.manager-log-fields label { flex: 1 1 110px; margin: 0; }
-.manager-log-fields input, .manager-log-fields select { display: block; margin-top: 4px; }
-.manager-log-toolbar { flex-wrap: wrap; margin-bottom: 10px; }
-.manager-log-toolbar h2 { margin: 0; }
-.manager-log-actions { align-items: center; gap: 8px; }
-.manager-log-actions label { display: inline-flex; align-items: center; gap: 4px; margin: 0; }
-.manager-log-actions input { width: auto; }
 .manager-log-output { overflow-wrap: anywhere; }
 
 /* Modpack editor */
@@ -600,6 +592,7 @@ input[type="checkbox"]:disabled, input[type="radio"]:disabled { filter: grayscal
 /* Two columns. The title and the buttons are one height, so the text under each is level. */
 .mod-header h2, .mod-header-buttons button, .mod-header-actions button { min-height: 36px; margin: 0; }
 .mod-header h2 { display: flex; align-items: center; }
+.mod-header-buttons .button-link { display: inline-flex; align-items: center; min-height: 36px; }
 .mod-header-actions { display: flex; flex-direction: column; align-items: flex-end; max-width: 100%; }
 .mod-header-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 /* A note under the buttons wraps to their width, so it never widens the column and moves them. */
