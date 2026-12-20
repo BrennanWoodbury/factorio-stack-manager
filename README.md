@@ -93,7 +93,8 @@ host's LAN IP, using the **same** external and internal ports:
 | Internal ports | `34197-34297` (same range — do **not** remap)    |
 
 Do **not** forward the RCON range. The app never allocates a game port outside this range, so any
-server it creates is guaranteed reachable.
+server it creates is guaranteed reachable. The dashboard shows the ports and the IP to forward them
+to until you click **Got it**, and again if either changes.
 
 ### 2. Cloudflare DNS (optional)
 

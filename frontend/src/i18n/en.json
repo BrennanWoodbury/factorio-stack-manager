@@ -1561,7 +1561,8 @@
     "players_online": "Players online",
     "subdomain": "Subdomain",
     "address": "Address",
-    "address_hint": "Your public IP and this server's game port, for players to type into Connect to address in Factorio. For players outside your network to reach it, the game port must be forwarded (UDP) on your router.",
+    "subdomain_hint": "For players to type into Connect to address in Factorio. {{forwarding}}",
+    "address_hint": "Your public IP and this server's game port, for players to type into Connect to address in Factorio. {{forwarding}}",
     "time_since_it_started": "Time since it started",
     "in_game_time_read_every_10": "In-game time, read every 10 minutes while it runs. Last read {{value1}}.",
     "space_this_servers_own_files_take": "Space this server's own files take: its world, saves and autosaves. Its template's mods aren't counted.",
@@ -1676,6 +1677,15 @@
     "live_view_only": "Live: view only",
     "draft_editing": "Draft: editing",
     "not_published_editing": "Not published: editing"
+  },
+  "notice": {
+    "got_it": "Got it"
+  },
+  "port_forwarding": {
+    "title": "Let players outside your network join",
+    "forward_to_address": "On your router, forward UDP ports <c1>{{ports}}</c1> to <c2>{{address}}</c2>, the computer running FSM. You only need to do this once, for all your servers. Players on your own network can join without it.",
+    "forward": "On your router, forward UDP ports <c1>{{ports}}</c1> to the computer running FSM. You only need to do this once, for all your servers. Players on your own network can join without it.",
+    "hint": "For players outside your network to join, UDP ports {{ports}} must be forwarded on your router to the computer running FSM."
   },
   "template_version": {
     "factorio_version": "Factorio version",

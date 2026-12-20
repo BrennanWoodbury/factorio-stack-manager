@@ -130,11 +130,11 @@ describe('Dashboard', () => {
   test('with DNS on, the subdomain shows with a copy button, and the port below it', async () => {
     apiMocks.systemStatus.mockResolvedValue({
       version: 'dev', docker: { ok: true }, dns: { enabled: true, baseDomain: 'games.example.com', hostRecord: 'fsm.games.example.com' },
-      ddns: {}, ports: { game: { used: 0, external: 0, total: 1 }, rcon: { used: 0, external: 0, total: 1 } },
+      ddns: {}, ports: { game: { range: [34197, 34296], used: 0, external: 0, total: 1 }, rcon: { used: 0, external: 0, total: 1 } },
     });
     apiMocks.listServers.mockResolvedValue({ servers: [{ ...server, connectHost: 'nauvis.games.example.com' }] });
     render(<Dashboard onOpen={vi.fn()} />);
-    expect((await screen.findByTitle('nauvis.games.example.com')).textContent).toMatch(/^Subdomain: nauvis.games.example.com/);
+    expect((await screen.findByTitle(/^For players to type into Connect to address.*UDP ports 34197–34296/)).textContent).toMatch(/^Subdomain: nauvis.games.example.com/);
     expect(screen.queryByTitle('fsm.games.example.com:34197')).toBeNull();
     expect(screen.getByText('Port:').textContent).toBe('Port: 34197');
   });
@@ -143,6 +143,19 @@ describe('Dashboard', () => {
     version: 'dev', docker: { ok: true },
     dns: dnsOn ? { enabled: true, baseDomain: 'games.example.com', hostRecord: 'fsm.games.example.com' } : { enabled: false, baseDomain: null, hostRecord: null },
     ddns: { enabled: dnsOn, running: true, lastIp, intervalSeconds: 300 },
+    ports: { game: { range: [34197, 34296] } },
+  });
+
+  test('how to forward the ports shows once there is a server to join', async () => {
+    const title = 'Let players outside your network join';
+    apiMocks.systemStatus.mockResolvedValue(system(false));
+    const { unmount } = render(<Dashboard onOpen={vi.fn()} />);
+    expect(await screen.findByText(title)).toBeTruthy();
+    unmount();
+    apiMocks.listServers.mockResolvedValue({ servers: [] });
+    render(<Dashboard onOpen={vi.fn()} />);
+    await screen.findByText(/No servers yet/);
+    expect(screen.queryByText(title)).toBeNull();
   });
 
   test('without DNS, the public IP and port show with a copy button that copies exactly that', async () => {
@@ -156,7 +169,7 @@ describe('Dashboard', () => {
       render(<Dashboard onOpen={onOpen} />);
       const copy = await screen.findByRole('button', { name: 'Copy address' });
       expect(copy.closest('.copy-value')!.textContent).toMatch(/^Address: 203\.0\.113\.42:34197/);
-      expect(screen.getByTitle(/must be forwarded \(UDP\) on your router/)).toBeTruthy();
+      expect(screen.getByTitle(/UDP ports 34197–34296 must be forwarded on your router/)).toBeTruthy();
       expect(screen.queryByText('Port:')).toBeNull();
       expect(screen.queryByText('nauvis.games.example.com')).toBeNull();
       fireEvent.click(copy);

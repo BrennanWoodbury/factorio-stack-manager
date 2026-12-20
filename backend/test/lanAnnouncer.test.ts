@@ -32,7 +32,7 @@ const UNRAID = {
 const flags = (name: string) => (name.startsWith('wg') ? 0x10 | 0x1 : 0x2 | 0x1);
 
 test('announces on each real LAN once: Unraid br0 counts, shim-br0 on the same subnet does not add a second', () => {
-  assert.deepEqual(findLans(UNRAID, flags), [{ name: 'eno1', broadcast: '10.0.0.255' }, { name: 'br0', broadcast: '192.168.1.255' }]);
+  assert.deepEqual(findLans(UNRAID, flags), [{ name: 'eno1', address: '10.0.0.5', broadcast: '10.0.0.255' }, { name: 'br0', address: '192.168.1.10', broadcast: '192.168.1.255' }]);
 });
 
 test('never announces on Docker bridges, container ends, VM NAT, loopback or WireGuard', () => {
@@ -121,7 +121,7 @@ class FakeSocket extends EventEmitter {
 async function announcer(t: { after: (fn: () => void) => void }, running: () => Promise<RunningGame[]>, visible: (id: string) => boolean = () => true) {
   const sockets: FakeSocket[] = [];
   const lan = new LanAnnouncer({
-    running, lanVisible: visible, gamePorts: [34197, 34297], interfaces: () => UNRAID, flags,
+    running, lanVisible: visible, gamePorts: [34197, 34296], interfaces: () => UNRAID, flags,
     openSocket: async () => { const s = new FakeSocket(); sockets.push(s); return s as unknown as dgram.Socket; },
   });
   t.after(() => lan.stop());
@@ -177,13 +177,13 @@ test('a failed socket is replaced at the next announcement', async (t) => {
 test('nothing is announced until it is started, as on a bridge network, or after it is stopped', async (t) => {
   let asked = 0;
   const running = async () => (asked++, [{ id: 'a', port: 34197 }]);
-  const idle = new LanAnnouncer({ running, lanVisible: () => true, gamePorts: [34197, 34297] });
+  const idle = new LanAnnouncer({ running, lanVisible: () => true, gamePorts: [34197, 34296] });
   await idle.announce();
   assert.equal(asked, 0);
-  assert.deepEqual(idle.status(), { hostNetwork: false });
+  assert.deepEqual(idle.status(), { hostNetwork: false, addresses: [] });
 
   const { lan, sockets } = await announcer(t, running);
-  assert.deepEqual(lan.status(), { hostNetwork: true });
+  assert.equal(lan.status().hostNetwork, true);
   lan.stop();
   await lan.announce();
   assert.deepEqual(sockets[0].take(), []);
@@ -221,4 +221,13 @@ test('the web UI is on 8080 on a bridge and 34190 on the host network unless POR
   assert.equal(HOST_NETWORK_PORT, 34190);
   assert.equal(webPort({ port: 9081, portExplicit: true }, true), 9081);
   assert.equal(webPort({ port: 9081, portExplicit: true }, false), 9081);
+});
+
+test('the status gives this computer\'s own address on each LAN, and none on a Docker network', async (t) => {
+  const { lan } = await announcer(t, async () => []);
+  const own = findLans(UNRAID, flags).map((l) => l.address);
+  assert.equal(own.length, 2);
+  assert.deepEqual(lan.status(), { hostNetwork: true, addresses: own });
+  lan.stop();
+  assert.deepEqual(lan.status(), { hostNetwork: false, addresses: [] });
 });

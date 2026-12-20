@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import type { DraftDto, Modpack, Server, ServerStatus, SystemStatus } from '../types';
 import { run, toastError, toastSuccess } from '../ui';
+import { PortForwardingBanner } from './PortForwardingBanner';
 import { ServerSummary } from './ServerSummary';
 import { RestartAllButton } from './RestartStatus';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -79,7 +80,7 @@ export function Dashboard({ onOpen }: { onOpen: (id: string) => void }) {
   const groups = groupByTemplate(servers, drafts, templates);
   return (
     <>
-
+      {system && servers.length > 0 && <PortForwardingBanner system={system} />}
       <div className="spread mb-16">
         <h2 className="m-0"><Trans i18nKey="dashboard.servers_2" values={{ length: servers.length }} /></h2>
         <div className="row">
