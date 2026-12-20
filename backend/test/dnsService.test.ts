@@ -680,8 +680,9 @@ test('switching DNS off stops all automation but keeps the settings', async () =
   assert.equal(writes.length, 1, 'switching back on resumes without retyping anything');
 });
 
-test('DNS defaults to on for installations that predate the switch', () => {
+test('DNS starts off on a new install, and stays on for one that set it up before the switch existed', () => {
   const db = openDb(':memory:');
+  assert.equal(getDnsSettings(db).enabled, false, 'new install');
   configureDns(db);
   assert.equal(kvGet(db, 'dns_enabled'), undefined, 'nothing stored');
   assert.equal(getDnsSettings(db).enabled, true);

@@ -101,7 +101,6 @@ describe('DnsSettingsPanel', () => {
         baseDomain: 'games.example.com',
         cloudflareZoneId: '0123456789abcdef0123456789abcdef',
         cloudflareToken: 'candidate-token',
-        ipCheckUrl: 'https://api.ipify.org',
       }),
     );
     expect(await screen.findByText(/Public IP 203\.0\.113\.42/)).toBeTruthy();
@@ -120,17 +119,34 @@ describe('DnsSettingsPanel', () => {
       baseDomain: 'games.example.com',
       cloudflareZoneId: '0123456789abcdef0123456789abcdef',
       cloudflareToken: 'candidate-token',
-      ddnsSchedule: '*/5 * * * *',
-      ipCheckUrl: 'https://api.ipify.org',
     });
     expect(apiMocks.setDns.mock.calls[0][0]).not.toHaveProperty('hostRecordName');
+  });
+
+  test('is off on a new install with its steps locked, and ticking it starts them', async () => {
+    apiMocks.getDns.mockResolvedValue({ dns: { ...unconfiguredDns, enabled: false } });
+    render(<DnsSettingsPanel />);
+    const box = (await screen.findByRole('checkbox', { name: 'Manage DNS with Cloudflare' })) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    expect(screen.getByText(/While this is off, players connect by IP:port/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
+    const locked = (name: string) => screen.getByRole('region', { name }).getAttribute('aria-disabled') === 'true';
+    const steps = () => ['Your domain', 'Cloudflare zone', 'Cloudflare API token'].map(locked);
+    expect(steps()).toEqual([true, true, true]);
+    expect((screen.getByRole('button', { name: 'Test configuration' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(box);
+    expect(steps()).toEqual([false, true, true]);
+    expect(screen.queryByText(/While this is off, players connect by IP:port/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Save & enable DNS' })).toBeTruthy();
+    expect(screen.getAllByText(/Finish step 1 first/).length).toBeGreaterThan(0);
   });
 
   test('opens each step once the ones before it are done, and links a token to create', async () => {
     render(<DnsSettingsPanel />);
     const step = async (name: string) => (await screen.findByRole('region', { name })).querySelector('fieldset')!;
     expect((await step('Cloudflare zone')).disabled).toBe(true);
-    expect(screen.getAllByText('Finish step 1 first').length).toBe(4);
+    expect(screen.getAllByText('Finish step 1 first').length).toBe(3);
 
     fireEvent.change(screen.getByRole('textbox', { name: 'Server domain' }), { target: { value: 'games.example.com' } });
     expect((await step('Cloudflare zone')).disabled).toBe(false);
@@ -142,7 +158,7 @@ describe('DnsSettingsPanel', () => {
 
     fireEvent.change(screen.getByRole('textbox', { name: 'Cloudflare Zone ID' }), { target: { value: '0123456789abcdef0123456789abcdef' } });
     expect((await step('Cloudflare API token')).disabled).toBe(false);
-    expect((await step('Public IP')).disabled).toBe(true);
+    expect((await step('Test and save')).disabled).toBe(true);
     const link = screen.getByRole('link', { name: 'Create a token in Cloudflare' });
     const url = new URL(link.getAttribute('href')!);
     expect(url.origin + url.pathname).toBe('https://dash.cloudflare.com/profile/api-tokens');
@@ -152,7 +168,6 @@ describe('DnsSettingsPanel', () => {
     expect(url.searchParams.get('name')).toBe('Factorio Stack Manager');
 
     fireEvent.change(screen.getByLabelText('API token'), { target: { value: 'tok' } });
-    expect((await step('Public IP')).disabled).toBe(false);
     expect((await step('Test and save')).disabled).toBe(false);
   });
 

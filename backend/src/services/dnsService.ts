@@ -14,6 +14,7 @@ import {
   deriveLegacyHostRecordName,
   getDnsSettings,
   setDnsSettings,
+  dnsSwitch,
   setStoredHostRecordName,
   storedHostRecordName,
   type DnsSettings,
@@ -113,9 +114,8 @@ export class DnsService {
       candidate.baseDomain === undefined
         ? current.baseDomain
         : candidate.baseDomain.trim().toLowerCase().replace(/\.$/, '');
-    return {
+    const settings = {
       revision: current.revision,
-      enabled: candidate.enabled ?? current.enabled,
       baseDomain,
       hostRecordName: deriveHostRecordName(baseDomain),
       cloudflareZoneId:
@@ -132,6 +132,7 @@ export class DnsService {
       ipCheckUrl:
         candidate.ipCheckUrl === undefined ? current.ipCheckUrl : candidate.ipCheckUrl.trim(),
     };
+    return { ...settings, enabled: candidate.enabled ?? dnsSwitch(this.db, settings) };
   }
 
   private async detectPublicIp(url: string): Promise<string> {
@@ -413,7 +414,9 @@ export class DnsService {
         };
       }
 
-      const publicIp = await this.detectPublicIp(s.ipCheckUrl);
+      const publicIp = await this.detectPublicIp(s.ipCheckUrl).catch((err: Error) => {
+        throw new Error(t('dns.errors.public_ip', { error: err.message }));
+      });
       return { ok: true, zoneName, publicIp };
     } catch (err) {
       return { ok: false, error: (err as Error).message };

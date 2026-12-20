@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
 import type { AdvancedLimits, AdvancedSettings, ScheduleKey, UnusedImage } from '../types';
 import { scheduleProblem } from '../schedule';
-import { ScheduleField } from './ScheduleField';
+import { SCHEDULE_PRESETS, ScheduleField, type SchedulePreset } from './ScheduleField';
 import { formatBytes } from '../format';
 import { toastError, toastSuccess, run } from '../ui';
 import { SaveButtons } from './ConfigEditor';
@@ -12,13 +12,18 @@ import { Button } from './Button';
 import { Loading } from './Loading';
 import { t } from '../i18n';
 
-type Key = keyof AdvancedSettings;
+/** How FSM finds the public IP. Stored with the DNS settings, whose API saves it, but used with or without DNS. */
+const PUBLIC_IP = { ddnsSchedule: '*/5 * * * *', ipCheckUrl: 'https://api.ipify.org' };
+type PublicIpKey = keyof typeof PUBLIC_IP;
+const isPublicIp = (k: Key): k is PublicIpKey => k in PUBLIC_IP;
+
+type Key = keyof AdvancedSettings | PublicIpKey;
 
 /**
  * A row is a number box, a checkbox when `toggle` is set (saved as 1 for on, 0 for off),
- * or a ScheduleField when `schedule` is set.
+ * a ScheduleField when `schedule` is set, or a web address when `url` is.
  */
-const GROUPS: { id?: 'images'; title: string; note: string; rows: { key: Key; label: string; unit: string; about: string; toggle?: boolean; schedule?: boolean }[] }[] = [
+const GROUPS: { id?: 'images'; title: string; note: string; rows: { key: Key; label: string; unit: string; about: string; toggle?: boolean; schedule?: boolean; presets?: SchedulePreset[]; url?: boolean }[] }[] = [
   {
     get title() { return t('advanced_panel.schedules'); },
     get note() { return t('advanced_panel.when_fsms_background_jobs_run_in'); },
@@ -50,6 +55,27 @@ const GROUPS: { id?: 'images'; title: string; note: string; rows: { key: Key; la
         unit: '',
         schedule: true,
         get about() { return t('advanced_panel.reads_the_mods_bookmarked_on_your'); },
+      },
+    ],
+  },
+  {
+    get title() { return t('advanced_panel.public_ip'); },
+    get note() { return t('advanced_panel.public_ip_note'); },
+    rows: [
+      {
+        key: 'ddnsSchedule',
+        get label() { return t('advanced_panel.check_your_public_ip'); },
+        unit: '',
+        schedule: true,
+        presets: [{ get label() { return t('advanced_panel.every_minute'); }, cron: '* * * * *' }, ...SCHEDULE_PRESETS],
+        get about() { return t('advanced_panel.check_your_public_ip_about'); },
+      },
+      {
+        key: 'ipCheckUrl',
+        get label() { return t('advanced_panel.address_to_ask'); },
+        unit: '',
+        url: true,
+        get about() { return t('advanced_panel.address_to_ask_about'); },
       },
     ],
   },
@@ -193,18 +219,22 @@ function UnusedImages() {
 
 /** FSM's timings and limits, each with what it does and its default. */
 export function AdvancedPanel() {
-  const [saved, setSaved] = useState<AdvancedSettings | null>(null);
+  const [saved, setSaved] = useState<Record<Key, string> | null>(null);
   const [form, setForm] = useState<Record<Key, string> | null>(null);
   const [limits, setLimits] = useState<AdvancedLimits | null>(null);
   const [scheduleDefaults, setScheduleDefaults] = useState<Record<ScheduleKey, string> | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const show = (s: AdvancedSettings) => Object.fromEntries(Object.entries(s).map(([k, v]) => [k, String(v)])) as Record<Key, string>;
+  /** Take in what the server has now, leaving the other fields as they are. */
+  const show = (s: Partial<Record<Key, string | number>>) => {
+    const text = Object.fromEntries(Object.entries(s).map(([k, v]) => [k, String(v)]));
+    setSaved((was) => ({ ...was, ...text }) as Record<Key, string>);
+    setForm((was) => ({ ...was, ...text }) as Record<Key, string>);
+  };
   const load = useCallback(async () => {
     await run(async () => {
-      const r = await api.getAdvanced();
-      setSaved(r.settings);
-      setForm(show(r.settings));
+      const [r, { dns }] = await Promise.all([api.getAdvanced(), api.getDns()]);
+      show({ ...r.settings, ddnsSchedule: dns.ddnsSchedule, ipCheckUrl: dns.ipCheckUrl });
       setLimits(r.limits);
       setScheduleDefaults(r.scheduleDefaults);
     });
@@ -216,24 +246,32 @@ export function AdvancedPanel() {
   if (!saved || !form || !limits || !scheduleDefaults) return <Loading panel />;
 
   const isSchedule = (k: Key): k is ScheduleKey => k in scheduleDefaults;
-  const defaultOf = (k: Key) => (isSchedule(k) ? scheduleDefaults[k] : limits[k].default);
+  const limitOf = (k: Key) => (isPublicIp(k) || isSchedule(k) ? undefined : limits[k]);
+  const defaultOf = (k: Key) => (isPublicIp(k) ? PUBLIC_IP[k] : isSchedule(k) ? scheduleDefaults[k] : limits[k].default);
   const problemFor = (k: Key): string | null => {
-    if (isSchedule(k)) return scheduleProblem(form[k]);
+    if (k === 'ipCheckUrl') return /^https?:\/\/\S+$/.test(form[k].trim()) ? null : t('advanced_panel.address_to_ask_problem');
+    if (k === 'ddnsSchedule' || isSchedule(k)) return scheduleProblem(form[k]);
     const v = Number(form[k]);
     const { min, max } = limits[k];
     return form[k].trim() !== '' && Number.isInteger(v) && v >= min && v <= max ? null : t('advanced_panel.from_min_to_max', { min, max });
   };
   const keys = GROUPS.flatMap((g) => g.rows.map((r) => r.key));
-  const changed = keys.filter((k) => form[k] !== String(saved[k]));
+  const changed = keys.filter((k) => form[k] !== saved[k]);
   const problem = keys.map(problemFor).find(Boolean) ?? null;
 
   const save = async () => {
     setSaving(true);
     await run(async () => {
-      const r = await api.setAdvanced(Object.fromEntries(changed.map((k) => [k, isSchedule(k) ? form[k].trim() : Number(form[k])])));
-      setSaved(r.settings);
-      setForm(show(r.settings));
-      advancedChanged();
+      const ip = changed.filter(isPublicIp);
+      if (ip.length > 0) {
+        const { dns } = await api.setDns(Object.fromEntries(ip.map((k) => [k, form[k].trim()])));
+        show({ ddnsSchedule: dns.ddnsSchedule, ipCheckUrl: dns.ipCheckUrl });
+      }
+      const rest = changed.filter((k) => !isPublicIp(k));
+      if (rest.length > 0) {
+        show((await api.setAdvanced(Object.fromEntries(rest.map((k) => [k, isSchedule(k) ? form[k].trim() : Number(form[k])])))).settings);
+        advancedChanged();
+      }
       toastSuccess(t('advanced_panel.advanced_settings_saved'));
     });
     setSaving(false);
@@ -247,7 +285,7 @@ export function AdvancedPanel() {
             title={g.title}
             note={g.note}
             actions={i === 0 ? (
-              <SaveButtons dirty={changed.length > 0} saving={saving} problem={problem} onSave={() => void save()} onUndo={() => setForm(show(saved))} />
+              <SaveButtons dirty={changed.length > 0} saving={saving} problem={problem} onSave={() => void save()} onUndo={() => setForm(saved)} />
             ) : undefined}
           />
           {g.rows.map((row) => {
@@ -262,7 +300,9 @@ export function AdvancedPanel() {
                 </div>
                 <div className="advanced-row-control">
                   {row.schedule ? (
-                    <ScheduleField id={id} label={row.label} value={form[row.key]} onChange={(cron) => setForm({ ...form, [row.key]: cron })} />
+                    <ScheduleField id={id} label={row.label} presets={row.presets} value={form[row.key]} onChange={(cron) => setForm({ ...form, [row.key]: cron })} />
+                  ) : row.url ? (
+                    <input id={id} type="url" className="mono" aria-invalid={bad ? true : undefined} value={form[row.key]} onChange={(e) => setForm({ ...form, [row.key]: e.target.value })} />
                   ) : row.toggle ? (
                     <input className="w-auto"
                       id={id}
@@ -275,8 +315,8 @@ export function AdvancedPanel() {
                   <input
                     id={id}
                     type="number"
-                    min={isSchedule(row.key) ? undefined : limits[row.key].min}
-                    max={isSchedule(row.key) ? undefined : limits[row.key].max}
+                    min={limitOf(row.key)?.min}
+                    max={limitOf(row.key)?.max}
                     aria-invalid={bad ? true : undefined}
                     value={form[row.key]}
                     onChange={(e) => setForm({ ...form, [row.key]: e.target.value })}

@@ -74,15 +74,21 @@ export function setStoredHostRecordName(db: DB, name: string): void {
   kvSet(db, K.hostRecordName, name);
 }
 
+/**
+ * The on/off switch. Until it's saved, DNS is on only where it's fully set up: a new install starts
+ * with it off, and one from before the switch existed, whose DNS is running, keeps it on.
+ */
+export function dnsSwitch(db: DB, s: Omit<DnsSettings, 'enabled'>): boolean {
+  const saved = kvGet(db, K.enabled);
+  return saved === undefined ? dnsConfigured(s) : saved !== '0';
+}
+
 export function getDnsSettings(db: DB): DnsSettings {
   const interval = Number(kvGet(db, K.interval));
   const revision = Number(kvGet(db, K.revision));
   const baseDomain = kvGet(db, K.baseDomain) ?? '';
-  return {
+  const settings = {
     revision: Number.isSafeInteger(revision) && revision >= 0 ? revision : 0,
-    // Absent means on: installations that predate the switch had DNS running
-    // whenever it was configured, and an upgrade must not silently stop it.
-    enabled: kvGet(db, K.enabled) !== '0',
     baseDomain,
     hostRecordName: deriveHostRecordName(baseDomain),
     cloudflareZoneId: kvGet(db, K.zoneId) ?? '',
@@ -92,6 +98,7 @@ export function getDnsSettings(db: DB): DnsSettings {
     ddnsSchedule: ddnsScheduleOf(kvGet(db, K.schedule), Number.isFinite(interval) && interval > 0 ? interval : DEFAULT_DDNS_INTERVAL),
     ipCheckUrl: kvGet(db, K.ipCheckUrl) || DEFAULT_IP_CHECK_URL,
   };
+  return { ...settings, enabled: dnsSwitch(db, settings) };
 }
 
 export interface DnsSettingsPatch {
@@ -156,7 +163,7 @@ export function setDnsSettings(db: DB, patch: DnsSettingsPatch): void {
 }
 
 /** Everything DNS automation needs is present — says nothing about the switch. */
-export function dnsConfigured(s: DnsSettings): boolean {
+export function dnsConfigured(s: Omit<DnsSettings, 'enabled'>): boolean {
   return Boolean(s.cloudflareToken && s.cloudflareZoneId && s.baseDomain && s.hostRecordName);
 }
 

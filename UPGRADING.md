@@ -77,8 +77,8 @@ Save library as **Old scheduled backup**, to restore, download or delete. Nothin
 any more. **Back up now**, renamed **Save now** (it makes a manual save), and the copies FSM makes before a Factorio version change are
 unchanged. Rolling back brings scheduled backups back with each server's old settings; the global defaults go back to the built-in ones.
 
-**Background jobs run on cron schedules** (FSM Settings → Advanced → Schedules, and the DDNS
-schedule under DNS / Cloudflare). Your intervals carry over as the nearest schedule: every 30
+**Background jobs run on cron schedules** (FSM Settings → Advanced → Schedules, and Public IP
+below it). Your intervals carry over as the nearest schedule: every 30
 minutes becomes `*/30 * * * *`, which runs at :00 and :30 on the clock rather than 30 minutes
 after FSM started. An interval that doesn't divide the hour, such as 7 minutes, runs at :00,
 :07 … :56 and then :00 again. The template update check and the FSM version check, which shared
@@ -115,9 +115,9 @@ same autosaves twice. Nothing on disk moves. After the upgrade:
 
 **The public IP is looked up without DNS too**, so the top bar can show it. An install that doesn't
 use Cloudflare DNS now contacts `https://api.ipify.org` when FSM starts and every 5 minutes, and that
-service sees your IP address. To use another service or check less often, untick **Manage DNS with
-Cloudflare** in the DNS / Cloudflare settings, change the **Public-IP check URL** or **DDNS check
-schedule**, and save. Nothing to do on upgrade.
+service sees your IP address. To use another service or check less often, change them
+under **FSM Settings → Advanced → Public IP**, where the check URL and schedule moved from the
+DNS / Cloudflare settings. Nothing to do on upgrade.
 
 ### LAN discovery (host networking)
 
