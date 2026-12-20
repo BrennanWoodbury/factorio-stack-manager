@@ -16,6 +16,7 @@ import { usePublishedTemplates } from '../publishedTemplates';
 import { startNewServer } from './NewServerStart';
 import { Button, BackButton } from './Button';
 import { TabBar } from './PageHeader';
+import { Banner } from './Banner';
 import { ModItem, ModList } from './ModItem';
 import { Loading } from './Loading';
 import { Checkbox } from './Checkbox';
@@ -24,6 +25,7 @@ import { usePoll } from '../usePoll';
 import { useLoad } from '../useLoad';
 import { useFactorioImage } from '../useFactorioImage';
 import { FactorioDownload } from './FactorioDownload';
+import { NeedsFactorioAccount } from './NeedsFactorioAccount';
 import { Panel } from './Panel';
 import { t } from '../i18n';
 import { Trans } from 'react-i18next';
@@ -589,7 +591,7 @@ export function CreateServerForm({
     mods: (
       <Panel title={t('create_server_form.mods')}>
         {imported.importError ? (
-          <div className="pack-warning" role="alert"><Trans i18nKey="create_server_form.the_template_couldnt_be_set_up_2" values={{ importError: imported.importError }} /></div>
+          <Banner kind="error"><Trans i18nKey="create_server_form.the_template_couldnt_be_set_up_2" values={{ importError: imported.importError }} /></Banner>
         ) : (
           <>
             <div className="small muted info-note mb-12">
@@ -619,7 +621,7 @@ export function CreateServerForm({
               <div className="small muted">{t('create_server_form.this_save_uses_no_mods_beyond')}</div>
             )}
             {imported.importDone && (imported.importMissing ?? []).length > 0 && (
-              <div className="pack-warning mt-12" role="alert"><Trans i18nKey="create_server_form.mod_couldnt_be_found_on_the" values={{ length: imported.importMissing!.length, value: imported.importMissing!.length === 1 ? '' : 's', value2: imported.importMissing!.join(', '), value3: imported.importMissing!.length === 1 ? 'it' : 'them' }} /></div>
+              <Banner kind="warning" className="mt-12"><Trans i18nKey="create_server_form.mod_couldnt_be_found_on_the" values={{ length: imported.importMissing!.length, value: imported.importMissing!.length === 1 ? '' : 's', value2: imported.importMissing!.join(', '), value3: imported.importMissing!.length === 1 ? 'it' : 'them' }} /></Banner>
             )}
           </>
         )}
@@ -680,8 +682,12 @@ export function CreateServerForm({
     ...(dnsEnabled ? [[t('create_server_form.subdomain'), subdomain.trim() || 'none']] as [string, string][] : []),
   ];
 
+  // Until its mods are here, unless the save is known to have none.
+  const mayNeedAccount = flow === 'import' && !imported.importDone && (!saveInfo?.mods || saveInfo.mods.some((m) => !isBuiltin(m.name)));
+
   return (
     <>
+      {mayNeedAccount && <NeedsFactorioAccount why="save" />}
       <div className="save-bar">
         <BackButton onClick={onBack ?? onClose}>{onBack ? t('create_server_form.back_to_the_start') : t('create_server_form.back_to_servers')}</BackButton>
         <span className="grow" />

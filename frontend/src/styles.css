@@ -469,11 +469,17 @@ button.field-help-trigger:hover, button.field-help-trigger:focus-visible { color
 .mod-downloaded, .mod-included, .mod-disabled { color: var(--muted); }
 .mod-downloading, .mod-waiting, .mod-missing { color: var(--warn); }
 .mod-failed, .preview-error { color: var(--red); }
-.pack-warning {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
-  margin-bottom: 14px; padding: 10px 14px; border: 1px solid var(--warn); border-radius: var(--radius);
-  background: color-mix(in srgb, var(--warn) 10%, transparent);
-}
+/* Banner (components/Banner.tsx): an icon in its own strip, then the message. Its kind sets --tone. */
+.banner { display: flex; margin-bottom: 14px; overflow: hidden; border: 1px solid var(--tone); border-radius: var(--radius); background: color-mix(in srgb, var(--tone) 10%, transparent); }
+.banner.info { --tone: var(--accent-2); }
+.banner.warning { --tone: var(--warn); }
+.banner.error { --tone: var(--red); }
+.banner.success { --tone: var(--green); }
+.banner-icon { display: flex; flex: none; align-items: center; justify-content: center; width: 48px; background: color-mix(in srgb, var(--tone) 30%, transparent); color: var(--tone); }
+.banner-icon svg { font-size: 26px; }
+.banner-body { display: flex; flex: 1; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; min-width: 0; min-height: 56px; padding: 10px 14px; }
+.banner-text { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.banner-text > strong { display: block; }
 .template-fields { display: grid; grid-template-columns: 1fr 2fr; gap: 0 16px; }
 .preview-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 6px; }
 .preview-tools > input[type=number] { width: 150px; }

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ModpacksView } from './ModpacksView';
 
-const api = vi.hoisted(() => ({ listModpacks: vi.fn(), getModpack: vi.fn(), resetTemplate: vi.fn(), exportModpackUrl: () => '/export' }));
+const api = vi.hoisted(() => ({ getFactorioAccount: vi.fn(async () => ({ factorio: { username: 'me', hasToken: true, configured: true } })), listModpacks: vi.fn(), openDraft: vi.fn(), getModpack: vi.fn(), resetTemplate: vi.fn(), exportModpackUrl: () => '/export' }));
 vi.mock('../api', () => ({ api }));
 
 const pack = (id: string, name: string, more = {}) =>
@@ -56,3 +56,11 @@ test('a built-in template has Reset instead of Delete, greyed out until it has c
   fireEvent.click(confirm);
   await waitFor(() => expect(api.resetTemplate).toHaveBeenCalledWith('s'));
 });
+
+test('without a Factorio.com account, the page says so', async () => {
+  api.getFactorioAccount.mockResolvedValueOnce({ factorio: { username: '', hasToken: false, configured: false } });
+  api.listModpacks.mockResolvedValue({ modpacks: [] });
+  render(<ModpacksView onOpen={() => {}} onNew={() => {}} />);
+  expect(await screen.findByRole('button', { name: 'Set up account' })).toBeTruthy();
+});
+

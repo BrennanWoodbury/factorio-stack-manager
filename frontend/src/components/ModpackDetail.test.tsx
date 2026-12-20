@@ -1,6 +1,6 @@
 import { ModProgress } from './PackDownloads';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ModpackDetail } from './ModpackDetail';
 
 const api = vi.hoisted(() => ({
@@ -18,6 +18,7 @@ const api = vi.hoisted(() => ({
   startDraftTest: vi.fn(async (): Promise<unknown> => ({})),
   stopDraftTest: vi.fn(),
   approveDraftTest: vi.fn(async () => {}),
+  getFactorioAccount: vi.fn(async () => ({ factorio: { username: 'me', hasToken: true, configured: true } })),
   builtinMods: async () => ({ gameVersion: '2.1.25', mods: [
     { name: 'base', requires: [], vanilla: true, space_age: true },
     { name: 'elevated-rails', requires: [], vanilla: false, space_age: true },
@@ -369,7 +370,30 @@ test('a draft whose mods are as live needs no test, and says why', async () => {
   }
 });
 
-test('a draft is discarded from the top bar, next to Update draft', async () => {
+test('editing a template without a Factorio.com account warns at the top, with a button to add one', async () => {
+  const none = { factorio: { username: '', hasToken: false, configured: false } };
+  api.packDownloads.mockResolvedValue(ready);
+  const page = async (over: object, id?: string) => {
+    cleanup();
+    api.getFactorioAccount.mockResolvedValue(none);
+    api.getModpack.mockResolvedValue({ pack: { ...pack, ...over }, mods: [], usedBy: [], templates: [] });
+    render(<ModpackDetail tab="mods" id={id} onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
+    if (id) await screen.findByRole('heading', { level: 1 });
+    await act(async () => {});
+    return screen.queryByText(/can't download mods until you add/);
+  };
+  try {
+    expect(await page({ published: false }, 'p')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Set up account' })).toBeTruthy();
+    expect(await page({}), 'a new template').toBeTruthy();
+    expect(await page({ published: true }, 'p'), 'not being edited').toBeNull();
+    expect(await page({ published: true, draftOf: 'live', builtin: true }, 'p'), 'a built-in has no mods to download').toBeNull();
+  } finally {
+    api.getFactorioAccount.mockResolvedValue({ factorio: { username: 'me', hasToken: true, configured: true } });
+  }
+});
+
+test('a draft is discarded from the top bar', async () => {
   api.getModpack.mockResolvedValue({ pack: { ...pack, published: true, draftOf: 'live' }, mods: [], usedBy: [], templates: [] });
   api.packDownloads.mockResolvedValue(ready);
   api.discardTemplateDraft.mockResolvedValue({});

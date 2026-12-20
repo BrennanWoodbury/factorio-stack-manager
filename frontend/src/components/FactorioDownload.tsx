@@ -2,6 +2,7 @@ import type { ImageDownload } from '../types';
 import { formatBytes } from '../format';
 import { t } from '../i18n';
 import { Button } from './Button';
+import { Banner } from './Banner';
 
 function factorioName(tag: string): string {
   if (tag === 'stable') return t('factorio_download.stable');
@@ -18,10 +19,9 @@ export function FactorioDownload({ tag, download, error, onRetry }: {
 }) {
   if (error && !download) {
     return (
-      <div className="pack-warning" role="alert">
-        <div>{error}</div>
-        {onRetry && <Button size="small" onClick={onRetry}>{t('factorio_download.try_again')}</Button>}
-      </div>
+      <Banner kind="error" actions={onRetry && <Button size="small" onClick={onRetry}>{t('factorio_download.try_again')}</Button>}>
+        {error}
+      </Banner>
     );
   }
   const factorio = factorioName(tag);

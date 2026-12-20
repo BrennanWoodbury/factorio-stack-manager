@@ -31,6 +31,7 @@ const apiMocks = vi.hoisted(() => ({
   deleteModpack: vi.fn(),
   getModpack: vi.fn(),
   builtinMods: vi.fn(),
+  getFactorioAccount: vi.fn(),
 }));
 vi.mock('../api', () => ({ api: apiMocks }));
 vi.mock('./ServerConfigTab', () => ({ ServerConfigTab: () => <div>server settings</div> }));
@@ -74,6 +75,7 @@ beforeEach(() => {
   apiMocks.getGlobalDefaults.mockResolvedValue({ defaults: { modpackId: null } });
   apiMocks.getServer.mockResolvedValue({ server: { id: 'd1', updatedAt: '' } });
   apiMocks.setDraftTemplate.mockResolvedValue({ missing: [], state: {} });
+  apiMocks.getFactorioAccount.mockResolvedValue({ factorio: { username: 'me', hasToken: true, configured: true } });
   apiMocks.newServerTest.mockImplementation(async () => ({ test: current }));
   apiMocks.packWorldGen.mockResolvedValue({ planets: [] });
   apiMocks.getModpack.mockResolvedValue({ mods: [] });
@@ -517,4 +519,20 @@ describe('CreateServerForm: steps', () => {
     expect(apiMocks.discardDraft).toHaveBeenCalledWith('d1');
     expect(apiMocks.deleteModpack).not.toHaveBeenCalled();
   });
+});
+
+test('bringing a save warns about a missing Factorio.com account, unless the save has no mods', async () => {
+  apiMocks.getFactorioAccount.mockResolvedValue({ factorio: { username: '', hasToken: false, configured: false } });
+  const shown = async (more: object) => {
+    cleanup();
+    apiMocks.getFactorioAccount.mockClear();
+    renderWizard({ source: 'save', templateId: '', ...more });
+    await screen.findByRole('heading', { level: 1 });
+    await act(async () => {});
+    return !!screen.queryByText(/If your save uses mods, add your Factorio.com account first/);
+  };
+  expect(await shown({ flow: 'import', step: 'upload' })).toBe(true);
+  expect(await shown({ flow: 'import', step: 'review', saveMods: [{ name: 'flib', version: '1.0.0' }] })).toBe(true);
+  expect(await shown({ flow: 'import', step: 'review', saveMods: [{ name: 'base', version: '2.1.25' }] })).toBe(false);
+  expect(await shown({ flow: 'quick', source: 'generate', templateId: 't1' })).toBe(false);
 });

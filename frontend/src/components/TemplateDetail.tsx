@@ -11,6 +11,7 @@ import { PreviewStarting } from './PreviewStarting';
 import { PreviewWarning } from './PackDownloads';
 import { usePackDownloads } from '../usePackDownloads';
 import { Button, BackButton } from './Button';
+import { Banner } from './Banner';
 import { Loading } from './Loading';
 import { PanelHead } from './Panel';
 import { t } from '../i18n';
@@ -214,12 +215,15 @@ export function TemplateDetail({ packId: own = null, id, onBack, onOpenPreset, u
           </div>
         </fieldset>
         {form.seedLocked && changes.length > 0 && (
-          <div className="pack-warning mt-12">
-            <div><Trans i18nKey="template_detail.since_this_seed_was_set_these_2" values={{ value: changes.join('; ') }} /></div>
-            {!locked && <Button size="small" disabled={saving || !seedOk} onClick={() => void save(true)}>
+          <Banner
+            kind="warning"
+            className="mt-12"
+            actions={!locked && <Button size="small" disabled={saving || !seedOk} onClick={() => void save(true)}>
               {t('template_detail.save_and_accept_the_new_world')}
             </Button>}
-          </div>
+          >
+            <Trans i18nKey="template_detail.since_this_seed_was_set_these_2" values={{ value: changes.join('; ') }} />
+          </Banner>
         )}
       </div>
 
