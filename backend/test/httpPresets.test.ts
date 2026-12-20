@@ -117,3 +117,45 @@ test('unchanged built-in presets in a template file are skipped; changed ones ar
   const own = (await call('GET', `/modpacks/${imported.body.pack.id}`)).body.templates.filter((p: { builtin: boolean }) => !p.builtin);
   assert.deepEqual(own.map((p: { name: string }) => p.name), ['Marathon'], 'only the changed Marathon is the template\'s own');
 });
+
+test('a template\'s default World Gen Preset survives export and import, by name', async (t) => {
+  const { call } = await api(t);
+  const deathWorld = (await call('GET', '/mapgen-templates')).body.templates.find((p: { name: string; builtin: boolean }) => p.builtin && p.name === 'Death world');
+  assert.ok(deathWorld, 'there is a built-in Death world');
+  const roundTrip = async (packId: string) => {
+    const file = (await call('GET', `/modpacks/${packId}/export`)).body;
+    const imported = await call('POST', '/modpacks/import', { manifest: file });
+    assert.equal(imported.status, 201, JSON.stringify(imported.body));
+    const got = (await call('GET', `/modpacks/${imported.body.pack.id}`)).body;
+    return { file, got, preset: got.templates.find((p: { id: string }) => p.id === got.pack.defaultPresetId) };
+  };
+
+  // The template's own preset.
+  const a = (await call('POST', '/modpacks', { name: 'Own default' })).body.pack.id;
+  const islands = (await call('POST', '/mapgen-templates', { name: 'Islands', settings, modpackId: a })).body;
+  assert.equal((await call('PATCH', `/modpacks/${a}`, { defaultPresetId: islands.id })).status, 200);
+  const own = await roundTrip(a);
+  assert.deepEqual(own.file.defaultPreset, { name: 'Islands', builtin: false });
+  assert.equal(own.preset?.name, 'Islands');
+  assert.equal(own.preset?.builtin, false);
+  assert.notEqual(own.preset?.id, islands.id, 'the new template\'s own copy, not the old one');
+
+  // A built-in other than Default.
+  const b = (await call('POST', '/modpacks', { name: 'Built-in default' })).body.pack.id;
+  assert.equal((await call('PATCH', `/modpacks/${b}`, { defaultPresetId: deathWorld.id })).status, 200);
+  const builtin = await roundTrip(b);
+  assert.deepEqual(builtin.file.defaultPreset, { name: 'Death world', builtin: true });
+  assert.equal(builtin.got.pack.defaultPresetId, deathWorld.id);
+});
+
+test('a template file without a default preset, or naming one that isn\'t there, imports with the built-in Default', async (t) => {
+  const { call } = await api(t);
+  const older = await call('POST', '/modpacks/import', { manifest: { name: 'Older', mods: [], templates: [{ name: 'Islands', settings }] } });
+  assert.equal(older.status, 201, JSON.stringify(older.body));
+  assert.equal(older.body.pack.defaultPresetId, null);
+  const unknown = await call('POST', '/modpacks/import', {
+    manifest: { name: 'Unknown', mods: [], defaultPreset: { name: 'Nowhere', builtin: false } },
+  });
+  assert.equal(unknown.status, 201, JSON.stringify(unknown.body));
+  assert.equal(unknown.body.pack.defaultPresetId, null);
+});

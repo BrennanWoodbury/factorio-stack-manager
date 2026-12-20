@@ -205,6 +205,8 @@ export function modpacksRouter(ctx: AppContext): Router {
         }),
         body.manifest,
       );
+      // Older files don't say which preset is the default; a damaged entry is ignored like an unknown one.
+      const defaultPreset = z.object({ name: z.string(), builtin: z.boolean() }).safeParse(body.manifest.defaultPreset).data;
       parse(
         z.object({ mods: z.array(z.object({ name: z.string().min(1) })) }),
         body.manifest,
@@ -214,7 +216,14 @@ export function modpacksRouter(ctx: AppContext): Router {
       const dto = ctx.db.transaction(() => {
         const made = modpacks.importManifest(body.manifest as never);
         // Older files carry the factory presets, which are global now.
-        for (const p of templates ?? []) if (!ctx.mapGenTemplates.isPremade(p)) ctx.mapGenTemplates.importManifest(p, made.id);
+        const ownIds = new Map<string, string>();
+        for (const p of templates ?? []) if (!ctx.mapGenTemplates.isPremade(p)) ownIds.set(p.name, ctx.mapGenTemplates.importManifest(p, made.id).id);
+        // The default goes by name, as ids differ between installs. An unknown one leaves the built-in Default.
+        if (defaultPreset) {
+          const builtin = ctx.mapGenTemplates.list().find((p) => p.builtin && p.name === defaultPreset.name)?.id;
+          const id = defaultPreset.builtin ? builtin : (ownIds.get(defaultPreset.name) ?? builtin);
+          if (id) ctx.modpacksRepo.update(made.id, { default_preset_id: id });
+        }
         return made;
       })();
       download(dto.id);
@@ -395,11 +404,15 @@ export function modpacksRouter(ctx: AppContext): Router {
   r.get(
     '/:id/export',
     asyncHandler(async (req, res) => {
+      const { defaultPresetId } = modpacks.get(req.params.id).pack;
+      const preset = withPresets(req.params.id).templates.find((p) => p.id === defaultPresetId);
       const manifest = {
         ...modpacks.exportManifest(req.params.id),
         templates: ctx.mapGenTemplates
           .listFor(req.params.id)
           .map(({ name, description, settings, mapSettings, seedLocked }) => ({ name, description, settings, mapSettings, seedLocked })),
+        // By name: ids differ between installs.
+        ...(preset ? { defaultPreset: { name: preset.name, builtin: preset.builtin } } : {}),
       };
       res.setHeader('Content-Type', 'application/json');
       res.setHeader(
