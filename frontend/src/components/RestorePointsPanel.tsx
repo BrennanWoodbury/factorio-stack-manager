@@ -14,7 +14,7 @@ import ChevronRight from '@mui/icons-material/ChevronRight';
 import { api } from '../api';
 import type { FileFacts, PointKind, PointRef, RestorePoint, RestorePointsView, SaveRun, SaveTree, Server, TreeAutosave } from '../types';
 import { formatBytes, formatTime, playTime } from '../format';
-import { run } from '../ui';
+import { run, toastError, toastSuccess } from '../ui';
 import { useLoad } from '../useLoad';
 import { askConfirm, askText } from './ConfirmHost';
 import { Button, ButtonLink } from './Button';
@@ -192,15 +192,39 @@ export function RestorePointsPanel({ server, running, onChanged }: { server: Ser
     if (yes) await act(() => api.undoRestore(server.id), t('saves.done.undone'));
   };
 
-  const keepOnlyThisBranch = async () => {
-    const p = view.prune;
+  /**
+   * Ask, listing what goes, and send back the plan that was listed. When the saves changed since
+   * (another tab), the server deletes nothing and answers 409: ask again with what goes now.
+   */
+  const keepOnlyThisBranch = async (shown: RestorePointsView = view, changed?: string) => {
+    const p = shown.prune;
     const yes = await askConfirm({
       title: t('restore_points_panel.keep_only_this_branch'),
-      body: <DeleteList lead={t('restore_points_panel.first_the_world_is_saved_as', { value1: new Date().toISOString().slice(0, 10) })} summary={p}
-        after={p.merges ? t('saves.prune.merges', { count: p.merges }) : undefined} />,
+      body: <>
+        {changed && <p className="m-0 mb-8"><strong>{changed}</strong></p>}
+        <DeleteList lead={t('restore_points_panel.first_the_world_is_saved_as', { value1: new Date().toISOString().slice(0, 10) })} summary={p}
+          after={p.merges ? t('saves.prune.merges', { count: p.merges }) : undefined} />
+      </>,
       confirmLabel: t('restore_points_panel.keep_only_this_branch_2'),
     });
-    if (yes) await act(() => api.keepOnlyThisBranch(server.id), t('saves.done.kept_only'));
+    if (!yes) return;
+    const stale: { view?: RestorePointsView; message?: string } = {};
+    await act(async () => {
+      try {
+        const out = await api.keepOnlyThisBranch(server.id, p.plan);
+        toastSuccess(t('saves.done.kept_only'));
+        return out;
+      } catch (err) {
+        if ((err as { status?: number }).status !== 409) throw err;
+        stale.message = (err as Error).message;
+        stale.view = await api.restorePoints(server.id);
+        return stale.view;
+      }
+    });
+    if (!stale.view || !stale.message) return;
+    const now = stale.view.prune;
+    if (now.runs + now.autosaves + now.points.length + now.merges > 0) await keepOnlyThisBranch(stale.view, stale.message);
+    else toastError(stale.message);
   };
 
   const deleteWith = async (what: string, summary: () => Promise<{ runs: number; autosaves: number; points: string[]; bytes: number }>, del: () => Promise<{ view: RestorePointsView }>) => {
@@ -221,7 +245,7 @@ export function RestorePointsPanel({ server, running, onChanged }: { server: Ser
 
   return (
     <>
-      <CurrentWorldCard view={view} running={running} busy={busy} serverId={server.id} onSave={saveNow} onUndo={undo} onPrune={keepOnlyThisBranch} />
+      <CurrentWorldCard view={view} running={running} busy={busy} serverId={server.id} onSave={saveNow} onUndo={undo} onPrune={() => keepOnlyThisBranch()} />
       <div className="saves-panes">
         <Panel
           title={t('restore_points_panel.branches')}

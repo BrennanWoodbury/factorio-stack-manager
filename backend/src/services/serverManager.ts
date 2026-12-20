@@ -258,8 +258,11 @@ export interface RestorePointsView {
   autosaves: ({ serial: number; runId: number; createdAt: string; available: boolean; holds: number[]; pinned: boolean } & Partial<FileFacts>)[];
   points: ({ name: string; kind: string; tree: number | null; run: number | null; after: number | null; note: string; at: string } & FileFacts)[];
   undo: { point: string } | null;
-  /** What Keep only this branch would delete, and how many earlier branches it merges in; all zero when there's nothing to do. */
-  prune: DeleteSummary & { merges: number };
+  /**
+   * What Keep only this branch would delete, and how many earlier branches it merges in; all zero
+   * when there's nothing to do. `plan` goes back with the confirm, so a stale one deletes nothing.
+   */
+  prune: DeleteSummary & { merges: number; plan: string };
   diskBytes: number;
 }
 
@@ -2294,9 +2297,9 @@ export class ServerManager {
    * Keep only the branch being played: what pruning the current world down to the line from its
    * start to now would delete. Every run off that line goes, and on it, each earlier run's
    * autosaves and points from after the autosave the next run went back to. Null when there's
-   * nothing to prune.
+   * nothing to prune. `plan` names exactly what it would do, so a confirm can check it still holds.
    */
-  pruneSummary(id: string): (DeleteSummary & { merges: number; autosaveSerials: number[]; offPath: number[] }) | null {
+  pruneSummary(id: string): (DeleteSummary & { merges: number; plan: string; autosaveSerials: number[]; offPath: number[] }) | null {
     const tree = this.saveHistory.currentTree(id);
     const path = this.saveHistory.pathToCurrent(id);
     const onPath = new Set(path.map((p) => p.run));
@@ -2317,13 +2320,22 @@ export class ServerManager {
     const size = (file: string) => fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0;
     const bytes = autosaveSerials.reduce((n, serial) => n + size(this.saveHistory.pathFor(id, serial)), 0) +
       points.reduce((n, name) => n + size(serverFiles.savePath(id, name)), 0);
-    return { runs: offPath.length, autosaves: autosaveSerials.length, points, bytes, merges: path.length - 1, autosaveSerials, offPath };
+    const sorted = (xs: number[]) => [...xs].sort((a, b) => a - b);
+    const plan = createHash('sha256').update(JSON.stringify({
+      tree, path: path.map((p) => [p.run, p.cut]), offPath: sorted(offPath), autosaves: sorted(autosaveSerials), points: [...points].sort(),
+    })).digest('hex').slice(0, 16);
+    return { runs: offPath.length, autosaves: autosaveSerials.length, points, bytes, merges: path.length - 1, plan, autosaveSerials, offPath };
   }
 
-  /** Prune the current world to the branch being played (see pruneSummary). */
-  async keepOnlyThisBranch(id: string): Promise<DeleteSummary & { merges: number; saved: string }> {
+  /**
+   * Prune the current world to the branch being played (see pruneSummary). `expected` is the
+   * `plan` the confirm showed: when the saves have changed since, nothing is deleted (409).
+   */
+  async keepOnlyThisBranch(id: string, expected?: string): Promise<DeleteSummary & { merges: number; saved: string }> {
     return this.withLifecycle(id, async () => {
-      if (!this.pruneSummary(id)) throw new ConflictError(t('saves.errors.nothing_to_prune'));
+      const plan = this.pruneSummary(id);
+      if (!plan) throw new ConflictError(t('saves.errors.nothing_to_prune'));
+      if (expected !== undefined && expected !== plan.plan) throw new AppError(t('saves.errors.prune_changed'), 409, 'HISTORY_CHANGED');
       // This is where the player wants to be: keep the world as it is now (Factorio saves it if
       // running) as a save in the branch being kept, before anything is deleted.
       const day = new Date().toISOString().slice(0, 10);
@@ -2336,7 +2348,7 @@ export class ServerManager {
   private pruneToBranch(id: string): DeleteSummary & { merges: number } {
     const plan = this.pruneSummary(id);
     if (!plan) throw new ConflictError(t('saves.errors.nothing_to_prune'));
-    const { autosaveSerials, offPath, ...summary } = plan;
+    const { autosaveSerials, offPath, plan: _plan, ...summary } = plan;
     if (offPath.length) this.saveHistory.deleteRuns(id, offPath);
     this.saveHistory.deleteAutosaves(id, autosaveSerials.filter((serial) => {
       try {
@@ -2582,7 +2594,7 @@ export class ServerManager {
         };
       }),
       undo: this.undoInfo(id),
-      prune: (({ autosaveSerials: _a, offPath: _o, ...rest }) => rest)(this.pruneSummary(id) ?? { autosaveSerials: [], offPath: [], runs: 0, autosaves: 0, points: [], bytes: 0, merges: 0 }),
+      prune: (({ autosaveSerials: _a, offPath: _o, ...rest }) => rest)(this.pruneSummary(id) ?? { autosaveSerials: [], offPath: [], runs: 0, autosaves: 0, points: [], bytes: 0, merges: 0, plan: '' }),
       diskBytes: serverFiles.diskUsage(id),
     };
   }

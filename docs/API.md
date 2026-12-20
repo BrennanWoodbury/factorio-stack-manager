@@ -138,7 +138,7 @@ A new server starts as a draft, with its ports already reserved. Drafts don't ex
 | PATCH | `/servers/:id/restore-points/:name` · `/runs/:runId` · `/trees/:treeId` | notes on saves and branches; a timeline's name and note |
 | GET | `/servers/:id/{runs/:runId,trees/:treeId}/delete-summary` | what deleting a branch or timeline removes, and the space it frees |
 | DELETE | `/servers/:id/runs/:runId` · `/trees/:treeId` | delete a branch / a timeline |
-| POST | `/servers/:id/keep-only-this-branch` | delete everything in the current timeline that isn't on the way to the branch being played |
+| POST | `/servers/:id/keep-only-this-branch` | `{ plan? }`: delete everything in the current timeline that isn't on the way to the branch being played. `plan` is `prune.plan` from `restore-points`; if the saves changed since, nothing is deleted and it answers 409. Without `plan` it deletes what is there now |
 | GET | `/servers/:id/trees/:treeId/export` | a timeline as one zip (`timeline.json`, `saves/`, `autosaves/`) |
 | POST | `/servers/:id/trees/import` | add a timeline from an export (multipart `file`) |
 | GET/POST | `/servers/:id/saves` | list saves / upload one, kept as a timeline of its own |

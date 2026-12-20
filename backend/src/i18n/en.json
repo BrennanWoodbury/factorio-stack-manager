@@ -186,6 +186,7 @@
       "restore_failed_undo": "{{error}} Undo puts back the world it replaced ({{kept}}).",
       "nothing_to_undo": "There is no restore to undo: the world has been played since, or the copy it replaced is gone.",
       "nothing_to_prune": "There is nothing besides this branch to delete.",
+      "prune_changed": "The saves changed since you looked, so nothing was deleted. Check what Keep only this branch deletes now.",
       "nothing_to_export": "This timeline has no saves to export yet: it gets one at its first autosave.",
       "world_keeps_name": "The world being played keeps its name.",
       "header_unreadable": "That file isn't a Factorio save: its header can't be read.",

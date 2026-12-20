@@ -781,7 +781,8 @@ export interface RestorePointsView {
   points: RestorePoint[];
   undo: { point: string } | null;
   /** What Keep only this branch would delete, and how many earlier branches it merges in; all zero when there's nothing to do. */
-  prune: DeleteSummary & { merges: number };
+  /** `plan` goes back with Keep only this branch, so a stale dialog deletes nothing. */
+  prune: DeleteSummary & { merges: number; plan: string };
   diskBytes: number;
 }
 

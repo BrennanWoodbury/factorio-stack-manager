@@ -778,11 +778,13 @@ export function serversRouter(ctx: AppContext): Router {
   );
 
   // Prune the current world to the branch being played: every other run, and the autosaves
-  // and points each earlier run made after the point the next one went back to.
+  // and points each earlier run made after the point the next one went back to. `plan` is the
+  // `prune.plan` the Saves tab showed; when the saves changed since, it answers 409.
   r.post(
     '/:id/keep-only-this-branch',
     asyncHandler(async (req, res) => {
-      const summary = await manager.keepOnlyThisBranch(req.params.id);
+      const body = parse(z.object({ plan: z.string().max(64).optional() }), req.body ?? {});
+      const summary = await manager.keepOnlyThisBranch(req.params.id, body.plan);
       res.json({ summary, view: manager.restorePointsView(req.params.id) });
     }),
   );

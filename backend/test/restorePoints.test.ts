@@ -354,6 +354,52 @@ test('Keep only this branch prunes the world to the line from its start to the r
   await assert.rejects(h.manager.keepOnlyThisBranch(id), /nothing besides this branch/);
 });
 
+test('Keep only this branch deletes nothing when the saves changed after its dialog opened, and the plan shown now goes through', async () => {
+  const h = harness();
+  const id = await server(h);
+  const a1 = autosave(h, id, 'day 1');
+  const a2 = autosave(h, id, 'day 2');
+  await h.manager.restorePoint(id, { serial: a1 }, { reason: 'go back' });
+  autosave(h, id, 'back day 2');
+  const shown = h.manager.restorePointsView(id).prune;
+  assert.ok(shown.plan, 'the dialog gets a plan to send back');
+
+  // Meanwhile, in another tab: a save by name, a restore to another branch, a stop.
+  await h.manager.stop(id);
+  await h.manager.captureSave(id, 'SaveFromOtherTab');
+  await h.manager.restorePoint(id, { serial: a2 }, { reason: 'other tab' });
+  await h.manager.stop(id);
+  const files = () => fs.readdirSync(serverFiles.savesDir(id)).sort();
+  const before = { files: files(), autosaves: h.manager.history(id).checkpoints.map((c) => c.serial), runs: h.manager.history(id).runs.map((r) => r.id) };
+
+  await assert.rejects(h.manager.keepOnlyThisBranch(id, shown.plan), (err: { status: number; message: string }) =>
+    err.status === 409 && /saves changed since you looked, so nothing was deleted/.test(err.message));
+  assert.deepEqual({ files: files(), autosaves: h.manager.history(id).checkpoints.map((c) => c.serial), runs: h.manager.history(id).runs.map((r) => r.id) }, before,
+    'nothing is deleted, and no kept- save is made');
+
+  const now = h.manager.restorePointsView(id).prune;
+  assert.notEqual(now.plan, shown.plan);
+  assert.ok(now.points.includes('SaveFromOtherTab'), 'the new plan lists the save made meanwhile');
+  await h.manager.keepOnlyThisBranch(id, now.plan);
+  assert.equal(serverFiles.saveExists(id, 'SaveFromOtherTab'), false, 'what the new plan listed is deleted');
+  assert.equal(h.manager.restorePointsView(id).prune.plan, '', 'nothing left to prune');
+});
+
+test('the plan Keep only this branch shows stays the same until the saves change', async () => {
+  const h = harness();
+  const id = await server(h);
+  const a1 = autosave(h, id, 'day 1');
+  autosave(h, id, 'day 2');
+  await h.manager.restorePoint(id, { serial: a1 }, { reason: 'go back' });
+  const first = h.manager.restorePointsView(id).prune.plan;
+  assert.equal(h.manager.restorePointsView(id).prune.plan, first);
+  autosave(h, id, 'back day 2');
+  assert.equal(h.manager.restorePointsView(id).prune.plan, first, 'an autosave in the branch kept deletes nothing more');
+  await h.manager.stop(id);
+  await h.manager.captureSave(id, 'kept-anyway');
+  assert.equal(h.manager.restorePointsView(id).prune.plan, first, 'nor does a save in the branch kept');
+});
+
 test('Keep only this branch on a straight line of restores merges it into one branch, saves made along it included', async () => {
   const h = harness();
   const id = await server(h);
