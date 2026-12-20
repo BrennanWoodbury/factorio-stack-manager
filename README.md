@@ -97,8 +97,12 @@ server it creates is guaranteed reachable.
 
 ### 2. Cloudflare DNS (optional)
 
-Skip this to run without DNS (players connect by `IP:port`). To enable automatic SRV + DDNS,
-open the dashboard → **DNS / Cloudflare settings** and enter your server domain, Zone ID and API
+Skip this to run without DNS: players connect by `IP:port`, which each running server's card and
+every server's page show as its **Address**, with a copy button. Players type it into **Connect to
+address** in Factorio; on your own network they may need the host's LAN IP instead
+([why](#cant-connect-by-domain-name-from-the-same-network-as-the-host)).
+
+To enable automatic SRV + DDNS, open the dashboard → **DNS / Cloudflare settings** and enter your server domain, Zone ID and API
 token. The server domain may be the selected zone (`example.com`) or a namespace beneath it
 (`games.example.com`). The shared DDNS target is generated as
 `factorio-stack-manager.<server-domain>`; each instance remains reachable at
@@ -118,6 +122,13 @@ The app creates DNS-only (unproxied) records — it never enables the orange-clo
 can't carry Factorio's UDP protocol. Enabling or changing DNS reconciles the shared A record and
 every active server's SRV record before the new settings become authoritative. Reconciliation also
 runs at startup, and **Sync DNS now** in the settings page reports each repaired record or error.
+
+**FSM looks up your public IP with or without DNS**, to show it in the top bar and in the
+address of a server without a DNS name. It asks
+`https://api.ipify.org` when it starts and every 5 minutes, so that service sees your IP address;
+FSM sends it nothing else about your install. To use another service or check less often, change the
+**Public-IP check URL** and **DDNS check schedule** in the same settings. Without DNS, untick
+**Manage DNS with Cloudflare** first, and they can be saved on their own.
 
 ### 3. Configure and launch
 
@@ -256,7 +267,8 @@ It applies the `unraid` label automatically so reports remain searchable in this
 ## Using it
 
 - **New server:** pick one of three ways in. **Quick start** is one page using the default
-  Server Template and its default World Gen Preset. **Bring a server from elsewhere** uploads a
+  Server Template (Space Age (Stable) unless you pick another in FSM Settings) and its default
+  World Gen Preset. **Bring a server from elsewhere** uploads a
   save, makes a published Server Template from it, downloads the mods it can find and says which it
   couldn't. **Custom** goes step by step: Template, World, Details and settings, then Test and
   create, with a summary beside it. A custom server's world can be new, a map exchange string, or
@@ -308,7 +320,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
   per-server credentials.
 - **Top bar:** **Servers**, **Server Templates**, **Global Config**, and a gear for **FSM Settings**.
   On the left it shows whether Docker is reachable (red, with the reason on hover, when it isn't),
-  the public IP once FSM knows it, and how many servers are running, stopped and crash looping.
+  the public IP once FSM knows it (with or without DNS), and how many servers are running, stopped and crash looping.
   **FSM Settings** shows the running FSM version, with a link when a newer one is out.
   **Server Templates** (`/modpacks`) has tabs for the built-in and custom templates.
   **World Gen Presets** belong to a template, so they're made with its mods' planets and
@@ -468,6 +480,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
   - **Factorio:** a template that follows **Stable** or **Experimental** moves to a new release once
     its mods load in it, and its servers restart according to their **Auto-restart for game
     updates** setting. A release its mods don't support is held, with the reason on the template.
+    A template without mods moves straight away.
     To keep a template on one version, pick an exact version instead of Stable or Experimental.
   - **Mods:** newer releases of a template's mods that fit its Factorio version are flagged on the
     template. **Make an update draft** opens a draft with them, its note filled in as "Updating
@@ -476,8 +489,10 @@ It applies the `unraid` label automatically so reports remain searchable in this
     the rest of the template, it's changed in a draft and takes effect when the draft is published.
   - **Factorio images:** each version is a Docker image of about 400 MB, and each new Stable or
     Experimental release leaves the old one behind (one that loses its last name shows as orphaned
-    on the host). An image is unused once no server or template draft names it and no container
-    runs from it, so a Server Template nobody uses (such as a built-in Experimental one) doesn't
+    on the host). FSM downloads the default Server Template's image when it starts, if it isn't
+    here yet, so the first new server doesn't wait for it, and keeps it. Any other image is unused
+    once no server or template draft names it and no container runs from it, so a Server Template
+    nobody uses (such as a built-in Experimental one) doesn't
     keep its image; it downloads again when a server is made from it or it's tested. FSM removes unused images on each update check, and **Clean up old
     images** (FSM Settings → Advanced → **Factorio images**) removes them right away and shows
     the space it frees. Before naming an image after an exact Factorio
@@ -764,6 +779,7 @@ backend/
       rconService.ts     pooled RCON connections (loopback / docker network)
       serverFiles.ts     per-server data dir, saves, server-settings.json, mod-list.json
       saveInspect.ts     read a save's version + mod list straight from its header (no boot)
+      imagePulls.ts      Factorio image downloads: one at a time per image, with their progress
       imageProfile.ts    bundled mods + dependency graph read from the Factorio image (cached)
       modService.ts      Mod Portal API downloads
       modpackService.ts  Server Template registry (stored as modpacks)
@@ -776,7 +792,7 @@ backend/
       factorioAccount.ts the single global Factorio.com account
       serverManager.ts   lifecycle + wizard/draft orchestration (ties it all together)
     jobs/                each on a cron schedule (lib/schedule.ts)
-      ddns.ts            public-IP → A-record sync
+      ddns.ts            public-IP lookup, and A-record sync with DNS on
       templateUpdates.ts move templates to new Factorio releases, flag mod updates
       bookmarks.ts       Bookmarked Mods: bookmarks → the template's draft
       restarts.ts        pending and automatic restarts with in-game countdowns
@@ -848,7 +864,8 @@ operations listed above.
 | GET/POST | `/system/api-keys` | list keys or create a key (human session) |
 | DELETE | `/system/api-keys/:id` | revoke a key (human session) |
 | GET | `/system/status` | docker/dns/ddns health + port capacity |
-| GET | `/system/factorio-image?tag=` | what an image supports: version, bundled mods, unavailable game modes |
+| GET | `/system/factorio-image?tag=` | what an image supports: version, bundled mods, unavailable game modes; while it isn't here, how far its download is and why the last one failed |
+| POST | `/system/factorio-image/download` | `{tag}`: start downloading an image that isn't here; answers right away |
 | GET/POST | `/servers` | list (active only) / create directly |
 | GET/POST | `/servers/draft` | list in-progress drafts / start a new one |
 | GET/PATCH/DELETE | `/servers/draft/:id` | draft state (resume) / patch wizard state / abandon |

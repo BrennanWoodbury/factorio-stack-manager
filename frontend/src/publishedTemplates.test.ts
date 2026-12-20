@@ -23,6 +23,12 @@ test('a new server starts on the asked-for template, then the default, then a bu
   expect(startingTemplate({ templates: [], defaultId: null })).toBeNull();
 });
 
+test('a new server starts on the default the backend gives, not the first built-in in the list', () => {
+  const templates = [t('be', 'Base Game (Experimental)', { builtin: true }), t('sa', 'Space Age (Stable)', { builtin: true }), t('c', 'Mine')];
+  expect(startingTemplate({ templates, defaultId: 'sa' })).toBe('sa');
+  expect(startingTemplate({ templates, defaultId: 'sa' }, 'c')).toBe('c');
+});
+
 test('only published, non-draft templates load, and loads at the same time share one request', async () => {
   api.listModpacks.mockResolvedValue({ modpacks: [t('a', 'A'), t('d', 'Draft', { draftOf: 'a' } as never), t('u', 'U', { published: false })] });
   api.getGlobalDefaults.mockResolvedValue({ defaults: { modpackId: 'a' } });

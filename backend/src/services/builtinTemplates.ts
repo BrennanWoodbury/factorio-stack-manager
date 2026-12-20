@@ -18,6 +18,9 @@ export const BUILTINS = [
 /** The built-in template whose mods are the account's mod portal bookmarks. */
 export const BOOKMARKS = 'bookmarks';
 
+/** The built-in template new servers start with until someone picks another default. */
+export const DEFAULT_BUILTIN: (typeof BUILTINS)[number]['key'] = 'space-age-stable';
+
 /** Make sure the built-in templates exist. The old plain packs become the Stable ones. */
 export function ensureBuiltins(packs: ModpacksRepo, _presets: MapGenTemplateService, drafts: TemplateDraftService): void {
   for (const builtin of BUILTINS) {

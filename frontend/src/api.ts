@@ -136,6 +136,8 @@ export const api = {
   systemStatus: () => req<SystemStatus>('GET', '/system/status'),
   factorioImageInfo: (tag: string) =>
     req<FactorioImageInfo>('GET', `/system/factorio-image?tag=${encodeURIComponent(tag)}`),
+  /** Start downloading a Factorio version that isn't here; `factorioImageInfo` follows it. */
+  downloadFactorioImage: (tag: string) => req<{ image: string }>('POST', '/system/factorio-image/download', { tag }),
 
   // servers
   listServers: () => req<{ servers: Server[] }>('GET', '/servers'),

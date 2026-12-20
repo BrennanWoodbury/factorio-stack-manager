@@ -22,6 +22,8 @@ import { Checkbox } from './Checkbox';
 import { OkMark } from './OkMark';
 import { usePoll } from '../usePoll';
 import { useLoad } from '../useLoad';
+import { useFactorioImage } from '../useFactorioImage';
+import { FactorioDownload } from './FactorioDownload';
 import { Panel } from './Panel';
 import { t } from '../i18n';
 import { Trans } from 'react-i18next';
@@ -85,7 +87,11 @@ export function CreateServerForm({
   const [description, setDescription] = useState('');
   const [templateId, setTemplateId] = useState('');
   const published = usePublishedTemplates();
+  /** Setting the draft up with its template. */
   const [choosing, setChoosing] = useState(false);
+  /** The template the draft is set up with, and the one picked to set up next. */
+  const [applied, setApplied] = useState('');
+  const [pending, setPending] = useState<string | null>(null);
   const [mapGen, setMapGen] = useState<MapGenSettings | null>(null);
   const [mapSettings, setMapSettings] = useState<MapGenSettings | null>(null);
   const [mapGenEdited, setMapGenEdited] = useState(false);
@@ -116,7 +122,10 @@ export function CreateServerForm({
 
   const hydrate = (state: DraftState) => {
     setImported({ importTemplateId: state.importTemplateId, importDone: state.importDone, importMissing: state.importMissing, importError: state.importError });
-    if (state.templateId) setTemplateId(state.templateId);
+    if (state.templateId) {
+      setTemplateId(state.templateId);
+      setApplied(state.templateId);
+    }
   };
 
   useEffect(() => {
@@ -145,6 +154,10 @@ export function CreateServerForm({
         }
         if (state.saveGameVersion || state.saveMods) setSaveInfo({ gameVersion: state.saveGameVersion, scenario: state.saveScenario, mods: state.saveMods });
         hydrate(state);
+        if (state.chosenTemplateId && state.chosenTemplateId !== state.templateId) {
+          setTemplateId(state.chosenTemplateId);
+          setPending(state.chosenTemplateId);
+        }
         setLoaded(true);
       } catch (err) {
         toastError((err as Error).message);
@@ -210,15 +223,15 @@ export function CreateServerForm({
   // Start the template's preview container as soon as it's chosen, so the world step's first
   // preview is quick. Reading its world settings starts it; it closes like any unused preview.
   useEffect(() => {
-    if (flow !== 'custom' || !templateId || choosing) return;
+    if (flow !== 'custom' || !templateId || pending) return;
     void api.packWorldGen(templateId).catch(() => {});
-  }, [flow, templateId, choosing]);
+  }, [flow, templateId, pending]);
 
   // The draft as a server, for its settings.
   const loadDraftServer = () => api.getServer(draftId).then((r) => setDraftServer(r.server), (err: Error) => toastError(err.message));
   useEffect(() => {
     if (step === 'details') void loadDraftServer();
-  }, [step, templateId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [step, applied]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const decodeString = async (text = exchangeString) => {
     if (!text.trim()) return;
@@ -281,20 +294,38 @@ export function CreateServerForm({
     });
   };
 
-  const chooseTemplate = async (id: string) => {
+  // Setting up a template needs its Factorio version here, so a pick waits for that download,
+  // and can change while it does. The draft keeps the pick, so a reload carries on.
+  const templateOf = (id: string) => published?.templates.find((template) => template.id === id);
+  const next = pending ? templateOf(pending) : undefined;
+  const nextTag = next ? next.runsVersion || next.factorioTag || 'stable' : null;
+  const { image, retry } = useFactorioImage(nextTag);
+  const chooseTemplate = (id: string) => {
     if (!id) return;
-    const before = templateId;
     setTemplateId(id);
-    setChoosing(true);
-    try {
-      await api.setDraftTemplate(draftId, id);
-    } catch (err) {
-      setTemplateId(before);
-      toastError((err as Error).message);
-    } finally {
-      setChoosing(false);
-    }
+    setPending(id === applied ? null : id);
+    void api.updateDraft(draftId, { chosenTemplateId: id === applied ? null : id }).catch(() => {});
   };
+  useEffect(() => {
+    // One that isn't published any more has no version to wait for; setting it up says so.
+    if (!pending || !published || (nextTag && !image?.known)) return;
+    setChoosing(true);
+    api.setDraftTemplate(draftId, pending)
+      .then(
+        () => setApplied(pending),
+        (err: Error) => {
+          setTemplateId(applied);
+          toastError(err.message);
+          void api.updateDraft(draftId, { chosenTemplateId: null }).catch(() => {});
+        },
+      )
+      .finally(() => {
+        setPending(null);
+        setChoosing(false);
+      });
+  }, [draftId, pending, published, nextTag, image?.known]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Its Factorio version is downloading, or couldn't be. */
+  const waiting = !!pending && !!image && !image.known;
 
   const startImport = async () => {
     if (imported.importTemplateId) return goTo('mods');
@@ -358,7 +389,7 @@ export function CreateServerForm({
   const shownWorldTab: 'generate' | 'import' = worldTab === 'generate' || worldTab === 'import' ? worldTab : source === 'save' ? 'import' : source;
   const worldReady = source === 'generate' ? !!mapGen : source === 'import' ? importDecoded : !!savedSaveName;
   const importReady = flow !== 'import' || (!!imported.importDone && !imported.importError);
-  const finalizeReady = !!templateId && !choosing && worldReady && importReady;
+  const finalizeReady = !!templateId && !pending && worldReady && importReady;
   const canCreate = finalizeReady && name.trim().length > 0;
   const testing = test?.state === 'running';
   const tested = test?.state === 'passed' && test.current === true;
@@ -376,7 +407,6 @@ export function CreateServerForm({
   };
   // A step can be opened once every step before it is done.
   const reachable = (i: number) => steps.slice(0, i).every((s) => ready[s]);
-  const templateOf = (id: string) => published?.templates.find((template) => template.id === id);
 
   if (!loaded) return <Loading />;
 
@@ -406,7 +436,7 @@ export function CreateServerForm({
     </div>
   );
 
-  const worldEditor = mapGen && templateId && !choosing ? (
+  const worldEditor = mapGen && templateId && !pending ? (
     <ServerWorld
       templateId={templateId}
       value={mapGen}
@@ -422,7 +452,7 @@ export function CreateServerForm({
       }}
     />
   ) : (
-    <div className="small muted">{choosing ? t('create_server_form.getting_the_template_ready') : t('create_server_form.loading_the_default_world_gen_preset')}</div>
+    <div className="small muted">{waiting ? t('create_server_form.world_after_factorio_downloads') : pending ? t('create_server_form.getting_the_template_ready') : t('create_server_form.loading_the_default_world_gen_preset')}</div>
   );
 
   const saveUpload = (
@@ -440,7 +470,7 @@ export function CreateServerForm({
     template: (
       <Panel title={t('create_server_form.template')}>
         <div className="small muted info-note mb-12">{t('create_server_form.it_decides_the_mods_the_factorio')}</div>
-        <TemplatePicker value={templateId} busy={choosing} onChange={(id) => void chooseTemplate(id)} />
+        <TemplatePicker value={templateId} busy={choosing} onChange={chooseTemplate} />
         {templateId && (
           <TemplateMods
             key={templateId}
@@ -448,6 +478,7 @@ export function CreateServerForm({
             tag={templateOf(templateId)?.factorioTag}
             mods={templateMods?.id === templateId && !choosing ? templateMods.mods : null}
             baseGame={templateMods?.id === templateId ? templateMods.baseGame : null}
+            ready={!pending}
           />
         )}
       </Panel>
@@ -482,7 +513,7 @@ export function CreateServerForm({
               placeholder={t('create_server_form.enpj')}
             />
             <div className="row mt-8 items-center gap-12">
-              <Button disabled={decoding || !exchangeString.trim()} onClick={() => void decodeString()}>
+              <Button disabled={decoding || !!pending || !exchangeString.trim()} onClick={() => void decodeString()}>
                 {decoding ? t('create_server_form.decoding') : importDecoded ? t('create_server_form.decode_again') : t('create_server_form.decode_and_preview')}
               </Button>
               {importDecoded && <span className="small text-green"><OkMark ok /> {t('create_server_form.decoded')}</span>}
@@ -507,7 +538,7 @@ export function CreateServerForm({
               )}
               <SaveFileInput
                 id="new-settings-save"
-                busy={pulling}
+                busy={pulling || !!pending}
                 onFile={(f) => void pullFromSave(f)}
                 status={pulling ? t('create_server_form.pulling_the_map_exchange_string') : t('create_server_form.it_loads_a_copy_for_a')}
               />
@@ -522,7 +553,7 @@ export function CreateServerForm({
         <Panel title={t('create_server_form.details')}>
           {nameFields}
         </Panel>
-        {draftServer && (
+        {draftServer && !pending && (
           <ServerConfigTab key={draftServer.id} server={draftServer} autoSave onChanged={() => void loadDraftServer()} />
         )}
       </>
@@ -604,7 +635,7 @@ export function CreateServerForm({
             {flow === 'quick' && (
               <div className="new-server-fields mt-8">
                 <div>
-                  <TemplateSelect value={templateId} busy={choosing} onChange={(id) => id !== templateId && void chooseTemplate(id)} />
+                  <TemplateSelect value={templateId} busy={choosing} onChange={(id) => id !== templateId && chooseTemplate(id)} />
                 </div>
                 <div>
                   <label>{t('create_server_form.world')}</label>
@@ -632,8 +663,8 @@ export function CreateServerForm({
             key={draftId}
             id={draftId}
             source={testSource}
-            blocked={finalizeReady ? null : t('create_server_form.finish_steps_first')}
-            reloadKey={`${templateId} ${savedRound} ${savedSaveName}`}
+            blocked={finalizeReady ? null : waiting ? t('create_server_form.after_factorio_downloads') : pending ? t('create_server_form.getting_the_template_ready') : t('create_server_form.finish_steps_first')}
+            reloadKey={`${applied} ${savedRound} ${savedSaveName}`}
             onTest={setTest}
           />
           <div className="new-server-actions">
@@ -650,7 +681,7 @@ export function CreateServerForm({
             </div>
           </div>
           <div className="small muted info-note new-server-note">
-            {!name.trim() ? t('create_server_form.add_a_name_before_creating_this') : t('create_server_form.saved_as_you_go_close_this')}
+            {!name.trim() ? t('create_server_form.add_a_name_before_creating_this') : waiting ? t('create_server_form.create_after_factorio_downloads') : t('create_server_form.saved_as_you_go_close_this')}
           </div>
         </Panel>
       </>
@@ -689,6 +720,9 @@ export function CreateServerForm({
           ))}
         </nav>
       )}
+
+      {waiting && nextTag && <FactorioDownload tag={nextTag} download={image.download} error={image.error} onRetry={retry} />}
+      {importRunning && downloads?.factorio?.download && <FactorioDownload {...downloads.factorio} />}
 
       <div className={steps.length > 1 ? 'new-server-layout' : undefined}>
         <div>
@@ -744,9 +778,13 @@ export function CreateServerForm({
  * A template's mods, to review before making a server with it: those from the mod portal (the
  * default tab), and the game's own built-in mods, each on or off, as the template's page shows them.
  */
-function TemplateMods({ name, tag, mods, baseGame }: { name?: string; tag?: string; mods: ModpackMod[] | null; baseGame: Modpack['baseGame'] | null }) {
+function TemplateMods({ name, tag, mods, baseGame, ready }: {
+  name?: string; tag?: string; mods: ModpackMod[] | null; baseGame: Modpack['baseGame'] | null;
+  /** Its Factorio version is here, so its built-in mods can be read rather than guessed. */
+  ready: boolean;
+}) {
   const version = tag || 'stable';
-  const game = useLoad(() => api.builtinMods(version), [version], { onError: 'silent' }).data;
+  const game = useLoad(() => api.builtinMods(version), [version, ready], { onError: 'silent' }).data;
   const builtins = game?.mods ?? null;
   const shown = mods?.filter((m) => m.enabled && !isBuiltin(m.name)).sort((a, b) => a.name.localeCompare(b.name));
   const states = builtins && mods && baseGame ? builtinStates(builtins, baseGame, mods) : null;

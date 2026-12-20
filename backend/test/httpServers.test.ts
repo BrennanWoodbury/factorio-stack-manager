@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { startApi, type Api } from './http.js';
 
+const { ensureBuiltins } = await import('../src/services/builtinTemplates.js');
+
 /** The API with Docker answering "nothing is running", and a published template to use. */
 async function api(t: test.TestContext): Promise<Api & { template: string }> {
   const a = await startApi((ctx) => {
@@ -274,4 +276,30 @@ test('the Saves tab reads trees and points, keeps notes, and refuses deleting th
   assert.equal(noReason.status, 400);
   assert.match(noReason.body.error.message, /Say why/);
   assert.equal((await a.call('POST', `/servers/${id}/restore/undo`)).status, 409);
+});
+
+test('a server made through the API without a template uses the default, Space Age (Stable) until another is chosen', async (t) => {
+  const a = await api(t);
+  ensureBuiltins(a.ctx.modpacksRepo, a.ctx.mapGenTemplates, a.ctx.drafts);
+  const made = await a.call('POST', '/servers', { name: 'Aquilo' });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  assert.equal(made.body.server.templateName, 'Space Age (Stable)');
+  await a.call('PUT', '/global/defaults', { modpackId: a.template });
+  assert.equal((await a.call('POST', '/servers', { name: 'Gleba' })).body.server.templateName, 'Plain');
+});
+
+test('a server nobody has played yet shows a play time of 0 soon after it starts', async (t) => {
+  const a = await api(t);
+  const id = await newServer(a, 'Fresh');
+  a.ctx.docker.status = async () => ({ exists: true, running: true }) as never;
+  a.ctx.rcon.send = async () => '\n';
+  a.ctx.playTime.start();
+  t.after(() => a.ctx.playTime.stop());
+  assert.equal((await a.call('GET', '/servers')).body.servers[0].playTime, null);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  a.ctx.manager.onStarted(id);
+  t.mock.timers.tick(3_000);
+  await new Promise((r) => setImmediate(r));
+  t.mock.timers.reset();
+  assert.equal((await a.call('GET', '/servers')).body.servers[0].playTime.seconds, 0);
 });

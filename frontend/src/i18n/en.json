@@ -311,6 +311,9 @@
     "lowercase_letters_numbers_and_hyphens_leave": "Lowercase letters, numbers and hyphens. Leave empty for no DNS record.",
     "description": "Description",
     "getting_the_template_ready": "Getting the template ready…",
+    "after_factorio_downloads": "Available once Factorio is downloaded.",
+    "world_after_factorio_downloads": "The world's settings and previews show here once Factorio is downloaded.",
+    "create_after_factorio_downloads": "You can create this server once Factorio is downloaded.",
     "loading_the_default_world_gen_preset": "Loading the default World Gen Preset…",
     "uploading": "Uploading…",
     "a_factorio_save_from_your_old": "A Factorio save from your old server or your own computer.",
@@ -524,7 +527,7 @@
     "clear_token_disable": "Clear token (disable)",
     "create_a_token_in_cloudflare": "Create a token in Cloudflare",
     "public_ip": "Public IP",
-    "fsm_checks_your_public_ip_and": "FSM checks your public IP and keeps the host record pointed at it.",
+    "fsm_checks_your_public_ip_and": "FSM checks your public IP and shows it in the top bar, with or without DNS. With DNS on, it also keeps the host record pointed at it.",
     "public_ip_check_url": "Public-IP check URL",
     "ddns_check_schedule": "DDNS check schedule",
     "every_minute": "Every minute",
@@ -662,6 +665,17 @@
     "one_account_for_every_server_used_2": "One account for every server — used to download mods from the mod portal and for the public server listing. Your username and token are on your <c1>factorio.com profile</c1> (sign in to see them). Stored in the app's database.",
     "token_2": "Token {{value}}"
   },
+  "factorio_download": {
+    "stable": "Factorio (Stable)",
+    "experimental": "Factorio (Experimental)",
+    "version": "Factorio {{version}}",
+    "downloading": "Downloading {{factorio}}, only needed the first time.",
+    "downloading_size": "Downloading {{factorio}} ({{size}}), only needed the first time.",
+    "unpacking": "Unpacking {{factorio}}. This takes a moment.",
+    "progress": "{{factorio}} download",
+    "so_far": "{{percent}}% · {{received}} so far",
+    "try_again": "Try again"
+  },
   "field_help": {
     "help_for_topic": "Help for {{topic}}",
     "topic": {
@@ -700,7 +714,7 @@
       "autosave_slots": "How many autosaves Factorio keeps in rotation. Once all slots are full, the next autosave replaces the oldest.",
       "auto_pause_when_empty": "Pause the simulation when the last player leaves. The server stays online so players can reconnect.",
       "non_blocking_saving": "Do not pause the game when autosaving.",
-      "ddns_check_schedule": "When the manager checks your public IP address and updates the shared DNS record if it changed.",
+      "ddns_check_schedule": "When the manager checks your public IP address. With DNS on, it also updates the shared DNS record if the address changed.",
       "public_ip_check_url": "Use a URL that returns your public IPv4 address as plain text.",
       "resources": "Frequency changes how often patches appear. Size changes how much ground they cover. Richness changes how much each patch yields.",
       "cliffs": "Higher frequency creates more cliff lines. Higher continuity makes each line longer, with fewer gaps.",
@@ -1439,6 +1453,7 @@
     "subdomain": "Subdomain",
     "none": "(none)",
     "connect_host": "Connect host",
+    "address": "Address",
     "not_in_dns_use_ip_port": "(not in DNS — use IP:port)",
     "game_port_udp": "Game port (UDP)",
     "rcon_port_loopback_tcp": "RCON port (loopback TCP)",
@@ -1517,6 +1532,8 @@
   "server_summary": {
     "players_online": "Players online",
     "subdomain": "Subdomain",
+    "address": "Address",
+    "address_hint": "Your public IP and this server's game port, for players to type into Connect to address in Factorio. For players outside your network to reach it, the game port must be forwarded (UDP) on your router.",
     "time_since_it_started": "Time since it started",
     "in_game_time_read_every_10": "In-game time, read every 10 minutes while it runs. Last read {{value1}}.",
     "space_this_servers_own_files_take": "Space this server's own files take: its world, saves and autosaves. Its template's mods aren't counted.",

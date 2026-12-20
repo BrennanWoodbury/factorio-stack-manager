@@ -51,7 +51,7 @@ export function NewServersPanel() {
         onChange={(e) => setNewServers({ modpackId: e.target.value || null })}
         style={{ maxWidth: 320 }}
       >
-        <option value="">{t('new_servers_panel.none')}</option>
+        {!newServers.modpackId && <option value="">{t('new_servers_panel.none')}</option>}
         {modpacks.map((m) => (
           <option key={m.id} value={m.id}>{m.name}</option>
         ))}

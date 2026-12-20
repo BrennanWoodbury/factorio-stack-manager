@@ -12,7 +12,7 @@ import type { AppContext } from '../context.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
 import { mountTestRoutes } from './testRoutes.js';
 import { ConflictError, NotFoundError, ValidationError } from '../lib/errors.js';
-import { nameSchema, descriptionSchema, parse } from '../lib/schemas.js';
+import { nameSchema, descriptionSchema, factorioTagSchema, parse } from '../lib/schemas.js';
 import { msg, t } from '../lib/i18n.js';
 
 const modSchema = z.object({
@@ -24,7 +24,7 @@ const modSchema = z.object({
 const baseFields = {
   baseGame: z.enum(['vanilla', 'space_age']).optional(),
   // Also becomes part of a directory name, so it must stay a plain image tag.
-  factorioTag: z.string().refine((v) => /^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$/.test(v), () => ({ message: t('templates.errors.bad_version') })).optional(),
+  factorioTag: factorioTagSchema.optional(),
 };
 
 

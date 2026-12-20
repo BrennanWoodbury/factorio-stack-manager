@@ -1,6 +1,7 @@
 import { kvGet, kvJson, kvSet, type DB } from '../db/index.js';
 import { ValidationError } from '../lib/errors.js';
 import type { ServerRow } from '../db/models.js';
+import { DEFAULT_BUILTIN } from './builtinTemplates.js';
 import { parseConfig, serverConfig } from './templateConfig.js';
 import { serverFiles, deepMerge, replaceSettingFields } from './serverFiles.js';
 import { t } from '../lib/i18n.js';
@@ -79,15 +80,24 @@ export function getGlobalDefaults(db: DB): GlobalDefaults {
     autoRestartTemplates: val('autoRestartTemplates') === 1,
     autoRestartUpdates: val('autoRestartUpdates') === 1,
     backupKeepManual: val('backupKeepManual'),
-    modpackId: liveTemplate(db, kvGet(db, KV_MODPACK)),
+    modpackId: defaultTemplateId(db),
   };
 }
 
-/** The default template, while it's still a published template; one deleted since isn't. */
-function liveTemplate(db: DB, id: string | undefined): string | null {
-  if (!id) return null;
-  const row = db.prepare<{ id: string }>('SELECT id FROM modpacks WHERE id = ? AND published = 1 AND draft_of IS NULL').get(id);
-  return row?.id ?? null;
+/**
+ * The template a new server starts with: the chosen default while it's still published, otherwise
+ * Space Age (Stable). Null only before `ensureBuiltins` has made the built-in templates.
+ */
+export function defaultTemplateId(db: DB): string | null {
+  const live = (column: 'id' | 'builtin', value: string) =>
+    db.prepare<{ id: string }>(`SELECT id FROM modpacks WHERE ${column} = ? AND published = 1 AND draft_of IS NULL`).get(value)?.id;
+  return live('id', kvGet(db, KV_MODPACK) ?? '') ?? live('builtin', DEFAULT_BUILTIN) ?? null;
+}
+
+/** Store the default template on an install where none was ever chosen. Runs after `ensureBuiltins`. */
+export function seedDefaultTemplate(db: DB): void {
+  const id = defaultTemplateId(db);
+  if (id && kvGet(db, KV_MODPACK) === undefined) kvSet(db, KV_MODPACK, id);
 }
 
 /**

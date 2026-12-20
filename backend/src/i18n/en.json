@@ -442,6 +442,7 @@
     "image_unavailable": "The Factorio image {{image}} isn't available: {{error}}",
     "pull_failed": "Couldn't download the Factorio image {{image}}: {{error}}",
     "nothing_back": "Docker sent nothing back",
+    "canceled": "request canceled",
     "unreachable": "Can't reach Docker: {{error}}",
     "network": "Couldn't set up FSM's Docker network: {{error}}",
     "create": "Couldn't create the server's container: {{error}}",

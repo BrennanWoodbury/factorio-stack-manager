@@ -1,5 +1,7 @@
 import type { DB } from '../db/index.js';
 import { getLogger } from '../lib/logger.js';
+import { defaultTemplateId } from './globalDefaults.js';
+import { runTag } from './factorioVersions.js';
 
 const log = getLogger('images');
 
@@ -35,14 +37,22 @@ interface Deps {
 }
 
 /**
- * The Factorio tags something here needs: every server's, and the versions of template
- * drafts being edited and tested. A published template's version isn't one on its own:
- * its servers name it, and with none, its image is fetched again when a server is made
- * from it or it's tested. So an unused template (a built-in Experimental one) doesn't
- * keep a large image on the host.
+ * The Factorio tags something here needs: every server's, the versions of template drafts
+ * being edited and tested, the default template's (downloaded at startup, ready for the next
+ * new server), and those of templates new servers are waiting for. Any other published
+ * template's version isn't one on its own: its servers name it, and with none, its image is
+ * fetched again when a server is made from it or it's tested. So an unused template (a
+ * built-in Experimental one) doesn't keep a large image on the host.
  */
 export function tagsInUse(db: DB): (string | null)[] {
+  const next = db
+    .prepare<{ factorio_tag: string; resolved_tag: string | null }>(
+      `SELECT factorio_tag, resolved_tag FROM modpacks WHERE id = ? OR id IN
+        (SELECT CASE WHEN json_valid(draft_state_json) THEN json_extract(draft_state_json, '$.chosenTemplateId') END FROM servers)`,
+    )
+    .all(defaultTemplateId(db));
   return [
+    ...next.map((template) => ({ tag: runTag(template) })),
     ...db.prepare<{ tag: string | null }>('SELECT factorio_tag AS tag FROM servers').all(),
     ...db
       .prepare<{ tag: string | null }>(

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ValidationError } from './errors.js';
+import { t } from './i18n.js';
 
 /*
  * Field rules shared by every route, so a name or description has the same limits
@@ -14,6 +15,9 @@ export const descriptionSchema = z.string().max(1000);
 
 /** A Factorio player name, as in a whitelist or admin list. */
 export const playerNameSchema = z.string().max(100);
+
+/** A Factorio image's tag: stable, latest, or an exact version. */
+export const factorioTagSchema = z.string().refine((v) => /^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$/.test(v), () => ({ message: t('templates.errors.bad_version') }));
 
 /** A save's file name, without .zip. */
 export const saveNameSchema = z.string().max(100);

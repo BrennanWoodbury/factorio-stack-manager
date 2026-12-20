@@ -1,8 +1,10 @@
 import { Router } from 'express';
+import { z } from 'zod';
 import type { AppContext } from '../context.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
 import { listFactorioVersions } from '../services/factorioVersions.js';
 import { gameModeIssue } from '../services/imageProfile.js';
+import { factorioTagSchema, parse } from '../lib/schemas.js';
 
 /** Game modes whose availability depends on the Factorio version. */
 const CHECKED_MODES = ['vanilla', 'space_age', 'space_age_no_quality', 'modded'];
@@ -84,7 +86,8 @@ export function systemRouter(ctx: AppContext): Router {
    *
    * Best-effort by design — it never pulls, because a dropdown must not block on a
    * ~600 MB download. `known: false` means "not fetched yet, don't claim anything";
-   * start and Test & Create do the authoritative check with the image in hand.
+   * start and Test & Create do the authoritative check with the image in hand. Then
+   * `download` says how far its download is, and `error` why the last one failed.
    */
   r.get(
     '/factorio-image',
@@ -98,7 +101,7 @@ export function systemRouter(ctx: AppContext): Router {
         /* treat any failure as "unknown" — this is only a hint */
       }
       if (!profile) {
-        res.json({ known: false, image });
+        res.json({ known: false, image, ...ctx.docker.imageDownload(image) });
         return;
       }
       res.json({
@@ -112,6 +115,14 @@ export function systemRouter(ctx: AppContext): Router {
       });
     }),
   );
+
+  /** Download a Factorio image if it isn't here. Answers right away; GET follows it. */
+  r.post('/factorio-image/download', (req, res) => {
+    const { tag } = parse(z.object({ tag: factorioTagSchema }), req.body);
+    const image = ctx.docker.imageFor({ factorio_tag: tag });
+    void ctx.docker.downloadImage(image).catch(() => {}); // kept, and answered by GET
+    res.status(202).json({ image });
+  });
 
   return r;
 }

@@ -2,7 +2,7 @@ import { minutes, useAdvanced } from '../useAdvanced';
 import { useCallback, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api';
-import type { DraftDto, Modpack, Server, ServerStatus } from '../types';
+import type { DraftDto, Modpack, Server, ServerStatus, SystemStatus } from '../types';
 import { run, toastError, toastSuccess } from '../ui';
 import { ServerSummary } from './ServerSummary';
 import { RestartAllButton } from './RestartStatus';
@@ -11,7 +11,7 @@ import { refreshRestarts } from '../useRestarts';
 import { startNewServer } from './NewServerStart';
 import { Button } from './Button';
 import AddIcon from '@mui/icons-material/Add';
-import { useDnsHost } from '../useDnsActive';
+import { useSystemStatus } from '../useSystemStatus';
 import { usePoll } from '../usePoll';
 import { t } from '../i18n';
 import { Trans } from 'react-i18next';
@@ -51,7 +51,7 @@ export function Dashboard({ onOpen }: { onOpen: (id: string) => void }) {
   const navigate = useNavigate();
   const [servers, setServers] = useState<Server[]>([]);
   const [statuses, setStatuses] = useState<Record<string, ServerStatus>>({});
-  const dnsHost = useDnsHost();
+  const system = useSystemStatus();
   const [drafts, setDrafts] = useState<DraftDto[]>([]);
   const [templates, setTemplates] = useState<Modpack[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -107,7 +107,7 @@ export function Dashboard({ onOpen }: { onOpen: (id: string) => void }) {
             order={i}
             group={g}
             statuses={statuses}
-            host={dnsHost}
+            system={system}
             onOpen={onOpen}
             onNew={(id) => {
               // A template's own New server goes straight to a custom server on that template.
@@ -164,11 +164,11 @@ function StopAllButton({ servers, statuses, onDone }: {
   );
 }
 
-function TemplateGroup({ group, order, statuses, host, onOpen, onNew, onOpenTemplate, onResume, onChanged }: {
+function TemplateGroup({ group, order, statuses, system, onOpen, onNew, onOpenTemplate, onResume, onChanged }: {
   group: Group;
   /** Its place among the groups, for one-column layouts. */
   order: number;
-  host: string | null;
+  system: SystemStatus | null;
   statuses: Record<string, ServerStatus>;
   onOpen: (id: string) => void;
   onNew: (templateId: string) => void;
@@ -219,7 +219,7 @@ function TemplateGroup({ group, order, statuses, host, onOpen, onNew, onOpenTemp
       </div>
       <div className="server-group-cards">
         {group.servers.map((s) => (
-          <ServerSummary key={s.id} server={s} status={statuses[s.id]} inTemplate={!!template} host={host} onOpen={onOpen} onChanged={onChanged} />
+          <ServerSummary key={s.id} server={s} status={statuses[s.id]} inTemplate={!!template} system={system} onOpen={onOpen} onChanged={onChanged} />
         ))}
         {group.drafts.map((d) => (
           <DraftCard key={d.id} draft={d} onResume={onResume} onChanged={onChanged} />

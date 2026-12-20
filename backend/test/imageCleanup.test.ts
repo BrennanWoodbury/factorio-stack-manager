@@ -76,3 +76,24 @@ test('a template no server uses keeps no image, but servers and template drafts 
   pack('draft', '2.1.27', null, 'stable');
   assert.deepEqual(tagsInUse(db).filter(Boolean).sort(), ['2.1.27'], 'only the draft being edited counts');
 });
+
+test('the default template\'s image and those new servers wait for are kept before any server uses them', async () => {
+  const { openDb } = await import('../src/db/index.js');
+  const { tagsInUse } = await import('../src/services/imageCleanup.js');
+  const { setGlobalDefaults } = await import('../src/services/globalDefaults.js');
+  const { ModpacksRepo } = await import('../src/db/modpacksRepo.js');
+  const db = openDb(':memory:');
+  const packs = new ModpacksRepo(db);
+  for (const [id, tag, resolved] of [['experimental', 'latest', '2.1.26'], ['pinned', '2.0.9', null], ['unused', '2.0.8', null]] as const) {
+    packs.insert({ id, name: id, description: '', factorio_version: tag, base_game: 'vanilla' });
+    db.prepare('UPDATE modpacks SET factorio_tag = ?, resolved_tag = ?, published = 1 WHERE id = ?').run(tag, resolved, id);
+  }
+  setGlobalDefaults(db, { modpackId: 'experimental' });
+  assert.deepEqual(tagsInUse(db), ['2.1.26']);
+  const draft = (id: string, port: number, state: string) => db
+    .prepare(`INSERT INTO servers (id, name, subdomain, game_port, rcon_port, rcon_password, save_name, draft_state_json) VALUES (?, ?, ?, ?, ?, 'pw', 'save', ?)`)
+    .run(id, id, id, port, port + 1, state);
+  draft('waiting', 34197, JSON.stringify({ source: 'generate', chosenTemplateId: 'pinned' }));
+  draft('broken', 34199, '{not json');
+  assert.deepEqual(tagsInUse(db).filter(Boolean).sort(), ['2.0.9', '2.1.26']);
+});

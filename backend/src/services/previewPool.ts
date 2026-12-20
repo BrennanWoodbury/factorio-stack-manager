@@ -71,9 +71,14 @@ class Slots {
  * One waiting container per modpack, so previews skip container startup. The pack's
  * mods are mounted read-only and linked into a private folder per run, because
  * Factorio writes into its mods folder and several runs share this container.
+ *
+ * A background job (`once`) gets a container of its own, removed when the job ends, so it
+ * leaves nothing behind and never takes the waiting container from someone's previews.
  */
 export class PreviewPool {
   private readonly warm = new Map<string, Warm>();
+  /** Containers of background jobs, in use until their job ends. */
+  private readonly once = new Set<Warm>();
   private readonly starting = new Map<string, { revision: string; promise: Promise<Warm> }>();
   private readonly viewers = new Map<string, Set<string>>();
   private readonly slots = new Slots(() => advanced().previewsAtOnce);
@@ -91,18 +96,18 @@ export class PreviewPool {
     if (!set?.delete(viewer) || set.size > 0) return;
     this.viewers.delete(packId);
     setTimeout(() => {
-      if (!this.viewers.has(packId)) void this.stop(packId);
+      const w = this.warm.get(packId);
+      if (w && !this.viewers.has(packId)) void this.discard(w);
     }, CLOSE_GRACE_MS).unref();
   }
 
-  /** Throw away a pack's container, after its mods or setup changed or its page closed. */
+  /** Throw away a pack's containers, after its mods or setup changed. */
   async stop(packId: string): Promise<void> {
-    const w = this.warm.get(packId);
-    if (w) await this.discard(w);
+    await Promise.all([...this.warm.values(), ...this.once].filter((w) => w.packId === packId).map((w) => this.discard(w)));
   }
 
   async stopAll(): Promise<void> {
-    await Promise.all([...this.warm.values()].map((w) => this.discard(w)));
+    await Promise.all([...this.warm.values(), ...this.once].map((w) => this.discard(w)));
   }
 
   private async discard(w: Warm): Promise<void> {
@@ -110,6 +115,7 @@ export class PreviewPool {
     w.closed = true;
     clearTimeout(w.timer);
     if (this.warm.get(w.packId) === w) this.warm.delete(w.packId);
+    this.once.delete(w);
     w.temp.done();
     await w.remove();
   }
@@ -130,7 +136,7 @@ export class PreviewPool {
     return promise;
   }
 
-  private async start(pack: { id: string; name: string; image: string }, revision: string): Promise<Warm> {
+  private async start(pack: { id: string; name: string; image: string }, revision: string, once = false): Promise<Warm> {
     const mods = serverFiles.hostPackModsDir(pack.id);
     const scratch = `preview-${pack.id}`;
     fs.mkdirSync(path.join(serversDir, scratch), { recursive: true });
@@ -140,8 +146,11 @@ export class PreviewPool {
     ]);
     const w = { packId: pack.id, revision, containerId: id, remove, jobs: 0, closed: false } as Warm;
     w.temp = this.docker.temp.add({ what: t('containers.map_previews'), why: t('containers.why_template', { name: pack.name }) }, () => this.discard(w));
-    this.warm.set(pack.id, w);
-    this.rest(w);
+    if (once) this.once.add(w);
+    else {
+      this.warm.set(pack.id, w);
+      this.rest(w);
+    }
     return w;
   }
 
@@ -168,6 +177,8 @@ export class PreviewPool {
       prepare: (dir: string, containerDir: string) => string[];
       collect: (r: { exitCode: number; logs: string }, dir: string) => T;
       signal?: AbortSignal;
+      /** A background job: run it in its own container, removed when it ends. */
+      once?: boolean;
     },
   ): Promise<T> {
     const free = await this.slots.take(opts.signal);
@@ -178,7 +189,7 @@ export class PreviewPool {
       if (w && !w.closed) void this.docker.execIn(w.containerId, `kill $(cat /tmp/${job}/pid) 2>/dev/null`).catch(() => {});
     };
     try {
-      w = await this.get(pack, revision);
+      w = opts.once ? await this.start(pack, revision, true) : await this.get(pack, revision);
       if (opts.signal?.aborted) throw new CancelledError();
       w.jobs++;
       clearTimeout(w.timer);
@@ -208,7 +219,8 @@ export class PreviewPool {
       opts.signal?.removeEventListener('abort', abort);
       free();
       fs.rmSync(dir, { recursive: true, force: true });
-      if (w && !w.closed) {
+      if (w && opts.once) await this.discard(w);
+      else if (w && !w.closed) {
         w.jobs = Math.max(0, w.jobs - 1);
         this.rest(w);
       }

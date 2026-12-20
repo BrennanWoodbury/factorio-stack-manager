@@ -836,3 +836,6 @@ button.save-row.unusable .save-row-name { opacity: 0.6; }
 .danger-zone-inline { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
 .pin-mark { margin-left: 6px; color: var(--accent-2); }
 .settings-table th { width: 150px; vertical-align: middle; }
+/* A Factorio version being downloaded (components/FactorioDownload.tsx). */
+.factorio-download { margin-bottom: 14px; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2); color: var(--text); }
+.factorio-download progress { display: block; width: 100%; margin: 8px 0 4px; accent-color: var(--accent); }

@@ -33,15 +33,15 @@ const WAYS: { flow: NewServerFlow; source: DraftSource; title: string; blurb: st
   },
 ];
 
-/** Make a new-server draft in a flow, with the asked-for or default template, and return its id. */
+/**
+ * Make a new-server draft in a flow, with the asked-for or default template chosen, and return its
+ * id. Its page sets the template up, so it opens while the template's Factorio version downloads.
+ */
 export async function startNewServer(flow: NewServerFlow, templateId: string | null, step?: string): Promise<string> {
   const way = WAYS.find((w) => w.flow === flow)!;
   const { draft } = await api.createDraft({ source: way.source });
-  await api.updateDraft(draft.id, { flow, ...(step ? { step } : {}) });
-  if (flow !== 'import') {
-    const template = startingTemplate(await loadPublishedTemplates(), templateId);
-    if (template) await api.setDraftTemplate(draft.id, template);
-  }
+  const template = flow === 'import' ? null : startingTemplate(await loadPublishedTemplates(), templateId);
+  await api.updateDraft(draft.id, { flow, ...(step ? { step } : {}), ...(template ? { chosenTemplateId: template } : {}) });
   return draft.id;
 }
 

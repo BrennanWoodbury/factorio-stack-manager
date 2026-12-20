@@ -3,6 +3,7 @@ import { advanced } from '../services/advancedSettings.js';
 import type { DB } from '../db/index.js';
 import { kvGet, kvJson, kvSet } from '../db/index.js';
 import type { ServerRow } from '../db/models.js';
+import { Every } from '../lib/every.js';
 import { getLogger } from '../lib/logger.js';
 import { Scheduled } from '../lib/schedule.js';
 
@@ -17,6 +18,11 @@ export interface PlayTime {
 
 /** A save is written within one 10-minute read of the time it shows; later than this, it's another world. */
 const SAVED_WITHIN_MS = 15 * 60_000;
+
+/** How often to ask a server that has just started, until it answers. */
+const ASK_EVERY_MS = 3_000;
+/** A server that hasn't answered by then is left to the schedule. */
+const ASK_FOR_MS = 10 * 60_000;
 
 /**
  * Whether a reading still describes the server's world. A restored, uploaded or newly made
@@ -44,11 +50,14 @@ export function getPlayTime(db: DB, serverId: string): PlayTime | null {
 /**
  * Asks each running server how long its map has been played (Factorio's `/time`, which
  * doesn't disable achievements) on an interval (Advanced settings, 10 minutes by default), and keeps the answer, so a stopped
- * server still shows its last one.
+ * server still shows its last one. A server that has just started is also read once, as soon
+ * as it answers.
  */
 export class PlayTimeJob {
   // Once soon after startup, so cards don't wait ten minutes.
   private readonly every = new Scheduled('play time', () => advanced(this.db).playTimeSchedule, () => this.run(), { fallback: '*/10 * * * *', firstAfterMs: 60_000 });
+  /** Servers that have just started and haven't been read yet. */
+  private readonly starting = new Map<string, Every>();
 
   constructor(
     private readonly db: DB,
@@ -74,16 +83,56 @@ export class PlayTimeJob {
 
   stop(): void {
     this.every.stop();
+    for (const id of [...this.starting.keys()]) this.forget(id);
+  }
+
+  /** Read a server that has just started once it answers, unless it stops first. */
+  readSoon(id: string): void {
+    if (!this.every.started) return;
+    this.forget(id);
+    const until = Date.now() + ASK_FOR_MS;
+    let asking = false;
+    const ask = new Every('play time after a start', () => ASK_EVERY_MS, async () => {
+      if (asking) return;
+      asking = true;
+      // Started again, or FSM is stopping: this read is no longer wanted.
+      const wanted = () => this.starting.get(id) === ask;
+      let done = false;
+      try {
+        if (!(await this.deps.running(id))) done = true;
+        else {
+          const server = this.deps.servers().find((s) => s.id === id);
+          done = !server || (await this.read(server, wanted));
+        }
+      } catch {
+        // Still loading: ask again.
+      }
+      asking = false;
+      if (wanted() && (done || Date.now() >= until)) this.forget(id);
+    }, { runNow: false });
+    this.starting.set(id, ask);
+    ask.start();
+  }
+
+  private forget(id: string): void {
+    this.starting.get(id)?.stop();
+    this.starting.delete(id);
+  }
+
+  /** Ask a running server and keep the answer. False when the answer isn't a time. */
+  private async read(server: ServerRow, wanted = () => true): Promise<boolean> {
+    const seconds = await this.deps.time(server);
+    if (seconds === null || !wanted()) return false;
+    const save = this.deps.world(server.id)?.name;
+    kvSet(this.db, key(server.id), JSON.stringify({ seconds, at: new Date().toISOString(), save } satisfies PlayTime));
+    return true;
   }
 
   async run(): Promise<void> {
     for (const server of this.deps.servers()) {
       try {
         if (!(await this.deps.running(server.id))) continue;
-        const seconds = await this.deps.time(server);
-        if (seconds === null) continue;
-        const save = this.deps.world(server.id)?.name;
-        kvSet(this.db, key(server.id), JSON.stringify({ seconds, at: new Date().toISOString(), save } satisfies PlayTime));
+        await this.read(server);
       } catch (err) {
         log.debug(`could not read the play time of ${server.id}`, { error: err });
       }

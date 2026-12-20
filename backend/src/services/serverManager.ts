@@ -412,8 +412,8 @@ export class ServerManager {
   }
 
   connectHost(row: ServerRow): string | undefined {
-    // A server opted out of DNS has no hostname to advertise — the UI falls back
-    // to IP:port, which is the only way to reach it.
+    // A server opted out of DNS has no hostname to advertise, so its card and page
+    // show the public IP and game port instead (frontend serverAddress.ts).
     if (!serverDnsEnabled(row)) return undefined;
     return this.dns.connectHost(row.subdomain);
   }
@@ -1016,6 +1016,9 @@ export class ServerManager {
 
   /** Something a running server only reads when it starts may have changed. Set at startup. */
   onRestartNeeded: (id: string) => void = () => {};
+
+  /** Called each time a server's container has started, however it was; the game is still loading. */
+  onStarted: (id: string) => void = () => {};
 
   async maybeAutoRestart(id: string, requiresRestart: boolean): Promise<void> {
     if (requiresRestart) this.onRestartNeeded(id);
@@ -1745,6 +1748,7 @@ export class ServerManager {
     });
     const containerId = await logStage(managerLog, id, 'start container', () => this.startWithFreePorts(id));
     this.finishStart(id, containerId, true);
+    this.onStarted(id);
   }
 
   private async prepareServer(row: ServerRow, profile: ImageProfile): Promise<void> {

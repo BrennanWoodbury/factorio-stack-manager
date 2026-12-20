@@ -110,6 +110,7 @@ export function buildContext(config: AppConfig): AppContext {
   manager.templates = drafts;
   modpacks.refreshConfig = (id) => refreshInherited(db, id);
   packMods.nameImage = (tag, version) => docker.nameImage(docker.imageFor({ factorio_tag: tag }), version);
+  packMods.imageDownload = (tag) => docker.imageDownload(docker.imageFor({ factorio_tag: tag }));
   const templateUpdates = new TemplateUpdateJob(modpacksRepo, repo, drafts.events, {
     image: (tag) => docker.imageFor({ factorio_tag: tag }),
     pull: (image) => docker.pullImage(image),
@@ -147,6 +148,7 @@ export function buildContext(config: AppConfig): AppContext {
     time: (server) => rcon.gameTime(server),
     world: (id) => manager.currentWorld(id),
   });
+  manager.onStarted = (id) => playTime.readSoon(id);
   const restarts = new RestartJob(db, manager, {
     players: (id) => rcon.onlineCount(manager.get(id)),
     announce: (id, message) => rcon.announce(manager.get(id), message),

@@ -2,7 +2,7 @@ import type { ModpackRow, ModpacksRepo } from '../db/modpacksRepo.js';
 import type { ServersRepo } from '../db/serversRepo.js';
 import { getLogger } from '../lib/logger.js';
 import { followsReleases, runTag } from '../services/factorioVersions.js';
-import type { ImageProfile } from '../services/imageProfile.js';
+import { KNOWN_BUNDLED_MODS, type ImageProfile } from '../services/imageProfile.js';
 import { describeProblems, validateModSet, type InstalledMod, type ModListEntry } from '../services/modCompat.js';
 import type { TemplateEvents } from '../db/templateEvents.js';
 import { advanced } from '../services/advancedSettings.js';
@@ -135,7 +135,11 @@ export class TemplateUpdateJob {
     try {
       const { list, installed } = this.deps.mods(t.id);
       const problems = validateModSet(list, installed, profile);
-      reason = problems.length > 0 ? describeProblems(problems) : await this.deps.testLoad(t.id, image);
+      // Factorio's own mods always load with the release they ship in, so there is nothing to
+      // test without others. Read from the template, as its mods folder may not be there yet.
+      const hasMods = this.packs.listMods(t.id).some((m) => m.enabled === 1 && !KNOWN_BUNDLED_MODS.has(m.name));
+      if (problems.length > 0) reason = describeProblems(problems);
+      else if (hasMods) reason = await this.deps.testLoad(t.id, image);
     } catch (err) {
       unfinished = true;
       reason = translate('templates.update_check_unfinished', { error: (err as Error).message });

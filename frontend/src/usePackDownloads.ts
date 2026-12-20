@@ -3,7 +3,7 @@ import { api } from './api';
 import type { PackDownloads } from './types';
 import { toastError } from './ui';
 
-/** A pack's download status: checked every second while working, otherwise now and then. */
+/** A pack's download status: checked every second while working or its Factorio version isn't here, otherwise now and then. */
 export function usePackDownloads(packId?: string) {
   const [downloads, setDownloads] = useState<PackDownloads | null>(null);
   const [round, setRound] = useState(0);
@@ -21,7 +21,7 @@ export function usePackDownloads(packId?: string) {
       }
       if (stopped) return;
       if (next) setDownloads(next);
-      timer = setTimeout(() => void check(), next?.working ? 1000 : 10_000);
+      timer = setTimeout(() => void check(), next?.working || next?.factorio ? 1000 : 10_000);
     };
     void check();
     return () => {

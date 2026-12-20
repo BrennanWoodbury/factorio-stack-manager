@@ -456,6 +456,41 @@ test('a new Factorio release is used only once the mods pass, and held updates s
   assert.equal(h.servers.getById('srv')!.factorio_tag, '2.1.27');
 });
 
+test('a template without mods moves to a new release without a test load, and its servers follow', async () => {
+  const h = harness();
+  ensureBuiltins(h.packs, new MapGenTemplateService(h.presets, h.servers, h.packs), h.drafts);
+  const bookmarks = h.packs.getBuiltin('bookmarks')!.id;
+  // The user's own, with only Factorio's mods on.
+  h.packs.replaceMods(PACK, [{ name: 'base', enabled: true }, { name: 'quality', enabled: true }, { name: 'foo', enabled: false }]);
+  await h.packMods.sync(PACK);
+  h.addServer('srv');
+  h.packs.update(PACK, { resolved_tag: '2.1.25' });
+  await h.modpacks.apply(PACK, 'srv');
+  let version = '2.1.26';
+  const bundled = ['base', 'elevated-rails', 'quality', 'recycler', 'space-age'];
+  const tested: string[] = [];
+  const named: string[] = [];
+  const job = new TemplateUpdateJob(h.packs, h.servers, h.drafts.events, {
+    image: (t: string) => t, pull: async () => {}, nameImage: async (from, to) => void named.push(`${from} ${to}`),
+    peek: async () => ({ imageId: 'i', gameVersion: version, mods: new Map(bundled.map((name) => [name, { name, version, requires: [] }])), derived: true }),
+    mods: (id) => ({ list: serverFiles.readModList(h.packMods.storageId(id)), installed: h.packMods.installed(id) }),
+    testLoad: async (id) => { tested.push(id); return null; },
+    modUpdates: async () => ({ updates: [], unchecked: [] }),
+  });
+  await job.run();
+  assert.deepEqual(tested, []);
+  for (const t of h.packs.list()) assert.equal(t.resolved_tag, '2.1.26', t.name);
+  assert.ok(named.includes('stable 2.1.26') && named.includes('latest 2.1.26'));
+  assert.equal(h.servers.getById('srv')!.factorio_tag, '2.1.26');
+  assert.deepEqual(h.drafts.events.list(PACK).map((e) => e.note), ['Factorio 2.1.25 → 2.1.26']);
+
+  // Bookmarked Mods is tested once it has a mod, even before that mod is downloaded.
+  h.packs.replaceMods(bookmarks, [...h.packs.listMods(bookmarks).map((m) => ({ ...m, enabled: m.enabled === 1 })), { name: 'bar', enabled: true }]);
+  version = '2.1.27';
+  await job.run();
+  assert.deepEqual(tested, [bookmarks]);
+});
+
 test('the update job flags newer mod releases, skips templates that ignore them, and keeps unanswered ones', async () => {
   const h = harness();
   h.packs.update(PACK, { published: 1 });

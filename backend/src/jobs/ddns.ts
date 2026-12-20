@@ -6,20 +6,23 @@ import { t } from '../lib/i18n.js';
 const log = getLogger('ddns');
 
 /**
- * Dynamic-DNS job. On an interval it asks an external "what's my IP" service for
- * the host's current public IP and, if it changed, updates the single shared
- * `host.<base>` A record. Every server's SRV record targets that name, so one
- * update follows the WAN IP for all servers at once.
+ * Public IP and dynamic-DNS job. On a schedule it asks an external "what's my IP"
+ * service for the host's current public IP, whether or not DNS is set up, so FSM can
+ * show it. With DNS on, it also updates the single shared `host.<base>` A record when
+ * the IP changed. Every server's SRV record targets that name, so one update follows
+ * the WAN IP for all servers at once.
  *
- * Interval and IP-check URL come from the DB-backed DNS settings, so `reschedule()`
- * (called after the settings change) restarts the job with current values and
- * starts/stops it as DNS is enabled/disabled.
+ * Schedule and IP-check URL come from the DB-backed DNS settings, so `reschedule()`
+ * (called after the settings change, including turning DNS on or off) restarts the job
+ * with current values and checks right away.
  */
 export class DdnsJob {
   private readonly every = new Scheduled('ddns', () => this.dns.settings().ddnsSchedule, () => this.runOnce(), { fallback: '*/5 * * * *' });
   private lastError?: string;
   private lastIp?: string;
   private lastCheck?: string;
+  /** What the last run failed at, so a problem that lasts is logged once and not on every run. */
+  private failing?: 'lookup' | 'record';
 
   constructor(private readonly dns: DnsService) {}
 
@@ -36,25 +39,28 @@ export class DdnsJob {
   }
 
   async runOnce(): Promise<void> {
-    if (!this.dns.enabled) return;
     this.lastCheck = new Date().toISOString();
+    let step: 'lookup' | 'record' = 'lookup';
     try {
       const ip = await this.detectPublicIp();
-      const changed = await this.dns.ensureHostARecord(ip);
       this.lastIp = ip;
+      step = 'record';
+      // Does nothing while DNS is off.
+      const changed = await this.dns.ensureHostARecord(ip);
       this.lastError = undefined;
+      if (this.failing) log.info('check works again');
+      this.failing = undefined;
       if (changed) log.info(`updated host A record → ${ip}`);
     } catch (err) {
       this.lastError = (err as Error).message;
-      log.warn('check failed', { error: err });
+      if (this.failing !== step) {
+        log.warn(step === 'lookup' ? 'public IP check failed' : 'host A record update failed', { error: err });
+      }
+      this.failing = step;
     }
   }
 
   start(): void {
-    if (!this.dns.enabled) {
-      log.info('DNS not configured — DDNS job idle');
-      return;
-    }
     if (this.every.started) return;
     // Once right away, then on the configured interval.
     this.every.start();
@@ -73,6 +79,7 @@ export class DdnsJob {
 
   status() {
     return {
+      /** Whether DNS is set up and on. The IP is looked up either way, so `running` doesn't say that. */
       enabled: this.dns.enabled,
       running: this.every.started,
       lastIp: this.lastIp,
