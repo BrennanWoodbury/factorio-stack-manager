@@ -637,7 +637,11 @@ export interface SystemStatus {
     rcon: PortCapacity;
   };
   /** LAN discovery: FSM announces servers on the LAN only on the host's network. */
-  lan?: { hostNetwork: boolean };
+  lan?: {
+    hostNetwork: boolean;
+    /** The computer's own addresses, one per LAN; empty when FSM can't see them. */
+    addresses?: string[];
+  };
 }
 
 export type DebugDurationUnit = 'minutes' | 'hours' | 'days';

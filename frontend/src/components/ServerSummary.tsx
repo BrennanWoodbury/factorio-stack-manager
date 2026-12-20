@@ -2,6 +2,7 @@ import Group from '@mui/icons-material/Group';
 import type { Server, ServerStatus, SystemStatus } from '../types';
 import { formatBytes, formatTime, playTime, uptime } from '../format';
 import { serverAddress } from '../serverAddress';
+import { forwarding } from '../portForwarding';
 import { useRestarts } from '../useRestarts';
 import { StatusBadge } from './StatusBadge';
 import { LifecycleControls } from './LifecycleControls';
@@ -36,6 +37,7 @@ export function ServerSummary({ server: s, status: st, system, page = false, inT
   const status = st?.status ?? s.status;
   const running = st?.running ?? s.status === 'running';
   const { dnsName, ipPort } = serverAddress(s, system);
+  const forwardingHint = system ? t('port_forwarding.hint', { ports: forwarding(system, window.location.hostname).ports }) : '';
   const open = onOpen && (() => onOpen(s.id));
 
   // On the dashboard a stopped server is one line: its name and Start. One that needs looking at keeps its card.
@@ -67,10 +69,10 @@ export function ServerSummary({ server: s, status: st, system, page = false, inT
       </div>
       <div className="spread" style={{ alignItems: 'flex-start' }}>
         <div className="small muted server-addresses">
-          {dnsName && <CopyValue label={t('server_summary.subdomain')} value={dnsName} />}
+          {dnsName && <CopyValue label={t('server_summary.subdomain')} value={dnsName} title={t('server_summary.subdomain_hint', { forwarding: forwardingHint })} />}
           {/* The address already ends with the port. */}
           {ipPort
-            ? <CopyValue label={t('server_summary.address')} value={ipPort} title={t('server_summary.address_hint')} />
+            ? <CopyValue label={t('server_summary.address')} value={ipPort} title={t('server_summary.address_hint', { forwarding: forwardingHint })} />
             : <span><Trans i18nKey="server_summary.port_2" values={{ gamePort: s.gamePort }} components={{ c1: <span className="mono" /> }} /></span>}
           <ServerFolder folder={s.folder} short={!page} />
         </div>
