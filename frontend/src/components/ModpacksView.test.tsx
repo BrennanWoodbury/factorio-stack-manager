@@ -20,6 +20,7 @@ test('built-in and custom templates have their own tabs, and a draft sits beside
   expect(screen.queryByText('Base')).toBeNull();
   const group = mine.closest('.template-group')!;
   expect(group.querySelector('.template-draft')!.parentElement).toBe(group);
+  expect(screen.queryByRole('button', { name: 'Edit' }), 'its draft has Resume').toBeNull();
   expect(screen.getAllByRole('button', { name: /^(Built-in|Custom) \(/ }).map((b) => b.textContent)).toEqual(['Built-in (1)', 'Custom (1)']);
   fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
   expect(onOpen).toHaveBeenCalledWith('d');
@@ -64,3 +65,22 @@ test('without a Factorio.com account, the page says so', async () => {
   expect(await screen.findByRole('button', { name: 'Set up account' })).toBeTruthy();
 });
 
+test('Edit on a published template starts a draft and opens it; an unpublished one opens itself', async () => {
+  const onOpen = vi.fn();
+  api.listModpacks.mockResolvedValue({ modpacks: [pack('m', 'Mine'), pack('n', 'New', { published: false })] });
+  api.openDraft.mockResolvedValue({ pack: { id: 'd' } });
+  render(<ModpacksView onOpen={onOpen} onNew={() => {}} />);
+  await screen.findByText('Mine');
+  fireEvent.click(screen.getByText('Mine'));
+  fireEvent.keyDown(screen.getByRole('link', { name: 'Mine' }), { key: 'Enter' });
+  expect(onOpen.mock.calls, 'the card opens the published version').toEqual([['m'], ['m']]);
+  expect(api.openDraft).not.toHaveBeenCalled();
+  onOpen.mockClear();
+  const [published, unpublished] = screen.getAllByRole('button', { name: 'Edit' });
+  fireEvent.click(published);
+  await waitFor(() => expect(onOpen.mock.calls).toEqual([['d']]));
+  expect(api.openDraft).toHaveBeenCalledWith('m');
+  fireEvent.click(unpublished);
+  expect(onOpen).toHaveBeenLastCalledWith('n');
+  expect(api.openDraft).toHaveBeenCalledTimes(1);
+});

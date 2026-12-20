@@ -474,8 +474,9 @@ It applies the `unraid` label automatically so reports remain searchable in this
 - **Whitelist & admin list:** global, per-template and per-server player whitelists and admin
   lists. Each effective list is written to `server-whitelist.json` / `server-adminlist.json`
   on start; an empty whitelist leaves the server open. Applies on next start/restart.
-- **Factorio version:** each Server Template picks its version: **Stable**, **Experimental**, or
-  an exact version (e.g. `2.0.55`), as a tag of the configured base repo (`FACTORIO_IMAGE`). Its
+- **Factorio version:** each Server Template picks its version on its **General** tab: with **Automatic
+  updates** on it follows **Stable** or **Experimental**, and with it off it stays on one version
+  (e.g. `2.0.55`), as a tag of the configured base repo (`FACTORIO_IMAGE`). Its
   servers run the exact version recorded on the template, so a start or a crash can't bring in an
   untested release. Servers don't pick their own version.
 - **Updates:** on their schedules (every 30 minutes by default; FSM Settings → Advanced → Schedules) FSM checks each published Server Template, and GitHub for a new FSM release.
@@ -483,7 +484,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
     its mods load in it, and its servers restart according to their **Auto-restart for game
     updates** setting. A release its mods don't support is held, with the reason on the template.
     A template without mods moves straight away.
-    To keep a template on one version, pick an exact version instead of Stable or Experimental.
+    To keep a template on one version, turn **Automatic updates** off.
   - **Mods:** newer releases of a template's mods that fit its Factorio version are flagged on the
     template. **Make an update draft** opens a draft with them, its note filled in as "Updating
     mods", ready to test and publish. While the template already has a draft, the button is greyed

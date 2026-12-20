@@ -28,6 +28,7 @@ export function ModpacksView({
   const [removing, setRemoving] = useState<Modpack | null>(null);
   const [resetting, setResetting] = useState<Modpack | null>(null);
   const [tab, setTab] = useState<'builtin' | 'custom' | null>(null);
+  const [opening, setOpening] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
@@ -40,6 +41,13 @@ export function ModpacksView({
   useEffect(() => {
     void load();
   }, [load]);
+
+  /** Starts a draft and opens it. A template that has one shows Resume on the draft's own row instead. */
+  const edit = async (id: string) => {
+    setOpening(true);
+    await run(async () => onOpen((await api.openDraft(id)).pack.id));
+    setOpening(false);
+  };
 
   const importFile = async (file: File) => {
     try {
@@ -105,7 +113,7 @@ export function ModpacksView({
         <div key={p.id} className="template-group">
         <div className="server-card" onClick={() => onOpen(p.id)}>
           <div>
-            <div style={{ fontWeight: 600, fontSize: 15 }}>{p.name} <span className={`small ${p.published ? 'muted' : 'mod-waiting'}`}>{p.builtin ? t('modpacks_view.built_in') : p.published ? t('modpacks_view.live') : t('modpacks_view.not_published')}{p.runsVersion ? t('modpacks_view.factorio_runsversion', { runsVersion: p.runsVersion }) : ''}</span>{p.held && <span className="small mod-waiting"> {p.runsVersion ? t('modpacks_view.factorio_version_on_hold', { version: p.held.version }) : t('modpacks_view.mods_need_attention')}</span>}{p.modUpdates && p.modUpdates.updates.length > 0 && <span className="small mod-updates-badge"><Trans i18nKey="modpacks_view.mod_update_2" values={{ length: p.modUpdates.updates.length, value: p.modUpdates.updates.length === 1 ? '' : 's' }} /></span>}</div>
+            <div style={{ fontWeight: 600, fontSize: 15 }}><span role="link" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') onOpen(p.id); }}>{p.name}</span> <span className={`small ${p.published ? 'muted' : 'mod-waiting'}`}>{p.builtin ? t('modpacks_view.built_in') : p.published ? t('modpacks_view.live') : t('modpacks_view.not_published')}{p.runsVersion ? t('modpacks_view.factorio_runsversion', { runsVersion: p.runsVersion }) : ''}</span>{p.held && <span className="small mod-waiting"> {p.runsVersion ? t('modpacks_view.factorio_version_on_hold', { version: p.held.version }) : t('modpacks_view.mods_need_attention')}</span>}{p.modUpdates && p.modUpdates.updates.length > 0 && <span className="small mod-updates-badge"><Trans i18nKey="modpacks_view.mod_update_2" values={{ length: p.modUpdates.updates.length, value: p.modUpdates.updates.length === 1 ? '' : 's' }} /></span>}</div>
             <div className="small muted">
               {p.modCount} {t('modpacks_view.mod')}{p.modCount === 1 ? '' : 's'}
               {' · '}
@@ -114,9 +122,16 @@ export function ModpacksView({
             </div>
           </div>
           <div className="row template-buttons">
-            <Button size="small" onClick={(e) => { e.stopPropagation(); onOpen(p.id); }}>
-              {p.published ? t('modpacks_view.view') : t('modpacks_view.edit')}
-            </Button>
+            {!p.draftId && (
+              <Button
+                size="small"
+                disabled={opening}
+                title={p.published ? t('modpacks_view.starts_a_draft') : undefined}
+                onClick={(e) => { e.stopPropagation(); void (p.published ? edit(p.id) : onOpen(p.id)); }}
+              >
+                {t('modpacks_view.edit')}
+              </Button>
+            )}
             <Button variant="ghost" size="small" onClick={(e) => { e.stopPropagation(); setCloning(p); }}>
               {t('modpacks_view.clone')}
             </Button>

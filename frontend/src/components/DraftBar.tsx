@@ -6,19 +6,23 @@ import { DraftTestPanel } from './DraftTestPanel';
 import { HistoryList, type HistoryEntry } from './HistoryList';
 import { Panel } from './Panel';
 import { Button } from './Button';
+import { versionText } from './TemplateVersion';
 import { useLoad } from '../useLoad';
 import { t } from '../i18n';
 import { Trans } from 'react-i18next';
 
 const SETTLE_MS = 800;
 
-/** Testing and publishing a draft, with one main button for whichever comes next. Discarding it is in the template's top bar. */
-export function DraftBar({ id, draftOf, builtin = false, unsaved, downloads, servers, reloadKey, onPublished, onMissing, hasMod, onAddMod }: {
+/** Saving, testing and publishing a draft, with one main button for whichever comes next. Discarding it is in the template's top bar. */
+export function DraftBar({ id, draftOf, builtin = false, save, version, downloads, servers, reloadKey, onPublished, onMissing, hasMod, onAddMod }: {
   id: string;
   draftOf: string | null;
   /** A built-in template, whose mods never change. */
   builtin?: boolean;
-  unsaved: boolean;
+  /** Saves what isn't saved yet; null when everything is. Its button comes before Test and Publish. */
+  save: { label: string; busy: boolean; blocked: string | null; run: () => void } | null;
+  /** The template's Factorio version, as picked on its General tab. */
+  version: string;
   downloads: PackDownloads | null;
   /** Servers using the live version. */
   servers: string[];
@@ -46,8 +50,9 @@ export function DraftBar({ id, draftOf, builtin = false, unsaved, downloads, ser
     if (missingIn) tellMissing.current();
   }, [missingIn]);
 
-  // The next step's button comes up as it's updated, so for a moment it can't be clicked: a double
-  // click must never publish. The changes are read again meanwhile.
+  // The next step's button takes Save's place, so for a moment it can't be clicked: a double
+  // click on Save must never publish. The changes are read again meanwhile.
+  const unsaved = save !== null;
   const [settling, setSettling] = useState(unsaved);
   useEffect(() => {
     if (unsaved) return setSettling(true);
@@ -56,8 +61,8 @@ export function DraftBar({ id, draftOf, builtin = false, unsaved, downloads, ser
   }, [unsaved]);
 
   const note = typed ?? summary?.suggestedNote ?? '';
-  const waiting = unsaved
-    ? t('draft_bar.update_first')
+  const waiting = save
+    ? save.blocked ?? t('draft_bar.save_first')
     : settling
     ? t('draft_bar.checking_changes')
     : !downloads
@@ -83,6 +88,10 @@ export function DraftBar({ id, draftOf, builtin = false, unsaved, downloads, ser
     setBusy(false);
   };
 
+  const saveButton = save && (
+    <Button variant="primary" className="test-main" disabled={save.busy || save.blocked !== null} onClick={save.run}>{save.label}</Button>
+  );
+
   const noteFields = (
     <>
       {summary?.warning && <div className="small mod-failed">{summary.warning}</div>}
@@ -100,6 +109,10 @@ export function DraftBar({ id, draftOf, builtin = false, unsaved, downloads, ser
           {draftOf ? t('draft_bar.servers_keep_using_the_live_version') : t('draft_bar.servers_can_use_this_after_you')}
         </div>
       </div>
+      <div className="draft-version small">
+        <span className="muted">{t('template_version.factorio_version')}</span>
+        <strong>{versionText(version)}</strong>
+      </div>
       {summary?.needsTest === false ? (
         <section className="draft-test" aria-label={t('draft_bar.mod_test')}>
           <strong className="test-stage">{t('draft_bar.no_test_needed')}</strong>
@@ -111,9 +124,11 @@ export function DraftBar({ id, draftOf, builtin = false, unsaved, downloads, ser
           {blocked && <div className="test-next">{blocked}</div>}
           <div className="test-actions">
             <div className="test-extra">{noteFields}</div>
-            <Button variant="primary" className="test-main" disabled={busy || !!blocked} onClick={() => void publish()}>
-              {busy ? t('draft_bar.publishing') : t('draft_bar.publish')}
-            </Button>
+            {saveButton ?? (
+              <Button variant="primary" className="test-main" disabled={busy || !!blocked} onClick={() => void publish()}>
+                {busy ? t('draft_bar.publishing') : t('draft_bar.publish')}
+              </Button>
+            )}
           </div>
         </section>
       ) : (
@@ -125,6 +140,7 @@ export function DraftBar({ id, draftOf, builtin = false, unsaved, downloads, ser
           hasMod={hasMod}
           onAddMod={onAddMod}
           blocked={waiting}
+          first={saveButton}
           finish={{ label: t('draft_bar.publish'), anyway: t('draft_bar.publish_anyway'), busy: t('draft_bar.publishing'), blocked, run: publish }}
         >
           {noteFields}
