@@ -12,9 +12,8 @@ import { t } from '../lib/i18n.js';
 export interface DnsSettings {
   revision: number;
   /**
-   * The user's on/off switch, independent of whether DNS is configured. Turning
-   * automation off must not mean deleting a token and a zone ID the user then has
-   * to type back in.
+   * The user's on/off switch. It's never on without a full setup (see dnsSwitch), but
+   * turning it off keeps the token and zone ID, so nobody has to type them back in.
    */
   enabled: boolean;
   baseDomain: string;
@@ -75,12 +74,12 @@ export function setStoredHostRecordName(db: DB, name: string): void {
 }
 
 /**
- * The on/off switch. Until it's saved, DNS is on only where it's fully set up: a new install starts
- * with it off, and one from before the switch existed, whose DNS is running, keeps it on.
+ * The on/off switch: on only where DNS is fully set up, unless it was turned off. So a new install
+ * starts with it off, removing the token turns it off, and an install from before the switch
+ * existed, whose DNS is running, keeps it on.
  */
 export function dnsSwitch(db: DB, s: Omit<DnsSettings, 'enabled'>): boolean {
-  const saved = kvGet(db, K.enabled);
-  return saved === undefined ? dnsConfigured(s) : saved !== '0';
+  return kvGet(db, K.enabled) !== '0' && dnsConfigured(s);
 }
 
 export function getDnsSettings(db: DB): DnsSettings {
@@ -206,7 +205,7 @@ export function dnsSettingsDto(s: DnsSettings) {
     ddnsIntervalSeconds: s.ddnsIntervalSeconds,
     ddnsSchedule: s.ddnsSchedule,
     ipCheckUrl: s.ipCheckUrl,
-    /** The switch — what the checkbox binds to. */
+    /** The switch. */
     enabled: s.enabled,
     /** Whether the settings are complete enough to run. */
     configured: dnsConfigured(s),
