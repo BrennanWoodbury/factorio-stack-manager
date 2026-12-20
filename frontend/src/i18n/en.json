@@ -1380,7 +1380,7 @@
     "timelines_and_branches": "Timelines and branches",
     "timeline_name": "Timeline {{name}}",
     "not_in_a_timeline_yet": "Not in a timeline yet",
-    "saves_added_by_hand_and_old": "Saves added by hand and old backups. Restoring one starts a timeline of its own.",
+    "saves_added_by_hand": "Saves not in a timeline. Restoring one starts a timeline of its own.",
     "saves": "Saves",
     "timeline_settings": "Timeline settings",
     "autosave_serial": "Autosave #{{serial}}",
@@ -1431,9 +1431,7 @@
     "restoring_it_starts_the_server_without_2": "Restoring it starts the server without mods this save uses, so they're dropped from the world: {{value}}.",
     "delete_the_timeline_2": "Delete the timeline {{name}}…",
     "freed_other_timelines_arent_affected_this_2": "{{value}} freed. Other timelines aren't affected. This can't be undone.",
-    "an_upload_is_a_timeline_of_2": "An upload is a timeline of its own. Keep it to restore later, or switch to it now: {{value}}, and the world it plays now is kept as Left off here.",
-    "old_scheduled_backup": "Old scheduled backup",
-    "backup": "Backup"
+    "an_upload_is_a_timeline_of_2": "An upload is a timeline of its own. Keep it to restore later, or switch to it now: {{value}}, and the world it plays now is kept as Left off here."
   },
   "save_file_input": {
     "save_file_zip": "Save file (.zip)"
@@ -1753,8 +1751,7 @@
       "backup": "Backup",
       "old-scheduled": "Old scheduled backup",
       "autosave-kept": "Kept autosave",
-      "added-by-hand": "Added by hand",
-      "old_backup": "Old backup"
+      "added-by-hand": "Added by hand"
     },
     "tag": {
       "left_off": "Left off here",
@@ -1837,8 +1834,7 @@
     "show_older_other": "Show {{count}} older autosaves",
     "autosave_title": "Autosave #{{serial}}",
     "label": {
-      "autosave": "autosave #{{serial}}",
-      "backup": "backup {{name}}"
+      "autosave": "autosave #{{serial}}"
     },
     "details": {
       "type": "Save type",

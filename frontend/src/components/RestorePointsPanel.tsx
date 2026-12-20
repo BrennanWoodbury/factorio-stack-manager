@@ -12,7 +12,7 @@ import Settings from '@mui/icons-material/Settings';
 import PushPin from '@mui/icons-material/PushPin';
 import ChevronRight from '@mui/icons-material/ChevronRight';
 import { api } from '../api';
-import type { FileFacts, OldBackup, PointKind, PointRef, RestorePoint, RestorePointsView, SaveRun, SaveTree, Server, TreeAutosave } from '../types';
+import type { FileFacts, PointKind, PointRef, RestorePoint, RestorePointsView, SaveRun, SaveTree, Server, TreeAutosave } from '../types';
 import { formatBytes, formatTime, playTime } from '../format';
 import { run } from '../ui';
 import { useLoad } from '../useLoad';
@@ -50,7 +50,7 @@ const originOf = (origin: SaveTree['origin']): string => t(`saves.origin.${origi
 type Selection = { type: 'run'; id: number } | { type: 'tree'; id: number } | { type: 'loose' };
 
 /** A save whose details are open. */
-type Item = { type: 'autosave'; autosave: TreeAutosave } | { type: 'point'; point: RestorePoint } | { type: 'backup'; backup: OldBackup };
+type Item = { type: 'autosave'; autosave: TreeAutosave } | { type: 'point'; point: RestorePoint };
 
 const playedFor = (facts: Partial<FileFacts>) => (facts.ticks != null ? playTime(facts.ticks / 60) : '');
 
@@ -387,7 +387,7 @@ function parents(view: RestorePointsView): Map<number, number | null> {
 function BranchList({ view, selected, onSelect }: { view: RestorePointsView; selected: Selection; onSelect: (s: Selection) => void }) {
   const parent = parents(view);
   const trees = [...view.trees].sort((a, b) => (a.id === view.currentTree ? -1 : b.id === view.currentTree ? 1 : b.id - a.id));
-  const loose = view.points.filter((p) => p.tree === null).length + view.backups.length;
+  const loose = view.points.filter((p) => p.tree === null).length;
   const item = (r: SaveRun, depth: number): ReactNode[] => {
     const isSelected = selected.type === 'run' && selected.id === r.id;
     const playing = r.id === view.currentRun;
@@ -490,10 +490,9 @@ function BranchView({ view, serverId, running, selected, busy, onOpen, onSetting
   if (selected.type === 'loose') {
     const loose = view.points.filter((p) => p.tree === null);
     return (
-      <Panel title={t('restore_points_panel.not_in_a_timeline_yet')} titleId="branch-title" className="branch-pane" note={t('restore_points_panel.saves_added_by_hand_and_old')}>
+      <Panel title={t('restore_points_panel.not_in_a_timeline_yet')} titleId="branch-title" className="branch-pane" note={t('restore_points_panel.saves_added_by_hand')}>
         <ul className="save-list" aria-label={t('restore_points_panel.saves')}>
           {loose.map((p) => <SaveRow key={p.name} title={p.name} kind={tagFor(p.kind)} at={p.at} facts={p} onOpen={() => onOpen({ type: 'point', point: p })} />)}
-          {view.backups.map((b) => <SaveRow key={b.name} title={b.name} kind={b.kind === 'scheduled' ? t('restore_points_panel.old_scheduled_backup') : t('restore_points_panel.backup')} at={b.createdAt} facts={b} onOpen={() => onOpen({ type: 'backup', backup: b })} />)}
         </ul>
       </Panel>
     );
@@ -642,16 +641,15 @@ function ItemDialog({ item, view, serverId, busy, onClose, onRestore, onPin, onR
   onRestore: (ref: PointRef, what: string) => void; onPin: (a: TreeAutosave) => void;
   onRename: (p: RestorePoint) => void; onNote: (p: RestorePoint) => void; onDelete: (p: RestorePoint) => void;
 }) {
-  const facts: Partial<FileFacts> = item.type === 'autosave' ? item.autosave : item.type === 'point' ? item.point : item.backup;
-  const title = item.type === 'autosave' ? t('saves.autosave_title', { serial: item.autosave.serial }) : item.type === 'point' ? item.point.name : item.backup.name;
-  const ref: PointRef = item.type === 'autosave' ? { serial: item.autosave.serial } : item.type === 'point' ? { save: item.point.name } : { backup: item.backup.name };
-  const what = item.type === 'autosave' ? t('saves.label.autosave', { serial: item.autosave.serial }) : item.type === 'point' ? item.point.name : t('saves.label.backup', { name: item.backup.name });
-  const download = item.type === 'autosave' ? api.downloadCheckpointUrl(serverId, item.autosave.serial)
-    : item.type === 'point' ? api.downloadSaveUrl(serverId, item.point.name) : api.downloadBackupUrl(serverId, item.backup.name);
-  const at = item.type === 'autosave' ? item.autosave.createdAt : item.type === 'point' ? item.point.at : item.backup.createdAt;
+  const facts: Partial<FileFacts> = item.type === 'autosave' ? item.autosave : item.point;
+  const title = item.type === 'autosave' ? t('saves.autosave_title', { serial: item.autosave.serial }) : item.point.name;
+  const ref: PointRef = item.type === 'autosave' ? { serial: item.autosave.serial } : { save: item.point.name };
+  const what = item.type === 'autosave' ? t('saves.label.autosave', { serial: item.autosave.serial }) : item.point.name;
+  const download = item.type === 'autosave' ? api.downloadCheckpointUrl(serverId, item.autosave.serial) : api.downloadSaveUrl(serverId, item.point.name);
+  const at = item.type === 'autosave' ? item.autosave.createdAt : item.point.at;
   const branch = item.type === 'autosave' ? view.runs.find((r) => r.id === item.autosave.runId) : item.type === 'point' && item.point.run !== null ? view.runs.find((r) => r.id === item.point.run) : undefined;
   const rows: [string, ReactNode][] = [
-    [t('saves.details.type'), item.type === 'autosave' ? <>{t('restore_points_panel.autosave')}{item.autosave.pinned && <PinIcon />}</> : item.type === 'point' ? kindName(item.point.kind) : t('saves.kind.old_backup')],
+    [t('saves.details.type'), item.type === 'autosave' ? <>{t('restore_points_panel.autosave')}{item.autosave.pinned && <PinIcon />}</> : kindName(item.point.kind)],
     [t('saves.details.when'), formatTime(at)],
     ...(branch ? [[t('saves.details.branch'), branchLabel(branch)] as [string, ReactNode]] : []),
     [t('saves.details.factorio'), facts.version ?? t('common.unknown')],

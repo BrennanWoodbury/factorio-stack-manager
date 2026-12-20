@@ -64,8 +64,9 @@ gets the new default, and so do servers that don't set their own. An empty serve
 at once; with players online they get a countdown in chat. To keep restarting servers
 yourself, turn them off in Global Config, under **Restarts**.
 
-**Non-blocking saving** is on by default: the game keeps running while it autosaves. Recent
-`edge` builds had it off. An install that never saved its Factorio settings in Global Config gets
+**Non-blocking saving** is on by default: the game keeps running while it autosaves. Release
+2.3.4 already had it on, so upgrading from a release changes nothing and restarts nothing for it.
+Recent `edge` builds had it off. An install that never saved its Factorio settings in Global Config gets
 it on. That counts as a settings change, so once FSM is updated it restarts each running server
 with auto-restart on: empty ones at once, others after a countdown in chat. The rest use it from
 their next start. Saving any Factorio setting there stores them
@@ -92,9 +93,10 @@ empty, unnamed volumes no container uses are removed.
 **Scheduled backups are removed**: autosaves and their History on the Saves tab already keep
 the world over time. Their settings are dropped from Global Config, templates and servers.
 A template's Config tab now holds the restart switches, which templates can set too.
-Backups FSM already made are kept: they stay in each server's `backups/` folder and in its
-Save library as **Old scheduled backup**, to restore, download or delete. Nothing prunes them
-any more. **Back up now**, renamed **Save now** (it makes a manual save), and the copies FSM makes before a Factorio version change are
+Backups FSM already made move from each server's `backups/` folder into `saves/` the first
+time you open its Saves tab or start it (a running server's soon after the upgrade), each as a
+timeline of its own, shown as **Old scheduled backup** (**Backup** for one made by hand). Nothing
+prunes them. After rolling back, 2.3.4 lists them as ordinary saves, not Backups. **Back up now**, renamed **Save now** (it makes a manual save), and the copies FSM makes before a Factorio version change are
 unchanged. Rolling back brings scheduled backups back with each server's old settings; the global defaults go back to the built-in ones.
 
 **Background jobs run on cron schedules** (FSM Settings → Advanced → Schedules, and Public IP
@@ -120,7 +122,8 @@ follow FSM's language; lines already written keep their text. FSM Settings → D
 **Saves become restore points in timelines.** A database migration (additive: an older build still
 runs) puts each server's history so far in one timeline named after the server and keeps every save's
 label by name, so moving or restoring the data folder no longer drops labels or archives the
-same autosaves twice. Nothing on disk moves. After the upgrade:
+same autosaves twice. Saves that are neither labelled nor the current world, such as each old
+backup, become timelines of their own. Nothing else on disk moves. After the upgrade:
 - Archived autosaves follow a new setting, **FSM Settings → Advanced → Saves → Autosaves kept for
   each world** (48 per tree, at least 5), instead of each server's `autosave_slots`. A server
   that kept fewer keeps more from now on; one that kept more than 48 drops the oldest at its

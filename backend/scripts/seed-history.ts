@@ -92,8 +92,10 @@ try {
       fs.utimesSync(serverFiles.savePath(id, name), at, at);
       recordSaveOrigin(db, id, name, origin);
     }
-    serverFiles.backupSave(id, 'before-oil-expansion', 'manual');
-    serverFiles.backupSave(id, 'main-factory', 'auto');
+    // Old backups, as releases with scheduled backups left them; FSM moves them into saves/.
+    fs.mkdirSync(serverFiles.backupsDir(id), { recursive: true });
+    fs.copyFileSync(serverFiles.savePath(id, 'before-oil-expansion'), serverFiles.backupPath(id, 'before-oil-expansion__manual-2026-01-01T00-00-00-000Z'));
+    fs.copyFileSync(serverFiles.savePath(id, 'main-factory'), serverFiles.backupPath(id, 'main-factory__auto-2026-01-01T00-00-00-000Z'));
     kvSet(db, 'backup_last_' + id, String(Date.now()));
   }
   console.log('Seeded /servers/' + id + '?tab=' + (savesPreview ? 'saves' : 'history') + ' in ' + directory);

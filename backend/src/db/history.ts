@@ -18,11 +18,22 @@ export type { Message };
  * for lines written before keys and for an older build.
  */
 
-/** The text of a stored line: from its key when it has one this build knows, else as written. */
+/** Whether every message inside these values has a key this build knows. */
+function knownKeys(value: unknown): boolean {
+  if (Array.isArray(value)) return value.every(knownKeys);
+  if (!value || typeof value !== 'object') return true;
+  const m = value as { key?: unknown; params?: unknown };
+  if (typeof m.key === 'string') return hasKey(m.key) && knownKeys(m.params);
+  return Object.values(value).every(knownKeys);
+}
+
+/** The text of a stored line: from its keys when this build knows them all, else as written. */
 export function historyText(row: { message: string; message_key?: string | null; message_params?: string | null }): string {
   if (!row.message_key || !hasKey(row.message_key)) return row.message;
   try {
-    return t(row.message_key, row.message_params ? JSON.parse(row.message_params) : {});
+    const params = row.message_params ? JSON.parse(row.message_params) : {};
+    if (!knownKeys(params)) return row.message;
+    return t(row.message_key, params);
   } catch {
     return row.message;
   }

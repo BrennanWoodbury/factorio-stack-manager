@@ -34,6 +34,16 @@ test('History keeps a line as its key and values, and a line from before keys as
   db.close();
 });
 
+test('a History line naming something this build no longer has a word for reads as written', () => {
+  const db = openDb(':memory:');
+  db.prepare("INSERT INTO servers(id, name, subdomain, game_port, rcon_port, rcon_password) VALUES ('s1', 'N', 'n', 1, 2, 'pw')").run();
+  db.prepare(`INSERT INTO server_events (server_id, at, kind, message, actor, message_key, message_params)
+    VALUES ('s1', '2026-01-01T00:00:00Z', 'restore', 'Restored backup b1.', 'Admin', 'history.restored', ?)`)
+    .run(JSON.stringify({ what: msg('saves.label.gone_since', { name: 'b1' }) }));
+  assert.deepEqual(serverEvents(db, 's1').map((e) => e.message), ['Restored backup b1.']);
+  db.close();
+});
+
 test('Browser default answers each request in the best language its browser asks for, and English without one', async () => {
   const { bestLanguage, speakFor, language } = await import('../src/lib/i18n.js');
   assert.equal(bestLanguage('de-DE,de;q=0.9,en;q=0.8'), 'en', 'German isn\'t here yet, so the next choice');

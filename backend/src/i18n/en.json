@@ -52,7 +52,6 @@
     "branch": "Branch",
     "autosave": "Autosave #{{serial}}",
     "save": "Save \"{{name}}\"",
-    "backup": "Backup \"{{name}}\"",
     "uploaded_mod": "Uploaded mod",
     "temp_container": "Temporary container",
     "portal_mod": "Mod on the mod portal",
@@ -151,8 +150,6 @@
     "imported_timeline": "Imported the timeline {{name}}: {{branches}}, {{autosaves}} and {{saves}}.",
     "renamed_save": "Renamed save {{from}} to {{to}}.",
     "saved_world": "Saved the world as {{name}}.",
-    "backed_up": "Backed up {{source}}: {{name}}.",
-    "deleted_backup": "Deleted backup {{name}}.",
     "follows_again": "Follows {{name}} again.",
     "template_changed": "Server Template changed to {{name}}."
   },
@@ -163,7 +160,6 @@
     "too_new": "Saved in Factorio {{saved}}; this server runs {{runs}}.",
     "label": {
       "autosave": "autosave #{{serial}}",
-      "backup": "backup {{name}}",
       "save": "save {{name}}",
       "save_quoted": "save \"{{name}}\"",
       "before_last_restore": "the world before the last restore ({{name}})",
@@ -171,7 +167,6 @@
     },
     "source": {
       "autosave": "Autosave #{{serial}}",
-      "backup": "Backup {{name}}",
       "save": "Save {{name}}"
     },
     "errors": {
@@ -212,6 +207,7 @@
       "declined": "Factorio declined the save: {{reply}}",
       "save_timeout": "Timed out waiting for Factorio to finish the save.",
       "upload_first": "Upload a save first.",
+      "backups_gone": "Old backups are ordinary saves now, each a timeline of its own on the Saves tab. Use the saves routes (/servers/:id/saves, /servers/:id/restore) instead.",
       "holds_gone": "Holds are no longer released one by one: delete the branch instead (DELETE /servers/:id/runs/:runId).",
       "say_why": "Say why you are switching to it.",
       "use_restore": "Use the save restore endpoint to change worlds.",

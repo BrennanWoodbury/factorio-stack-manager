@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { startApi, type Api } from './http.js';
 
 const { ensureBuiltins } = await import('../src/services/builtinTemplates.js');
@@ -245,10 +246,46 @@ test('a server reports the space its own files take: saves and backups, not its 
   const id = await newServer(a, 'Disk');
   serverFiles.writeSave(id, 'one', Buffer.alloc(1000));
   serverFiles.writeSave(id, 'two', Buffer.alloc(2000));
-  serverFiles.backupSave(id, 'one');
+  fs.mkdirSync(serverFiles.backupsDir(id), { recursive: true });
+  fs.writeFileSync(serverFiles.backupPath(id, 'one__manual-2026-01-01T00-00-00Z'), Buffer.alloc(1000));
   const settings = (await a.call('GET', `/servers/${id}`)).body.server.diskBytes;
-  // Two saves, a backup of one, and the small config files a new server has.
+  // Two saves, an old backup, and the small config files a new server has.
   assert.ok(settings >= 4000 && settings < 4000 + 20_000, String(settings));
+});
+
+test('POST /backups saves the world now, as Save now does', async (t) => {
+  const { serverFiles } = await import('../src/services/serverFiles.js');
+  const a = await api(t);
+  const id = await newServer(a, 'Backed');
+  // A world it has played, so there is one to save.
+  a.ctx.repo.update(id, { generate_new_save: 0 } as never);
+  serverFiles.writeSave(id, a.ctx.manager.get(id).save_name, Buffer.from('the world'));
+  const named = await a.call('POST', `/servers/${id}/backups`, { saveName: 'before-rails' });
+  assert.equal(named.status, 201, JSON.stringify(named.body));
+  assert.equal(named.body.name, 'before-rails');
+  assert.ok(named.body.saves.some((s: { name: string }) => s.name === 'before-rails'));
+  assert.equal(fs.readFileSync(serverFiles.savePath(id, 'before-rails')).toString(), 'the world');
+  const unnamed = await a.call('POST', `/servers/${id}/backups`);
+  assert.equal(unnamed.status, 201, JSON.stringify(unnamed.body));
+  assert.match(unnamed.body.name, /^saved-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}$/);
+  const events = (await a.call('GET', `/servers/${id}/events`)).body.events;
+  assert.ok(events.some((e: { message: string }) => e.message === 'Saved the world as before-rails.'));
+});
+
+test('the other old backup routes answer 410 and say where old backups went', async (t) => {
+  const a = await api(t);
+  const id = await newServer(a, 'Gone');
+  for (const [method, route, body] of [
+    ['GET', `/servers/${id}/backups`],
+    ['GET', `/servers/${id}/backups/old/download`],
+    ['POST', `/servers/${id}/backups/old/restore`, { reason: 'try it' }],
+    ['DELETE', `/servers/${id}/backups/old`],
+    ['POST', `/servers/${id}/restore`, { point: { backup: 'old' }, reason: 'try it' }],
+  ] as const) {
+    const r = await a.call(method, route, body);
+    assert.equal(r.status, 410, `${method} ${route}: ${JSON.stringify(r.body)}`);
+    assert.match(r.body.error.message, /Old backups are ordinary saves now, each a timeline of its own on the Saves tab/);
+  }
 });
 
 test('the Saves tab reads trees and points, keeps notes, and refuses deleting the tree being played', async (t) => {

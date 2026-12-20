@@ -203,7 +203,7 @@ test('saves and backups added by hand get a usable name, keeping their label and
   assert.deepEqual(renamed, ['Caf', 'Loud', 'My Base-v2-2']);
   assert.equal(fs.readFileSync(serverFiles.savePath(id, 'My Base-v2-2')).toString(), 'hand placed');
   assert.equal(fs.readFileSync(serverFiles.savePath(id, 'Loud')).toString(), 'upper case');
-  assert.equal(serverFiles.readBackup(id, 'Caf').toString(), 'a backup');
+  assert.equal(fs.readFileSync(serverFiles.backupPath(id, 'Caf')).toString(), 'a backup');
   assert.deepEqual(manager.fixSaveNames(id), [], 'a second pass has nothing to do');
   const { serverEvents } = await import('../src/db/history.js');
   assert.ok(serverEvents(db, id).some((e) => e.message === 'Renamed save My Base (v2)!.zip to My Base-v2-2, a name FSM can use.'));
@@ -328,7 +328,7 @@ function liveWorld() {
 }
 
 
-test('debug logs time server start and backup stages without recording dependency errors or input names', async t => {
+test('debug logs time server start stages, completed and failed', async t => {
   const { attachManagerLog, setManagerDebug } = await import('../src/lib/logger.js');
   const lines: string[] = [];
   const detach = attachManagerLog(line => lines.push(line));
@@ -337,15 +337,10 @@ test('debug logs time server start and backup stages without recording dependenc
   const { repo, manager } = harness();
   const id = await activeServer(repo, manager);
   await manager.start(id);
-  await manager.backupNow(id, 'my-world');
-  await assert.rejects(() => manager.backupNow(id, 'private-save-title'));
   serverFiles.deleteSave(id, 'my-world');
   await assert.rejects(() => manager.start(id), /no other save to start from/);
   assert.ok(lines.some(l => l.includes(id) && /server start failed.*\d+ ms/i.test(l)));
   assert.ok(lines.some(l => l.includes(id) && /start.*container.*completed.*\d+ ms/i.test(l)));
-  assert.ok(lines.some(l => l.includes(id) && /backup.*completed.*\d+ ms/i.test(l)));
-  assert.ok(lines.some(l => l.includes(id) && /backup.*failed.*\d+ ms/i.test(l)));
-  assert.doesNotMatch(lines.join('\n'), /private-save-title/);
 });
 
 test('a server on a template cannot pick its own Factorio version, but can set its player limit', async () => {

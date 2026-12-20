@@ -764,12 +764,6 @@ export interface RestorePoint extends FileFacts {
   at: string;
 }
 
-export interface OldBackup extends FileFacts {
-  name: string;
-  kind: string;
-  createdAt: string;
-}
-
 export interface RestorePointsView {
   keep: number;
   currentTree: number;
@@ -779,7 +773,6 @@ export interface RestorePointsView {
   runs: SaveRun[];
   autosaves: TreeAutosave[];
   points: RestorePoint[];
-  backups: OldBackup[];
   undo: { point: string } | null;
   /** What Keep only this branch would delete, and how many earlier branches it merges in; all zero when there's nothing to do. */
   prune: DeleteSummary & { merges: number };
@@ -787,7 +780,7 @@ export interface RestorePointsView {
 }
 
 /** A restore point to go back to. */
-export type PointRef = { serial: number } | { save: string } | { backup: string };
+export type PointRef = { serial: number } | { save: string };
 
 export interface DeleteSummary {
   runs: number;

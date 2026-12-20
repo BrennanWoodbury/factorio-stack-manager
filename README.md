@@ -276,8 +276,10 @@ Good to know:
   another, and players have to use the new address.
 - **Signing in to one may sign you out of the other.** Browsers share cookies between ports at the
   same address, so `http://<host>:34190` and `http://<host>:34191` share one sign-in. Open one by IP
-  and the other by host name, or use two browsers. Or put the same `JWT_SECRET` in both, so that
-  signing in or out of one does the same for the other.
+  and the other by host name, or use two browsers. Or let them share a sign-in: put the same
+  `JWT_SECRET` in both, or leave `JWT_SECRET` unset in both with the same `ADMIN_PASSWORD`, since FSM
+  then makes its secret from the password. When they share a sign-in, signing in to one signs you in
+  to both, and signing out of one signs you out of both.
 - **Give each its own server domain.** Both can use the same Cloudflare zone and token. With the same
   server domain they'd share the `factorio-stack-manager.<server-domain>` record, and one could
   delete or take over records the other uses.
@@ -452,7 +454,7 @@ Good to know:
 - **Console:** live RCON console + player list (over loopback / Docker network only).
 - **History:** each server's **History** tab lists what happened to it, newest first, and who did it
   (Admin, an API key by name, or FSM itself): starts, stops, restarts, updates, failed starts,
-  changes to its settings, whitelist, admins, mods and Server Template, new saves, manual backups,
+  changes to its settings, whitelist, admins, mods and Server Template, new saves,
   restores and restart countdowns. It keeps the last 500 entries per server, and a filter shows one kind.
 - **Saves:** a server plays one world file, shown in the **Current world** card with its Factorio
   version, in-game time and size, and **Save now** and **Download**. Everything it can go back to
@@ -477,8 +479,11 @@ Good to know:
     **Keep only this branch**, on the Current world card, deletes everything in the current
     timeline that isn't on the path to the branch being played.
   - An **upload** can wait as a timeline of its own or be switched to straight away. Saves dropped
-    into the server's `saves` folder by hand are renamed if FSM can't use their names, and show
-    under **Not in a timeline yet** with old backups; restoring one starts a timeline.
+    into the server's `saves` folder by hand are renamed if FSM can't use their names, and each
+    becomes a timeline of its own, shown as **Added by hand**.
+  - **Old backups**, from releases with scheduled backups, move from the server's `backups` folder
+    into `saves` the first time you open its Saves tab or start it, each as a timeline of its own,
+    shown as **Old scheduled backup** (or **Backup** for one made by hand).
   - **Export timeline** (in a timeline's settings) downloads it as one zip: its saves, its kept
     autosaves, and a `timeline.json` with its branches, names, notes, pins, and each save's
     Factorio version and mods. **Import** adds one, here or on another FSM, as a timeline of its
@@ -490,8 +495,8 @@ Good to know:
     the last stop, and History says so.
 - **Older Factorio:** Factorio can't open a world saved in a newer version, not even a newer
   patch release. If a server's world was saved in a newer Factorio than it's about to run (its
-  template went back a version), FSM keeps that world as a backup and starts from the newest of
-  the server's own saves, backups and archived autosaves that can be opened, and says so on the
+  template went back a version), FSM keeps that world as a save and starts from the newest of
+  the server's own saves and archived autosaves that can be opened, and says so on the
   server. Without one, the server isn't started. Restoring a save that's too new is refused.
 - **Map generation:** the in-game map-generation sliders — resource frequency/size/richness (iron,
   copper, coal, stone, uranium, oil), water, trees, enemy bases, cliffs, starting-area size,
@@ -989,8 +994,8 @@ operations listed above.
 | GET | `/global/images` | Factorio images nothing uses |
 | POST | `/global/images/clean-up` | remove every unused Factorio image now; returns how many and the space freed |
 | GET/PUT | `/global/dns` · POST `/global/dns/test` | Cloudflare settings / test connection |
-| GET | `/servers/:id/restore-points` | the Saves tab: current world, timelines (trees), runs, autosaves, points, backups, Undo, disk use |
-| POST | `/servers/:id/restore` · `/restore/undo` | restore `{ point: {serial}\|{save}\|{backup}, expected? }`; undo the last restore |
+| GET | `/servers/:id/restore-points` | the Saves tab: current world, timelines (trees), runs, autosaves, points, Undo, disk use |
+| POST | `/servers/:id/restore` · `/restore/undo` | restore `{ point: {serial}\|{save}, expected? }`; undo the last restore |
 | POST | `/servers/:id/restore-points/{upload,new-world}` | upload a save as a tree (`switch` plays it now); make and play a new world |
 | PUT | `/servers/:id/history/:serial/pinned` | pin an archived autosave so it never ages out (`{ pinned: true }`), or unpin it |
 | PATCH | `/servers/:id/{restore-points/:name,runs/:runId,trees/:treeId}` | notes on points and runs; tree name and note |
@@ -998,10 +1003,11 @@ operations listed above.
 | GET | `/servers/:id/trees/:treeId/export` | a timeline as one zip (`timeline.json`, `saves/`, `autosaves/`) |
 | POST | `/servers/:id/trees/import` | add a timeline from an export (multipart `file`); the server keeps playing what it plays |
 | POST | `/servers/:id/keep-only-this-branch` | delete everything in the current timeline off the path to the branch being played |
-| GET/POST/DELETE | `/servers/:id/saves[...]` | list / upload / create / download / delete saves. The older restore routes (`/saves/:name/restore`, `/history/:serial/restore`, `/backups/:name/restore`) still work and restore the new way, taking an optional `reason`; the hold-release routes answer 410 (delete the branch instead) |
+| GET/POST/DELETE | `/servers/:id/saves[...]` | list / upload / create / download / delete saves. The older restore routes (`/saves/:name/restore`, `/history/:serial/restore`) still work and restore the new way, taking an optional `reason`; the hold-release routes answer 410 (delete the branch instead) |
 | POST | `/servers/:id/saves/capture` | Save now: capture the current world as a restore point |
 | GET | `/servers/:id/events` | the server's History, newest first, with who did each |
-| GET/POST/DELETE | `/servers/:id/backups[...]` | old backups: list / download / restore / delete (FSM moves them into saves, each a timeline of its own) |
+| POST | `/servers/:id/backups` | Save now, as `/saves/capture`: `{ saveName? }` names the save (default `saved-<time>`) |
+| GET/POST/DELETE | `/servers/:id/backups[/:name[/download\|/restore]]` | answer 410: old backups are ordinary saves now, each a timeline of its own; use the saves routes |
 | GET/PUT | `/servers/:id/mods` | get / apply mod list |
 | POST | `/servers/:id/mods/{upload,update,deleteAll}` · GET `/mods/export` | mod ops |
 | GET | `/mods/search?q=` | search the mod portal catalog |

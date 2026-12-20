@@ -279,10 +279,6 @@ export const api = {
     req<MapGenTemplateDetail>('POST', '/mapgen-templates/import', { manifest, modpackId }),
   exportMapGenTemplateUrl: (id: string) => `/api/mapgen-templates/${id}/export`,
 
-  // backups
-  downloadBackupUrl: (id: string, name: string) =>
-    `/api/servers/${id}/backups/${encodeURIComponent(name)}/download`,
-
   // mods
   getMods: (id: string) => req<{ mods: ModEntry[] }>('GET', `/servers/${id}/mods`),
 
