@@ -71,6 +71,9 @@ The manager creates Factorio servers through the mounted Docker socket. Those
 servers are not declared in this Compose file and will appear as separate
 containers on the host.
 
+One manager runs many servers. To run a second manager on the same host, see
+[Running more than one FSM](https://github.com/BrennanWoodbury/factorio-stack-manager#running-more-than-one-fsm).
+
 ## Before creating an internet-accessible server
 
 Forward one contiguous **UDP** range from your router to the Docker host, using

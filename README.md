@@ -195,11 +195,6 @@ The Factorio servers it creates appear in Unraid's Docker tab without templates 
 that's expected; manage them from this app. They also survive a manager update, and are left
 running if you remove the manager (`STOP_SERVERS_ON_SHUTDOWN` changes that).
 
-Several managers can share one Docker host (a release beside a scratch build, say), each with its
-own data folder. Each labels the containers it makes with its servers folder, and stops, lists and
-cleans up only its own: `STOP_SERVERS_ON_SHUTDOWN` leaves the other's servers running, and an
-unused Factorio image is removed only if this manager used it while another is on the host.
-
 For Unraid-specific installation or runtime help, use the
 [Unraid support form](https://github.com/BrennanWoodbury/factorio-stack-manager/issues/new?template=unraid-support.yml).
 It applies the `unraid` label automatically so reports remain searchable in this repository.
@@ -216,6 +211,82 @@ It applies the `unraid` label automatically so reports remain searchable in this
 > bind mounts must be expressed in host paths, and guessing wrong yields a server that starts
 > with none of its saves.
 
+### Running more than one FSM
+
+One FSM runs many Factorio servers, so most people need only one. A second one on the same machine
+is useful to try a test build beside your release, or to keep two people's servers apart. Each FSM
+handles only its own servers, as long as these differ:
+
+| What | First FSM (defaults) | Second FSM (example) | Set with |
+| --- | --- | --- | --- |
+| Folder with `docker-compose.yml` | `factorio-stack-manager` | `factorio-stack-manager-2` | the folder's name |
+| Container name | `factorio-stack-manager` | `factorio-stack-manager-2` | `FSM_CONTAINER_NAME` |
+| Web UI port | `34190` | `34191` | `WEB_PORT` |
+| Data folder | `/opt/factorio-tools-manager` | `/opt/factorio-stack-manager-2` | `FSM_DATA_DIR` |
+| Game ports (UDP) | `34197-34297` | `34300-34399` | `GAME_PORT_RANGE` |
+| RCON ports (TCP) | `27015-27115` | `27200-27299` | `RCON_PORT_RANGE` |
+| Server domain, if both use Cloudflare DNS | `games.example.com` | `test.example.com` | **DNS / Cloudflare settings** |
+
+If you changed the first FSM's ports or folders, pick values for the second that don't overlap them.
+Both need a version newer than 2.3.4: older ones don't mark which servers are theirs.
+
+1. Get a second copy of the files, in a folder with a **different name**. Compose names its project
+   after the folder, so with the same name it would replace the first FSM:
+
+   ```bash
+   git clone https://github.com/BrennanWoodbury/factorio-stack-manager.git factorio-stack-manager-2
+   cd factorio-stack-manager-2
+   cp .env.example .env
+   ```
+
+2. In the new `.env`, set these. Change the lines that are already there, and add the others:
+
+   ```bash
+   ADMIN_PASSWORD=your-password
+   FSM_CONTAINER_NAME=factorio-stack-manager-2
+   WEB_PORT=34191
+   FSM_DATA_DIR=/opt/factorio-stack-manager-2
+   GAME_PORT_RANGE=34300-34399
+   RCON_PORT_RANGE=27200-27299
+   ```
+
+3. Start it from that folder, then open `http://<host>:34191`:
+
+   ```bash
+   docker compose pull
+   docker compose up -d
+   ```
+
+4. Forward the second game range on your router too, as in [step 1](#1-forward-a-udp-port-range-on-your-router).
+   If the host has a firewall, allow the new web UI port.
+
+Update, stop or remove each FSM from its own folder.
+
+**On Unraid,** add a second container from the same template and change its **Name**, **Appdata**,
+**Web UI Port (Host network)** (on Bridge, **WebUI Port**), **Game Port Range** and **RCON Port
+Range**. Leave **Data Dir** as it is.
+
+Good to know:
+
+- **Start with an empty data folder, not a copy of the first one.** Copied servers keep their IDs, and
+  so their container names, and the two FSMs would stop and replace each other's. To bring a world
+  over, download its save or export its timeline.
+- **Keep the port ranges apart.** FSM skips ports that running containers use, but can't see the ports
+  of the other FSM's stopped servers. If a server's port is taken when it starts, FSM moves it to
+  another, and players have to use the new address.
+- **Signing in to one may sign you out of the other.** Browsers share cookies between ports at the
+  same address, so `http://<host>:34190` and `http://<host>:34191` share one sign-in. Open one by IP
+  and the other by host name, or use two browsers. Or put the same `JWT_SECRET` in both, so that
+  signing in or out of one does the same for the other.
+- **Give each its own server domain.** Both can use the same Cloudflare zone and token. With the same
+  server domain they'd share the `factorio-stack-manager.<server-domain>` record, and one could
+  delete or take over records the other uses.
+- **Nothing else needs changing.** Both use the `factorio-net` network, and both announce their servers
+  for [LAN discovery](#lan-discovery-browse-lan-games). `STOP_SERVERS_ON_SHUTDOWN` and
+  `RESUME_SERVERS_ON_STARTUP` affect only an FSM's own servers. Image cleanup never removes a Factorio
+  image that a container uses, even a stopped one, whichever FSM it belongs to. One that no container
+  uses may be removed, and is downloaded again when it's needed.
+
 ---
 
 ## Environment variables
@@ -224,6 +295,7 @@ It applies the `unraid` label automatically so reports remain searchable in this
 | ----------------------- | -------- | ------------------------------ | ------- |
 | `ADMIN_PASSWORD`        | ✅       | —                              | Web UI login password |
 | `FSM_TAG`               |          | `latest`                       | FSM image tag the prod compose file runs: `latest`, an exact release (`X.Y.Z`), or a test build (`scratch`, `dev`) |
+| `FSM_CONTAINER_NAME`    |          | `factorio-stack-manager`       | Name of the manager's container (prod compose); change it for a [second FSM](#running-more-than-one-fsm) |
 | `WEB_PORT`              |          | `34190` (prod) / `5173` (dev)  | Host port for the web UI (the prod compose file passes it as `PORT`); `API_PORT` (dev only) for the backend |
 | `PORT`                  |          | `8080` (bridge) / `34190` (host network) | Port the manager listens on inside its container; on host networking, the web UI's port on the host |
 | `JWT_SECRET`            |          | derived                        | Signs session cookies; set your own (`openssl rand -hex 32`) |

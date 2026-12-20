@@ -16,7 +16,8 @@ services:
     # development uses docker-compose.dev.yml instead. Set FSM_TAG in .env for another
     # release or a test build.
     image: brennanwoodbury/factorio-stack-manager:${FSM_TAG:-latest}
-    container_name: factorio-stack-manager
+    # A second FSM on this machine needs its own name: see "Running more than one FSM" in the README.
+    container_name: ${FSM_CONTAINER_NAME:-factorio-stack-manager}
     restart: unless-stopped
     # Give the manager time to gracefully stop the Factorio containers on shutdown
     # (only matters when STOP_SERVERS_ON_SHUTDOWN=true).
