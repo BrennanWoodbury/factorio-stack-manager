@@ -72,7 +72,7 @@ servers are not declared in this Compose file and will appear as separate
 containers on the host.
 
 One manager runs many servers. To run a second manager on the same host, see
-[Running more than one FSM](https://github.com/BrennanWoodbury/factorio-stack-manager#running-more-than-one-fsm).
+[Running more than one FSM](https://github.com/BrennanWoodbury/factorio-stack-manager/blob/main/docs/multiple-fsms.md).
 
 ## Before creating an internet-accessible server
 
