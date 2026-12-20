@@ -1,5 +1,6 @@
 import gzip
 import hashlib
+import importlib.util
 import io
 import json
 import stat
@@ -199,6 +200,34 @@ class PreviewArchiveTest(unittest.TestCase):
                     name = next(n for n, data in layout.files.items() if data.startswith(b"\x1f\x8b"))
                     layout.files[name] = bytes(len(layout.files[name]))
                 self.run_validator(layout)
+
+    def test_extracts_safely_on_python_without_tar_filters(self):
+        spec = importlib.util.spec_from_file_location("validate_preview_archive", SCRIPT)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        saved = tarfile.__dict__.pop("data_filter", None)
+        try:
+            with tempfile.TemporaryDirectory() as work:
+                with tarfile.open(fileobj=io.BytesIO(tar_bytes(
+                        [("index.json", b"{}"), ("blobs/sha256/x", b"data")]))) as archive:
+                    module.extract(archive, Path(work, "ok"))
+                self.assertEqual(Path(work, "ok/blobs/sha256/x").read_bytes(), b"data")
+                for name, kind in (("/abs", tarfile.REGTYPE), ("../up", tarfile.REGTYPE),
+                                   ("a/../../up", tarfile.REGTYPE), ("link", tarfile.SYMTYPE),
+                                   ("hard", tarfile.LNKTYPE), ("fifo", tarfile.FIFOTYPE)):
+                    buf = io.BytesIO()
+                    with tarfile.open(fileobj=buf, mode="w") as archive:
+                        info = tarfile.TarInfo(name)
+                        info.type, info.linkname = kind, "/etc/passwd"
+                        archive.addfile(info, io.BytesIO())
+                    buf.seek(0)
+                    with self.subTest(name=name), tarfile.open(fileobj=buf) as archive:
+                        with self.assertRaisesRegex(ValueError, "unsafe tar member"):
+                            module.extract(archive, Path(work, "t", name.replace("/", "_")))
+                self.assertEqual(sorted(p.name for p in Path(work).iterdir()), ["ok", "t"])
+        finally:
+            if saved is not None:
+                tarfile.data_filter = saved
 
 
 if __name__ == "__main__":
