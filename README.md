@@ -351,7 +351,8 @@ It applies the `unraid` label automatically so reports remain searchable in this
   keeps running while you read its log, when an unused world preview closes and how many run at once, and
   how many mods download at once and how often a download is retried, and whether world
   previews refresh by themselves as settings change (turn it off on a low-resource host; a
-  preview is then only made on **Refresh**). Changes apply without restarting FSM.
+  preview is then only made on **Refresh**). That one is off by default on arm64, such as a Raspberry
+  Pi, where Factorio runs through x86 emulation and previews are slow. Changes apply without restarting FSM.
 - **Config (cascade):** Global Config, a Server Template's **Config** tab and a server's
   **Config** tab show the same editor: players (including the game password), gameplay,
   autosaves, the whitelist and admin lists, and restarts. **Restarts** are FSM's: when servers
@@ -464,8 +465,8 @@ It applies the `unraid` label automatically so reports remain searchable in this
   Only the fields a server sets are stored, so the rest keep tracking its template and the global
   settings. A server's name, description, DNS and delete are on its **General** tab.
 - **Restarts:** a running server that needs a restart to pick up a change shows **Restart
-  pending** with the reason; restart it, or every server that's waiting. Three switches, off by
-  default for new setups, restart a server by itself: **Auto-restart on settings change**, **for
+  pending** with the reason; restart it, or every server that's waiting. Three switches, on by
+  default, restart a server by itself: **Auto-restart on settings change**, **for
   new template versions** and **for game updates**. They're set on Global Config, a Server Template
   or a server, like other config. An empty server restarts at once; otherwise players get a
   countdown in chat (5 minutes by default) that can be delayed or canceled and survives a manager

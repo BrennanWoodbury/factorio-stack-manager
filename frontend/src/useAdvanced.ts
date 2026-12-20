@@ -2,8 +2,11 @@ import { useEffect, useState } from 'react';
 import { api } from './api';
 import type { AdvancedSettings } from './types';
 
+/** `autoPreviews` is null until the settings load, or if they can't: its default depends on the machine FSM runs on. */
+type Advanced = Omit<AdvancedSettings, 'autoPreviews'> & { autoPreviews: number | null };
+
 /** What FSM uses until its settings load, or if they can't. */
-const DEFAULTS: AdvancedSettings = {
+const DEFAULTS: Advanced = {
   updateCheckSchedule: '*/30 * * * *',
   templateUpdateSchedule: '*/30 * * * *',
   playTimeSchedule: '*/10 * * * *',
@@ -13,20 +16,20 @@ const DEFAULTS: AdvancedSettings = {
   testRunMinutes: 10,
   previewIdleMinutes: 10,
   previewsAtOnce: 3,
-  autoPreviews: 1,
+  autoPreviews: null,
   modDownloadsAtOnce: 3,
   modDownloadAttempts: 3,
   autosavesKeptPerTree: 48,
 };
 
-let cached: Promise<AdvancedSettings> | null = null;
+let cached: Promise<Advanced> | null = null;
 
 /** FSM's timings and limits, such as the restart countdown, for text that mentions them. */
-export function useAdvanced(): AdvancedSettings {
-  const [settings, setSettings] = useState(DEFAULTS);
+export function useAdvanced(): Advanced {
+  const [settings, setSettings] = useState<Advanced>(DEFAULTS);
   useEffect(() => {
     let stopped = false;
-    cached ??= Promise.resolve().then(() => api.getAdvanced()).then((r) => r.settings, () => {
+    cached ??= Promise.resolve().then(() => api.getAdvanced()).then((r): Advanced => r.settings, () => {
       cached = null;
       return DEFAULTS;
     });

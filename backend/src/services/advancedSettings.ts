@@ -12,7 +12,7 @@ export const ADVANCED = {
   testRunMinutes: { default: 10, min: 1, max: 120 },
   previewIdleMinutes: { default: 10, min: 1, max: 240 },
   previewsAtOnce: { default: 3, min: 1, max: 10 },
-  /** 1: world previews redraw by themselves as settings change. 0: only when asked. */
+  /** 1: world previews redraw by themselves as settings change. 0: only when asked, the default on arm64 (advancedLimits). */
   autoPreviews: { default: 1, min: 0, max: 1 },
   modDownloadsAtOnce: { default: 3, min: 1, max: 10 },
   modDownloadAttempts: { default: 3, min: 1, max: 10 },
@@ -38,10 +38,18 @@ export type AdvancedKey = keyof typeof ADVANCED;
 export type ScheduleKey = keyof typeof SCHEDULES;
 export type AdvancedSettings = Record<AdvancedKey, number> & Record<ScheduleKey, string>;
 
-export const ADVANCED_DEFAULTS = Object.fromEntries([
-  ...Object.entries(ADVANCED).map(([k, d]) => [k, d.default]),
-  ...Object.entries(SCHEDULES).map(([k, d]) => [k, d.default]),
-]) as AdvancedSettings;
+/** The processor FSM runs on, as Node names it: 'arm64' in the arm64 image. */
+let arch: string = process.arch;
+
+/** Each setting's limits and its default on this machine. */
+export function advancedLimits(): Record<AdvancedKey, { default: number; min: number; max: number }> {
+  // Factorio runs through x86 emulation on arm64, such as a Raspberry Pi, so drawing previews is slow and heavy.
+  return { ...ADVANCED, autoPreviews: { ...ADVANCED.autoPreviews, default: arch === 'arm64' ? 0 : 1 } };
+}
+
+export function advancedDefaults(): AdvancedSettings {
+  return Object.fromEntries([...Object.entries(advancedLimits()), ...Object.entries(SCHEDULES)].map(([k, d]) => [k, d.default])) as AdvancedSettings;
+}
 
 /** The defaults of the schedules, for the settings page. */
 export const SCHEDULE_DEFAULTS = Object.fromEntries(Object.entries(SCHEDULES).map(([k, d]) => [k, d.default])) as Record<ScheduleKey, string>;
@@ -59,14 +67,15 @@ function readSaved(from: DB | undefined): Record<string, unknown> {
 
 let db: DB | undefined;
 
-/** The database advanced settings are read from. Until set, as in most tests, the defaults apply. */
-export function useAdvancedSettingsDb(to: DB | undefined): void {
+/** The database advanced settings are read from. Until set, as in most tests, the defaults apply. Tests can pass another processor. */
+export function useAdvancedSettingsDb(to: DB | undefined, on: string = process.arch): void {
   db = to;
+  arch = on;
 }
 
 /** The current advanced settings, with the default for anything not set or out of range. */
 export function advanced(from: DB | undefined = db): AdvancedSettings {
-  const out = { ...ADVANCED_DEFAULTS };
+  const out = advancedDefaults();
   const saved = readSaved(from);
   for (const [k, d] of Object.entries(ADVANCED) as [AdvancedKey, (typeof ADVANCED)[AdvancedKey]][]) {
     const v = saved[k];
@@ -83,12 +92,12 @@ export function advanced(from: DB | undefined = db): AdvancedSettings {
 
 /** Save advanced settings. Leaving one out keeps its current value. */
 export function setAdvanced(to: DB, patch: Partial<Record<string, unknown>>): AdvancedSettings {
-  const next = advanced(to);
+  const changes: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(patch)) {
     if (k in SCHEDULES) {
       const problem = typeof v === 'string' ? scheduleProblem(v) : t('schedules.must_be_cron');
       if (problem) throw new ValidationError(t('settings.errors.problem', { key: k, problem }));
-      next[k as ScheduleKey] = (v as string).trim();
+      changes[k] = (v as string).trim();
       continue;
     }
     const d = ADVANCED[k as AdvancedKey];
@@ -96,9 +105,10 @@ export function setAdvanced(to: DB, patch: Partial<Record<string, unknown>>): Ad
     if (!Number.isInteger(v) || (v as number) < d.min || (v as number) > d.max) {
       throw new ValidationError(t('settings.errors.range', { key: k, min: d.min, max: d.max }));
     }
-    next[k as AdvancedKey] = v as number;
+    changes[k] = v;
   }
-  // Older settings (such as the intervals schedules replaced) are kept, so a rollback still has them.
-  kvSet(to, KV, JSON.stringify({ ...readSaved(to), ...next }));
-  return next;
+  // Only what was changed is stored, so the rest follow their defaults. Older settings (such as
+  // the intervals schedules replaced) are kept, so a rollback still has them.
+  kvSet(to, KV, JSON.stringify({ ...readSaved(to), ...changes }));
+  return advanced(to);
 }

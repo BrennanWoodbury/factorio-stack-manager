@@ -741,6 +741,51 @@ test('a template sets what its servers use, between the global defaults and thei
   assert.equal(h.servers.getById('srv')!.max_players, 9);
 });
 
+test('servers restart themselves by default; turning it off globally, on a template or on a server still counts', async () => {
+  const h = configHarness();
+  const switches = () => {
+    const s = h.servers.getById('srv')!;
+    return [s.auto_restart, s.auto_restart_templates, s.auto_restart_updates];
+  };
+  const { autoRestart, autoRestartTemplates, autoRestartUpdates } = globals.getGlobalDefaults(h.db);
+  assert.deepEqual([autoRestart, autoRestartTemplates, autoRestartUpdates], [true, true, true]);
+  // An upgrade from when they were off: what FSM does as it starts.
+  h.servers.update('srv', { auto_restart: 0, auto_restart_templates: 0, auto_restart_updates: 0, auto_restart_updates_overridden: 1 } as never);
+  globals.refreshInherited(h.db);
+  assert.deepEqual(switches(), [1, 1, 0], 'the one set on the server stays off');
+  globals.setGlobalDefaults(h.db, { autoRestart: false });
+  globals.refreshInherited(h.db);
+  assert.equal(globals.getGlobalDefaults(h.db).autoRestart, false);
+  assert.deepEqual(switches(), [0, 1, 0]);
+});
+
+test('non-blocking saving is on by default in the file Factorio reads; off globally, on a template or on a server is kept', async () => {
+  const h = configHarness();
+  // What every start writes.
+  const written = () => {
+    const srv = h.servers.getById('srv')!;
+    serverFiles.writeServerSettings(srv, globals.inheritedSettings(h.db, srv));
+    const file = path.join(serverFiles.configDir('srv'), 'server-settings.json');
+    return (JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>).non_blocking_saving;
+  };
+  assert.equal(globals.getGlobalAdvancedSettings(h.db).non_blocking_saving, true, 'Global Config shows it on');
+  assert.equal(written(), true);
+  globals.setGlobalAdvancedSettings(h.db, { autosave_interval: 7 }, ['autosave_interval']);
+  assert.equal(written(), true, 'another setting saved on its own leaves the default');
+  globals.setGlobalAdvancedSettings(h.db, { non_blocking_saving: false });
+  assert.equal(globals.getGlobalAdvancedSettings(h.db).non_blocking_saving, false);
+  assert.equal(written(), false, 'an explicit off is kept');
+  // A template's value wins over the global one, and the server's own over both.
+  h.servers.update('srv', { template_config_json: storeConfig({ settings: { non_blocking_saving: true } }) } as never);
+  assert.equal(written(), true);
+  h.servers.setSettingsJson('srv', JSON.stringify({ non_blocking_saving: false }));
+  assert.equal(written(), false);
+  globals.setGlobalAdvancedSettings(h.db, {});
+  h.servers.setSettingsJson('srv', '{}');
+  h.servers.update('srv', { template_config_json: storeConfig({ settings: { non_blocking_saving: false } }) } as never);
+  assert.equal(written(), false, 'a template that turns it off keeps it off');
+});
+
 test('published settings reach a server at its next start', async () => {
   const h = configHarness();
   await h.modpacks.apply(PACK, 'srv');
