@@ -413,6 +413,8 @@
     "too_long": "Keep this to {{max}} characters or fewer. It isn't saved until then.",
     "back_to_the_start": "Back to the start",
     "back_to_servers": "Back to Servers",
+    "draft_gone": "This new server isn't here any more. It may have been discarded.",
+    "start_a_new_server": "Start a new server",
     "discard": "Discard",
     "steps": "Steps",
     "back": "Back",

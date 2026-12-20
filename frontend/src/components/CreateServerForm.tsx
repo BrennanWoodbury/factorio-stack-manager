@@ -76,6 +76,7 @@ export function CreateServerForm({
   onClose: () => void;
   /** Back to the first screen, with the ways to start. */
   onBack?: () => void;
+  /** Opens the server it became: also when the draft was created earlier and its page is opened again. */
   onCreated: (id: string) => void;
   dnsEnabled: boolean;
   baseDomain: string | null;
@@ -85,6 +86,8 @@ export function CreateServerForm({
   onOpenDraft?: (id: string) => void;
 }) {
   const [loaded, setLoaded] = useState(false);
+  /** Why the draft couldn't be opened: it's gone, or the request failed. */
+  const [openProblem, setOpenProblem] = useState<string | null>(null);
   const [flow, setFlow] = useState<NewServerFlow>('custom');
   const [step, setStep] = useState<Step>('create');
   const [source, setSource] = useState<DraftSource>('generate');
@@ -164,7 +167,15 @@ export function CreateServerForm({
         }
         setLoaded(true);
       } catch (err) {
-        toastError((err as Error).message);
+        if ((err as { status?: number }).status !== 404) {
+          if (!stopped) setOpenProblem((err as Error).message);
+          return;
+        }
+        // Creating keeps the draft's id, so a server by that id is the one it became.
+        const made = await api.getServer(draftId).then(({ server }) => server).catch(() => null);
+        if (stopped) return;
+        if (made) onCreated(made.id);
+        else setOpenProblem(t('create_server_form.draft_gone'));
       }
     })();
     return () => {
@@ -463,6 +474,17 @@ export function CreateServerForm({
   // A step can be opened once every step before it is done.
   const reachable = (i: number) => steps.slice(0, i).every((s) => ready[s]);
 
+  if (openProblem) {
+    return (
+      <>
+        <div className="save-bar">
+          <BackButton onClick={onClose}>{t('create_server_form.back_to_servers')}</BackButton>
+        </div>
+        <ErrorLine message={openProblem} />
+        {onBack && <Button className="mt-12" onClick={onBack}>{t('create_server_form.start_a_new_server')}</Button>}
+      </>
+    );
+  }
   if (!loaded) return <Loading />;
 
   const nameFields = (

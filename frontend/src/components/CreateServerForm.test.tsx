@@ -650,3 +650,39 @@ describe('CreateServerForm: saving as you go', () => {
     expect(await screen.findByText(/Saved as you go/, {}, { timeout: 2000 })).toBeTruthy();
   });
 });
+
+describe('CreateServerForm: a draft that is gone', () => {
+  const notFound = () => Object.assign(new Error('Draft not found'), { status: 404 });
+
+  test('a draft that became a server opens that server instead of hanging on Loading', async () => {
+    apiMocks.getDraft.mockRejectedValue(notFound());
+    apiMocks.getServer.mockResolvedValue({ server: { id: 'd1', name: 'Factory One' } });
+    const onCreated = vi.fn();
+    render(<CreateServerForm onClose={vi.fn()} onCreated={onCreated} dnsEnabled={false} baseDomain={null} draftId="d1" />);
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith('d1'));
+    expect(apiMocks.getServer).toHaveBeenCalledWith('d1');
+  });
+
+  test('a discarded draft says so and offers a way back', async () => {
+    apiMocks.getDraft.mockRejectedValue(notFound());
+    apiMocks.getServer.mockRejectedValue(notFound());
+    const onClose = vi.fn();
+    const onBack = vi.fn();
+    const onCreated = vi.fn();
+    render(<CreateServerForm onClose={onClose} onBack={onBack} onCreated={onCreated} dnsEnabled={false} baseDomain={null} draftId="d1" />);
+    expect((await screen.findByRole('alert')).textContent).toContain("This new server isn't here any more");
+    expect(screen.queryByText('Loading…')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Back to Servers/ }));
+    expect(onClose).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Start a new server' }));
+    expect(onBack).toHaveBeenCalled();
+    expect(onCreated).not.toHaveBeenCalled();
+  });
+
+  test('another failure shows its message instead of Loading', async () => {
+    apiMocks.getDraft.mockRejectedValue(Object.assign(new Error('Server error'), { status: 500 }));
+    render(<CreateServerForm onClose={vi.fn()} onCreated={vi.fn()} dnsEnabled={false} baseDomain={null} draftId="d1" />);
+    expect((await screen.findByRole('alert')).textContent).toContain('Server error');
+    expect(apiMocks.getServer).not.toHaveBeenCalled();
+  });
+});

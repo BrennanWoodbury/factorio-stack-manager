@@ -128,7 +128,7 @@ function CreateServerRoute() {
       onOpenDraft={(id) => navigate(`/servers/new/${id}`)}
       onBack={() => navigate('/servers/new')}
       onClose={() => navigate('/servers')}
-      onCreated={(id) => navigate(`/servers/${id}`)}
+      onCreated={(id) => navigate(`/servers/${id}`, { replace: true })}
     />
   );
 }
