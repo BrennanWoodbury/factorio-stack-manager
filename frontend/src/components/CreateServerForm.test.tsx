@@ -239,9 +239,9 @@ describe('CreateServerForm: Server Template', () => {
     apiMocks.exchangeFromSave.mockResolvedValue({ exchangeString: '>>>abc<<<' });
     apiMocks.importExchangeString.mockResolvedValue({ mapGen: { seed: 42 }, mapSettings: {} });
     renderWizard({ flow: 'custom', step: 'world' });
-    await screen.findByRole('button', { name: 'Map string' });
+    await screen.findByRole('button', { name: /^Map string/ });
     expect(screen.queryByRole('button', { name: 'From a save' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Map string' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Map string/ }));
     expect(screen.getByRole('heading', { name: 'From a save' })).toBeTruthy();
     expect(screen.getByText(/The save itself isn't used/)).toBeTruthy();
     expect(screen.getByText(/To use the save and its mods, start a\s+new draft with the Bring a save option/)).toBeTruthy();
@@ -258,7 +258,7 @@ describe('CreateServerForm: Server Template', () => {
     const onOpenDraft = vi.fn();
     apiMocks.getDraft.mockResolvedValue({ state: { ...draftState, flow: 'custom', step: 'world' } });
     render(<CreateServerForm onClose={vi.fn()} onCreated={vi.fn()} dnsEnabled={false} baseDomain={null} draftId="d1" onOpenDraft={onOpenDraft} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Map string' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Map string/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Bring a save instead' }));
     await waitFor(() => expect(onOpenDraft).toHaveBeenCalledWith('d2'));
     expect(apiMocks.createDraft).toHaveBeenCalledWith({ source: 'save' });
@@ -268,8 +268,9 @@ describe('CreateServerForm: Server Template', () => {
 
   test('a draft that had a save as its world opens on Map string, where a save is read', async () => {
     renderWizard({ flow: 'custom', step: 'world', source: 'save', saveStaged: true, saveFileName: 'world' });
-    const tab = await screen.findByRole('button', { name: 'Map string' });
-    expect(tab.getAttribute('aria-current')).toBe('page');
+    const tab = await screen.findByRole('button', { name: /^Map string/ });
+    expect(tab.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: /^New world/ }).getAttribute('aria-pressed')).toBe('false');
     expect(screen.getByRole('heading', { name: 'From a save' })).toBeTruthy();
   });
 
@@ -294,9 +295,9 @@ describe('CreateServerForm: Server Template', () => {
     expect(list.queryByText('base')).toBeNull();
     expect(list.queryByText('off-mod')).toBeNull();
     expect(apiMocks.getModpack).toHaveBeenCalledWith('t1');
-    // The game's own mods, on or off, under their own tab.
-    expect(list.getByRole('button', { name: 'Mods (2)', current: 'page' })).toBeTruthy();
-    fireEvent.click(list.getByRole('button', { name: 'Built-in Mods (1)' }));
+    // The game's own mods, on or off, above them.
+    expect(list.getByRole('region', { name: 'Mods (2)' })).toBeTruthy();
+    expect(list.getByRole('region', { name: 'Built-in Mods (1)' })).toBeTruthy();
     const builtin = list.getByRole('list', { name: 'Built-in mods in Pack' }).textContent ?? '';
     expect(builtin).toMatch(/Space Age.*On/);
     expect(builtin).toMatch(/Quality.*Off/);

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import type { Server } from '../types';
 import { ModsPanel } from './ModsPanel';
 
@@ -23,22 +23,17 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-test('a server\'s mods are read only, in Built-in and Mods, set by its template', async () => {
+test('a server\'s mods are read only, with Built-in above Mods, set by its template', async () => {
   render(<ModsPanel server={server()} />);
   expect(await screen.findByText('Trains')).toBeTruthy();
   expect(screen.getByText(/change them in the template/)).toBeTruthy();
-  expect(screen.getByRole('heading', { name: 'Mods' })).toBeTruthy();
-  expect(screen.getByText(/from the Factorio mod portal/)).toBeTruthy();
-  expect((screen.getByRole('link', { name: 'Open template' }) as HTMLAnchorElement).getAttribute('href')).toBe('/modpacks/t1');
-  const tabs = within(screen.getByRole('navigation', { name: 'Mod sections' }));
-  expect(await tabs.findByRole('button', { name: 'Mods (2)', current: 'page' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Mods on this server' })).toBeTruthy();
+  expect((screen.getByRole('link', { name: 'Open template' }) as HTMLAnchorElement).getAttribute('href')).toBe('/modpacks/t1?tab=mods');
+  expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label')).filter(Boolean)).toEqual(['Built-in Mods (2)', 'Mods (2)']);
   const mods = within(screen.getByRole('list', { name: 'Mods' }));
   expect(mods.getByText('rail')).toBeTruthy();
   expect(mods.queryByText('base')).toBeNull();
-  fireEvent.click(tabs.getByRole('button', { name: 'Built-in Mods (2)' }));
   expect(within(screen.getByRole('list', { name: 'Built-in mods' })).getByText('Space Age')).toBeTruthy();
-  expect(screen.getByRole('heading', { name: 'Built-in Mods' })).toBeTruthy();
-  expect(screen.getByText(/official mods that ship with Factorio/)).toBeTruthy();
   for (const role of ['checkbox', 'textbox'] as const) expect(screen.queryByRole(role)).toBeNull();
   expect(screen.queryByRole('button', { name: /Save|Upload|Delete all|Update all/ })).toBeNull();
 });

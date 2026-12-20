@@ -5,8 +5,7 @@ import type { MapGenTemplate } from '../types';
 import { run, toastError } from '../ui';
 import { ClonePresetDialog } from './CloneDialog';
 import { ConfirmDialog } from './ConfirmDialog';
-import { TabBar } from './PageHeader';
-import { PanelHead } from './Panel';
+import { PanelHead, PanelSection } from './Panel';
 import { Button, ButtonLink } from './Button';
 import { t } from '../i18n';
 import { Trans } from 'react-i18next';
@@ -40,9 +39,6 @@ export function PackTemplates({
   const own = templates.filter((preset) => preset.modpackId === packId);
   const builtin = templates.filter((preset) => preset.builtin);
   const isDefault = (preset: MapGenTemplate) => (defaultPresetId ? preset.id === defaultPresetId : preset.builtin && preset.name === 'Default');
-  // Its own first, once there are any, like Server Templates.
-  const [picked, setPicked] = useState<'builtin' | 'custom' | null>(null);
-  const tab = picked ?? (own.length > 0 ? 'custom' : 'builtin');
   const [cloning, setCloning] = useState<MapGenTemplate | null>(null);
   const [removing, setRemoving] = useState<MapGenTemplate | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -51,7 +47,6 @@ export function PackTemplates({
     try {
       const manifest = JSON.parse(await file.text());
       if (await run(() => api.importMapGenTemplate(manifest, packId), t('pack_templates.world_gen_preset_imported'))) {
-        setPicked('custom');
         onChanged();
       }
     } catch {
@@ -97,19 +92,10 @@ export function PackTemplates({
 
   return (
     <>
-      <TabBar
-        sub
-        label={t('pack_templates.world_gen_preset_sections')}
-        tabs={[['builtin', t('lists.builtin_count', { count: builtin.length })], ['custom', t('lists.custom_count', { count: own.length })]] as const}
-        current={tab}
-        onChange={setPicked}
-      />
-      <section className="panel" aria-label={tab === 'custom' ? t('pack_templates.this_templates_world_gen_presets') : t('pack_templates.built_in_world_gen_presets')}>
+      <section className="panel" aria-label={t('pack_templates.world_gen_presets')}>
       <PanelHead
-        title={tab === 'custom' ? t('pack_templates.world_gen_presets') : t('pack_templates.built_in_world_gen_presets')}
-        note={tab === 'custom'
-          ? t('pack_templates.this_templates_own_world_settings_note')
-          : t('pack_templates.factorios_own_presets_clone_one_into')}
+        title={t('pack_templates.world_gen_presets')}
+        note={t('pack_templates.this_templates_own_world_settings_note')}
         actions={!readOnly && (
           <>
             <input
@@ -132,9 +118,12 @@ export function PackTemplates({
           </>
         )}
       />
-        {tab === 'custom'
-          ? rows(own, t('pack_templates.none_own'))
-          : rows(builtin, t('pack_templates.none_builtin'))}
+        <PanelSection title={t('lists.builtin_count', { count: builtin.length })} note={t('pack_templates.factorios_own_presets_clone_one_into')}>
+          {rows(builtin, t('pack_templates.none_builtin'))}
+        </PanelSection>
+        <PanelSection title={t('lists.custom_count', { count: own.length })} note={t('pack_templates.custom_note')}>
+          {rows(own, t('pack_templates.none_own'))}
+        </PanelSection>
       </section>
 
       {cloning && (
