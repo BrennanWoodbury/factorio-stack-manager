@@ -126,6 +126,15 @@ export function tidyConfig<C extends ServerConfig>(config: C): C {
   return out;
 }
 
+/**
+ * The game settings that differ between two versions, set or taken out. Saving only these
+ * keeps what another tab saved in the meantime.
+ */
+export function changedFields(was: Record<string, unknown> = {}, now: Record<string, unknown> = {}): string[] {
+  return [...new Set([...Object.keys(was), ...Object.keys(now)])]
+    .filter((k) => JSON.stringify(was[k]) !== JSON.stringify(now[k]));
+}
+
 /** The same config, written the same way, so two can be compared. */
 export function configKey(config: ServerConfig | null): string {
   if (!config) return '';
@@ -311,15 +320,26 @@ export function PasswordInput({ id, value, disabled, onChange }: {
 /** The game settings as JSON, for ones without a row. The password stays out of it. */
 function RawSettings({ config, scope, onChange }: { config: ServerConfig; scope: ConfigScope; onChange: (config: ServerConfig) => void }) {
   const [text, setText] = useState<string | null>(null);
+  // The settings as the JSON opened, so applying it changes only what was edited there.
+  const [opened, setOpened] = useState<Record<string, unknown>>({});
   const [error, setError] = useState<string | null>(null);
-  const { game_password: password, ...settings } = config.settings ?? {};
+  const { game_password: _password, ...settings } = config.settings ?? {};
+  const open = () => {
+    setOpened(settings);
+    setText(JSON.stringify(settings, null, 2));
+  };
   const apply = () => {
     try {
       const parsed = JSON.parse(text!) as unknown;
       if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Error(t('config_editor.must_be_a_json_object'));
-      const next = { ...(parsed as Record<string, unknown>) };
-      delete next.game_password;
-      if (password !== undefined) next.game_password = password;
+      const edited = { ...(parsed as Record<string, unknown>) };
+      delete edited.game_password;
+      // Over the form as it is now, so a change made in the form since the JSON opened stays.
+      const next = { ...config.settings };
+      for (const key of changedFields(opened, edited)) {
+        if (key in edited) next[key] = edited[key];
+        else delete next[key];
+      }
       const { settings: _old, ...rest } = config;
       onChange(Object.keys(next).length > 0 ? { ...rest, settings: next } : rest);
       setText(null);
@@ -332,7 +352,7 @@ function RawSettings({ config, scope, onChange }: { config: ServerConfig; scope:
     <PanelSection title={t('config_editor.advanced')}>
       {text === null ? (
         <div className="mt-8">
-          <Button variant="ghost" size="small" onClick={() => setText(JSON.stringify(settings, null, 2))}>
+          <Button variant="ghost" size="small" onClick={open}>
             {t('config_editor.edit_game_settings_as_json')}
           </Button>
         </div>

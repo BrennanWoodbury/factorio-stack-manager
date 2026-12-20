@@ -97,7 +97,8 @@ describe('Global Config', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
     await waitFor(() => expect(apiMocks.setGlobalAdminlist).toHaveBeenCalledWith(['Other']));
-    expect(apiMocks.setGlobalAdvancedSettings).toHaveBeenCalledWith({ game_password: 'new', auto_pause: true, autosave_interval: 10 });
+    // Only the password, so what another tab saved meanwhile stays.
+    expect(apiMocks.setGlobalAdvancedSettings).toHaveBeenCalledWith({ game_password: 'new', auto_pause: true, autosave_interval: 10 }, ['game_password']);
     expect(apiMocks.setGlobalWhitelist).not.toHaveBeenCalled();
     expect(apiMocks.setGlobalDefaults).not.toHaveBeenCalled();
   });
@@ -110,7 +111,22 @@ describe('Global Config', () => {
     fireEvent.change(json, { target: { value: '{"auto_pause": false}' } });
     fireEvent.click(screen.getByRole('button', { name: 'Apply to form' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
-    await waitFor(() => expect(apiMocks.setGlobalAdvancedSettings).toHaveBeenCalledWith({ auto_pause: false, game_password: 'secret' }));
+    // A setting taken out of the JSON is saved as taken out.
+    await waitFor(() => expect(apiMocks.setGlobalAdvancedSettings).toHaveBeenCalledWith({ auto_pause: false, game_password: 'secret' }, ['auto_pause', 'autosave_interval']));
+  });
+
+  test('applying the JSON keeps a change made in the form after the JSON opened', async () => {
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit game settings as JSON…' }));
+    fireEvent.change(screen.getByLabelText('Autosave interval (min)'), { target: { value: '29' } });
+    const json = screen.getByLabelText('Game settings JSON') as HTMLTextAreaElement;
+    fireEvent.change(json, { target: { value: json.value.replace('"autosave_interval": 10', '"autosave_interval": 10, "autosave_slots": 8') } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply to form' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(apiMocks.setGlobalAdvancedSettings).toHaveBeenCalledWith(
+      { game_password: 'secret', auto_pause: true, autosave_interval: 29, autosave_slots: 8 },
+      ['autosave_interval', 'autosave_slots'],
+    ));
   });
 });
 

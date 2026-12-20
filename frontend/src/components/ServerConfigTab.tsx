@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import type { CascadeKey, Server, ServerConfig } from '../types';
 import { toastSuccess, run } from '../ui';
-import { ConfigEditor, configKey, configProblem, SaveButtons, tidyConfig, type ConfigBase } from './ConfigEditor';
+import { changedFields, ConfigEditor, configKey, configProblem, SaveButtons, tidyConfig, type ConfigBase } from './ConfigEditor';
 import { t } from '../i18n';
 
 /** The server's own settings that are columns of its own, not game settings. */
@@ -58,7 +58,9 @@ export async function saveServerConfig(id: string, was: ServerConfig, now: Serve
   }
   if (Object.keys(patch).length > 0) await api.updateServer(id, patch);
   for (const key of resets) await api.resetServerSetting(id, key);
-  if (JSON.stringify(after.settings ?? {}) !== JSON.stringify(before.settings ?? {})) await api.updateSettings(id, after.settings ?? {});
+  // Only the fields changed here, so a save from another tab isn't undone.
+  const fields = changedFields(before.settings, after.settings);
+  if (fields.length > 0) await api.updateSettings(id, after.settings ?? {}, fields);
   if (JSON.stringify(after.whitelist ?? []) !== JSON.stringify(before.whitelist ?? [])) await api.setWhitelist(id, after.whitelist ?? []);
   if (JSON.stringify(after.adminlist ?? []) !== JSON.stringify(before.adminlist ?? [])) await api.setAdminlist(id, after.adminlist ?? []);
 }

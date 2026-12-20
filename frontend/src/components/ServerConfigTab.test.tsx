@@ -64,18 +64,25 @@ test('shows where each setting comes from, and saves only what changed', async (
   fireEvent.click(screen.getByLabelText('Auto-restart for game updates'));
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
-  await waitFor(() => expect(apiMocks.updateSettings).toHaveBeenCalledWith('s1', { auto_pause: false }));
+  await waitFor(() => expect(apiMocks.updateSettings).toHaveBeenCalledWith('s1', { auto_pause: false }, ['autosave_interval', 'auto_pause']));
   expect(apiMocks.resetServerSetting).toHaveBeenCalledWith('s1', 'maxPlayers');
   expect(apiMocks.updateServer).toHaveBeenCalledWith('s1', { autoRestartUpdates: true });
   expect(apiMocks.setWhitelist).not.toHaveBeenCalled();
   expect(apiMocks.setAdminlist).not.toHaveBeenCalled();
 });
 
+test('saving sends only the game settings changed here, so a password saved in another tab stays', async () => {
+  render(<ServerConfigTab server={server} onChanged={vi.fn()} />);
+  fireEvent.click(await screen.findByLabelText('Auto-pause when empty'));
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+  await waitFor(() => expect(apiMocks.updateSettings).toHaveBeenCalledWith('s1', { autosave_interval: 5, auto_pause: false }, ['auto_pause']));
+});
+
 test('a new server saves as you go, without a save bar', async () => {
   render(<ServerConfigTab server={server} autoSave onChanged={vi.fn()} />);
   fireEvent.click(await screen.findByLabelText('Non-blocking saving'));
   expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
-  await waitFor(() => expect(apiMocks.updateSettings).toHaveBeenCalledWith('s1', { autosave_interval: 5, non_blocking_saving: true }));
+  await waitFor(() => expect(apiMocks.updateSettings).toHaveBeenCalledWith('s1', { autosave_interval: 5, non_blocking_saving: true }, ['non_blocking_saving']));
 });
 
 test('a link to a section opens at it', async () => {

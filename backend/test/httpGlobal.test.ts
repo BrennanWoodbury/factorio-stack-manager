@@ -144,6 +144,23 @@ test('game settings check the fields FSM knows, and let any other server-setting
   assert.equal((await call('PATCH', '/global/advanced-settings', { settings: { autosave_interval: 'x', auto_pause: true }, fields: ['auto_pause'] })).status, 200);
 });
 
+test('saving some game settings keeps the others, and one named without a value goes back to its default', async (t) => {
+  const api = await startApi();
+  t.after(() => api.close());
+  const { call } = api;
+  const first = await call('PATCH', '/global/advanced-settings', { settings: { game_password: 'secret', autosave_interval: 23 }, fields: ['game_password', 'autosave_interval'] });
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  // Another tab, loaded before that save, changes only Auto-pause.
+  const second = await call('PATCH', '/global/advanced-settings', { settings: { autosave_interval: 10, auto_pause: false }, fields: ['auto_pause'] });
+  assert.equal(second.status, 200, JSON.stringify(second.body));
+  assert.equal(second.body.settings.game_password, 'secret');
+  assert.equal(second.body.settings.autosave_interval, 23);
+  assert.equal(second.body.settings.auto_pause, false);
+  const reset = await call('PATCH', '/global/advanced-settings', { settings: {}, fields: ['autosave_interval'] });
+  assert.notEqual(reset.body.settings.autosave_interval, 23);
+  assert.equal(reset.body.settings.game_password, 'secret');
+});
+
 test('date and time display is a global setting, checked, with defaults until set', async (t) => {
   const a = await startApi();
   t.after(() => a.close());
