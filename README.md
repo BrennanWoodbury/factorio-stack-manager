@@ -239,7 +239,7 @@ Both need a version newer than 2.3.4: older ones don't mark which servers are th
    cp .env.example .env
    ```
 
-2. In the new `.env`, set these. Change the lines that are already there, and add the others:
+2. In the new `.env`, set these. Each line is already there; remove the `#` from the ones that start with one:
 
    ```bash
    ADMIN_PASSWORD=your-password

@@ -224,7 +224,8 @@ docker exec fsm-dev-frontend-1 sh -c 'npm run typecheck; npx vitest run; npm run
 
 After a change to saves, restores or timelines, also run the real-Factorio smoke test (about five
 minutes; it makes and deletes two throwaway servers):
-`docker exec -w /app fsm-dev-backend-1 node scripts/smoke-saves.mjs`.
+`docker exec -w /app fsm-dev-backend-1 node scripts/smoke-saves.mjs` (for another FSM, set `SMOKE_API`
+and `DATA_DIR`; see the script's header).
 
 `node --test scripts/*.test.mjs` (in a `node:26` container) includes a check that every request
 in `frontend/src/api.ts` has a backend route.
