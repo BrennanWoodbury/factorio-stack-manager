@@ -12,6 +12,7 @@ import { anyAcknowledged, clearAcknowledged } from '../acknowledged';
 import { advancedChanged } from '../useAdvanced';
 import { Button } from './Button';
 import { Loading } from './Loading';
+import { isImageRepo } from '../imageRepo';
 import { t } from '../i18n';
 
 /** How FSM finds the public IP. Stored with the DNS settings, whose API saves it, but used with or without DNS. */
@@ -21,11 +22,15 @@ const isPublicIp = (k: Key): k is PublicIpKey => k in PUBLIC_IP;
 
 type Key = keyof AdvancedSettings | PublicIpKey;
 
+/** The one setting kept as text: the Factorio image repository, and its default. */
+const IMAGE_REPO = 'factorioImageRepo';
+const DEFAULT_IMAGE_REPO = 'factoriotools/factorio';
+
 /**
  * A row is a number box, a checkbox when `toggle` is set (saved as 1 for on, 0 for off),
- * a ScheduleField when `schedule` is set, or a web address when `url` is.
+ * a ScheduleField when `schedule` is set, a web address when `url` is, or a line of text when `text` is.
  */
-const GROUPS: { id?: 'images'; title: string; note: string; rows: { key: Key; label: string; unit: string; about: ReactNode; toggle?: boolean; schedule?: boolean; presets?: SchedulePreset[]; url?: boolean }[] }[] = [
+const GROUPS: { id?: 'images'; title: string; note: string; rows: { key: Key; label: string; unit: string; about: ReactNode; toggle?: boolean; schedule?: boolean; presets?: SchedulePreset[]; url?: boolean; text?: boolean }[] }[] = [
   {
     get title() { return t('advanced_panel.schedules'); },
     get note() { return t('advanced_panel.when_fsms_background_jobs_run_in'); },
@@ -179,7 +184,15 @@ const GROUPS: { id?: 'images'; title: string; note: string; rows: { key: Key; la
     id: 'images',
     get title() { return t('advanced_panel.factorio_images'); },
     get note() { return t('advanced_panel.each_factorio_version_is_a_docker'); },
-    rows: [],
+    rows: [
+      {
+        key: IMAGE_REPO,
+        get label() { return t('advanced_panel.factorio_image_repository'); },
+        unit: '',
+        text: true,
+        get about() { return t('advanced_panel.factorio_image_repository_about'); },
+      },
+    ],
   },
 ];
 
@@ -294,9 +307,10 @@ export function AdvancedPanel() {
   if (!saved || !form || !limits || !scheduleDefaults) return <Loading panel />;
 
   const isSchedule = (k: Key): k is ScheduleKey => k in scheduleDefaults;
-  const limitOf = (k: Key) => (isPublicIp(k) || isSchedule(k) ? undefined : limits[k]);
-  const defaultOf = (k: Key) => (isPublicIp(k) ? PUBLIC_IP[k] : isSchedule(k) ? scheduleDefaults[k] : limits[k].default);
+  const limitOf = (k: Key) => (isPublicIp(k) || isSchedule(k) || k === IMAGE_REPO ? undefined : limits[k]);
+  const defaultOf = (k: Key) => (isPublicIp(k) ? PUBLIC_IP[k] : isSchedule(k) ? scheduleDefaults[k] : k === IMAGE_REPO ? DEFAULT_IMAGE_REPO : limits[k].default);
   const problemFor = (k: Key): string | null => {
+    if (k === IMAGE_REPO) return isImageRepo(form[k].trim()) ? null : t('advanced_panel.factorio_image_repository_problem');
     if (k === 'ipCheckUrl') return /^https?:\/\/\S+$/.test(form[k].trim()) ? null : t('advanced_panel.address_to_ask_problem');
     if (k === 'ddnsSchedule' || isSchedule(k)) return scheduleProblem(form[k]);
     const v = Number(form[k]);
@@ -317,7 +331,7 @@ export function AdvancedPanel() {
       }
       const rest = changed.filter((k) => !isPublicIp(k));
       if (rest.length > 0) {
-        show((await api.setAdvanced(Object.fromEntries(rest.map((k) => [k, isSchedule(k) ? form[k].trim() : Number(form[k])])))).settings);
+        show((await api.setAdvanced(Object.fromEntries(rest.map((k) => [k, isSchedule(k) || k === IMAGE_REPO ? form[k].trim() : Number(form[k])])))).settings);
         advancedChanged();
       }
       toastSuccess(t('advanced_panel.advanced_settings_saved'));
@@ -354,6 +368,8 @@ export function AdvancedPanel() {
               >
                   {row.schedule ? (
                     <ScheduleField id={id} label={row.label} presets={row.presets} value={form[row.key]} onChange={(cron) => setForm({ ...form, [row.key]: cron })} />
+                  ) : row.text ? (
+                    <input id={id} type="text" className="mono" spellCheck={false} aria-invalid={bad ? true : undefined} value={form[row.key]} onChange={(e) => setForm({ ...form, [row.key]: e.target.value })} />
                   ) : row.url ? (
                     <input id={id} type="url" className="mono" aria-invalid={bad ? true : undefined} value={form[row.key]} onChange={(e) => setForm({ ...form, [row.key]: e.target.value })} />
                   ) : row.toggle ? (

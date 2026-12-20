@@ -13,6 +13,7 @@ import { StoppedByUserError, TempContainers, type TempHandle, type TempPurpose }
 import { sameName, type FactorioImage, type UnusedVolume } from './imageCleanup.js';
 import { ImagePulls, type ImageDownload, type PullEvent } from './imagePulls.js';
 import { msg, t } from '../lib/i18n.js';
+import { imageRepo, pastImageRepos } from './advancedSettings.js';
 
 const log = getLogger('docker');
 
@@ -244,21 +245,13 @@ export class DockerService {
   }
 
   /**
-   * Resolve the Docker image for a server. A per-server `factorio_tag` overrides
-   * just the tag of the configured base repo (e.g. FACTORIO_IMAGE
-   * `factoriotools/factorio:stable` + tag `latest` => `factoriotools/factorio:latest`);
-   * empty tag uses the global image as-is.
+   * Resolve the Docker image for a server: the Factorio image repository from FSM Settings →
+   * Advanced, with the server's `factorio_tag` as the tag (`factoriotools/factorio` + `2.0.55`
+   * => `factoriotools/factorio:2.0.55`); no tag means `stable`.
    */
   imageFor(server: { factorio_tag?: string | null }): string {
     const tag = (server.factorio_tag ?? '').trim();
-    if (!tag) return this.config.factorioImage;
-    const base = this.config.factorioImage;
-    // Split off the existing tag, being careful not to treat a registry port
-    // (host:5000/...) as a tag: the tag colon must come after the last slash.
-    const lastColon = base.lastIndexOf(':');
-    const lastSlash = base.lastIndexOf('/');
-    const repo = lastColon > lastSlash ? base.slice(0, lastColon) : base;
-    return `${repo}:${tag}`;
+    return `${imageRepo()}:${tag || 'stable'}`;
   }
 
   /**
@@ -303,17 +296,10 @@ export class DockerService {
     return true;
   }
 
-  /** The configured image's repository, without a tag. */
-  private imageRepo(): string {
-    const base = this.config.factorioImage;
-    const lastColon = base.lastIndexOf(':');
-    return sameName(lastColon > base.lastIndexOf('/') ? base.slice(0, lastColon) : base);
-  }
-
-  /** The Factorio images here: those of the configured repository, named or not. */
+  /** The Factorio images here: those of the image repository, or one servers ran from before, named or not. */
   async factorioImages(): Promise<FactorioImage[]> {
-    const repo = this.imageRepo();
-    const ours = (ref: string) => sameName(ref).startsWith(`${repo}:`) || sameName(ref).startsWith(`${repo}@`);
+    const repos = [imageRepo(), ...pastImageRepos()].map(sameName);
+    const ours = (ref: string) => repos.some((repo) => sameName(ref).startsWith(`${repo}:`) || sameName(ref).startsWith(`${repo}@`));
     const list = await this.docker.listImages({ filters: { label: ['factorio.version'] } });
     return list
       .map((i) => ({

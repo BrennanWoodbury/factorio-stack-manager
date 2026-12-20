@@ -12,15 +12,16 @@ const numbers = {
   restartCountdownMinutes: 5, restartDelayMinutes: 10, autosavesKeptPerTree: 20, testRunMinutes: 10, previewIdleMinutes: 5,
   previewsAtOnce: 2, autoPreviews: 1, modDownloadsAtOnce: 4, modDownloadAttempts: 3, telemetry: 1,
 };
+const repo = { factorioImageRepo: 'factoriotools/factorio' };
 const dns = { ddnsSchedule: '*/5 * * * *', ipCheckUrl: 'https://api.ipify.org' };
 
 beforeEach(() => {
   api.getAdvanced.mockResolvedValue({
-    settings: { ...schedules, ...numbers },
+    settings: { ...schedules, ...numbers, ...repo },
     limits: Object.fromEntries(Object.entries(numbers).map(([k, v]) => [k, { min: 0, max: 100, default: v }])),
     scheduleDefaults: schedules,
   });
-  api.setAdvanced.mockImplementation(async (patch: object) => ({ settings: { ...schedules, ...numbers, ...patch } }));
+  api.setAdvanced.mockImplementation(async (patch: object) => ({ settings: { ...schedules, ...numbers, ...repo, ...patch } }));
   api.getDns.mockResolvedValue({ dns });
   api.setDns.mockImplementation(async (patch: object) => ({ dns: { ...dns, ...patch } }));
   api.getUnusedImages.mockResolvedValue({ unused: [], leftoverVolumes: 0 });
@@ -62,7 +63,7 @@ test('when the public IP part is refused, nothing typed is lost', async () => {
 
 test('automatic previews show and go back to the default the server gives', async () => {
   const limits = Object.fromEntries(Object.entries({ ...numbers, autoPreviews: 0 }).map(([k, v]) => [k, { min: 0, max: 100, default: v }]));
-  api.getAdvanced.mockResolvedValue({ settings: { ...schedules, ...numbers, autoPreviews: 0 }, limits, scheduleDefaults: schedules });
+  api.getAdvanced.mockResolvedValue({ settings: { ...schedules, ...numbers, ...repo, autoPreviews: 0 }, limits, scheduleDefaults: schedules });
   render(<AdvancedPanel />);
   const box = (await screen.findByLabelText('Refresh world previews automatically')) as HTMLInputElement;
   const revert = () => screen.queryByRole('button', { name: /Refresh world previews automatically.*off/i });
@@ -80,6 +81,19 @@ test('other settings save without the DNS settings', async () => {
   fireEvent.click(save());
   await waitFor(() => expect(api.setAdvanced).toHaveBeenCalledWith({ restartCountdownMinutes: 7 }));
   expect(api.setDns).not.toHaveBeenCalled();
+});
+
+test('the Factorio image repository is a name without a tag, and Save just saves it', async () => {
+  render(<AdvancedPanel />);
+  const field = (await screen.findByLabelText('Factorio image repository')) as HTMLInputElement;
+  expect(field.value).toBe('factoriotools/factorio');
+  fireEvent.change(field, { target: { value: 'factoriotools/factorio:stable' } });
+  expect(screen.getAllByText(/without a tag or spaces/).length).toBeGreaterThan(0);
+  expect(save().disabled).toBe(true);
+  fireEvent.change(field, { target: { value: 'registry.lan:5000/factorio' } });
+  expect(save().disabled).toBe(false);
+  fireEvent.click(save());
+  await waitFor(() => expect(api.setAdvanced).toHaveBeenCalledWith({ factorioImageRepo: 'registry.lan:5000/factorio' }));
 });
 
 test('acknowledged notices can be cleared, so they show again', async () => {
@@ -154,7 +168,7 @@ test('usage statistics are on by default and save as 0 when turned off', async (
 
 test('TELEMETRY_ENABLED=false shows usage statistics off and locked, and says why', async () => {
   api.getAdvanced.mockResolvedValue({
-    settings: { ...schedules, ...numbers },
+    settings: { ...schedules, ...numbers, ...repo },
     limits: Object.fromEntries(Object.entries(numbers).map(([k, v]) => [k, { min: 0, max: 100, default: v }])),
     scheduleDefaults: schedules,
     telemetryLock: 'env',
@@ -169,7 +183,7 @@ test('TELEMETRY_ENABLED=false shows usage statistics off and locked, and says wh
 
 test('without a collector, usage statistics are locked with a note saying so', async () => {
   api.getAdvanced.mockResolvedValue({
-    settings: { ...schedules, ...numbers },
+    settings: { ...schedules, ...numbers, ...repo },
     limits: Object.fromEntries(Object.entries(numbers).map(([k, v]) => [k, { min: 0, max: 100, default: v }])),
     scheduleDefaults: schedules,
     telemetryLock: 'collector',

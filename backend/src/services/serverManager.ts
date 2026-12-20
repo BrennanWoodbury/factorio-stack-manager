@@ -16,7 +16,7 @@ import { DnsService } from './dnsService.js';
 import { hasSubdomain, noSubdomain, serverDnsEnabled } from './dnsSettings.js';
 import { RconService } from './rconService.js';
 import { deepMerge, serverFiles, sanitizeName, replaceSettingFields, type ModEntry } from './serverFiles.js';
-import { advanced } from './advancedSettings.js';
+import { advanced, imageRepo } from './advancedSettings.js';
 import { SaveHistory } from './saveHistory.js';
 import { getFactorioAccount } from './factorioAccount.js';
 import { newestFitting, savedIn, tooNew, type SaveOption } from './worldVersion.js';
@@ -56,6 +56,8 @@ interface Applied {
   tag: string;
   config: string | null;
   parts: { settings: string; whitelist: string; admins: string; mods: string };
+  /** The Factorio image repository it started from. Missing in starts before FSM recorded it. */
+  repo?: string;
 }
 
 /** What a template gives a server's next start. */
@@ -1083,6 +1085,9 @@ export class ServerManager {
       reasons.push({ kind: 'template', message: was.template === next.template && note ? msg('servers.reasons.with_note', { what, note }) : what });
     } else if (was.tag !== next.tag) {
       reasons.push(next.template ? { kind: 'update', message: msg('servers.reasons.factorio_update', { from: was.tag, to: next.tag }) } : { kind: 'settings', message: msg('servers.reasons.version_changed') });
+    } else if (this.imageChanged(was)) {
+      // The Factorio image repository in FSM Settings → Advanced changed.
+      reasons.push({ kind: 'update', message: msg('servers.reasons.image_changed', { from: was.repo, to: imageRepo(this.db) }) });
     }
     const now = this.startParts(row, was.config);
     if (now.settings !== was.parts.settings) reasons.push({ kind: 'settings', message: msg('servers.reasons.settings') });
@@ -1096,7 +1101,14 @@ export class ServerManager {
   nextStartKey(id: string): string {
     const row = this.get(id);
     const next = this.templates?.nextStart(id) ?? { tag: row.factorio_tag, config: null };
-    return createHash('sha256').update(JSON.stringify([next, this.startParts(row, next.config)])).digest('hex').slice(0, 16);
+    // The image repository counts only once it changed, so keys made before it was recorded stay the same.
+    const repo = row.applied_json && this.imageChanged(JSON.parse(row.applied_json) as Applied) ? [imageRepo(this.db)] : [];
+    return createHash('sha256').update(JSON.stringify([next, this.startParts(row, next.config), ...repo])).digest('hex').slice(0, 16);
+  }
+
+  /** Whether the server runs from another Factorio image repository than its next start would. */
+  private imageChanged(was: Applied): boolean {
+    return !!was.repo && was.repo !== imageRepo(this.db);
   }
 
   /**
@@ -1817,6 +1829,7 @@ export class ServerManager {
       tag: row.factorio_tag ?? '',
       config: follows ? (row.template_config_json ?? null) : null,
       parts: this.startParts(row, follows ? (row.template_config_json ?? null) : null),
+      repo: imageRepo(this.db),
     });
   }
 

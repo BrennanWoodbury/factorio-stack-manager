@@ -224,6 +224,7 @@
       "with_note": "{{what}}: {{note}}",
       "factorio_update": "Factorio {{from}} → {{to}}",
       "version_changed": "Factorio version changed",
+      "image_changed": "Factorio image {{from}} → {{to}}",
       "settings": "Settings changed",
       "whitelist": "Whitelist changed",
       "admins": "Admins changed",
@@ -544,7 +545,8 @@
       "range": "{{key}} must be a whole number from {{min}} to {{max}}.",
       "problem": "{{key}}: {{problem}}",
       "telemetry_env": "Usage statistics are turned off by TELEMETRY_ENABLED=false.",
-      "telemetry_collector": "Usage statistics can't be turned on: no collector is set (APTABASE_HOST and APTABASE_APP_KEY)."
+      "telemetry_collector": "Usage statistics can't be turned on: no collector is set (APTABASE_HOST and APTABASE_APP_KEY).",
+      "image_repo": "The Factorio image repository must be a name like factoriotools/factorio or registry:5000/factorio, without a tag or spaces."
     }
   },
   "icons": {

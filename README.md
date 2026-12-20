@@ -308,7 +308,7 @@ Good to know:
 | `HOST_SERVERS_DIR`      |          | autodetected                   | Host bind-mount source; detected from the manager's own mounts, only set it to override |
 | `GAME_PORT_RANGE`       |          | `34197-34297`                  | Pre-forwarded UDP game-port pool |
 | `RCON_PORT_RANGE`       |          | `27015-27115`                  | Loopback-only RCON port pool |
-| `FACTORIO_IMAGE`        |          | `factoriotools/factorio:stable`| Base game server image; a Server Template's version overrides just the tag |
+| `FACTORIO_IMAGE`        |          | `factoriotools/factorio:stable`| Used once, on first start, as the default for FSM Settings → Advanced → Factorio image repository; ignored after that |
 | `FACTORIO_NETWORK`      |          | `factorio-net`                 | Shared Docker network for manager↔RCON |
 | `RCON_MODE`             |          | `network`                      | `network` (containerized) or `loopback` (local dev); on host networking the manager always uses `127.0.0.1` |
 | `PUID` / `PGID`         |          | `845`                          | UID/GID the Factorio image runs as |
@@ -453,7 +453,16 @@ are sent, and it stays off after a restart. Turning it back on resumes the night
   how many mods download at once and how often a download is retried, and whether world
   previews refresh by themselves as settings change (turn it off on a low-resource host; a
   preview is then only made on **Refresh**). That one is off by default on arm64, such as a Raspberry
-  Pi, where Factorio runs through x86 emulation and previews are slow. Changes apply without restarting FSM.
+  Pi, where Factorio runs through x86 emulation and previews are slow. **Factorio images** sets the
+  **Factorio image repository** servers run, such as `factoriotools/factorio` (no tag: each Factorio
+  version is a tag of it), and cleans up images nothing uses. Changes apply without restarting FSM.
+  - **Why change the image repository:** factoriotools/factorio no longer builds every Factorio
+    release, so a new version can be missing there. Any image built like factoriotools/factorio
+    works: the same `/factorio` layout, environment variables and RCON. Make sure it has the versions
+    your templates use. Versions are listed only for Docker Hub repositories; for another registry,
+    type a version under **Custom**. Servers move to the new repository at
+    their next start, which counts as a game update for **Auto-restart for game updates**, and the
+    old repository's images are cleaned up once nothing uses them.
 - **Config (cascade):** Global Config, a Server Template's **Config** tab and a server's
   **Config** tab show the same editor: players (including the game password), gameplay,
   autosaves, the whitelist and admin lists, and restarts. **Restarts** are FSM's: when servers
@@ -586,7 +595,7 @@ are sent, and it stays off after a restart. Turning it back on resumes the night
   on start; an empty whitelist leaves the server open. Applies on next start/restart.
 - **Factorio version:** each Server Template picks its version on its **General** tab: with **Automatic
   updates** on it follows **Stable** or **Experimental**, and with it off it stays on one version
-  (e.g. `2.0.55`), as a tag of the configured base repo (`FACTORIO_IMAGE`). Its
+  (e.g. `2.0.55`), as a tag of the **Factorio image repository** (FSM Settings → Advanced). Its
   servers run the exact version recorded on the template, so a start or a crash can't bring in an
   untested release. Servers don't pick their own version.
 - **Updates:** on their schedules (every 30 minutes by default; FSM Settings → Advanced → Schedules) FSM checks each published Server Template, and GitHub for a new FSM release.

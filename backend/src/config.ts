@@ -66,6 +66,7 @@ export const config = {
 
   // Docker
   dockerSocket: opt('DOCKER_SOCKET', '/var/run/docker.sock'),
+  // Read once, on first start, as the Factorio image repository in FSM Settings → Advanced (seedImageRepo).
   factorioImage: opt('FACTORIO_IMAGE', 'factoriotools/factorio:stable'),
   // Shared user-defined bridge network that the manager and every Factorio
   // container join, so the manager can reach RCON over the Docker network.

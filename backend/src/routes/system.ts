@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { AppContext } from '../context.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
 import { listFactorioVersions } from '../services/factorioVersions.js';
+import { imageRepo } from '../services/advancedSettings.js';
 import { gameModeIssue } from '../services/imageProfile.js';
 import { addNotification, NOTIFICATION_KINDS, notifications } from '../db/history.js';
 import { factorioTagSchema, notificationSchema, parse } from '../lib/schemas.js';
@@ -17,7 +18,7 @@ export function systemRouter(ctx: AppContext): Router {
   const r = Router();
 
   r.get('/factorio-versions', asyncHandler(async (_req, res) => {
-    res.json({ versions: await listFactorioVersions(ctx.config.factorioImage) });
+    res.json({ versions: await listFactorioVersions(imageRepo(ctx.db)) });
   }));
 
   r.get('/builtin-mods', asyncHandler(async (req, res) => {

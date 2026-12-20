@@ -156,6 +156,12 @@ and the ping carries a few more anonymous counts (listed in the README's
 with `TELEMETRY_ENABLED=false` stays off, with the switch greyed out, and any other keeps sending until you
 turn the switch off.
 
+**The Factorio image repository is a setting**, **Factorio image repository** under **FSM Settings → Advanced →
+Factorio images**. `FACTORIO_IMAGE` is read once, on the first start of this version, and its repository
+(without the tag) becomes the setting, so an existing install keeps the image it had. After that FSM ignores
+`FACTORIO_IMAGE` and says so in its log if it names another repository. A server with no version of its own
+now runs `stable` from that repository rather than `FACTORIO_IMAGE`'s tag. Nothing to do on upgrade.
+
 ### LAN discovery (host networking)
 
 Servers with **LAN** ticked under Config → Visibility can show up in Factorio's **Browse LAN

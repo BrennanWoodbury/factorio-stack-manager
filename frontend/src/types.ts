@@ -154,11 +154,13 @@ export interface AdvancedSettings {
   autosavesKeptPerTree: number;
   /** 1: send the anonymous usage statistics. TELEMETRY_ENABLED=false or no collector keeps them off (TelemetryLock). */
   telemetry: number;
+  /** The Docker image repository servers run, such as factoriotools/factorio; a server's version is the tag. */
+  factorioImageRepo: string;
 }
 /** Why usage statistics can't be turned on: TELEMETRY_ENABLED=false, or no collector is set. */
 export type TelemetryLock = 'env' | 'collector' | null;
 export type ScheduleKey = 'updateCheckSchedule' | 'templateUpdateSchedule' | 'playTimeSchedule' | 'bookmarksSchedule';
-export type AdvancedLimits = Record<Exclude<keyof AdvancedSettings, ScheduleKey>, { default: number; min: number; max: number }>;
+export type AdvancedLimits = Record<Exclude<keyof AdvancedSettings, ScheduleKey | 'factorioImageRepo'>, { default: number; min: number; max: number }>;
 
 export interface GlobalDefaults {
   maxPlayers: number;

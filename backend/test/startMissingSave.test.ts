@@ -386,6 +386,24 @@ test('a running server knows what its next start would change, and undoing it cl
   db.close();
 });
 
+test('a new Factorio image repository counts as an update for a running server', async () => {
+  const { db, repo, manager } = harness('Hosting game at IP ADDR', true);
+  const id = await activeServer(repo, manager, 'new-repo');
+  repo.update(id, { factorio_tag: '2.1.25' } as never);
+  await manager.start(id);
+  const key = manager.nextStartKey(id);
+  assert.deepEqual(manager.restartReasons(id), []);
+  setAdvanced(db, { factorioImageRepo: 'someone/factorio' });
+  assert.deepEqual(
+    manager.restartReasons(id).map((r) => ({ kind: r.kind, text: say(r.message) })),
+    [{ kind: 'update', text: 'Factorio image factoriotools/factorio → someone/factorio' }],
+  );
+  assert.notEqual(manager.nextStartKey(id), key, 'the restart job sees a new change');
+  await manager.start(id);
+  assert.deepEqual(manager.restartReasons(id), [], 'its next start picks up the new image');
+  db.close();
+});
+
 test('a start records the exact Factorio version first, and goes ahead when it can\'t', async () => {
   const { repo, manager } = harness('Hosting game at IP ADDR', true);
   const id = await activeServer(repo, manager, 'exact');

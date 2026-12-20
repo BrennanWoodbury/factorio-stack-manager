@@ -176,7 +176,7 @@ describe('Advanced', () => {
     };
     const limits = Object.fromEntries(Object.entries(settings).map(([k, v]) => [k, { default: v, min: 1, max: 60 }]));
     const scheduleDefaults = { updateCheckSchedule: '*/30 * * * *', templateUpdateSchedule: '*/30 * * * *', playTimeSchedule: '*/10 * * * *', bookmarksSchedule: '15 * * * *' };
-    const all = { ...settings, ...scheduleDefaults };
+    const all = { ...settings, ...scheduleDefaults, factorioImageRepo: 'factoriotools/factorio' };
     Object.assign(apiMocks, {
       getAdvanced: vi.fn().mockResolvedValue({ settings: all, limits, scheduleDefaults }),
       setAdvanced: vi.fn().mockResolvedValue({ settings: { ...all, restartCountdownMinutes: 2, playTimeSchedule: '0 4 * * *' }, limits, scheduleDefaults }),
@@ -210,9 +210,9 @@ describe('Advanced', () => {
     };
     const limits = Object.fromEntries(Object.entries(settings).map(([k, v]) => [k, { default: v, min: k === 'autoPreviews' ? 0 : 1, max: 60 }]));
     const scheduleDefaults = { updateCheckSchedule: '*/30 * * * *', templateUpdateSchedule: '*/30 * * * *', playTimeSchedule: '*/10 * * * *', bookmarksSchedule: '15 * * * *' };
-    const setAdvanced = vi.fn().mockResolvedValue({ settings: { ...settings, ...scheduleDefaults, autoPreviews: 0 }, limits, scheduleDefaults });
+    const setAdvanced = vi.fn().mockResolvedValue({ settings: { ...settings, ...scheduleDefaults, factorioImageRepo: 'factoriotools/factorio', autoPreviews: 0 }, limits, scheduleDefaults });
     Object.assign(apiMocks, {
-      getAdvanced: vi.fn().mockResolvedValue({ settings: { ...settings, ...scheduleDefaults }, limits, scheduleDefaults }),
+      getAdvanced: vi.fn().mockResolvedValue({ settings: { ...settings, ...scheduleDefaults, factorioImageRepo: 'factoriotools/factorio' }, limits, scheduleDefaults }),
       setAdvanced,
       getUnusedImages: vi.fn().mockResolvedValue({ unused: [] }),
     });
