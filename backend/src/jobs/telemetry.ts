@@ -47,20 +47,12 @@ export function hostKind(release: string = os.release()): 'unraid' | 'other' {
   return /unraid/i.test(release) ? 'unraid' : 'other';
 }
 
-/** How a template's Factorio version is set: following Stable, following Experimental, or a fixed version. */
-export function templateVersionKind(tag: string): 'stable' | 'experimental' | 'pinned' {
-  return tag === 'stable' ? 'stable' : tag === 'latest' ? 'experimental' : 'pinned';
-}
-
 /** Counts and kinds gathered for one ping. Nothing here names a server, domain, player, save or mod. */
 export interface PingFacts {
   serverCount: number;
   serversRunning: number;
   serverDrafts: number;
   templatesCustom: number;
-  templatesStable: number;
-  templatesExperimental: number;
-  templatesPinned: number;
   dnsEnabled: boolean;
   network: NetworkKind;
   host: 'unraid' | 'other';
@@ -83,9 +75,6 @@ export interface AptabaseEventBody {
     servers_running: number;
     server_drafts: number;
     templates_custom: number;
-    templates_stable: number;
-    templates_experimental: number;
-    templates_pinned: number;
     /** Aptabase keeps a boolean prop as the text "true" or "false". */
     dns_enabled: boolean;
     network: NetworkKind;
@@ -119,9 +108,6 @@ export function buildPingEvent(config: AppConfig, instanceId: string, facts: Pin
       servers_running: facts.serversRunning,
       server_drafts: facts.serverDrafts,
       templates_custom: facts.templatesCustom,
-      templates_stable: facts.templatesStable,
-      templates_experimental: facts.templatesExperimental,
-      templates_pinned: facts.templatesPinned,
       dns_enabled: facts.dnsEnabled,
       network: facts.network,
       host: facts.host,
@@ -133,7 +119,7 @@ export function buildPingEvent(config: AppConfig, instanceId: string, facts: Pin
 /** What the job reads besides the servers, so tests can give it plain answers. */
 export interface TelemetrySources {
   /** Server Templates, drafts left out (ModpacksRepo.list). */
-  templates: () => Pick<ModpackRow, 'builtin' | 'published' | 'factorio_tag'>[];
+  templates: () => Pick<ModpackRow, 'builtin'>[];
   /** FSM's own container's network (DockerService.networkKind); never throws. */
   network: () => Promise<NetworkKind>;
   /** The DNS switch: on and configured. */
@@ -175,17 +161,12 @@ export class TelemetryJob {
   async facts(): Promise<PingFacts> {
     const servers = this.repo.list();
     const templates = this.sources.templates();
-    const published = templates.filter((p) => p.published === 1);
-    const kinds = published.map((p) => templateVersionKind(p.factorio_tag));
     return {
       serverCount: servers.length,
       // The status FSM keeps for each server, so no Docker call is needed.
       serversRunning: servers.filter((s) => s.status === 'running').length,
       serverDrafts: this.repo.listDrafts().length,
       templatesCustom: templates.filter((p) => !p.builtin).length,
-      templatesStable: kinds.filter((k) => k === 'stable').length,
-      templatesExperimental: kinds.filter((k) => k === 'experimental').length,
-      templatesPinned: kinds.filter((k) => k === 'pinned').length,
       dnsEnabled: this.sources.dnsEnabled(),
       network: await this.sources.network().catch((): NetworkKind => 'unknown'),
       host: hostKind(),

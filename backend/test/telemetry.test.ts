@@ -9,7 +9,6 @@ import {
   getOrCreateInstanceId,
   buildPingEvent,
   hostKind,
-  templateVersionKind,
   telemetryLock,
   TelemetryJob,
   type PingFacts,
@@ -23,8 +22,8 @@ import type { ServerRow } from '../src/db/models.js';
 const fakeConfig = { appVersion: '1.2.3', telemetryEnabled: true, aptabaseHost: 'https://collector.invalid', aptabaseAppKey: 'A-test' } as AppConfig;
 
 const facts: PingFacts = {
-  serverCount: 4, serversRunning: 2, serverDrafts: 1, templatesCustom: 3, templatesStable: 4,
-  templatesExperimental: 2, templatesPinned: 1, dnsEnabled: true, network: 'bridge', host: 'other', arch: 'x64',
+  serverCount: 4, serversRunning: 2, serverDrafts: 1, templatesCustom: 3,
+  dnsEnabled: true, network: 'bridge', host: 'other', arch: 'x64',
 };
 
 /** Every request the job tries to make; nothing ever leaves the test. */
@@ -81,9 +80,6 @@ test('buildPingEvent', async (t) => {
       servers_running: 2,
       server_drafts: 1,
       templates_custom: 3,
-      templates_stable: 4,
-      templates_experimental: 2,
-      templates_pinned: 1,
       dns_enabled: true,
       network: 'bridge',
       host: 'other',
@@ -144,22 +140,10 @@ test('the network is host, bridge, or unknown when it can\'t be told', async (t)
   });
 });
 
-test('templates follow Stable, follow Experimental, or are pinned to a version', () => {
-  assert.equal(templateVersionKind('stable'), 'stable');
-  assert.equal(templateVersionKind('latest'), 'experimental');
-  assert.equal(templateVersionKind('2.0.28'), 'pinned');
-});
-
-test('the ping counts servers, drafts and published templates from what FSM already knows', async () => {
+test('the ping counts servers, drafts and custom templates from what FSM already knows', async () => {
   const servers = [{ status: 'running' }, { status: 'stopped' }, { status: 'running' }] as ServerRow[];
   const repo = { list: () => servers, listDrafts: () => [{}] as ServerRow[] };
-  const templates = [
-    { builtin: 'space-age-stable', published: 1, factorio_tag: 'stable' },
-    { builtin: 'base-experimental', published: 1, factorio_tag: 'latest' },
-    { builtin: null, published: 1, factorio_tag: '2.0.28' },
-    { builtin: null, published: 1, factorio_tag: 'stable' },
-    { builtin: null, published: 0, factorio_tag: 'latest' },
-  ];
+  const templates = [{ builtin: 'space-age-stable' }, { builtin: 'base-experimental' }, { builtin: null }, { builtin: null }, { builtin: null }];
   const got = await job(openDb(':memory:'), fakeConfig, repo, {
     templates: () => templates,
     network: async () => { throw new Error('docker down'); },
@@ -167,7 +151,6 @@ test('the ping counts servers, drafts and published templates from what FSM alre
   }).facts();
   assert.deepEqual({ ...got, host: undefined, arch: undefined }, {
     serverCount: 3, serversRunning: 2, serverDrafts: 1, templatesCustom: 3,
-    templatesStable: 2, templatesExperimental: 1, templatesPinned: 1,
     dnsEnabled: true, network: 'unknown', host: undefined, arch: undefined,
   });
   assert.equal(got.arch, process.arch);

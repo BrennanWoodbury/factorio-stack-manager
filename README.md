@@ -346,7 +346,6 @@ server names, domains, players, saves, or mods is sent. The ping holds exactly t
 | `servers_running` | How many of them FSM last saw running |
 | `server_drafts` | Unfinished New Server drafts |
 | `templates_custom` | Server Templates you made (not built-in) |
-| `templates_stable`, `templates_experimental`, `templates_pinned` | Published Server Templates, built-in ones included, by how their Factorio version is set: following Stable, following Experimental, or one exact version |
 | `dns_enabled` | Whether Cloudflare DNS is turned on and set up (`true` or `false`) |
 
 The collector sees the address the ping comes from, as any website does; it isn't stored as an id
