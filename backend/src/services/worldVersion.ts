@@ -21,7 +21,7 @@ export function tooNew(saved: string | null, runs: string | null): saved is stri
   return !!saved && !!runs && EXACT.test(runs) && compareVersions(saved, runs) > 0;
 }
 
-/** One of a server's older saves: a library save, a backup, or an archived autosave. */
+/** One of a server's older saves: a library save or an archived autosave. */
 export interface SaveOption {
   file: string;
   /** How it's named to people, such as `save "before-rails"` or `autosave #12`. */

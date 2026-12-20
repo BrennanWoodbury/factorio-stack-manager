@@ -27,7 +27,6 @@ const api = vi.hoisted(() => ({
   exportTimelineUrl: (id: string, tree: number) => `/export/${id}/${tree}`,
   downloadSaveUrl: (id: string, name: string) => `/saves/${id}/${name}`,
   downloadCheckpointUrl: (id: string, serial: number) => `/history/${id}/${serial}`,
-  downloadBackupUrl: (id: string, name: string) => `/backups/${id}/${name}`,
 }));
 vi.mock('../api', () => ({ api }));
 
@@ -61,7 +60,6 @@ function view(over: Partial<RestorePointsView> = {}): RestorePointsView {
       { name: 'before-rails', kind: 'saved', tree: 1, run: 2, after: 3, note: 'rails next', at: at(3), ...facts() },
       { name: 'friends', kind: 'uploaded', tree: 2, run: null, after: null, note: '', at: at(4), ...facts() },
     ],
-    backups: [],
     undo: null,
     prune: { runs: 0, autosaves: 0, points: [], bytes: 0, merges: 0 },
     diskBytes: 5_000_000,
@@ -125,6 +123,15 @@ test('a save this server can\'t load says why, and Restore is off', async () => 
   await open(/Autosave #1/);
   expect(dialog().getByRole('alert').textContent).toBe('Can\'t be restored here: Saved in Factorio 2.1.26; this server runs 2.1.25.');
   expect((dialog().getByRole('button', { name: 'Restore…' }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+test('a save outside any timeline, such as an old backup, is listed as a save and downloads as one', async () => {
+  await show(view({ points: [...view().points, { name: 'world__auto-2026', kind: 'old-scheduled', tree: null, run: null, after: null, note: '', at: at(1), ...facts() }] }));
+  fireEvent.click(branches().getByRole('button', { name: /Not in a timeline yet \(1\)/ }));
+  expect(screen.getByText('Saves not in a timeline. Restoring one starts a timeline of its own.')).toBeTruthy();
+  await open(/world__auto-2026/);
+  expect(dialog().getByText('Old scheduled backup')).toBeTruthy();
+  expect(dialog().getByRole('link', { name: 'Download' }).getAttribute('href')).toBe('/saves/s1/world__auto-2026');
 });
 
 test('a save\'s details rename it, change its note, and delete it, apart from the rest', async () => {

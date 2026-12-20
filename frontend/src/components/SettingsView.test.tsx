@@ -172,11 +172,11 @@ describe('Advanced', () => {
   test('shows each setting with what it does, saves only changes, and resets to the default', async () => {
     const settings = {
       restartCountdownMinutes: 5, restartDelayMinutes: 15,
-      testRunMinutes: 10, previewIdleMinutes: 10, previewsAtOnce: 3, autoPreviews: 1, modDownloadsAtOnce: 3, modDownloadAttempts: 3, autosavesKeptPerTree: 48,
+      testRunMinutes: 10, previewIdleMinutes: 10, previewsAtOnce: 3, autoPreviews: 1, modDownloadsAtOnce: 3, modDownloadAttempts: 3, autosavesKeptPerTree: 48, telemetry: 1,
     };
     const limits = Object.fromEntries(Object.entries(settings).map(([k, v]) => [k, { default: v, min: 1, max: 60 }]));
     const scheduleDefaults = { updateCheckSchedule: '*/30 * * * *', templateUpdateSchedule: '*/30 * * * *', playTimeSchedule: '*/10 * * * *', bookmarksSchedule: '15 * * * *' };
-    const all = { ...settings, ...scheduleDefaults };
+    const all = { ...settings, ...scheduleDefaults, factorioImageRepo: 'factoriotools/factorio' };
     Object.assign(apiMocks, {
       getAdvanced: vi.fn().mockResolvedValue({ settings: all, limits, scheduleDefaults }),
       setAdvanced: vi.fn().mockResolvedValue({ settings: { ...all, restartCountdownMinutes: 2, playTimeSchedule: '0 4 * * *' }, limits, scheduleDefaults }),
@@ -206,13 +206,13 @@ describe('Advanced', () => {
   test('automatic world previews are a checkbox, saved as 0 when turned off', async () => {
     const settings = {
       restartCountdownMinutes: 5, restartDelayMinutes: 15,
-      testRunMinutes: 10, previewIdleMinutes: 10, previewsAtOnce: 3, autoPreviews: 1, modDownloadsAtOnce: 3, modDownloadAttempts: 3, autosavesKeptPerTree: 48,
+      testRunMinutes: 10, previewIdleMinutes: 10, previewsAtOnce: 3, autoPreviews: 1, modDownloadsAtOnce: 3, modDownloadAttempts: 3, autosavesKeptPerTree: 48, telemetry: 1,
     };
     const limits = Object.fromEntries(Object.entries(settings).map(([k, v]) => [k, { default: v, min: k === 'autoPreviews' ? 0 : 1, max: 60 }]));
     const scheduleDefaults = { updateCheckSchedule: '*/30 * * * *', templateUpdateSchedule: '*/30 * * * *', playTimeSchedule: '*/10 * * * *', bookmarksSchedule: '15 * * * *' };
-    const setAdvanced = vi.fn().mockResolvedValue({ settings: { ...settings, ...scheduleDefaults, autoPreviews: 0 }, limits, scheduleDefaults });
+    const setAdvanced = vi.fn().mockResolvedValue({ settings: { ...settings, ...scheduleDefaults, factorioImageRepo: 'factoriotools/factorio', autoPreviews: 0 }, limits, scheduleDefaults });
     Object.assign(apiMocks, {
-      getAdvanced: vi.fn().mockResolvedValue({ settings: { ...settings, ...scheduleDefaults }, limits, scheduleDefaults }),
+      getAdvanced: vi.fn().mockResolvedValue({ settings: { ...settings, ...scheduleDefaults, factorioImageRepo: 'factoriotools/factorio' }, limits, scheduleDefaults }),
       setAdvanced,
       getUnusedImages: vi.fn().mockResolvedValue({ unused: [] }),
     });

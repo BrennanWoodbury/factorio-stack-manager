@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Trans } from 'react-i18next';
 import { api } from '../api';
-import type { AdvancedLimits, AdvancedSettings, ScheduleKey, UnusedImage } from '../types';
+import type { AdvancedLimits, AdvancedSettings, ScheduleKey, TelemetryLock, UnusedImage } from '../types';
 import { scheduleProblem } from '../schedule';
 import { SCHEDULE_PRESETS, ScheduleField, type SchedulePreset } from './ScheduleField';
 import { formatBytes } from '../format';
@@ -11,6 +12,7 @@ import { anyAcknowledged, clearAcknowledged } from '../acknowledged';
 import { advancedChanged } from '../useAdvanced';
 import { Button } from './Button';
 import { Loading } from './Loading';
+import { isImageRepo } from '../imageRepo';
 import { t } from '../i18n';
 
 /** How FSM finds the public IP. Stored with the DNS settings, whose API saves it, but used with or without DNS. */
@@ -20,11 +22,15 @@ const isPublicIp = (k: Key): k is PublicIpKey => k in PUBLIC_IP;
 
 type Key = keyof AdvancedSettings | PublicIpKey;
 
+/** The one setting kept as text: the Factorio image repository, and its default. */
+const IMAGE_REPO = 'factorioImageRepo';
+const DEFAULT_IMAGE_REPO = 'factoriotools/factorio';
+
 /**
  * A row is a number box, a checkbox when `toggle` is set (saved as 1 for on, 0 for off),
- * a ScheduleField when `schedule` is set, or a web address when `url` is.
+ * a ScheduleField when `schedule` is set, a web address when `url` is, or a line of text when `text` is.
  */
-const GROUPS: { id?: 'images'; title: string; note: string; rows: { key: Key; label: string; unit: string; about: string; toggle?: boolean; schedule?: boolean; presets?: SchedulePreset[]; url?: boolean }[] }[] = [
+const GROUPS: { id?: 'images'; title: string; note: string; rows: { key: Key; label: string; unit: string; about: ReactNode; toggle?: boolean; schedule?: boolean; presets?: SchedulePreset[]; url?: boolean; text?: boolean }[] }[] = [
   {
     get title() { return t('advanced_panel.schedules'); },
     get note() { return t('advanced_panel.when_fsms_background_jobs_run_in'); },
@@ -160,20 +166,46 @@ const GROUPS: { id?: 'images'; title: string; note: string; rows: { key: Key; la
     ],
   },
   {
+    get title() { return t('advanced_panel.usage_statistics'); },
+    get note() { return t('advanced_panel.usage_statistics_note'); },
+    rows: [
+      {
+        key: 'telemetry',
+        get label() { return t('advanced_panel.send_usage_statistics'); },
+        unit: '',
+        toggle: true,
+        get about() {
+          return <Trans i18nKey="advanced_panel.send_usage_statistics_about" components={{ c1: <a href="https://github.com/BrennanWoodbury/factorio-stack-manager/blob/main/README.md#anonymous-usage-statistics" target="_blank" rel="noreferrer" /> }} />;
+        },
+      },
+    ],
+  },
+  {
     id: 'images',
     get title() { return t('advanced_panel.factorio_images'); },
     get note() { return t('advanced_panel.each_factorio_version_is_a_docker'); },
-    rows: [],
+    rows: [
+      {
+        key: IMAGE_REPO,
+        get label() { return t('advanced_panel.factorio_image_repository'); },
+        unit: '',
+        text: true,
+        get about() { return t('advanced_panel.factorio_image_repository_about'); },
+      },
+    ],
   },
 ];
 
-/** The Factorio images nothing uses now, and a button to remove them all. */
+/** The Factorio images nothing uses now and the Docker volumes left behind, and a button to remove them all. */
 function UnusedImages() {
   const [unused, setUnused] = useState<UnusedImage[] | null>(null);
+  const [volumes, setVolumes] = useState(0);
   const [cleaning, setCleaning] = useState(false);
   const load = useCallback(async () => {
     await run(async () => {
-      setUnused((await api.getUnusedImages()).unused);
+      const r = await api.getUnusedImages();
+      setUnused(r.unused);
+      setVolumes(r.leftoverVolumes ?? 0);
     });
   }, []);
   useEffect(() => {
@@ -186,6 +218,7 @@ function UnusedImages() {
       const r = await api.cleanUpImages();
       if (r.failed.length > 0) toastError(t('advanced_panel.couldnt_remove_value1', { value1: r.failed.map((f) => `${f.image} (${f.error})`).join(', ') }));
       if (r.removed > 0) toastSuccess(t('advanced_panel.removed_images', { count: r.removed, size: formatBytes(r.freedBytes) }));
+      if (r.volumesRemoved > 0) toastSuccess(t('advanced_panel.removed_volumes', { count: r.volumesRemoved }));
     });
     setCleaning(false);
     void load();
@@ -199,8 +232,9 @@ function UnusedImages() {
         <div>
           <strong>{t('advanced_panel.unused_now')}</strong>
           <div className="small muted">{unused.length === 0 ? t('advanced_panel.every_factorio_image_here_is_in') : t('advanced_panel.unused_images', { count: unused.length, size: formatBytes(total) })}</div>
+          {volumes > 0 && <div className="small muted">{t('advanced_panel.leftover_volumes', { count: volumes })}</div>}
         </div>
-        <Button disabled={unused.length === 0 || cleaning} onClick={() => void cleanUp()}>
+        <Button disabled={(unused.length === 0 && volumes === 0) || cleaning} onClick={() => void cleanUp()}>
           {cleaning ? t('advanced_panel.cleaning_up') : unused.length === 0 ? t('advanced_panel.clean_up_old_images') : t('advanced_panel.clean_up_old_images_frees_value1', { value1: formatBytes(total) })}
         </Button>
       </div>
@@ -248,6 +282,7 @@ export function AdvancedPanel() {
   const [form, setForm] = useState<Record<Key, string> | null>(null);
   const [limits, setLimits] = useState<AdvancedLimits | null>(null);
   const [scheduleDefaults, setScheduleDefaults] = useState<Record<ScheduleKey, string> | null>(null);
+  const [telemetryLock, setTelemetryLock] = useState<TelemetryLock>(null);
   const [saving, setSaving] = useState(false);
 
   /** Take in what the server has now, leaving the other fields as they are. */
@@ -262,6 +297,7 @@ export function AdvancedPanel() {
       show({ ...r.settings, ddnsSchedule: dns.ddnsSchedule, ipCheckUrl: dns.ipCheckUrl });
       setLimits(r.limits);
       setScheduleDefaults(r.scheduleDefaults);
+      setTelemetryLock(r.telemetryLock ?? null);
     });
   }, []);
   useEffect(() => {
@@ -271,9 +307,10 @@ export function AdvancedPanel() {
   if (!saved || !form || !limits || !scheduleDefaults) return <Loading panel />;
 
   const isSchedule = (k: Key): k is ScheduleKey => k in scheduleDefaults;
-  const limitOf = (k: Key) => (isPublicIp(k) || isSchedule(k) ? undefined : limits[k]);
-  const defaultOf = (k: Key) => (isPublicIp(k) ? PUBLIC_IP[k] : isSchedule(k) ? scheduleDefaults[k] : limits[k].default);
+  const limitOf = (k: Key) => (isPublicIp(k) || isSchedule(k) || k === IMAGE_REPO ? undefined : limits[k]);
+  const defaultOf = (k: Key) => (isPublicIp(k) ? PUBLIC_IP[k] : isSchedule(k) ? scheduleDefaults[k] : k === IMAGE_REPO ? DEFAULT_IMAGE_REPO : limits[k].default);
   const problemFor = (k: Key): string | null => {
+    if (k === IMAGE_REPO) return isImageRepo(form[k].trim()) ? null : t('advanced_panel.factorio_image_repository_problem');
     if (k === 'ipCheckUrl') return /^https?:\/\/\S+$/.test(form[k].trim()) ? null : t('advanced_panel.address_to_ask_problem');
     if (k === 'ddnsSchedule' || isSchedule(k)) return scheduleProblem(form[k]);
     const v = Number(form[k]);
@@ -294,7 +331,7 @@ export function AdvancedPanel() {
       }
       const rest = changed.filter((k) => !isPublicIp(k));
       if (rest.length > 0) {
-        show((await api.setAdvanced(Object.fromEntries(rest.map((k) => [k, isSchedule(k) ? form[k].trim() : Number(form[k])])))).settings);
+        show((await api.setAdvanced(Object.fromEntries(rest.map((k) => [k, isSchedule(k) || k === IMAGE_REPO ? form[k].trim() : Number(form[k])])))).settings);
         advancedChanged();
       }
       toastSuccess(t('advanced_panel.advanced_settings_saved'));
@@ -315,27 +352,32 @@ export function AdvancedPanel() {
             const id = `advanced-${row.key}`;
             const def = defaultOf(row.key);
             const bad = problemFor(row.key);
+            // TELEMETRY_ENABLED=false or a missing collector keeps usage statistics off, whatever is saved.
+            const locked = row.key === 'telemetry' && telemetryLock ? t(telemetryLock === 'env' ? 'advanced_panel.telemetry_locked_env' : 'advanced_panel.telemetry_locked_collector') : null;
             return (
               <SettingRow
                 key={row.key}
                 label={row.label}
                 htmlFor={id}
                 about={row.about}
-                side={bad && !row.schedule ? <span className="text-red">{bad}</span> : form[row.key] === String(def) ? t('advanced_panel.default') : (
+                side={locked ?? (bad && !row.schedule ? <span className="text-red">{bad}</span> : form[row.key] === String(def) ? t('advanced_panel.default') : (
                     <Button variant="ghost" size="small" aria-label={t('advanced_panel.revert_row_to', { label: row.label, value: row.toggle ? t(def ? 'common.on' : 'common.off') : def })} onClick={() => setForm({ ...form, [row.key]: String(def) })}>
                       {row.schedule ? t('advanced_panel.revert') : t('advanced_panel.revert_to', { value: row.toggle ? t(def ? 'common.on' : 'common.off') : def })}
                     </Button>
-                  )}
+                  ))}
               >
                   {row.schedule ? (
                     <ScheduleField id={id} label={row.label} presets={row.presets} value={form[row.key]} onChange={(cron) => setForm({ ...form, [row.key]: cron })} />
+                  ) : row.text ? (
+                    <input id={id} type="text" className="mono" spellCheck={false} aria-invalid={bad ? true : undefined} value={form[row.key]} onChange={(e) => setForm({ ...form, [row.key]: e.target.value })} />
                   ) : row.url ? (
                     <input id={id} type="url" className="mono" aria-invalid={bad ? true : undefined} value={form[row.key]} onChange={(e) => setForm({ ...form, [row.key]: e.target.value })} />
                   ) : row.toggle ? (
                     <input
                       id={id}
                       type="checkbox"
-                      checked={form[row.key] === '1'}
+                      checked={!locked && form[row.key] === '1'}
+                      disabled={!!locked}
                       onChange={(e) => setForm({ ...form, [row.key]: e.target.checked ? '1' : '0' })}
                     />
                   ) : (

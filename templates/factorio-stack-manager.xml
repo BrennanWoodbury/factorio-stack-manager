@@ -117,7 +117,7 @@ inside the app.
           Type="Variable" Display="advanced" Required="false" Mask="true"/>
 
   <Config Name="Factorio Image" Target="FACTORIO_IMAGE" Default="factoriotools/factorio:stable" Mode=""
-          Description="Base image for the game servers. Each server picks its own tag (stable / latest / a specific version) in the UI; this sets the repository."
+          Description="Used once, on first start, as the default for FSM Settings → Advanced → Factorio image repository (the tag is dropped); ignored after that. Change the repository in FSM Settings."
           Type="Variable" Display="advanced" Required="false" Mask="false">factoriotools/factorio:stable</Config>
 
   <Config Name="PUID" Target="PUID" Default="845" Mode=""

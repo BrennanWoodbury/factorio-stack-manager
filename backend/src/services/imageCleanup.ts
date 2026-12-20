@@ -17,7 +17,28 @@ export interface CleanUpResult {
   removed: number;
   freedBytes: number;
   failed: { image: string; error: string }[];
+  /** Empty Docker volumes left behind by short-lived containers, removed. */
+  volumesRemoved: number;
 }
+
+/** A Docker volume no container uses, running or stopped. */
+export interface UnusedVolume {
+  name: string;
+  /** Docker made it for a container, rather than someone naming it. */
+  anonymous: boolean;
+  /** In bytes; null when Docker doesn't know. */
+  size: number | null;
+  /** A container took it since it was listed. */
+  inUse: boolean;
+}
+
+/**
+ * The volumes safe to remove on a Docker host other programs share: anonymous, used by no
+ * container and empty. Docker can't say which program made an anonymous volume, so an empty one
+ * is the only kind that can go without risking someone's data. Named volumes always stay.
+ */
+export const leftoverVolumes = (volumes: UnusedVolume[]) =>
+  volumes.filter((v) => v.anonymous && !v.inUse && v.size === 0);
 
 interface Deps {
   /** The Factorio images here, of the configured repository. */
@@ -27,6 +48,11 @@ interface Deps {
   /** The image names servers and template drafts use (see tagsInUse). */
   wanted(): Set<string>;
   remove(image: FactorioImage): Promise<void>;
+  /** The Docker volumes no container uses (see leftoverVolumes for which go). */
+  unusedVolumes(): Promise<UnusedVolume[]>;
+  removeVolume(name: string): Promise<void>;
+  /** How many anonymous volumes no container uses, without asking their sizes. */
+  anonymousUnusedVolumeCount(): Promise<number>;
   /** Whether another FSM install has containers on this Docker host. */
   otherInstallHere(): Promise<boolean>;
   /** IDs of the images this install's own containers use. */
@@ -75,6 +101,9 @@ export const sameName = (name: string) => name.replace(/^docker\.io\//, '').repl
  * Another FSM on the same Docker host may want an image this one doesn't name. So this
  * install remembers the images it has used (named, or run by its containers), and while
  * another install has containers here it removes only those.
+ *
+ * Each clean-up also removes the empty volumes Docker made for short-lived containers
+ * (`leftoverVolumes`). FSM now removes them with their containers; older versions left them behind.
  */
 export class ImageCleanup {
   private busy?: Promise<unknown>;
@@ -95,9 +124,41 @@ export class ImageCleanup {
     return images.filter((i) => !inContainers.has(i.id) && !named(i) && (!shared || mine.has(i.id)));
   }
 
-  /** Remove every image nothing uses now. */
+  /** Volumes a clean-up may remove (anonymous and unused; empty is checked when it runs). 0 when Docker can't say. */
+  async volumesLeft(): Promise<number> {
+    try {
+      return await this.deps.anonymousUnusedVolumeCount();
+    } catch (err) {
+      log.warn("couldn't list Docker volumes", { error: err });
+      return 0;
+    }
+  }
+
+  /** Remove every image nothing uses now, and the empty volumes left behind. */
   cleanUp(): Promise<CleanUpResult> {
-    return this.once(async () => this.remove(await this.unused()));
+    return this.once(async () => ({ ...(await this.remove(await this.unused())), volumesRemoved: await this.removeVolumes() }));
+  }
+
+  /** A volume that can't be listed or removed is logged and skipped: it never fails the clean-up. */
+  private async removeVolumes(): Promise<number> {
+    let volumes: UnusedVolume[];
+    try {
+      volumes = leftoverVolumes(await this.deps.unusedVolumes());
+    } catch (err) {
+      log.warn("couldn't list Docker volumes", { error: err });
+      return 0;
+    }
+    let removed = 0;
+    for (const volume of volumes) {
+      try {
+        await this.deps.removeVolume(volume.name);
+        removed += 1;
+      } catch (err) {
+        log.warn(`couldn't remove empty volume ${volume.name}`, { error: err });
+      }
+    }
+    if (removed > 0) log.info(`removed ${removed} empty Docker volume${removed === 1 ? '' : 's'} left by short-lived containers`);
+    return removed;
   }
 
   private async once(run: () => Promise<CleanUpResult>): Promise<CleanUpResult> {
@@ -111,8 +172,8 @@ export class ImageCleanup {
     }
   }
 
-  private async remove(images: FactorioImage[]): Promise<CleanUpResult> {
-    const out: CleanUpResult = { removed: 0, freedBytes: 0, failed: [] };
+  private async remove(images: FactorioImage[]): Promise<Omit<CleanUpResult, 'volumesRemoved'>> {
+    const out: Omit<CleanUpResult, 'volumesRemoved'> = { removed: 0, freedBytes: 0, failed: [] };
     for (const image of images) {
       const label = image.tags[0] ?? (image.version ? `Factorio ${image.version} (no name)` : image.id.slice(7, 19));
       try {

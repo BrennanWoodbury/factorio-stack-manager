@@ -606,7 +606,7 @@ end)
     fs.writeFileSync(path_, JSON.stringify(names, null, 2));
   }
 
-  // ---- Backups ----
+  // ---- Old backups: FSM moves each into saves/ as a timeline of its own ----
 
   backupsDir(serverId: string): string {
     return path.join(this.localDir(serverId), 'backups');
@@ -619,30 +619,6 @@ end)
   /** Newest save by mtime, or undefined if there are none. */
   latestSaveName(serverId: string): string | undefined {
     return this.listSaves(serverId)[0]?.name; // listSaves is sorted newest-first
-  }
-
-  /**
-   * Copy a save into backups/ as `<save>__<kind>-<timestamp>.zip`. Returns the backup
-   * name. The `<save>__` prefix lets restore recover the original save name; the
-   * `<kind>-` prefix on the rest tags it manual vs auto for separate retention.
-   */
-  backupSave(serverId: string, saveName: string, kind: BackupKind = 'manual', src = this.savePath(serverId, saveName)): string {
-    this.usage.delete(serverId);
-    if (!fs.existsSync(src)) throw new NotFoundError(msg('things.save', { name: saveName }));
-    fs.mkdirSync(this.backupsDir(serverId), { recursive: true });
-    const ts = new Date().toISOString().replace(/[:.]/g, '-');
-    const name = `${sanitizeName(saveName)}__${kind}-${ts}`;
-    // Multiple requests can share a clock tick. Never overwrite an earlier archive.
-    let candidate = name;
-    for (let suffix = 1; ; suffix++) {
-      try {
-        fs.copyFileSync(src, this.backupPath(serverId, candidate), fs.constants.COPYFILE_EXCL);
-        return candidate;
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
-        candidate = name + '-' + suffix;
-      }
-    }
   }
 
   listBackups(serverId: string): BackupInfo[] {
@@ -658,18 +634,6 @@ end)
         return { name, source, kind, sizeBytes: stat.size, createdAt: stat.mtime.toISOString() };
       })
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  }
-
-  readBackup(serverId: string, backupName: string): Buffer {
-    const p = this.backupPath(serverId, backupName);
-    if (!fs.existsSync(p)) throw new NotFoundError(msg('things.backup', { name: backupName }));
-    return fs.readFileSync(p);
-  }
-
-  deleteBackup(serverId: string, backupName: string): void {
-    this.usage.delete(serverId);
-    const p = this.backupPath(serverId, backupName);
-    if (fs.existsSync(p)) fs.rmSync(p);
   }
 
   // ---- Admin list ----

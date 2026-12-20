@@ -1,6 +1,6 @@
 import { displayPrefs } from './services/displayPrefs.js';
 import type { AppConfig } from './config.js';
-import { useAdvancedSettingsDb } from './services/advancedSettings.js';
+import { seedImageRepo, useAdvancedSettingsDb } from './services/advancedSettings.js';
 import { kvJson, openDb, setKvJson, type DB } from './db/index.js';
 import { ServersRepo } from './db/serversRepo.js';
 import { ModpacksRepo } from './db/modpacksRepo.js';
@@ -73,6 +73,7 @@ export interface AppContext {
 export function buildContext(config: AppConfig): AppContext {
   const db = openDb(config.dbPath);
   useAdvancedSettingsDb(db);
+  seedImageRepo(db, config.factorioImage);
   displayPrefs(db); // speaks FSM's language from the start
   const repo = new ServersRepo(db);
   /** A server of this install, as opposed to another FSM's on the same Docker host. */
@@ -123,8 +124,11 @@ export function buildContext(config: AppConfig): AppContext {
   const images = new ImageCleanup({
     images: () => docker.factorioImages(),
     imagesInContainers: () => docker.imagesInContainers(),
-    wanted: () => new Set([config.factorioImage, ...tagsInUse(db).map((tag) => docker.imageFor({ factorio_tag: tag }))]),
+    wanted: () => new Set(tagsInUse(db).map((tag) => docker.imageFor({ factorio_tag: tag }))),
     remove: (image) => docker.removeImage(image),
+    unusedVolumes: () => docker.unusedVolumes(),
+    removeVolume: (name) => docker.removeVolume(name),
+    anonymousUnusedVolumeCount: () => docker.anonymousUnusedVolumeCount(),
     otherInstallHere: () => docker.otherInstallHere(isOurServer),
     imagesInOwnContainers: () => docker.imagesInOwnContainers(isOurServer),
     remembered: () => kvJson<string[]>(db, 'own-images', []),
@@ -184,7 +188,11 @@ export function buildContext(config: AppConfig): AppContext {
     },
   });
   const updateCheck = new UpdateCheckJob(config);
-  const telemetry = new TelemetryJob(config, db, repo);
+  const telemetry = new TelemetryJob(config, db, repo, {
+    templates: () => modpacksRepo.list(),
+    network: () => docker.networkKind(),
+    dnsEnabled: () => dns.enabled,
+  });
   const lanAnnouncer = new LanAnnouncer({
     running: () => manager.runningGames(),
     lanVisible: (id) => serverFiles.startedLanVisible(id),

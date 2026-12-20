@@ -5,7 +5,7 @@ import type { AppContext } from '../context.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
 import { ValidationError } from '../lib/errors.js';
 import { dnsSettingsDto, getDnsSettings } from '../services/dnsSettings.js';
-import { advanced, advancedLimits, SCHEDULE_DEFAULTS, setAdvanced } from '../services/advancedSettings.js';
+import { advanced, advancedLimits, IMAGE_REPO, imageRepo, SCHEDULE_DEFAULTS, setAdvanced } from '../services/advancedSettings.js';
 import { factorioAccountDto, getFactorioAccount, setFactorioAccount, testFactorioAccount } from '../services/factorioAccount.js';
 import { playerNameSchema, parse } from '../lib/schemas.js';
 import { displayPrefs, displayPrefsSchema, setDisplayPrefs } from '../services/displayPrefs.js';
@@ -115,7 +115,8 @@ export function globalRouter(ctx: AppContext): Router {
   r.get(
     '/images',
     asyncHandler(async (_req, res) => {
-      res.json({ unused: await ctx.images.unused() });
+      const [unused, leftoverVolumes] = await Promise.all([ctx.images.unused(), ctx.images.volumesLeft()]);
+      res.json({ unused, leftoverVolumes });
     }),
   );
 
@@ -126,17 +127,23 @@ export function globalRouter(ctx: AppContext): Router {
     }),
   );
 
-  r.get('/advanced', (_req, res) => void res.json({ settings: advanced(ctx.db), limits: advancedLimits(), scheduleDefaults: SCHEDULE_DEFAULTS }));
+  r.get('/advanced', (_req, res) => void res.json({ settings: advanced(ctx.db), limits: advancedLimits(), scheduleDefaults: SCHEDULE_DEFAULTS, telemetryLock: ctx.telemetry.lock() }));
 
   r.put('/advanced', (req, res) => {
     const patch = parse(z.record(z.string(), z.unknown()), req.body);
+    const lock = ctx.telemetry.lock();
+    // TELEMETRY_ENABLED=false or a missing collector keeps usage statistics off, whatever is saved.
+    if (patch.telemetry === 1 && lock) throw new ValidationError(t(lock === 'env' ? 'settings.errors.telemetry_env' : 'settings.errors.telemetry_collector'));
+    const repoWas = imageRepo(ctx.db);
     const settings = setAdvanced(ctx.db, patch);
     // The waits already under way start over with the new intervals.
     ctx.templateUpdates.reschedule();
     ctx.updateCheck.reschedule();
     ctx.playTime.reschedule();
     ctx.bookmarks.reschedule();
-    res.json({ settings, limits: advancedLimits(), scheduleDefaults: SCHEDULE_DEFAULTS });
+    // Running servers now start from another image: an update, restarted as their switches say.
+    if (settings[IMAGE_REPO] !== repoWas) void ctx.restarts.check();
+    res.json({ settings, limits: advancedLimits(), scheduleDefaults: SCHEDULE_DEFAULTS, telemetryLock: lock });
   });
 
   r.get('/defaults', asyncHandler(async (_req, res) => res.json({ defaults: defaultsDto() })));

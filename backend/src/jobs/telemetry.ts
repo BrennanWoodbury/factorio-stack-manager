@@ -4,6 +4,9 @@ import type { AppConfig } from '../config.js';
 import type { DB } from '../db/index.js';
 import { kvGet, kvSet } from '../db/index.js';
 import type { ServersRepo } from '../db/serversRepo.js';
+import type { ModpackRow } from '../db/modpacksRepo.js';
+import type { NetworkKind } from '../services/dockerService.js';
+import { advanced } from '../services/advancedSettings.js';
 import { getLogger } from '../lib/logger.js';
 import { Scheduled } from '../lib/schedule.js';
 
@@ -30,6 +33,32 @@ export function getOrCreateInstanceId(db: DB): string {
   return id;
 }
 
+/** Why the ping can't be turned on: TELEMETRY_ENABLED=false, or no collector set. Null when the saved switch decides. */
+export type TelemetryLock = 'env' | 'collector' | null;
+
+export function telemetryLock(config: Pick<AppConfig, 'telemetryEnabled' | 'aptabaseHost' | 'aptabaseAppKey'>): TelemetryLock {
+  if (!config.telemetryEnabled) return 'env';
+  if (!config.aptabaseHost || !config.aptabaseAppKey) return 'collector';
+  return null;
+}
+
+/** `unraid` when the host's kernel is Unraid's, else `other`. Nothing else about the host is sent. */
+export function hostKind(release: string = os.release()): 'unraid' | 'other' {
+  return /unraid/i.test(release) ? 'unraid' : 'other';
+}
+
+/** Counts and kinds gathered for one ping. Nothing here names a server, domain, player, save or mod. */
+export interface PingFacts {
+  serverCount: number;
+  serversRunning: number;
+  serverDrafts: number;
+  templatesCustom: number;
+  dnsEnabled: boolean;
+  network: NetworkKind;
+  host: 'unraid' | 'other';
+  arch: string;
+}
+
 export interface AptabaseEventBody {
   timestamp: string;
   sessionId: string;
@@ -43,6 +72,14 @@ export interface AptabaseEventBody {
   props: {
     instance_id: string;
     server_count: number;
+    servers_running: number;
+    server_drafts: number;
+    templates_custom: number;
+    /** Aptabase keeps a boolean prop as the text "true" or "false". */
+    dns_enabled: boolean;
+    network: NetworkKind;
+    host: 'unraid' | 'other';
+    arch: string;
   };
 }
 
@@ -52,8 +89,9 @@ export interface AptabaseEventBody {
  * aptabase/aptabase (EventBody.cs): sessionId just needs to be <=36 chars (a
  * UUID qualifies), sdkVersion is required, string props are visible in
  * plaintext in ClickHouse's string_props column so nothing sensitive belongs here.
+ * Props may be strings, numbers or booleans (stored as "true"/"false").
  */
-export function buildPingEvent(config: AppConfig, instanceId: string, serverCount: number): AptabaseEventBody {
+export function buildPingEvent(config: AppConfig, instanceId: string, facts: PingFacts): AptabaseEventBody {
   return {
     timestamp: new Date().toISOString(),
     sessionId: crypto.randomUUID(),
@@ -66,18 +104,37 @@ export function buildPingEvent(config: AppConfig, instanceId: string, serverCoun
     },
     props: {
       instance_id: instanceId,
-      server_count: serverCount,
+      server_count: facts.serverCount,
+      servers_running: facts.serversRunning,
+      server_drafts: facts.serverDrafts,
+      templates_custom: facts.templatesCustom,
+      dns_enabled: facts.dnsEnabled,
+      network: facts.network,
+      host: facts.host,
+      arch: facts.arch,
     },
   };
+}
+
+/** What the job reads besides the servers, so tests can give it plain answers. */
+export interface TelemetrySources {
+  /** Server Templates, drafts left out (ModpacksRepo.list). */
+  templates: () => Pick<ModpackRow, 'builtin'>[];
+  /** FSM's own container's network (DockerService.networkKind); never throws. */
+  network: () => Promise<NetworkKind>;
+  /** The DNS switch: on and configured. */
+  dnsEnabled: () => boolean;
 }
 
 /**
  * Telemetry ping job: sends one anonymous "heartbeat" event on startup and
  * again every night at {@link NIGHTLY_HOUR} local time, to a self-hosted
  * Aptabase instance. Purely additive to the dashboard — never blocks startup,
- * never throws. Disabled outright (regardless of TELEMETRY_ENABLED) unless both
- * APTABASE_HOST and APTABASE_APP_KEY are configured, so an unconfigured
- * install never fires requests at a placeholder URL.
+ * never throws. Off for good when TELEMETRY_ENABLED=false or either of
+ * APTABASE_HOST / APTABASE_APP_KEY is empty (so an unconfigured install never
+ * fires requests at a placeholder URL). Otherwise the saved switch on FSM
+ * Settings → Advanced decides, read before each send, so turning it off stops
+ * the next ping and turning it on waits for the nightly one.
  */
 export class TelemetryJob {
   private readonly every = new Scheduled('telemetry', () => `0 ${NIGHTLY_HOUR} * * *`, () => this.runOnce(), { fallback: `0 ${NIGHTLY_HOUR} * * *` });
@@ -87,13 +144,40 @@ export class TelemetryJob {
   constructor(
     private readonly config: AppConfig,
     private readonly db: DB,
-    private readonly repo: ServersRepo,
+    private readonly repo: Pick<ServersRepo, 'list' | 'listDrafts'>,
+    private readonly sources: TelemetrySources,
   ) {}
 
+  /** Why the switch can't be turned on, if it can't. */
+  lock(): TelemetryLock {
+    return telemetryLock(this.config);
+  }
+
+  /** Whether a ping would be sent now: nothing locks it and the saved switch is on. */
+  enabled(): boolean {
+    return this.lock() === null && advanced(this.db).telemetry === 1;
+  }
+
+  async facts(): Promise<PingFacts> {
+    const servers = this.repo.list();
+    const templates = this.sources.templates();
+    return {
+      serverCount: servers.length,
+      // The status FSM keeps for each server, so no Docker call is needed.
+      serversRunning: servers.filter((s) => s.status === 'running').length,
+      serverDrafts: this.repo.listDrafts().length,
+      templatesCustom: templates.filter((p) => !p.builtin).length,
+      dnsEnabled: this.sources.dnsEnabled(),
+      network: await this.sources.network().catch((): NetworkKind => 'unknown'),
+      host: hostKind(),
+      arch: process.arch,
+    };
+  }
+
   async runOnce(): Promise<void> {
-    const instanceId = getOrCreateInstanceId(this.db);
-    const event = buildPingEvent(this.config, instanceId, this.repo.list().length);
+    if (!this.enabled()) return;
     try {
+      const event = buildPingEvent(this.config, getOrCreateInstanceId(this.db), await this.facts());
       const res = await fetch(`${this.config.aptabaseHost}/api/v0/event`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'App-Key': this.config.aptabaseAppKey },
@@ -110,17 +194,18 @@ export class TelemetryJob {
   }
 
   start(): void {
-    if (!this.config.telemetryEnabled) {
+    const lock = this.lock();
+    if (lock === 'env') {
       log.info('disabled (TELEMETRY_ENABLED=false)');
       return;
     }
-    if (!this.config.aptabaseHost || !this.config.aptabaseAppKey) {
+    if (lock === 'collector') {
       log.info('disabled (APTABASE_HOST / APTABASE_APP_KEY not configured)');
       return;
     }
     if (this.every.started) return;
     this.every.start();
-    log.info(`started (nightly at ${NIGHTLY_HOUR}:00 local time)`);
+    log.info(`started (nightly at ${NIGHTLY_HOUR}:00 local time${this.enabled() ? '' : ', turned off in FSM Settings → Advanced'})`);
   }
 
   stop(): void {
@@ -129,7 +214,8 @@ export class TelemetryJob {
 
   status() {
     return {
-      enabled: this.config.telemetryEnabled && !!this.config.aptabaseHost && !!this.config.aptabaseAppKey,
+      enabled: this.enabled(),
+      lock: this.lock(),
       // Read-only here (a GET /api/system/status must not have side effects) —
       // unset until the first ping actually runs and creates it.
       instanceId: kvGet(this.db, KV_INSTANCE_ID),

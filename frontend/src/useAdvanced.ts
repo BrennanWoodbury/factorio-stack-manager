@@ -20,6 +20,8 @@ const DEFAULTS: Advanced = {
   modDownloadsAtOnce: 3,
   modDownloadAttempts: 3,
   autosavesKeptPerTree: 48,
+  telemetry: 1,
+  factorioImageRepo: 'factoriotools/factorio',
 };
 
 let cached: Promise<Advanced> | null = null;

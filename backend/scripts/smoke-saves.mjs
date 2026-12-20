@@ -5,6 +5,10 @@
 //
 //   docker exec -w /app fsm-dev-backend-1 node scripts/smoke-saves.mjs
 //
+// It uses the container's own PORT and DATA_DIR. For another FSM, set SMOKE_API to its API (such as
+// http://127.0.0.1:34191/api) and DATA_DIR to its data folder, which this has to be able to read.
+// Expected messages come from src/i18n/en.json by key, never typed out here.
+//
 // Makes two throwaway servers from the "Space Age (Stable)" template (SMOKE_TEMPLATE names
 // another), autosaving every minute, and deletes them at the end, pass or fail. Takes about five
 // minutes. Not run in CI: it needs Docker and the Factorio image. Other servers are left alone.
@@ -18,7 +22,18 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 
 const AdmZip = createRequire(import.meta.url)('adm-zip');
-const base = 'http://127.0.0.1:8080/api';
+const base = process.env.SMOKE_API || `http://127.0.0.1:${process.env.PORT || 8080}/api`;
+const data = process.env.DATA_DIR || '/data';
+const en = JSON.parse(fs.readFileSync(new URL('../src/i18n/en.json', import.meta.url), 'utf8'));
+const escape = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** The English for a message key as a pattern: the given values filled in, any other value matching anything. */
+function said(key, values = {}) {
+  const text = key.split('.').reduce((o, k) => o?.[k], en);
+  if (typeof text !== 'string') throw new Error(`no message ${key} in en.json`);
+  return escape(text).replace(/\\\{\\\{(\w+)\\\}\\\}/g, (_, name) => (name in values ? escape(values[name]) : '[\\s\\S]*'));
+}
+/** Whether a message is the English of one of these keys, whole. */
+const isMessage = (message, ...keys) => keys.some((k) => new RegExp(`^${said(k)}$`).test(message ?? ''));
 let cookie = '';
 async function login() {
   const r = await fetch(base + '/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: process.env.ADMIN_PASSWORD }) });
@@ -196,18 +211,20 @@ try {
   const aSave = await download(`/servers/${A}/saves/rt-saved/download`);
   check(aSave.status === 200, 'a save still downloads');
   const bad = [
-    ['a save', aSave.bytes, /isn’t a timeline export/],
-    ['random bytes', Buffer.from('nope'), /isn’t a timeline export/],
-    ['half an export', stopped.bytes.subarray(0, Math.floor(stopped.bytes.length / 2)), /isn’t a timeline export|ends early|damaged/],
+    ['a save', aSave.bytes, ['timelines.errors.not_export', 'timelines.errors.file_twice']],
+    ['random bytes', Buffer.from('nope'), ['timelines.errors.not_export', 'timelines.errors.file_twice']],
+    ['half an export', stopped.bytes.subarray(0, Math.floor(stopped.bytes.length / 2)),
+      ['timelines.errors.not_export', 'timelines.errors.file_twice', 'timelines.errors.ends_early', 'timelines.errors.damaged']],
   ];
-  for (const [what, bytes, msg] of bad) {
+  for (const [what, bytes, keys] of bad) {
     const r = await upload(`/servers/${B}/trees/import`, bytes, 'x.zip');
-    check(r.status === 400 && msg.test(r.body?.error?.message ?? ''), `import of ${what} is refused`, r.body);
+    check(r.status === 400 && isMessage(r.body?.error?.message, ...keys), `import of ${what} is refused`, r.body);
   }
   check((await view(B)).trees.length === treesBefore, 'no timeline was added by them');
-  const up = fs.existsSync('/data/tmp/uploads') ? fs.readdirSync('/data/tmp/uploads') : [];
-  check(up.length === 0, 'no uploads left in /data/tmp/uploads', up);
-  const leftovers = fs.readdirSync(`/data/servers/${B}`).filter((f) => f.startsWith('.import-'));
+  const uploads = `${data}/tmp/uploads`;
+  const up = fs.existsSync(uploads) ? fs.readdirSync(uploads) : [];
+  check(up.length === 0, `no uploads left in ${uploads}`, up);
+  const leftovers = fs.readdirSync(`${data}/servers/${B}`).filter((f) => f.startsWith('.import-'));
   check(leftovers.length === 0, 'no staging folders left', leftovers);
 
   // The other upload paths that now share sendFile's route shapes still work.
@@ -223,8 +240,8 @@ try {
 
   // History says what happened.
   const hist = await call('GET', `/servers/${B}/events`);
-  const lines = JSON.stringify(hist.body);
-  check(/Imported the timeline RT main/.test(lines), 'History records the import', hist.status);
+  const imported = new RegExp(`^${said('history.imported_timeline', { name: 'RT main' })}$`);
+  check(hist.body?.events?.some((e) => imported.test(e.message)), 'History records the import', hist.status);
 } catch (err) {
   check(false, 'script error', String(err?.stack ?? err));
 } finally {

@@ -677,11 +677,12 @@ export function serversRouter(ctx: AppContext): Router {
   const pointRef = z.union([
     z.object({ serial: z.number().int().positive() }),
     z.object({ save: saveNameSchema }),
+    // Old backups are saves now: answered with 410.
     z.object({ backup: saveNameSchema }),
   ]);
 
-  // Restore any point: an autosave, a save or an old backup. `expected` is the tree and run
-  // the Saves tab showed as current, so a restore based on an old view is refused.
+  // Restore any point: an autosave or a save. `expected` is the tree and run the Saves tab
+  // showed as current, so a restore based on an old view is refused.
   r.post(
     '/:id/restore',
     asyncHandler(async (req, res) => {
@@ -691,6 +692,7 @@ export function serversRouter(ctx: AppContext): Router {
         reason: z.string().trim().min(1, t('saves.errors.say_why_restore')).max(1000),
         expected: z.object({ tree: z.number().int(), run: z.number().int() }).optional(),
       }), req.body);
+      if ('backup' in body.point) throw new AppError(t('saves.errors.backups_gone'), 410, 'GONE');
       const result = await manager.restorePoint(req.params.id, body.point, { expected: body.expected, reason: body.reason });
       res.json({ ...result, view: manager.restorePointsView(req.params.id) });
     }),
@@ -920,54 +922,26 @@ export function serversRouter(ctx: AppContext): Router {
   );
 
   // ---- Backups ----
-
-  r.get(
-    '/:id/backups',
-    asyncHandler(async (req, res) => {
-      manager.fixSaveNamesIfIdle(req.params.id);
-      res.json({ backups: manager.listBackups(req.params.id) });
-    }),
-  );
+  // Old backups are ordinary saves now, each a timeline of its own. Backing up is Save now;
+  // the rest answer 410 and point to the saves routes.
 
   r.post(
     '/:id/backups',
     asyncHandler(async (req, res) => {
       const body = parse(z.object({ saveName: saveNameSchema.optional() }), req.body ?? {});
-      const result = await manager.backupNow(req.params.id, body.saveName);
-      res.status(201).json({ ...result, backups: manager.listBackups(req.params.id) });
+      const name = body.saveName ?? `saved-${new Date().toISOString().slice(0, 19).replace(/:/g, '-')}`;
+      const result = await manager.captureSave(req.params.id, name);
+      res.status(201).json({ ...result, ...manager.listSaves(req.params.id) });
     }),
   );
 
-  r.get(
-    '/:id/backups/:name/download',
-    asyncHandler(async (req, res) => {
-      manager.get(req.params.id);
-      const name = sanitizeName(req.params.name);
-      const file = serverFiles.backupPath(req.params.id, name);
-      if (!fs.existsSync(file)) throw new NotFoundError(msg('things.backup', { name }));
-      res.download(file, `${name}.zip`, { headers: { 'Content-Type': 'application/zip' } });
-    }),
-  );
-
-  r.post(
-    '/:id/backups/:name/restore',
-    asyncHandler(async (req, res) => {
-      const body = parse(legacyRestore, req.body ?? {});
-      const name = sanitizeName(req.params.name);
-      // Old backups become saves of their own timelines; one already moved is restored as that save.
-      const ref = fs.existsSync(serverFiles.backupPath(req.params.id, name)) ? { backup: name } : { save: name };
-      await manager.restorePoint(req.params.id, ref, { reason: legacyReason(body) });
-      res.json({ restoredTo: manager.get(req.params.id).save_name });
-    }),
-  );
-
-  r.delete(
-    '/:id/backups/:name',
-    asyncHandler(async (req, res) => {
-      manager.deleteBackup(req.params.id, sanitizeName(req.params.name));
-      res.status(204).end();
-    }),
-  );
+  const backupsGone = asyncHandler(async () => {
+    throw new AppError(t('saves.errors.backups_gone'), 410, 'GONE');
+  });
+  r.get('/:id/backups', backupsGone);
+  r.get('/:id/backups/:name/download', backupsGone);
+  r.post('/:id/backups/:name/restore', backupsGone);
+  r.delete('/:id/backups/:name', backupsGone);
 
   // ---- Mods ----
 

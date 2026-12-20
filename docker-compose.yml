@@ -61,6 +61,7 @@ services:
       # Stop all Factorio containers when the manager shuts down (e.g. compose down).
       # Default false => games keep running across a manager restart/update.
       STOP_SERVERS_ON_SHUTDOWN: ${STOP_SERVERS_ON_SHUTDOWN:-false}
+      RESUME_SERVERS_ON_STARTUP: ${RESUME_SERVERS_ON_STARTUP:-true}
       # DNS / DDNS (Cloudflare) is configured in the dashboard, not via env.
 
       # --- Anonymous usage ping (see README "Anonymous usage statistics") ---

@@ -1,4 +1,5 @@
 import type { ModpackRow } from '../db/modpacksRepo.js';
+import { dockerHubRepo } from './imageRepo.js';
 
 /** Tags that point at newer releases over time. Anything else stays what it is. */
 export const followsReleases = (tag: string): boolean => tag === 'stable' || tag === 'latest';
@@ -8,14 +9,15 @@ export const runTag = (row: Pick<ModpackRow, 'factorio_tag' | 'resolved_tag'>): 
   (followsReleases(row.factorio_tag) && row.resolved_tag) || row.factorio_tag;
 
 const KEEP_MS = 60 * 60_000;
-let cached: { at: number; versions: string[] } | undefined;
+const cached = new Map<string, { at: number; versions: string[] }>();
 
-/** Versions that can be chosen, newest first. Empty when they can't be looked up. */
-export async function listFactorioVersions(image: string): Promise<string[]> {
-  if (cached && Date.now() - cached.at < KEEP_MS) return cached.versions;
-  const repo = image.replace(/:[^/:]*$/, '');
+/** Versions of an image repository that can be chosen, newest first. Empty when they can't be looked up. */
+export async function listFactorioVersions(imageRepo: string): Promise<string[]> {
+  const was = cached.get(imageRepo);
+  if (was && Date.now() - was.at < KEEP_MS) return was.versions;
   // Only Docker Hub images can be listed this way.
-  if (!/^[a-z0-9_-]+\/[a-z0-9._-]+$/i.test(repo)) return [];
+  const repo = dockerHubRepo(imageRepo);
+  if (!repo) return [];
   const found = new Set<string>();
   try {
     for (let page = 1; page <= 2; page++) {
@@ -34,6 +36,6 @@ export async function listFactorioVersions(image: string): Promise<string[]> {
     const [x, y] = [a.split('.').map(Number), b.split('.').map(Number)];
     return y[0] - x[0] || y[1] - x[1] || y[2] - x[2];
   });
-  if (versions.length > 0) cached = { at: Date.now(), versions };
+  if (versions.length > 0) cached.set(imageRepo, { at: Date.now(), versions });
   return versions;
 }

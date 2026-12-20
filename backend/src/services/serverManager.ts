@@ -16,7 +16,7 @@ import { DnsService } from './dnsService.js';
 import { hasSubdomain, noSubdomain, serverDnsEnabled } from './dnsSettings.js';
 import { RconService } from './rconService.js';
 import { deepMerge, serverFiles, sanitizeName, replaceSettingFields, type ModEntry } from './serverFiles.js';
-import { advanced } from './advancedSettings.js';
+import { advanced, imageRepo } from './advancedSettings.js';
 import { SaveHistory } from './saveHistory.js';
 import { getFactorioAccount } from './factorioAccount.js';
 import { newestFitting, savedIn, tooNew, type SaveOption } from './worldVersion.js';
@@ -56,6 +56,8 @@ interface Applied {
   tag: string;
   config: string | null;
   parts: { settings: string; whitelist: string; admins: string; mods: string };
+  /** The Factorio image repository it started from. Missing in starts before FSM recorded it. */
+  repo?: string;
 }
 
 /** What a template gives a server's next start. */
@@ -98,7 +100,6 @@ export interface RestartReason {
 const draftLog = getLogger('draft');
 const finalizeLog = getLogger('finalize');
 const managerLog = getLogger('manager');
-const backupLog = getLogger('backup');
 const startupLog = getLogger('startup');
 const hostingPatterns = [/Hosting game/i, /changing state from\(CreatingGame\) to\(InGame\)/i];
 
@@ -215,8 +216,8 @@ function worldMark(file: string): string | undefined {
 /** Factorio's rotating autosave files, `_autosave1` and so on. */
 const AUTOSAVE_SLOT = /^_autosave\d+$/i;
 
-/** A restore point to go back to: an archived autosave, a save, or an old backup. */
-export type PointRef = { serial: number } | { save: string } | { backup: string };
+/** A restore point to go back to: an archived autosave or a save. */
+export type PointRef = { serial: number } | { save: string };
 
 export interface RestoreResult {
   /** The point the world it replaced was kept as, for Undo. */
@@ -256,7 +257,6 @@ export interface RestorePointsView {
   runs: ReturnType<SaveHistory['view']>['runs'];
   autosaves: ({ serial: number; runId: number; createdAt: string; available: boolean; holds: number[]; pinned: boolean } & Partial<FileFacts>)[];
   points: ({ name: string; kind: string; tree: number | null; run: number | null; after: number | null; note: string; at: string } & FileFacts)[];
-  backups: ({ name: string; kind: string; createdAt: string } & FileFacts)[];
   undo: { point: string } | null;
   /** What Keep only this branch would delete, and how many earlier branches it merges in; all zero when there's nothing to do. */
   prune: DeleteSummary & { merges: number };
@@ -1085,6 +1085,9 @@ export class ServerManager {
       reasons.push({ kind: 'template', message: was.template === next.template && note ? msg('servers.reasons.with_note', { what, note }) : what });
     } else if (was.tag !== next.tag) {
       reasons.push(next.template ? { kind: 'update', message: msg('servers.reasons.factorio_update', { from: was.tag, to: next.tag }) } : { kind: 'settings', message: msg('servers.reasons.version_changed') });
+    } else if (this.imageChanged(was)) {
+      // The Factorio image repository in FSM Settings → Advanced changed.
+      reasons.push({ kind: 'update', message: msg('servers.reasons.image_changed', { from: was.repo, to: imageRepo(this.db) }) });
     }
     const now = this.startParts(row, was.config);
     if (now.settings !== was.parts.settings) reasons.push({ kind: 'settings', message: msg('servers.reasons.settings') });
@@ -1098,7 +1101,14 @@ export class ServerManager {
   nextStartKey(id: string): string {
     const row = this.get(id);
     const next = this.templates?.nextStart(id) ?? { tag: row.factorio_tag, config: null };
-    return createHash('sha256').update(JSON.stringify([next, this.startParts(row, next.config)])).digest('hex').slice(0, 16);
+    // The image repository counts only once it changed, so keys made before it was recorded stay the same.
+    const repo = row.applied_json && this.imageChanged(JSON.parse(row.applied_json) as Applied) ? [imageRepo(this.db)] : [];
+    return createHash('sha256').update(JSON.stringify([next, this.startParts(row, next.config), ...repo])).digest('hex').slice(0, 16);
+  }
+
+  /** Whether the server runs from another Factorio image repository than its next start would. */
+  private imageChanged(was: Applied): boolean {
+    return !!was.repo && was.repo !== imageRepo(this.db);
   }
 
   /**
@@ -1819,6 +1829,7 @@ export class ServerManager {
       tag: row.factorio_tag ?? '',
       config: follows ? (row.template_config_json ?? null) : null,
       parts: this.startParts(row, follows ? (row.template_config_json ?? null) : null),
+      repo: imageRepo(this.db),
     });
   }
 
@@ -1970,7 +1981,7 @@ export class ServerManager {
    *
    * The server plays one world file (its save_name). Everything else it can go back to is a
    * restore point: an archived autosave, a save FSM keeps (Save now, uploads, starting worlds,
-   * the "Before restore" copies), or an old backup. A restore copies the point over the world
+   * the "Before restore" copies, old backups). A restore copies the point over the world
    * file and starts the server on it; nothing ever plays a point directly, so no point is ever
    * changed by playing it.
    * ------------------------------------------------------------------ */
@@ -1988,13 +1999,6 @@ export class ServerManager {
     if ('serial' in ref) {
       const c = this.saveHistory.checkpoint(id, ref.serial);
       return { file: this.saveHistory.pathFor(id, ref.serial), label: msg('saves.label.autosave', { serial: ref.serial }), source: t('saves.source.autosave', { serial: ref.serial }), tree: c.treeId, run: c.runId, after: ref.serial };
-    }
-    if ('backup' in ref) {
-      const name = sanitizeName(ref.backup);
-      const file = serverFiles.backupPath(id, name);
-      if (!fs.existsSync(file)) throw new NotFoundError(msg('things.backup', { name }));
-      // Old backups were made from the world being played; where in it isn't known.
-      return { file, label: msg('saves.label.backup', { name }), source: t('saves.source.backup', { name }), tree: this.saveHistory.currentTree(id), run: null, after: null };
     }
     const name = sanitizeName(ref.save);
     const file = serverFiles.savePath(id, name);
@@ -2535,7 +2539,7 @@ export class ServerManager {
 
   /**
    * Everything the Saves tab shows: the current world, the trees with their runs and archived
-   * autosaves, the restore points, old backups, what Undo would put back, and disk use. Every
+   * autosaves, the restore points, what Undo would put back, and disk use. Every
    * file says which Factorio saved it, its in-game time, and why it can't be restored, if so.
    */
   restorePointsView(id: string): RestorePointsView {
@@ -2577,7 +2581,6 @@ export class ServerManager {
           note: p?.note ?? '', at: p?.at ?? f.modifiedAt, ...describe(serverFiles.savePath(id, f.name)),
         };
       }),
-      backups: serverFiles.listBackups(id).map((b) => ({ name: b.name, kind: b.kind, createdAt: b.createdAt, ...describe(serverFiles.backupPath(id, b.name)) })),
       undo: this.undoInfo(id),
       prune: (({ autosaveSerials: _a, offPath: _o, ...rest }) => rest)(this.pruneSummary(id) ?? { autosaveSerials: [], offPath: [], runs: 0, autosaves: 0, points: [], bytes: 0, merges: 0 }),
       diskBytes: serverFiles.diskUsage(id),
@@ -2758,7 +2761,7 @@ export class ServerManager {
     return str.trim();
   }
 
-  // ---- Backups ----
+  // ---- Save now ----
 
   private async withCurrentWorld<T>(id: string, consume: (file: string, source: string) => T, liveOnly = false): Promise<T> {
     const row = this.get(id);
@@ -2827,34 +2830,6 @@ export class ServerManager {
       }
     }, liveOnly);
   }
-
-  async backupNow(id: string, saveName?: string): Promise<{ name: string; source: string }> {
-    return this.withLifecycle(id, async () => {
-      const row = this.get(id);
-      const save = (file: string, source: string) => ({
-        name: serverFiles.backupSave(id, source, 'manual', file), source,
-      });
-      const stage = 'manual backup capture';
-      const result = await logStage(backupLog, row.id, stage, async () =>
-        saveName !== undefined ? save(serverFiles.savePath(id, saveName), sanitizeName(saveName))
-          : this.withCurrentWorld(id, save),
-      );
-      this.event(id, 'backup', msg('history.backed_up', { source: result.source, name: result.name }));
-      return result;
-    });
-  }
-
-  listBackups(id: string) {
-    this.get(id);
-    return serverFiles.listBackups(id);
-  }
-
-  deleteBackup(id: string, name: string): void {
-    this.get(id);
-    serverFiles.deleteBackup(id, name);
-    this.event(id, 'backup', msg('history.deleted_backup', { name }));
-  }
-
 
   async stop(id: string): Promise<void> {
     return this.withLifecycle(id, async () => {

@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "adm-zip": "^0.5.16",
+    "adm-zip": "^0.6.1",
     "cookie-parser": "^1.4.6",
     "croner": "^11.0.1",
     "dockerode": "^4.0.2",
@@ -27,7 +27,6 @@
     "zod": "^3.23.8"
   },
   "devDependencies": {
-    "@types/adm-zip": "^0.5.5",
     "@types/cookie-parser": "^1.4.7",
     "@types/dockerode": "^3.3.31",
     "@types/express": "^4.17.21",

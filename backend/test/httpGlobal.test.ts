@@ -153,3 +153,27 @@ test('date and time display is a global setting, checked, with defaults until se
   assert.deepEqual((await a.call('GET', '/global/display')).body.prefs, { clock: '24', date: 'iso', relative: true, language: 'auto' }, 'a client that sends no language keeps Browser default');
   assert.equal((await a.call('PUT', '/global/display', { clock: '25', date: 'iso', relative: true })).status, 400);
 });
+
+test('Clean up removes unused images and the empty volumes left behind, and says how many of each', async (t) => {
+  const api = await startApi((ctx) => {
+    const d = ctx.docker;
+    d.factorioImages = async () => [{ id: 'old', tags: ['factoriotools/factorio:2.0.1'], size: 400, version: '2.0.1' }];
+    d.imagesInContainers = async () => new Set();
+    d.otherInstallHere = async () => false;
+    d.imagesInOwnContainers = async () => new Set();
+    d.removeImage = async () => {};
+    d.unusedVolumes = async () => [
+      { name: 'empty', anonymous: true, size: 0, inUse: false },
+      { name: 'someones-data', anonymous: false, size: 0, inUse: false },
+    ];
+    d.removeVolume = async () => {};
+    d.anonymousUnusedVolumeCount = async () => 2;
+  });
+  t.after(() => api.close());
+  const listed = await api.call('GET', '/global/images');
+  assert.equal(listed.body.leftoverVolumes, 2, 'the page shows how many leftover volumes there are');
+  assert.deepEqual(listed.body.unused.map((i: { id: string }) => i.id), ['old']);
+  const { status, body } = await api.call('POST', '/global/images/clean-up');
+  assert.equal(status, 200);
+  assert.deepEqual(body, { removed: 1, freedBytes: 400, failed: [], volumesRemoved: 1 });
+});

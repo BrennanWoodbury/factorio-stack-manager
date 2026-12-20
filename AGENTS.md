@@ -5,7 +5,7 @@ you are.
 
 ## Frontend icons
 
-Use MUI icons for new UI icons. Follow the [frontend icon convention](README.md#frontend-icons)
+Use MUI icons for new UI icons. Follow the [frontend icon convention](CONTRIBUTING.md#frontend-icons)
 for direct imports and accessible button labels.
 
 ## Building blocks: reuse these, don't rebuild them
@@ -50,7 +50,7 @@ header comment says more.
 | A test server | `DraftTestPanel` with `TEMPLATE_TEST` or `newServerTest(...)` (`components/DraftTestPanel.tsx`) | The same panel for template drafts and new servers. Each stage says what is going on and what to do next (`says`), and one main button goes from starting the test to finishing (`finish`: Create server, Publish). |
 | Settings editor | `ConfigEditor` (`components/ConfigEditor.tsx`) | Global Config, a template's Config and a server's Config: one panel with a section per group. |
 | Run an API call with a toast | `run(fn, 'Done message')` (`ui.tsx`) | `toastError` / `toastSuccess` for the rest. |
-| Icons | MUI icons, one import per icon | See README "Frontend icons". Never type a symbol (←, ✕, 🔔, ⚠) as an icon; in a line of text wrap the icon in `inline-icon`. Check the module exists first: some are named `…Outlined` (`CheckCircleOutlined`, `ErrorOutlineOutlined`). |
+| Icons | MUI icons, one import per icon | See CONTRIBUTING.md "Frontend icons". Never type a symbol (←, ✕, 🔔, ⚠) as an icon; in a line of text wrap the icon in `inline-icon`. Check the module exists first: some are named `…Outlined` (`CheckCircleOutlined`, `ErrorOutlineOutlined`). |
 
 ### Backend (`backend/src`)
 
@@ -224,7 +224,8 @@ docker exec fsm-dev-frontend-1 sh -c 'npm run typecheck; npx vitest run; npm run
 
 After a change to saves, restores or timelines, also run the real-Factorio smoke test (about five
 minutes; it makes and deletes two throwaway servers):
-`docker exec -w /app fsm-dev-backend-1 node scripts/smoke-saves.mjs`.
+`docker exec -w /app fsm-dev-backend-1 node scripts/smoke-saves.mjs` (for another FSM, set `SMOKE_API`
+and `DATA_DIR`; see the script's header).
 
 `node --test scripts/*.test.mjs` (in a `node:26` container) includes a check that every request
 in `frontend/src/api.ts` has a backend route.

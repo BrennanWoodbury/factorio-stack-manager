@@ -64,6 +64,12 @@
     "clean_up_old_images_frees_value1": "Clean up old images (frees {{value1}})",
     "factorio_value1_no_longer_named": "Factorio {{value1}}, no longer named",
     "advanced_settings_saved": "Advanced settings saved",
+    "usage_statistics": "Usage statistics",
+    "usage_statistics_note": "A small anonymous ping that shows the maintainers how FSM is used.",
+    "send_usage_statistics": "Send anonymous usage statistics",
+    "send_usage_statistics_about": "At startup and each night, a random id, FSM's version and counts such as servers and templates, never names, players, saves or mods (<c1>what's sent</c1>).",
+    "telemetry_locked_env": "Turned off by TELEMETRY_ENABLED=false",
+    "telemetry_locked_collector": "No collector is set (APTABASE_HOST and APTABASE_APP_KEY)",
     "default": "Default",
     "revert": "Revert to default",
     "schedules": "Schedules",
@@ -111,10 +117,17 @@
     "attempts_per_mod": "Attempts per mod",
     "how_many_times_fsm_tries_a": "How many times FSM tries a download that stalls or fails before it reports the mod as failed.",
     "factorio_images": "Factorio images",
-    "each_factorio_version_is_a_docker": "Each Factorio version is a Docker image of about 400 MB. FSM removes an image on each update check once no server or template draft names it and no container runs from it, so a template nobody uses doesn't keep one. It downloads again when something needs it, such as a new server.",
+    "factorio_image_repository": "Factorio image repository",
+    "factorio_image_repository_about": "The Docker image servers run, without a tag: each Factorio version is a tag of it. Any image built like factoriotools/factorio works. Servers switch at their next start, like any other update. Versions are listed only for Docker Hub repositories: for another registry, type a version under Custom.",
+    "factorio_image_repository_problem": "A name like factoriotools/factorio or registry:5000/factorio, without a tag or spaces",
+    "each_factorio_version_is_a_docker": "Each Factorio version is a Docker image of about 400 MB. FSM removes an image on each update check once no server or template draft names it and no container runs from it, so a template nobody uses doesn't keep one. It downloads again when something needs it, such as a new server. Each clean-up also removes empty Docker volumes that no container uses and nobody named, such as those older versions of FSM left behind.",
     "from_min_to_max": "From {{min}} to {{max}}",
     "removed_images_one": "Removed {{count}} image, freeing {{size}}",
     "removed_images_other": "Removed {{count}} images, freeing {{size}}",
+    "leftover_volumes_one": "{{count}} leftover Docker volume no container uses.",
+    "leftover_volumes_other": "{{count}} leftover Docker volumes no container uses.",
+    "removed_volumes_one": "Removed {{count}} empty Docker volume left behind",
+    "removed_volumes_other": "Removed {{count}} empty Docker volumes left behind",
     "unused_images_one": "{{count}} image, {{size}} in all.",
     "unused_images_other": "{{count}} images, {{size}} in all.",
     "revert_row_to": "Revert {{label}} to {{value}}",
@@ -1376,7 +1389,7 @@
     "timelines_and_branches": "Timelines and branches",
     "timeline_name": "Timeline {{name}}",
     "not_in_a_timeline_yet": "Not in a timeline yet",
-    "saves_added_by_hand_and_old": "Saves added by hand and old backups. Restoring one starts a timeline of its own.",
+    "saves_added_by_hand": "Saves not in a timeline. Restoring one starts a timeline of its own.",
     "saves": "Saves",
     "timeline_settings": "Timeline settings",
     "autosave_serial": "Autosave #{{serial}}",
@@ -1427,9 +1440,7 @@
     "restoring_it_starts_the_server_without_2": "Restoring it starts the server without mods this save uses, so they're dropped from the world: {{value}}.",
     "delete_the_timeline_2": "Delete the timeline {{name}}…",
     "freed_other_timelines_arent_affected_this_2": "{{value}} freed. Other timelines aren't affected. This can't be undone.",
-    "an_upload_is_a_timeline_of_2": "An upload is a timeline of its own. Keep it to restore later, or switch to it now: {{value}}, and the world it plays now is kept as Left off here.",
-    "old_scheduled_backup": "Old scheduled backup",
-    "backup": "Backup"
+    "an_upload_is_a_timeline_of_2": "An upload is a timeline of its own. Keep it to restore later, or switch to it now: {{value}}, and the world it plays now is kept as Left off here."
   },
   "save_file_input": {
     "save_file_zip": "Save file (.zip)"
@@ -1749,8 +1760,7 @@
       "backup": "Backup",
       "old-scheduled": "Old scheduled backup",
       "autosave-kept": "Kept autosave",
-      "added-by-hand": "Added by hand",
-      "old_backup": "Old backup"
+      "added-by-hand": "Added by hand"
     },
     "tag": {
       "left_off": "Left off here",
@@ -1833,8 +1843,7 @@
     "show_older_other": "Show {{count}} older autosaves",
     "autosave_title": "Autosave #{{serial}}",
     "label": {
-      "autosave": "autosave #{{serial}}",
-      "backup": "backup {{name}}"
+      "autosave": "autosave #{{serial}}"
     },
     "details": {
       "type": "Save type",
