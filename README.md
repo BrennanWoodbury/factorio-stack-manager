@@ -204,7 +204,7 @@ alone does nothing. On Unraid, add it to the container as a Variable.
 | `PUID` / `PGID` | the image's own (845) | User and group the Factorio containers run as, which own the server files. Compose and Unraid set 845 | passed |
 | `STOP_SERVERS_ON_SHUTDOWN` | `false` | Stop this FSM's Factorio servers when FSM stops | passed |
 | `SHUTDOWN_STOP_TIMEOUT_SECONDS` | `30` | With the one above on, how long each server gets to save and stop before Docker kills it | add it |
-| `RESUME_SERVERS_ON_STARTUP` | `true` | At startup, start servers that were running and whose container isn't | add it (it's in `.env.example`, but Compose doesn't pass it) |
+| `RESUME_SERVERS_ON_STARTUP` | `true` | At startup, start servers that were running and whose container isn't | passed |
 | `SKIP_DB_BACKUP` | `false` | Update the database without copying it first, which makes the upgrade one-way | add it |
 | `UPDATE_CHECK_ENABLED` | `true` | Check GitHub for a newer FSM on its schedule (FSM Settings → Advanced → Schedules); `false` for an offline install | add it |
 | `UPDATE_CHECK_REPO` | `BrennanWoodbury/factorio-stack-manager` | The repository the update check asks | add it |

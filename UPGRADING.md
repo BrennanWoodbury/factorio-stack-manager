@@ -162,6 +162,10 @@ Factorio images**. `FACTORIO_IMAGE` is read once, on the first start of this ver
 `FACTORIO_IMAGE` and says so in its log if it names another repository. A server with no version of its own
 now runs `stable` from that repository rather than `FACTORIO_IMAGE`'s tag. Nothing to do on upgrade.
 
+**`RESUME_SERVERS_ON_STARTUP` in `.env` now reaches FSM under Docker Compose**, once you take the new
+`docker-compose.yml`. Before, Compose didn't pass it, so FSM always resumed servers; if your `.env` sets it
+to `false`, FSM no longer restarts, when it starts, servers whose container stopped while it was down.
+
 ### LAN discovery (host networking)
 
 Servers with **LAN** ticked under Config → Visibility can show up in Factorio's **Browse LAN
