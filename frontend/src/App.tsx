@@ -27,6 +27,7 @@ import { TempContainersFlag } from './components/TempContainersFlag';
 import { NotificationsCenter } from './components/NotificationsCenter';
 import SettingsIcon from '@mui/icons-material/Settings';
 import { BrandMark } from './components/BrandMark';
+import { FeedbackButton } from './components/FeedbackButton';
 import { Footer } from './components/Footer';
 import { Toaster } from './ui';
 import { ConfirmHost } from './components/ConfirmHost';
@@ -240,6 +241,7 @@ function Shell({ version, onLoggedOut }: { version?: string; onLoggedOut: () => 
               title={t('app.fsm_settings')}
               onClick={() => navigate('/settings')}
             />
+            <FeedbackButton version={version} />
             <Button
               variant="ghost"
               onClick={async () => {
@@ -271,7 +273,7 @@ function Shell({ version, onLoggedOut }: { version?: string; onLoggedOut: () => 
             <Route path="*" element={<Navigate to="/servers" replace />} />
           </Routes>
         </div>
-        <Footer version={version} />
+        <Footer />
       </div>
       <Toaster />
       <RestartWatcher />

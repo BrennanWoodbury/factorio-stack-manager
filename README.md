@@ -320,7 +320,9 @@ It applies the `unraid` label automatically so reports remain searchable in this
 - **Factorio.com account:** one global account (username + token), set under **FSM Settings**,
   used by **every** server for mod-portal downloads and the public server listing. There are no
   per-server credentials.
-- **Top bar:** **Servers**, **Server Templates**, **Global Config**, and a gear for **FSM Settings**.
+- **Top bar:** **Servers**, **Server Templates**, **Global Config**, a gear for **FSM Settings**,
+  and a speech bubble for **Feedback**, which opens a popup to report a problem, suggest an idea or
+  get help with Unraid. Each opens a short form on GitHub in a new tab, with FSM's version filled in where the form asks for it.
   On the left it shows whether Docker is reachable (red, with the reason on hover, when it isn't),
   the public IP once FSM knows it (with or without DNS), and how many servers are running, stopped and crash looping.
   **FSM Settings** shows the running FSM version, with a link when a newer one is out, and the image
