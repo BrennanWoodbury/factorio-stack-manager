@@ -17,6 +17,7 @@ const apiMocks = vi.hoisted(() => ({
   listMapGenTemplates: vi.fn(),
   getFactorioAccount: vi.fn(),
   getDns: vi.fn(),
+  nextRun: vi.fn(),
 }));
 
 vi.mock('../api', () => ({ api: apiMocks }));
@@ -38,6 +39,7 @@ beforeEach(() => {
   apiMocks.listModpacks.mockResolvedValue({ modpacks: [] });
   apiMocks.listMapGenTemplates.mockResolvedValue({ templates: [] });
   apiMocks.getFactorioAccount.mockResolvedValue({ factorio: { username: 'me', hasToken: true, configured: true } });
+  apiMocks.nextRun.mockResolvedValue({ next: '2026-12-21T04:00:00.000Z', problem: null });
   apiMocks.getDns.mockResolvedValue({ dns: { ddnsSchedule: '*/5 * * * *', ipCheckUrl: 'https://api.ipify.org' } });
 });
 
@@ -223,7 +225,7 @@ describe('Advanced', () => {
     expect((screen.getByLabelText('Read in-game time') as HTMLSelectElement).selectedOptions[0].textContent).toBe('Every 10 minutes');
     fireEvent.change(screen.getByLabelText('Read in-game time'), { target: { value: 'daily' } });
     fireEvent.change(screen.getByLabelText('Read in-game time: time of day'), { target: { value: '04:00' } });
-    expect(screen.getAllByText(/^Next run: /).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(/^Next run: /)).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect((apiMocks as unknown as { setAdvanced: ReturnType<typeof vi.fn> }).setAdvanced).toHaveBeenCalledWith({ restartCountdownMinutes: 2, playTimeSchedule: '0 4 * * *' }));
   });

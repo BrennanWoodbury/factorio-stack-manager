@@ -55,6 +55,7 @@ the routes listed above. **SSE** marks a live stream (server-sent events).
 | GET/POST | `/system/api-keys` | list keys / make one |
 | DELETE | `/system/api-keys/:id` | revoke a key |
 | GET | `/system/status` | FSM's version and image tag, a newer release, whether Docker works, DNS and public IP, LAN discovery, free ports |
+| GET | `/system/next-run?cron=` | when a cron schedule runs next, by FSM's clock: `{ next, problem }`, `next` null and `problem` saying why when it can't be used |
 | GET/POST | `/system/notifications` | Notification History, newest first / add one: `{ kind: error\|success\|info, message }` |
 | GET | `/system/factorio-versions` | Factorio versions in the image repository |
 | GET | `/system/builtin-mods` | the mods that come with a Factorio version, and what each needs |

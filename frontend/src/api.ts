@@ -335,6 +335,8 @@ export const api = {
   builtinMods: (tag: string) =>
     req<{ gameVersion: string; mods: BuiltinMod[] }>('GET', `/system/builtin-mods?tag=${encodeURIComponent(tag)}`),
   factorioVersions: () => req<{ versions: string[] }>('GET', '/system/factorio-versions'),
+  /** When a cron schedule runs next by the server's clock (ISO), or why it can't be used. */
+  nextRun: (cron: string) => req<{ next: string | null; problem: string | null }>('GET', `/system/next-run?cron=${encodeURIComponent(cron)}`),
   modUpdates: (id: string) =>
     req<{ updates: { name: string; from: string; to: string }[]; unchecked: string[]; notDownloaded: string[] }>('GET', `/modpacks/${id}/mod-updates`),
   templateHistory: (id: string) => req<{ events: TemplateEvent[] }>('GET', `/modpacks/${id}/history`),
