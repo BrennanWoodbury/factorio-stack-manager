@@ -185,6 +185,20 @@ otherwise for a particular case.
   (a server's own copy of its mods) gets one button that brings it up to date, not code paths
   that keep it working.
 
+### Documentation
+
+- **The website is the main home for user docs.** Guides, settings, upgrade notes, troubleshooting and
+  the API are written and organized in the
+  [website's repo](https://github.com/OccamsChainsaw42/factorio-stack-manager-site) and read at
+  `factorio-stack-manager.com`. This repo links to them instead of keeping its own copy.
+- **Don't add user docs here.** When a change needs docs, write them on the website and link to them.
+  The website describes the released version, so publish them when the change is released.
+- **What stays here:** a short `README.md` that says what FSM is and links to the website, and docs for
+  people working on the code (`AGENTS.md`, `CONTRIBUTING.md`, `TODO.md`, the skills). The Docker Hub
+  page and the Unraid template keep the short text they need, and link to the website for the rest.
+- **Some user docs haven't moved yet:** parts of `README.md`, `UPGRADING.md`, `docs/API.md` and
+  `docs/multiple-fsms.md`. Until each one moves, keep it correct here, because the website copies it.
+
 ### Testing and checking
 
 - **Test the behaviour, in words.** Name tests for what they show ("a pinned autosave never ages
