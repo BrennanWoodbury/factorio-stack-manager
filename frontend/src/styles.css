@@ -296,7 +296,12 @@ th { color: var(--muted); font-weight: 500; font-size: 12px; }
   position: absolute; top: 40px; right: 0; z-index: 41; width: 360px;
   max-height: 70vh; display: flex; flex-direction: column;
   background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
-  box-shadow: 0 12px 32px var(--shadow); overflow: hidden;
+  box-shadow: 0 12px 32px var(--shadow); overflow: hidden; max-width: calc(100vw - 16px);
+}
+/* On a narrow screen the bell isn't at the right edge, so span the viewport instead.
+   With top left as auto, the panel sits just under the bell wherever the header wraps it. */
+@media (max-width: 660px) {
+  .notif-panel { position: fixed; top: auto; left: 8px; right: 8px; width: auto; margin-top: 6px; }
 }
 .notif-list { overflow-y: auto; }
 .notif-item {
