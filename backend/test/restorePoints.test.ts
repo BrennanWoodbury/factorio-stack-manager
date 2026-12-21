@@ -150,7 +150,8 @@ test('restoring an autosave of the run being played keeps the world it leaves an
   assert.equal(said, `Restored autosave #${a1}: biters wrecked the north wall.`);
   assert.equal(run.treeId, history.currentTree);
   const held = history.checkpoints.filter((c) => c.holds.includes(run.id)).map((c) => c.serial);
-  assert.ok(held.includes(a2) && !held.includes(a1), 'the autosaves after it are its fork');
+  assert.ok(held.includes(a2), 'the autosaves after it are its fork');
+  assert.ok(held.includes(a1), 'and the autosave it starts from is kept by it too');
 });
 
 test('Undo puts back the world a restore replaced, until anything is played', async () => {
@@ -186,7 +187,9 @@ test('a point from another run keeps the whole run left; an upload switches tree
 
   await h.manager.restorePoint(id, { serial: a2 });
   const after = h.manager.history(id);
-  assert.deepEqual(after.checkpoints.filter((c) => c.holds.includes(after.runs[0].id)).map((c) => c.runId), [branch], 'the whole branch left is held');
+  const held = after.checkpoints.filter((c) => c.holds.includes(after.runs[0].id));
+  assert.deepEqual(held.filter((c) => c.serial !== a2).map((c) => c.runId), [branch], 'the whole branch left is held');
+  assert.ok(held.some((c) => c.serial === a2), 'and so is the autosave the new branch starts from');
 
   const originalTree = after.currentTree;
   const up = await h.manager.uploadPoint(id, 'friends', world('friends base'), false);
@@ -354,6 +357,52 @@ test('Keep only this branch prunes the world to the line from its start to the r
   await assert.rejects(h.manager.keepOnlyThisBranch(id), /nothing besides this branch/);
 });
 
+test('Keep only this branch deletes nothing when the saves changed after its dialog opened, and the plan shown now goes through', async () => {
+  const h = harness();
+  const id = await server(h);
+  const a1 = autosave(h, id, 'day 1');
+  const a2 = autosave(h, id, 'day 2');
+  await h.manager.restorePoint(id, { serial: a1 }, { reason: 'go back' });
+  autosave(h, id, 'back day 2');
+  const shown = h.manager.restorePointsView(id).prune;
+  assert.ok(shown.plan, 'the dialog gets a plan to send back');
+
+  // Meanwhile, in another tab: a save by name, a restore to another branch, a stop.
+  await h.manager.stop(id);
+  await h.manager.captureSave(id, 'SaveFromOtherTab');
+  await h.manager.restorePoint(id, { serial: a2 }, { reason: 'other tab' });
+  await h.manager.stop(id);
+  const files = () => fs.readdirSync(serverFiles.savesDir(id)).sort();
+  const before = { files: files(), autosaves: h.manager.history(id).checkpoints.map((c) => c.serial), runs: h.manager.history(id).runs.map((r) => r.id) };
+
+  await assert.rejects(h.manager.keepOnlyThisBranch(id, shown.plan), (err: { status: number; message: string }) =>
+    err.status === 409 && /saves changed since you looked, so nothing was deleted/.test(err.message));
+  assert.deepEqual({ files: files(), autosaves: h.manager.history(id).checkpoints.map((c) => c.serial), runs: h.manager.history(id).runs.map((r) => r.id) }, before,
+    'nothing is deleted, and no kept- save is made');
+
+  const now = h.manager.restorePointsView(id).prune;
+  assert.notEqual(now.plan, shown.plan);
+  assert.ok(now.points.includes('SaveFromOtherTab'), 'the new plan lists the save made meanwhile');
+  await h.manager.keepOnlyThisBranch(id, now.plan);
+  assert.equal(serverFiles.saveExists(id, 'SaveFromOtherTab'), false, 'what the new plan listed is deleted');
+  assert.equal(h.manager.restorePointsView(id).prune.plan, '', 'nothing left to prune');
+});
+
+test('the plan Keep only this branch shows stays the same until the saves change', async () => {
+  const h = harness();
+  const id = await server(h);
+  const a1 = autosave(h, id, 'day 1');
+  autosave(h, id, 'day 2');
+  await h.manager.restorePoint(id, { serial: a1 }, { reason: 'go back' });
+  const first = h.manager.restorePointsView(id).prune.plan;
+  assert.equal(h.manager.restorePointsView(id).prune.plan, first);
+  autosave(h, id, 'back day 2');
+  assert.equal(h.manager.restorePointsView(id).prune.plan, first, 'an autosave in the branch kept deletes nothing more');
+  await h.manager.stop(id);
+  await h.manager.captureSave(id, 'kept-anyway');
+  assert.equal(h.manager.restorePointsView(id).prune.plan, first, 'nor does a save in the branch kept');
+});
+
 test('Keep only this branch on a straight line of restores merges it into one branch, saves made along it included', async () => {
   const h = harness();
   const id = await server(h);
@@ -411,6 +460,30 @@ test('retention keeps the newest autosaves of each tree, and never fewer than fi
   const old = view.trees.find((t) => t.id !== view.currentTree)!.id;
   const oldAll = view.checkpoints.filter((c) => c.available && view.runs.find((r) => r.id === c.runId)?.treeId === old).length;
   assert.equal(oldAll, 5, 'the tree left keeps what it had: a switch holds its run whole');
+});
+
+test('the autosave a branch starts from never ages out while the branch exists', async () => {
+  const h = harness();
+  const id = await server(h);
+  setAdvanced(h.db, { autosavesKeptPerTree: 5 });
+  const a1 = autosave(h, id, 'day 1');
+  const a2 = autosave(h, id, 'day 2');
+  await h.manager.restorePoint(id, { serial: a1 });
+  const branch = h.manager.history(id).runs[0].id;
+  for (let i = 1; i <= 6; i++) autosave(h, id, `branch day ${i}`);
+  const view = h.manager.history(id);
+  const source = view.checkpoints.find((c) => c.serial === a1)!;
+  assert.equal(source.available, true, 'the branch still starts from an autosave you can restore');
+  assert.deepEqual(source.holds, [branch], 'kept by the branch that starts from it');
+  assert.equal(view.checkpoints.find((c) => c.serial === a2)?.available, true, 'the fork left stays too');
+  assert.equal(view.checkpoints.filter((c) => c.available && !c.holds.length && !c.pinned).length, 5, 'the branch keeps its newest 5');
+
+  // Once the branch is gone, the autosave it started from ages out like the rest.
+  await h.manager.restorePoint(id, { serial: a2 });
+  h.manager.deleteBranch(id, branch);
+  for (let i = 1; i <= 5; i++) autosave(h, id, `day 2 again ${i}`);
+  const after = h.manager.history(id).checkpoints.find((c) => c.serial === a1)!;
+  assert.deepEqual({ available: after.available, holds: after.holds }, { available: false, holds: [] });
 });
 
 test('a pinned autosave never ages out; unpinned, it ages out like the rest', async () => {
@@ -748,6 +821,11 @@ for (const seed of [1, 7, 42]) {
         perTree.set(tree, (perTree.get(tree) ?? 0) + 1);
       }
       for (const [tree, count] of perTree) assert.ok(count <= 5, `step ${step}: tree ${tree} keeps ${count} free autosaves, more than 5`);
+      for (const r of after.runs.filter((x) => x.sourceSerial !== null)) {
+        const was = view.autosaves.find((a) => a.serial === r.sourceSerial)?.available;
+        const now = after.autosaves.find((a) => a.serial === r.sourceSerial);
+        if (was) assert.ok(now?.available && now.holds.includes(r.id), `step ${step}: autosave #${r.sourceSerial}, which run ${r.id} starts from, never ages out`);
+      }
     }
   });
 }

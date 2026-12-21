@@ -58,6 +58,17 @@ test('a built-in template has Reset instead of Delete, greyed out until it has c
   await waitFor(() => expect(api.resetTemplate).toHaveBeenCalledWith('s'));
 });
 
+test('a built-in template with another default World Gen Preset can be reset, and the dialog says Default comes back', async () => {
+  api.listModpacks.mockResolvedValue({ modpacks: [pack('b', 'Base', { builtin: true, defaultPresetId: 'b-death', customDefaultPreset: true })] });
+  api.getModpack.mockResolvedValue({ usedBy: [] });
+  render(<ModpacksView onOpen={() => {}} onNew={() => {}} />);
+  await screen.findByText('Base');
+  const reset = screen.getByRole('button', { name: 'Reset' }) as HTMLButtonElement;
+  expect(reset.disabled).toBe(false);
+  fireEvent.click(reset);
+  expect(await screen.findByText('Its new servers start with the Default World Gen Preset again.')).toBeTruthy();
+});
+
 test('without a Factorio.com account, the page says so', async () => {
   api.getFactorioAccount.mockResolvedValueOnce({ factorio: { username: '', hasToken: false, configured: false } });
   api.listModpacks.mockResolvedValue({ modpacks: [] });

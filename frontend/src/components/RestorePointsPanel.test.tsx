@@ -61,7 +61,7 @@ function view(over: Partial<RestorePointsView> = {}): RestorePointsView {
       { name: 'friends', kind: 'uploaded', tree: 2, run: null, after: null, note: '', at: at(4), ...facts() },
     ],
     undo: null,
-    prune: { runs: 0, autosaves: 0, points: [], bytes: 0, merges: 0 },
+    prune: { runs: 0, autosaves: 0, points: [], bytes: 0, merges: 0, plan: '' },
     diskBytes: 5_000_000,
     ...over,
   };
@@ -220,7 +220,7 @@ test('a branch shows its newest autosaves; older ones open on request, and one a
 });
 
 test('on a branch, the Current world card offers to keep only it, saying what goes', async () => {
-  await show(view({ prune: { runs: 1, autosaves: 3, points: ['east-save'], bytes: 3_000_000, merges: 1 } }));
+  await show(view({ prune: { runs: 1, autosaves: 3, points: ['east-save'], bytes: 3_000_000, merges: 1, plan: 'p1' } }));
   api.keepOnlyThisBranch.mockResolvedValue({ summary: {}, view: view() });
   const card = within(await screen.findByRole('region', { name: 'Current world' }));
   fireEvent.click(card.getByRole('button', { name: 'Keep only this branch' }));
@@ -229,7 +229,25 @@ test('on a branch, the Current world card offers to keep only it, saying what go
   expect(screen.getByText('1 save: east-save')).toBeTruthy();
   expect(screen.getByText('The earlier branch on the path merges into this one, so the timeline has one branch.')).toBeTruthy();
   fireEvent.click(dialog().getByRole('button', { name: 'Keep only this branch' }));
-  await waitFor(() => expect(api.keepOnlyThisBranch).toHaveBeenCalledWith('s1'));
+  await waitFor(() => expect(api.keepOnlyThisBranch).toHaveBeenCalledWith('s1', 'p1'));
+});
+
+test('when the saves changed since Keep only this branch was opened, nothing goes: it asks again with what goes now', async () => {
+  await show(view({ prune: { runs: 0, autosaves: 1, points: ['before-restore-a'], bytes: 1_600_000, merges: 0, plan: 'old' } }));
+  const changed = 'The saves changed since you looked, so nothing was deleted. Check what Keep only this branch deletes now.';
+  api.keepOnlyThisBranch.mockRejectedValueOnce(Object.assign(new Error(changed), { status: 409, code: 'HISTORY_CHANGED' }));
+  api.restorePoints.mockResolvedValue(view({ prune: { runs: 1, autosaves: 5, points: ['SaveFromOtherTab', 'before-restore-b'], bytes: 5_700_000, merges: 0, plan: 'new' } }));
+  api.keepOnlyThisBranch.mockResolvedValueOnce({ summary: {}, view: view() });
+  const card = within(await screen.findByRole('region', { name: 'Current world' }));
+  fireEvent.click(card.getByRole('button', { name: 'Keep only this branch' }));
+  fireEvent.click(dialog().getByRole('button', { name: 'Keep only this branch' }));
+  await waitFor(() => expect(api.keepOnlyThisBranch).toHaveBeenCalledWith('s1', 'old'));
+  expect(await screen.findByText(changed)).toBeTruthy();
+  expect(dialog().getByText('5 autosaves')).toBeTruthy();
+  expect(dialog().getByText('2 saves: SaveFromOtherTab, before-restore-b')).toBeTruthy();
+  expect(api.keepOnlyThisBranch).toHaveBeenCalledTimes(1);
+  fireEvent.click(dialog().getByRole('button', { name: 'Keep only this branch' }));
+  await waitFor(() => expect(api.keepOnlyThisBranch).toHaveBeenLastCalledWith('s1', 'new'));
 });
 
 test('with nothing besides the branch, there is no Keep only this branch', async () => {

@@ -105,6 +105,10 @@ export interface DraftState {
   mapSettings?: MapGenSettings | null;
   mods?: ModEntry[];
   exchangeString?: string;
+  /** The map string the world settings were decoded from; another string means they are stale. */
+  decodedString?: string;
+  /** The world was changed by hand; another template's default preset doesn't replace it. */
+  mapGenEdited?: boolean;
   saveStaged?: boolean;
   saveFileName?: string;
   saveGameVersion?: string;
@@ -345,6 +349,8 @@ export interface Modpack {
   templateCount: number;
   /** It sets some config of its own. */
   hasConfig?: boolean;
+  /** Its new servers start with a World Gen Preset other than the built-in Default. */
+  customDefaultPreset?: boolean;
   modCount: number;
   createdAt: string;
   updatedAt: string;
@@ -361,6 +367,8 @@ export interface PackModStatus {
   version: string | null;
   /** Size of the downloaded file. */
   size?: number;
+  /** Its zip is in the template's mods folder, so it can be downloaded. */
+  file: boolean;
   /** Mods this one can't run without, when its file is here to say. */
   needs?: string[];
   error?: string;
@@ -781,7 +789,8 @@ export interface RestorePointsView {
   points: RestorePoint[];
   undo: { point: string } | null;
   /** What Keep only this branch would delete, and how many earlier branches it merges in; all zero when there's nothing to do. */
-  prune: DeleteSummary & { merges: number };
+  /** `plan` goes back with Keep only this branch, so a stale dialog deletes nothing. */
+  prune: DeleteSummary & { merges: number; plan: string };
   diskBytes: number;
 }
 

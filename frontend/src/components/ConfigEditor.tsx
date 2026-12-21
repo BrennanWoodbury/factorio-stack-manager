@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Visibility from '@mui/icons-material/Visibility';
 import VisibilityOff from '@mui/icons-material/VisibilityOff';
 import type { ServerConfig } from '../types';
-import { NameRows } from './NameRows';
+import { NameRows, PLAYER_NAME_MAX } from './NameRows';
 import { Button } from './Button';
 import { Loading } from './Loading';
 import { PanelHead, PanelSection, SettingRow } from './Panel';
@@ -64,7 +64,7 @@ const GROUPS: { id: string; title: string; fields: Field[]; note?: string }[] = 
     id: 'autosaves',
     get title() { return t('config_editor.autosaves'); },
     fields: [
-      { key: 'autosave_interval', get label() { return t('config_editor.autosave_interval_min'); }, get about() { return t('config_editor.about.autosave_interval'); }, game: true, kind: 'number', min: 1 },
+      { key: 'autosave_interval', get label() { return t('config_editor.autosave_interval_min_0_off'); }, get about() { return t('config_editor.about.autosave_interval'); }, game: true, kind: 'number', min: 0 },
       { key: 'autosave_slots', get label() { return t('config_editor.autosave_slots'); }, get about() { return t('config_editor.about.autosave_slots'); }, game: true, kind: 'number', min: 1 },
       { key: 'non_blocking_saving', get label() { return t('config_editor.non_blocking_saving'); }, get about() { return t('config_editor.about.non_blocking_saving'); }, game: true, kind: 'bool' },
     ],
@@ -105,12 +105,15 @@ type Visibility = { public?: boolean; lan?: boolean };
 const fieldsFor = (scope: ConfigScope) =>
   GROUPS.map((g) => ({ ...g, fields: g.fields.filter((f) => !f.scopes || f.scopes.includes(scope)) })).filter((g) => g.fields.length > 0);
 
-/** Numbers the server would refuse, so the config can't be saved with them. */
+/** Values the server would refuse, so the config can't be saved with them. */
 export function configProblem(config: ServerConfig): string | null {
   for (const f of GROUPS.flatMap((g) => g.fields)) {
     if (f.kind !== 'number') continue;
     const v = ((f.game ? config.settings : config) as Record<string, unknown> | undefined)?.[f.key];
     if (v !== undefined && !(Number.isInteger(v) && (v as number) >= f.min!)) return t('config_editor.label_must_be_min_or_more', { label: f.label, min: f.min });
+  }
+  for (const l of LISTS) {
+    if ((config[l.key] ?? []).some((n) => n.trim().length > PLAYER_NAME_MAX)) return t('config_editor.name_too_long', { list: l.title, max: PLAYER_NAME_MAX });
   }
   return null;
 }
@@ -124,6 +127,15 @@ export function tidyConfig<C extends ServerConfig>(config: C): C {
     else delete out[key];
   }
   return out;
+}
+
+/**
+ * The game settings that differ between two versions, set or taken out. Saving only these
+ * keeps what another tab saved in the meantime.
+ */
+export function changedFields(was: Record<string, unknown> = {}, now: Record<string, unknown> = {}): string[] {
+  return [...new Set([...Object.keys(was), ...Object.keys(now)])]
+    .filter((k) => JSON.stringify(was[k]) !== JSON.stringify(now[k]));
 }
 
 /** The same config, written the same way, so two can be compared. */
@@ -170,7 +182,9 @@ export function ConfigEditor({ scope, config, base, readOnly = false, raw = fals
   const loaded = config != null && (scope === 'global' || base != null);
   useEffect(() => {
     if (!focus || !loaded) return;
-    const group = root.current?.querySelector<HTMLElement>(`#config-group-${focus}`);
+    // Found by id, not a selector: the group comes from the address, so it can be anything.
+    const el = root.current?.ownerDocument.getElementById(`config-group-${focus}`);
+    const group = el && root.current?.contains(el) ? el : null;
     group?.scrollIntoView?.({ block: 'start' });
     group?.querySelector<HTMLElement>('input, select')?.focus();
   }, [focus, loaded]);
@@ -311,15 +325,26 @@ export function PasswordInput({ id, value, disabled, onChange }: {
 /** The game settings as JSON, for ones without a row. The password stays out of it. */
 function RawSettings({ config, scope, onChange }: { config: ServerConfig; scope: ConfigScope; onChange: (config: ServerConfig) => void }) {
   const [text, setText] = useState<string | null>(null);
+  // The settings as the JSON opened, so applying it changes only what was edited there.
+  const [opened, setOpened] = useState<Record<string, unknown>>({});
   const [error, setError] = useState<string | null>(null);
-  const { game_password: password, ...settings } = config.settings ?? {};
+  const { game_password: _password, ...settings } = config.settings ?? {};
+  const open = () => {
+    setOpened(settings);
+    setText(JSON.stringify(settings, null, 2));
+  };
   const apply = () => {
     try {
       const parsed = JSON.parse(text!) as unknown;
       if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Error(t('config_editor.must_be_a_json_object'));
-      const next = { ...(parsed as Record<string, unknown>) };
-      delete next.game_password;
-      if (password !== undefined) next.game_password = password;
+      const edited = { ...(parsed as Record<string, unknown>) };
+      delete edited.game_password;
+      // Over the form as it is now, so a change made in the form since the JSON opened stays.
+      const next = { ...config.settings };
+      for (const key of changedFields(opened, edited)) {
+        if (key in edited) next[key] = edited[key];
+        else delete next[key];
+      }
       const { settings: _old, ...rest } = config;
       onChange(Object.keys(next).length > 0 ? { ...rest, settings: next } : rest);
       setText(null);
@@ -332,7 +357,7 @@ function RawSettings({ config, scope, onChange }: { config: ServerConfig; scope:
     <PanelSection title={t('config_editor.advanced')}>
       {text === null ? (
         <div className="mt-8">
-          <Button variant="ghost" size="small" onClick={() => setText(JSON.stringify(settings, null, 2))}>
+          <Button variant="ghost" size="small" onClick={open}>
             {t('config_editor.edit_game_settings_as_json')}
           </Button>
         </div>

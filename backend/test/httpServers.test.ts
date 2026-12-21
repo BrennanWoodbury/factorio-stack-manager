@@ -52,6 +52,19 @@ test('a new server goes from draft to server, with ports, its template and a His
   assert.equal(events[0].by, 'Admin');
 });
 
+test('a map string that was never decoded can\'t make a server from the settings left before it', async (t) => {
+  const a = await api(t);
+  const id = (await a.call('POST', '/servers/draft', { source: 'generate', name: 'Strung' })).body.draft.id;
+  await a.call('PUT', `/servers/draft/${id}/template`, { templateId: a.template });
+  await a.call('PATCH', `/servers/draft/${id}`, { mapGen: { seed: 1 } });
+  await a.call('PATCH', `/servers/draft/${id}`, { source: 'import', exchangeString: 'junk' });
+  const refused = await a.call('POST', `/servers/draft/${id}/finalize`, {});
+  assert.equal(refused.status, 400, JSON.stringify(refused.body));
+  assert.match(refused.body.error.message, /Decode the map string/);
+  await a.call('PATCH', `/servers/draft/${id}`, { exchangeString: '>>>abc<<<', decodedString: '>>>abc<<<', mapGen: { seed: 2 } });
+  assert.equal((await a.call('POST', `/servers/draft/${id}/finalize`, {})).status, 201, 'once decoded it can');
+});
+
 test('a server still being set up can\'t be started', async (t) => {
   const a = await api(t);
   const id = (await a.call('POST', '/servers/draft', { source: 'generate', name: 'Not yet' })).body.draft.id;
@@ -90,6 +103,36 @@ test('discarding a brought save deletes the template made from it, unless a serv
   await a.call('POST', `/servers/draft/${other}/finalize`, {});
   assert.equal((await a.call('DELETE', `/servers/draft/${shared.id}`)).status, 204);
   assert.equal((await a.call('GET', `/modpacks/${shared.made}`)).status, 200, 'a server uses it, so it stays');
+});
+
+test('bringing a different save starts the import over: the first save\'s template goes and a new one is made', async (t) => {
+  const { saveZip } = await import('./saveFixture.js');
+  const a = await api(t);
+  a.ctx.packMods.status = async () => ({ mods: [] }) as never;
+  const id = (await a.call('POST', '/servers/draft', { source: 'save', name: 'Brought' })).body.draft.id;
+  const state = async () => (await a.call('GET', `/servers/draft/${id}`)).body.state;
+  const imported = async (name: string) => {
+    const res = await a.call('POST', `/servers/draft/${id}/import`, { name });
+    assert.equal(res.status, 202, JSON.stringify(res.body));
+    for (let i = 0; i < 100 && !(await state()).importDone; i++) await new Promise((r) => setTimeout(r, 20));
+    return res.body.templateId as string;
+  };
+
+  assert.equal((await a.upload(`/servers/draft/${id}/save`, saveZip([{ name: 'base', version: '2.0.77' }]), 'base.zip')).status, 201);
+  const first = await imported('Base');
+  assert.equal((await state()).templateId, first);
+
+  const spaceAge = saveZip([{ name: 'base', version: '2.0.77' }, { name: 'space-age', version: '2.0.77' }, { name: 'quality', version: '2.0.77' }]);
+  assert.equal((await a.upload(`/servers/draft/${id}/save`, spaceAge, 'space.zip')).status, 201);
+  const after = await state();
+  for (const k of ['importTemplateId', 'importDone', 'importMissing', 'importError', 'templateId']) assert.equal(after[k], undefined, k);
+  assert.equal(a.ctx.manager.getDraft(id).applied_modpack_id, null, 'the draft has no template until the new one is made');
+  assert.equal((await a.call('GET', `/modpacks/${first}`)).status, 404, 'the template made from the first save is deleted');
+
+  const second = await imported('Space');
+  assert.notEqual(second, first);
+  assert.equal((await state()).templateId, second);
+  assert.equal(a.ctx.manager.getDraft(id).applied_modpack_id, second);
 });
 
 test('a server is renamed, its settings saved and reset, and each change is in its History', async (t) => {
@@ -288,6 +331,31 @@ test('the other old backup routes answer 410 and say where old backups went', as
   }
 });
 
+test('the old Test & Create stream answers 410 and points to the test routes', async (t) => {
+  const a = await api(t);
+  const draft = await a.call('POST', '/servers/draft', { source: 'generate', name: 'Tested' });
+  const r = await a.call('GET', `/servers/draft/${draft.body.draft.id}/test-create?create=0`);
+  assert.equal(r.status, 410, JSON.stringify(r.body));
+  assert.equal(r.body.error.code, 'GONE');
+  assert.match(r.body.error.message, /\/servers\/draft\/:id\/test/);
+});
+
+test('the old per-server image update routes answer 410 and say servers update through their template', async (t) => {
+  const a = await api(t);
+  const id = await newServer(a, 'Steady');
+  for (const [method, route, body] of [
+    ['POST', `/servers/${id}/image-update/check`],
+    ['POST', `/servers/${id}/image-update/apply`],
+    ['GET', `/servers/${id}/image-update/schedule`],
+    ['PUT', `/servers/${id}/image-update/schedule`, { enabled: true }],
+  ] as const) {
+    const r = await a.call(method, route, body);
+    assert.equal(r.status, 410, `${method} ${route}: ${JSON.stringify(r.body)}`);
+    assert.equal(r.body.error.code, 'GONE');
+    assert.match(r.body.error.message, /update through their Server Template/);
+  }
+});
+
 test('the Saves tab reads trees and points, keeps notes, and refuses deleting the tree being played', async (t) => {
   const a = await api(t);
   const id = await newServer(a, 'Gleba', 'gleba');
@@ -323,6 +391,19 @@ test('a server made through the API without a template uses the default, Space A
   assert.equal(made.body.server.templateName, 'Space Age (Stable)');
   await a.call('PUT', '/global/defaults', { modpackId: a.template });
   assert.equal((await a.call('POST', '/servers', { name: 'Gleba' })).body.server.templateName, 'Plain');
+});
+
+test('a server made with DNS turned off keeps it off, with or without a subdomain', async (t) => {
+  const a = await api(t);
+  const plain = await a.call('POST', '/servers', { name: 'Vulcanus', dnsEnabled: false, templateId: a.template });
+  assert.equal(plain.status, 201, JSON.stringify(plain.body));
+  assert.equal(plain.body.server.dnsEnabled, false);
+  assert.equal((await a.call('GET', `/servers/${plain.body.server.id}`)).body.server.dnsEnabled, false);
+  const named = await a.call('POST', '/servers', { name: 'Fulgora', subdomain: 'fulgora', dnsEnabled: false, templateId: a.template });
+  assert.equal(named.status, 201, JSON.stringify(named.body));
+  assert.equal((await a.call('GET', `/servers/${named.body.server.id}`)).body.server.dnsEnabled, false);
+  const left = await a.call('POST', '/servers', { name: 'Gleba', templateId: a.template });
+  assert.equal(left.body.server.dnsEnabled, true, 'left out, DNS stays on');
 });
 
 test('a server nobody has played yet shows a play time of 0 soon after it starts', async (t) => {

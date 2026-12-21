@@ -68,3 +68,18 @@ test('clicking an icon on the dashboard opens the server', () => {
   fireEvent.click(screen.getByRole('img', { name: 'Public' }));
   expect(onOpen).toHaveBeenCalledWith('server-1');
 });
+
+test.each(places.slice(0, 2))('$place keeps a long name on one line, with the whole name in its tooltip', (at) => {
+  const name = 'A'.repeat(85);
+  const container = show({ name, public: true }, at);
+  const shown = container.querySelector('.server-name > strong')!;
+  expect(shown.textContent).toBe(name);
+  expect(shown.getAttribute('title')).toBe(name);
+  expect(screen.getByRole('img', { name: 'Public' })).toBeTruthy();
+});
+
+test("the server's page shows a long name whole, as its title", () => {
+  const name = 'A'.repeat(85);
+  const container = show({ name }, places[2]);
+  expect(container.querySelector('.server-name > h1.page-title')!.textContent).toBe(name);
+});

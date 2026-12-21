@@ -260,7 +260,8 @@ your public IP, and how many servers are running, stopped or crash looping.
 Server Template (Space Age (Stable) unless you choose another in FSM Settings → Defaults) and its
 default World Gen Preset. **Bring a save** uploads a save from another host: its mods become a new
 template, FSM downloads the ones it can find and says which it couldn't, and the save becomes the
-world. **Custom** goes step by step: template, world (new, a map exchange string, or one read from
+world. Going back and uploading a different save starts over: the template made from the first one
+is deleted (unless a server uses it by now) and a new one is made from the new save. **Custom** goes step by step: template, world (new, a map exchange string, or one read from
 a save), details and settings, then **Test and create**, which boots the server once in a throwaway
 container and shows what went wrong (a bad mod, map settings Factorio refuses) before the server
 exists. A half-done server waits as a draft on its template's dashboard group, with **Resume** and
@@ -274,8 +275,9 @@ and settings. Every server on a template uses its mods folder. A template is cha
 published with a note; when its mods or version changed, publishing needs a passed test on a
 temporary server. Servers pick up a new version at their next start, and each template keeps a
 History of its versions. Mods come from the Mod Portal (search, one click, the mods they need
-offered) or as uploaded `.zip`s; templates import and export as JSON, without player lists or the
-game password. The built-ins are Base Game and Space Age (each Stable or Experimental) and
+offered) or as uploaded `.zip`s; templates import and export as JSON, without player lists, the
+game password or the files of uploaded mods (an imported template says which are missing; upload
+each with **Replace file**). The built-ins are Base Game and Space Age (each Stable or Experimental) and
 **Bookmarked Mods**, which puts the mods bookmarked on your Factorio.com account into its draft.
 
 **The base game is set on the template.** Its **Built-in Mods** switch Space Age, Quality,
@@ -288,13 +290,15 @@ Age is on decides which planets and map sliders a new world offers.
 own, or Factorio's built-in ones to clone), from sliders, or from a map exchange string. **Preview
 map** draws it, one picture per planet; with mods it asks Factorio which planets and sliders they
 add (marked **Experimental**). A server's map settings only matter for its first world, so they're
-set when you make it.
+set when you make it. A world is made with only the map sliders its template's mods define: a slider
+for something the mods remove (coal under Pyanodons, Aquilo's oil without Space Age) is left out
+rather than stopping Factorio.
 
 **Saves and timelines.** A server plays one world, shown on the Saves tab's **Current world** card
 with **Save now** and **Download**. Its history is **timelines** of **branches**: each **Upload** and
 **New world** starts a timeline, and each **Restore** starts a branch. FSM archives Factorio's
 **autosaves** as they're written and keeps the newest 48 per timeline (FSM Settings → Advanced);
-**pin** one to keep it. **Saves** stay until you delete them. A restore stops the server, keeps the
+**pin** one to keep it. The autosave a branch starts from stays as long as the branch. **Saves** stay until you delete them. A restore stops the server, keeps the
 world it was playing as **Before restore**, copies the point into place and starts again; **Undo
 restore** puts it back while nothing has been played since. FSM never plays a save directly, so
 playing never changes one. **Export timeline** downloads a timeline as one zip that **Import** adds

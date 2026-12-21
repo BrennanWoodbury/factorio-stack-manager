@@ -1,21 +1,32 @@
-import { afterEach, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
+import { api } from '../api';
+import { formatTime } from '../format';
 import { ScheduleField } from './ScheduleField';
 
-afterEach(cleanup);
+const SERVER_NEXT = '2026-12-21T19:47:00.000Z';
+let nextRun: ReturnType<typeof vi.fn>;
+beforeEach(() => {
+  nextRun = vi.fn(async () => ({ next: SERVER_NEXT, problem: null }));
+  vi.spyOn(api, 'nextRun').mockImplementation(nextRun);
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 function Field({ initial, onChange }: { initial: string; onChange: (v: string) => void }) {
   const [value, setValue] = useState(initial);
   return <ScheduleField id="s" label="Check" value={value} onChange={(v) => { setValue(v); onChange(v); }} />;
 }
 
-test('a preset, a daily time, or custom cron, with when it runs next and what is wrong', () => {
+test('a preset, a daily time, or custom cron, with when it runs next and what is wrong', async () => {
   const onChange = vi.fn();
   render(<Field initial="*/30 * * * *" onChange={onChange} />);
   const select = screen.getByLabelText('Check') as HTMLSelectElement;
   expect(select.selectedOptions[0].textContent).toBe('Every 30 minutes');
-  expect(screen.getByText(/^Next run: /)).toBeTruthy();
+  expect(await screen.findByText(/^Next run: /)).toBeTruthy();
 
   fireEvent.change(select, { target: { value: 'daily' } });
   fireEvent.change(screen.getByLabelText('Check: time of day'), { target: { value: '03:15' } });
@@ -27,7 +38,25 @@ test('a preset, a daily time, or custom cron, with when it runs next and what is
   expect(screen.getByText(/five, six, or seven/)).toBeTruthy();
   fireEvent.change(cron, { target: { value: '0 */2 * * 1-5' } });
   expect(onChange).toHaveBeenLastCalledWith('0 */2 * * 1-5');
-  expect(screen.getByText(/^Next run: /)).toBeTruthy();
+  expect(await screen.findByText(/^Next run: /)).toBeTruthy();
+});
+
+test('the next run is the server\'s answer, asked once typing pauses', async () => {
+  render(<Field initial="7 1 * * 0" onChange={() => {}} />);
+  expect(await screen.findByText(`Next run: ${formatTime(SERVER_NEXT)}`, { exact: false })).toBeTruthy();
+  expect(nextRun).toHaveBeenCalledWith('7 1 * * 0');
+  nextRun.mockClear();
+  const cron = screen.getByLabelText('Check: cron schedule');
+  for (const value of ['4', '47', '47 1', '47 19', '47 19 * * *']) fireEvent.change(cron, { target: { value } });
+  await waitFor(() => expect(nextRun).toHaveBeenCalledWith('47 19 * * *'));
+  expect(nextRun).toHaveBeenCalledTimes(1);
+});
+
+test('a schedule the server can\'t use says why', async () => {
+  nextRun.mockImplementation(async () => ({ next: null, problem: 'It never runs.' }));
+  render(<Field initial="0 4 * * 1" onChange={() => {}} />);
+  expect(await screen.findByText('It never runs.')).toBeTruthy();
+  expect(screen.queryByText(/^Next run: /)).toBeNull();
 });
 
 test('a schedule that matches nothing on the list opens as custom', () => {

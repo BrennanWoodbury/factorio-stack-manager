@@ -77,9 +77,10 @@ export class PackWorldGenService {
     private readonly pool: PreviewPool,
   ) {}
 
-  async schema(packId: string): Promise<PackWorldGen> {
+  /** `once` for a background job, such as making a server's world: see PreviewPool. */
+  async schema(packId: string, { once = false } = {}): Promise<PackWorldGen> {
     const { pack, revision } = await this.ready(packId);
-    return this.schemaAt(pack, revision);
+    return this.schemaAt(pack, revision, once);
   }
 
   async preview(
@@ -181,11 +182,12 @@ export class PackWorldGenService {
     };
   }
 
-  private schemaAt(pack: { id: string; name: string; image: string }, revision: string): Promise<PackWorldGen> {
+  private schemaAt(pack: { id: string; name: string; image: string }, revision: string, once = false): Promise<PackWorldGen> {
     const cached = this.schemas.get(pack.id);
     if (cached?.revision === revision) return cached.schema;
     const schema = this.pool.run(pack, revision, {
       what: t('containers.reading_planets'),
+      once,
       prepare: (dir, inside) => {
         serverFiles.writeWorldGenScenario(dir);
         return ['--start-server-load-scenario', 'ftm-worldgen', '--server-settings', `${inside}/server-settings.json`];

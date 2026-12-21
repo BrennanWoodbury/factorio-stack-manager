@@ -63,7 +63,7 @@ test('captures completed slots in time order, preserving each revision across re
   db.close();
 });
 
-test('restores preserve shared holds until released and leave complete lineage after pruning', () => {
+test('restores preserve shared holds until released, and the autosave each branch starts from stays', () => {
   const db = openDb(':memory:');
   const id = server(db);
   const history = new SaveHistory(db);
@@ -81,18 +81,18 @@ test('restores preserve shared holds until released and leave complete lineage a
   assert.deepEqual(timeline.checkpoints.map(c => [c.serial, c.runId, c.available, c.holds]), [
     [3, current.id, true, []],
     [2, original, true, [previous.id, current.id]],
-    [1, original, false, []],
+    [1, original, true, [previous.id]],
   ]);
-  assert.throws(() => history.pathFor(id, 1));
   history.release(id, 2, previous.id, 1);
   history.release(id, 2, previous.id, 1);
   assert.ok(fs.existsSync(archive));
   assert.deepEqual(history.view(id, 1).checkpoints[1].holds, [current.id]);
   history.release(id, 2, current.id, 1);
-  assert.equal(fs.existsSync(archive), false);
+  assert.ok(fs.existsSync(archive), 'the branch being played starts from it, so it stays');
+  assert.deepEqual(history.view(id, 1).checkpoints[1].holds, [current.id]);
   assert.equal(history.view(id, 1).checkpoints.length, 3);
   assert.throws(() => history.recordRestore(id, '#999', 999, [], 1));
-  assert.throws(() => history.recordRestore(id, 'named', null, [2], 1));
+  assert.throws(() => history.recordRestore(id, 'named', null, [999], 1));
   assert.deepEqual(history.view(id, 1).runs, timeline.runs);
   // An existing live slot can still be loaded even if its archive expired.
   history.recordRestore(id, '_autosave2', 2, [], 1);

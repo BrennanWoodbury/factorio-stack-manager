@@ -312,9 +312,15 @@ export class ServerFilesService {
     };
   }
 
-  /** Stored map-gen-settings for a server, deep-merged onto the defaults. */
-  getMapGenSettings(server: ServerRow): Record<string, unknown> {
-    return deepMerge(this.defaultMapGenSettings(), parseJsonObject(server.map_gen_settings_json));
+  /**
+   * Stored map-gen-settings for a server, deep-merged onto the defaults. Without
+   * `defaultControls` the defaults bring no map controls: theirs only repeat Factorio's own
+   * defaults, and name vanilla resources a mod may remove.
+   */
+  getMapGenSettings(server: ServerRow, { defaultControls = true } = {}): Record<string, unknown> {
+    const base = this.defaultMapGenSettings();
+    if (!defaultControls) base.autoplace_controls = {};
+    return deepMerge(base, parseJsonObject(server.map_gen_settings_json));
   }
 
   mapGenSettingsPath(serverId: string): string {
@@ -355,13 +361,14 @@ export class ServerFilesService {
   }
 
   /**
-   * Write config/map-gen-settings.json — but ONLY when the server has customized map
-   * generation. When it hasn't, we leave the file absent so the image uses its own
-   * version-matched example (no schema-drift risk). The image passes the file to
-   * `--create`, so it must be on disk before generation. Also heals any stale
-   * incomplete map-settings.json. Called before each start and before createSave.
+   * Write config/map-gen-settings.json for a start that makes a new world (`mapGen`, from
+   * `ServerManager.newWorldMapGen`). Always written then: without it the image copies its
+   * example, whose vanilla map controls stop Factorio when the mods don't define them. A
+   * start that loads a world leaves it alone, since nothing reads it. Also writes the
+   * imported map-settings.json, or heals a stale incomplete one. Called before each start
+   * and before createSave.
    */
-  writeMapGenSettings(server: ServerRow, mapSettings = this.storedMapSettings(server)): void {
+  writeMapGenSettings(server: ServerRow, mapSettings = this.storedMapSettings(server), mapGen: Record<string, unknown> | null = null): void {
     // map-settings.json: write the imported (version-correct) one if the server has
     // it; otherwise heal any stale incomplete file and let the image supply its own.
     if (mapSettings) {
@@ -370,12 +377,9 @@ export class ServerFilesService {
     } else {
       this.healMapSettings(server.id);
     }
-    if (!server.map_gen_settings_json) return; // uncustomized → use the image's example
+    if (!mapGen) return;
     this.ensureDirs(server.id);
-    fs.writeFileSync(
-      this.mapGenSettingsPath(server.id),
-      JSON.stringify(this.getMapGenSettings(server), null, 2),
-    );
+    fs.writeFileSync(this.mapGenSettingsPath(server.id), JSON.stringify(mapGen, null, 2));
   }
 
   // ---- Map preview (scratch dir under the server data dir, mounted into one-shots) ----

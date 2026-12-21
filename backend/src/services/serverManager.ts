@@ -22,6 +22,7 @@ import { getFactorioAccount } from './factorioAccount.js';
 import { newestFitting, savedIn, tooNew, type SaveOption } from './worldVersion.js';
 import { portalModsFor, bundledModsFor, gameModeForSave } from './saveInspect.js';
 import { openSave, openSaveBuffer, requireHeader, requireSave } from './saveFile.js';
+import { keepKnownControls, type PackWorldGen } from './packWorldGen.js';
 import {
   ImageProfileService,
   modEnablementFor,
@@ -258,8 +259,11 @@ export interface RestorePointsView {
   autosaves: ({ serial: number; runId: number; createdAt: string; available: boolean; holds: number[]; pinned: boolean } & Partial<FileFacts>)[];
   points: ({ name: string; kind: string; tree: number | null; run: number | null; after: number | null; note: string; at: string } & FileFacts)[];
   undo: { point: string } | null;
-  /** What Keep only this branch would delete, and how many earlier branches it merges in; all zero when there's nothing to do. */
-  prune: DeleteSummary & { merges: number };
+  /**
+   * What Keep only this branch would delete, and how many earlier branches it merges in; all zero
+   * when there's nothing to do. `plan` goes back with the confirm, so a stale one deletes nothing.
+   */
+  prune: DeleteSummary & { merges: number; plan: string };
   diskBytes: number;
 }
 
@@ -318,6 +322,8 @@ export class ServerManager {
   recordVersion?: (id: string) => Promise<void>;
   /** Shared modpack folders. Set at startup. */
   packMods?: { ensure(packId: string): Promise<void> };
+  /** The planets and map controls a template's mods define. Set at startup. */
+  worldGen?: (packId: string) => Promise<PackWorldGen>;
   templates?: {
     nextStart(serverId: string): NextStart | null;
     publishNote(templateId: string | null, since: string): string;
@@ -832,6 +838,14 @@ export class ServerManager {
     // Read what the save needs straight out of its header, so the wizard can show
     // its mods and Factorio version immediately — no container, no boot.
     const patch: Partial<DraftState> = { saveStaged: true, saveFileName: name };
+    // A template made from the last save doesn't fit this one: the import starts over.
+    const prev = JSON.parse(draft.draft_state_json ?? '{}') as Partial<DraftState>;
+    const imported = prev.importTemplateId;
+    if (imported) {
+      Object.assign(patch, { importTemplateId: undefined, importDone: undefined, importMissing: undefined, importError: undefined });
+      if (prev.templateId === imported) patch.templateId = undefined;
+      if (draft.applied_modpack_id === imported) this.repo.setAppliedModpack(id, null);
+    }
     try {
       const header = requireHeader(openSave(serverFiles.savePath(id, name)));
       patch.saveGameVersion = header.gameVersion;
@@ -874,6 +888,10 @@ export class ServerManager {
     const state: DraftState = draft.draft_state_json
       ? (JSON.parse(draft.draft_state_json) as DraftState)
       : { source: 'generate' };
+    // A map string that wasn't decoded would make the world from the settings left before it.
+    if (state.source === 'import' && (!state.exchangeString?.trim() || state.decodedString !== state.exchangeString)) {
+      throw new ValidationError(t('servers.errors.map_string_not_decoded'));
+    }
     const subdomain = this.claimSubdomain(id, state.subdomain);
 
     const inUse = await this.docker.hostPortsInUse();
@@ -1191,6 +1209,33 @@ export class ServerManager {
       }
     }
     return { mapGen: serverFiles.getMapGenSettings(row), mapSettings };
+  }
+
+  /**
+   * The map-gen-settings a new world is made with: the stored ones on the defaults, keeping
+   * only the map controls the template's mods define, since Factorio refuses to make a world
+   * with any other ("coal" is not a valid autoplace control name). `packId` is the template
+   * whose current mods make the world. Without one, or if its controls can't be read, the
+   * defaults' controls are left out (Factorio uses its own defaults for them) and the
+   * person's own are kept.
+   */
+  async newWorldMapGen(row: ServerRow, packId: string | null): Promise<Record<string, unknown>> {
+    const schema = packId && this.worldGen
+      ? await this.worldGen(packId).catch((err: unknown) => {
+          managerLog.warn(`${row.id}: could not read the map controls of template ${packId}`, { error: err });
+          return null;
+        })
+      : null;
+    return schema
+      ? keepKnownControls(serverFiles.getMapGenSettings(row), schema)
+      : serverFiles.getMapGenSettings(row, { defaultControls: false });
+  }
+
+  /** The template whose current mods a server's new world is made with, if any. */
+  private newWorldPack(id: string): string | null {
+    const pack = serverFiles.linkedPack(id);
+    // A server still on an older version of its template has other mods than the template now.
+    return pack && serverFiles.packFolder(pack) === (serverFiles.serverFolder(id) ?? pack) ? pack : null;
   }
 
   /**
@@ -1811,10 +1856,11 @@ export class ServerManager {
     // happens during `--create`, so no map is ever generated.
     const problems = validateModSet(serverFiles.readModList(id), this.mods.installedMods(id), profile);
     if (problems.length > 0) throw new ValidationError(describeProblems(problems));
-    // Custom map-gen settings (if any) written to config/ so the image's `--create`
-    // (GENERATE_NEW_SAVE=true, or first start with no saves) honours them; also heals
+    // Map-gen settings written to config/ when the image will make a new world
+    // (GENERATE_NEW_SAVE=true and no save yet), so its `--create` honours them; also heals
     // any stale incomplete map-settings.json left by an earlier build.
-    serverFiles.writeMapGenSettings(row, await this.fullMapSettings(row));
+    const makesWorld = row.generate_new_save === 1 && !serverFiles.saveExists(id, row.save_name);
+    serverFiles.writeMapGenSettings(row, await this.fullMapSettings(row), makesWorld ? await this.newWorldMapGen(row, this.newWorldPack(id)) : null);
     // The image reads its RCON password from config/rconpw (ignoring the env var),
     // so write our stored password there so the manager can authenticate.
     serverFiles.writeRconPassword(id, row.rcon_password);
@@ -1953,14 +1999,12 @@ export class ServerManager {
     serverFiles.ensureDirs(id);
     // The one-shot overrides the entrypoint and invokes the binary directly, so the
     // image's own map-gen handling (incl. copying example configs) doesn't run. Write
-    // our custom map-gen file (if the server has one) and pass it explicitly. We don't
-    // pass --map-settings: omitting it uses Factorio's built-in, version-correct
-    // defaults (a hand-written file risks the strict-schema crash).
-    serverFiles.writeMapGenSettings(row, await this.fullMapSettings(row));
-    const args = ['--create', `/factorio/saves/${name}.zip`];
-    if (row.map_gen_settings_json) {
-      args.push('--map-gen-settings', '/factorio/config/map-gen-settings.json');
-    }
+    // our map-gen file and pass it explicitly. We don't pass --map-settings unless one
+    // was imported: omitting it uses Factorio's built-in, version-correct defaults (a
+    // hand-written file risks the strict-schema crash).
+    serverFiles.writeMapGenSettings(row, await this.fullMapSettings(row), await this.newWorldMapGen(row, this.newWorldPack(id)));
+    // With the server's mods: with none named, Factorio makes a world with every expansion it ships.
+    const args = ['--create', `/factorio/saves/${name}.zip`, '--map-gen-settings', '/factorio/config/map-gen-settings.json', '--mod-directory', '/factorio/mods'];
     if (row.map_settings_json) {
       args.push('--map-settings', '/factorio/config/map-settings.json');
     }
@@ -2294,9 +2338,9 @@ export class ServerManager {
    * Keep only the branch being played: what pruning the current world down to the line from its
    * start to now would delete. Every run off that line goes, and on it, each earlier run's
    * autosaves and points from after the autosave the next run went back to. Null when there's
-   * nothing to prune.
+   * nothing to prune. `plan` names exactly what it would do, so a confirm can check it still holds.
    */
-  pruneSummary(id: string): (DeleteSummary & { merges: number; autosaveSerials: number[]; offPath: number[] }) | null {
+  pruneSummary(id: string): (DeleteSummary & { merges: number; plan: string; autosaveSerials: number[]; offPath: number[] }) | null {
     const tree = this.saveHistory.currentTree(id);
     const path = this.saveHistory.pathToCurrent(id);
     const onPath = new Set(path.map((p) => p.run));
@@ -2317,13 +2361,22 @@ export class ServerManager {
     const size = (file: string) => fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0;
     const bytes = autosaveSerials.reduce((n, serial) => n + size(this.saveHistory.pathFor(id, serial)), 0) +
       points.reduce((n, name) => n + size(serverFiles.savePath(id, name)), 0);
-    return { runs: offPath.length, autosaves: autosaveSerials.length, points, bytes, merges: path.length - 1, autosaveSerials, offPath };
+    const sorted = (xs: number[]) => [...xs].sort((a, b) => a - b);
+    const plan = createHash('sha256').update(JSON.stringify({
+      tree, path: path.map((p) => [p.run, p.cut]), offPath: sorted(offPath), autosaves: sorted(autosaveSerials), points: [...points].sort(),
+    })).digest('hex').slice(0, 16);
+    return { runs: offPath.length, autosaves: autosaveSerials.length, points, bytes, merges: path.length - 1, plan, autosaveSerials, offPath };
   }
 
-  /** Prune the current world to the branch being played (see pruneSummary). */
-  async keepOnlyThisBranch(id: string): Promise<DeleteSummary & { merges: number; saved: string }> {
+  /**
+   * Prune the current world to the branch being played (see pruneSummary). `expected` is the
+   * `plan` the confirm showed: when the saves have changed since, nothing is deleted (409).
+   */
+  async keepOnlyThisBranch(id: string, expected?: string): Promise<DeleteSummary & { merges: number; saved: string }> {
     return this.withLifecycle(id, async () => {
-      if (!this.pruneSummary(id)) throw new ConflictError(t('saves.errors.nothing_to_prune'));
+      const plan = this.pruneSummary(id);
+      if (!plan) throw new ConflictError(t('saves.errors.nothing_to_prune'));
+      if (expected !== undefined && expected !== plan.plan) throw new AppError(t('saves.errors.prune_changed'), 409, 'HISTORY_CHANGED');
       // This is where the player wants to be: keep the world as it is now (Factorio saves it if
       // running) as a save in the branch being kept, before anything is deleted.
       const day = new Date().toISOString().slice(0, 10);
@@ -2336,7 +2389,7 @@ export class ServerManager {
   private pruneToBranch(id: string): DeleteSummary & { merges: number } {
     const plan = this.pruneSummary(id);
     if (!plan) throw new ConflictError(t('saves.errors.nothing_to_prune'));
-    const { autosaveSerials, offPath, ...summary } = plan;
+    const { autosaveSerials, offPath, plan: _plan, ...summary } = plan;
     if (offPath.length) this.saveHistory.deleteRuns(id, offPath);
     this.saveHistory.deleteAutosaves(id, autosaveSerials.filter((serial) => {
       try {
@@ -2582,7 +2635,7 @@ export class ServerManager {
         };
       }),
       undo: this.undoInfo(id),
-      prune: (({ autosaveSerials: _a, offPath: _o, ...rest }) => rest)(this.pruneSummary(id) ?? { autosaveSerials: [], offPath: [], runs: 0, autosaves: 0, points: [], bytes: 0, merges: 0 }),
+      prune: (({ autosaveSerials: _a, offPath: _o, ...rest }) => rest)(this.pruneSummary(id) ?? { autosaveSerials: [], offPath: [], runs: 0, autosaves: 0, points: [], bytes: 0, merges: 0, plan: '' }),
       diskBytes: serverFiles.diskUsage(id),
     };
   }
@@ -2646,7 +2699,9 @@ export class ServerManager {
     const { logs } = await this.docker.runOneShot(
       row,
       serverFiles.hostDir(id),
-      ['--start-server-load-scenario', 'ftm-decode', '--server-settings', '/factorio/.import/server-settings.json'],
+      // The server's mods: with none named, Factorio turns on every expansion it ships,
+      // and the decoded settings then carry their planets' map controls too.
+      ['--start-server-load-scenario', 'ftm-decode', '--server-settings', '/factorio/.import/server-settings.json', '--mod-directory', '/factorio/mods'],
       60_000,
       { what: t('containers.read_map_string'), why: row.name },
     );
@@ -2752,6 +2807,8 @@ export class ServerManager {
         '/factorio/.import/server-settings.json',
         '--map-gen-settings',
         mgsPath,
+        '--mod-directory',
+        '/factorio/mods',
       ],
       60_000,
       { what: t('containers.make_map_string'), why: row.name },

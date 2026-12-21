@@ -1,4 +1,5 @@
 import Group from '@mui/icons-material/Group';
+import type { KeyboardEvent } from 'react';
 import type { Server, ServerStatus, SystemStatus } from '../types';
 import { formatBytes, formatTime, playTime, uptime } from '../format';
 import { serverAddress } from '../serverAddress';
@@ -40,12 +41,25 @@ export function ServerSummary({ server: s, status: st, system, page = false, inT
   const { dnsName, ipPort } = serverAddress(s, system);
   const forwardingHint = system ? t('port_forwarding.hint', { ports: forwarding(system, window.location.hostname).ports }) : '';
   const open = onOpen && (() => onOpen(s.id));
+  // On the dashboard the whole card is a link to the server, so the keyboard can reach and open it.
+  // Enter on a button inside (Start, Copy) does its own thing, not this.
+  const openProps = open
+    ? {
+        onClick: open,
+        role: 'link',
+        tabIndex: 0,
+        'aria-label': s.name,
+        onKeyDown: (e: KeyboardEvent) => {
+          if (e.key === 'Enter' && e.target === e.currentTarget) open();
+        },
+      }
+    : {};
 
   // On the dashboard a stopped server is one line: its name and Start. One that needs looking at keeps its card.
   if (!page && status === 'stopped' && !running && !s.worldWarning) {
     return (
-      <div className="server-card server-row server-collapsed" onClick={open}>
-        <span className="server-name"><strong>{s.name}</strong><ServerAccessIcons server={s} /></span>
+      <div className="server-card server-row server-collapsed" {...openProps}>
+        <span className="server-name"><strong title={s.name}>{s.name}</strong><ServerAccessIcons server={s} /></span>
         <span className="row items-center gap-12">
           <StatusBadge status={status} />
           <LifecycleControls id={s.id} running={false} onChanged={onChanged} small />
@@ -55,10 +69,10 @@ export function ServerSummary({ server: s, status: st, system, page = false, inT
   }
 
   return (
-    <div className={`server-card server-row${page ? ' server-summary-page' : ''}`} onClick={open}>
+    <div className={`server-card server-row${page ? ' server-summary-page' : ''}`} {...openProps}>
       <div className="spread">
         <span className="server-name">
-          {page ? <h1 className="page-title m-0">{s.name}</h1> : <strong style={{ fontSize: 15 }}>{s.name}</strong>}
+          {page ? <h1 className="page-title m-0">{s.name}</h1> : <strong title={s.name}>{s.name}</strong>}
           <ServerAccessIcons server={s} />
         </span>
         <span className="row items-center gap-12">

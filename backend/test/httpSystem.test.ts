@@ -43,3 +43,21 @@ test('the status gives the image tag, and still answers when the tag can\'t be r
   api.ctx.docker.imageTag = async () => 'scratch';
   assert.equal((await api.call('GET', '/system/status')).body.imageTag, 'scratch');
 });
+
+test('the next run of a schedule is worked out on the server\'s clock, and a bad schedule says what is wrong', async (t) => {
+  const api = await startApi();
+  t.after(() => api.close());
+  const daily = await api.call('GET', `/system/next-run?cron=${encodeURIComponent('47 19 * * *')}`);
+  assert.equal(daily.status, 200, JSON.stringify(daily.body));
+  assert.equal(daily.body.problem, null);
+  const next = new Date(daily.body.next);
+  // 19:47 on the server's own clock, within the next day.
+  assert.deepEqual([next.getHours(), next.getMinutes()], [19, 47]);
+  assert.ok(next.getTime() > Date.now() && next.getTime() <= Date.now() + 24 * 3600_000);
+
+  const bad = await api.call('GET', `/system/next-run?cron=${encodeURIComponent('every day')}`);
+  assert.equal(bad.body.next, null);
+  assert.match(bad.body.problem, /five, six, or seven/);
+  const never = await api.call('GET', `/system/next-run?cron=${encodeURIComponent('0 0 31 2 *')}`);
+  assert.deepEqual(never.body, { next: null, problem: 'It never runs.' });
+});

@@ -69,6 +69,20 @@ describe('manager API keys', () => {
     expect(screen.getByRole('textbox', { name: 'Key name' })).toBeTruthy();
   });
 
+  test('the access hint is one whole sentence for read keys and adds starting and stopping for write keys', async () => {
+    mockRequests().mockResolvedValueOnce(Response.json({ keys: [] }));
+    openKeys();
+
+    await screen.findByText(/no api keys/i);
+    const mode = screen.getByRole('combobox', { name: 'Access' });
+    const hint = document.getElementById('api-key-permissions')!;
+    expect(hint.textContent).toBe('This key can list servers, check their status, and read logs.');
+    expect(hint.textContent).not.toMatch(/false|undefined/);
+    fireEvent.change(mode, { target: { value: 'write' } });
+    expect(hint.textContent).toMatch(/^This key can list servers, check their status, and read logs\. It can also start, stop, and restart servers/);
+    expect(hint.textContent).not.toMatch(/false|undefined/);
+  });
+
   test('revokes the selected key only after confirmation and retains it on error', async () => {
     const fetch = mockRequests()
       .mockResolvedValueOnce(Response.json({ keys: [observer] }))

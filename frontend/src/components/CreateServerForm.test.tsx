@@ -251,6 +251,25 @@ describe('CreateServerForm: Server Template', () => {
     expect(apiMocks.uploadDraftSave).not.toHaveBeenCalled();
     expect((screen.getByLabelText('Map exchange string') as HTMLTextAreaElement).value).toBe('>>>abc<<<');
     expect(await screen.findByText('world {"seed":42}')).toBeTruthy();
+    expect(apiMocks.updateDraft).toHaveBeenCalledWith('d1', expect.objectContaining({ exchangeString: '>>>abc<<<', decodedString: '>>>abc<<<' }));
+  });
+
+  test('after a reload, a map string counts as decoded only if its world was decoded from that string', async () => {
+    const world = { flow: 'custom' as const, step: 'world', source: 'import' as const, mapGen: { seed: 1 } };
+    renderWizard({ ...world, exchangeString: 'junk', decodedString: undefined });
+    expect(await screen.findByRole('button', { name: 'Decode and preview' })).toBeTruthy();
+    expect(screen.queryByText('Decoded')).toBeNull();
+    expect((screen.getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(true);
+    cleanup();
+
+    renderWizard({ ...world, exchangeString: 'junk', decodedString: '>>>abc<<<' });
+    expect(await screen.findByRole('button', { name: 'Decode and preview' })).toBeTruthy();
+    expect(screen.queryByText('Decoded')).toBeNull();
+    cleanup();
+
+    renderWizard({ ...world, exchangeString: '>>>abc<<<', decodedString: '>>>abc<<<' });
+    expect(await screen.findByText('Decoded')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   test('From a save can start a Bring a save server instead, keeping this one', async () => {
@@ -342,6 +361,25 @@ describe('CreateServerForm: Server Template', () => {
     fireEvent.click(await screen.findByRole('radio', { name: /^Pack/ }));
     await waitFor(() => expect(apiMocks.setDraftTemplate).toHaveBeenLastCalledWith('d1', 't1'));
     step('World');
+    expect(await screen.findByText('world {"water":9}')).toBeTruthy();
+  });
+
+  test('after a reload, a world nobody changed still takes the next template\'s default preset', async () => {
+    apiMocks.getModpack.mockImplementation(async (id: string) => ({ pack: { defaultPresetId: id === 't2' ? 'p3' : null }, mods: [] }));
+    renderWizard({ flow: 'custom', step: 'template', mapGen: { preset: 'p1' }, mapGenEdited: false });
+    await waitFor(() => expect(apiMocks.updateDraft).toHaveBeenCalledWith('d1', expect.objectContaining({ mapGenEdited: false })));
+    fireEvent.click(await screen.findByRole('radio', { name: /^Other/ }));
+    await waitFor(() => expect(apiMocks.setDraftTemplate).toHaveBeenLastCalledWith('d1', 't2'));
+    fireEvent.click(screen.getByRole('button', { name: /^\d World$/ }));
+    expect(await screen.findByText('world {"preset":"p3"}')).toBeTruthy();
+  });
+
+  test('after a reload, a world changed by hand stays when another template is picked', async () => {
+    apiMocks.getModpack.mockImplementation(async (id: string) => ({ pack: { defaultPresetId: id === 't2' ? 'p3' : null }, mods: [] }));
+    renderWizard({ flow: 'custom', step: 'template', mapGen: { water: 9 }, mapGenEdited: true });
+    fireEvent.click(await screen.findByRole('radio', { name: /^Other/ }));
+    await waitFor(() => expect(apiMocks.setDraftTemplate).toHaveBeenLastCalledWith('d1', 't2'));
+    fireEvent.click(screen.getByRole('button', { name: /^\d World$/ }));
     expect(await screen.findByText('world {"water":9}')).toBeTruthy();
   });
 });
@@ -507,6 +545,24 @@ describe('CreateServerForm: steps', () => {
     await waitFor(() => expect(next.disabled).toBe(false));
   });
 
+  test('another save after the template is made starts the import over, named after the new save', async () => {
+    apiMocks.packDownloads.mockResolvedValue({ mods: [] });
+    apiMocks.uploadDraftSave.mockResolvedValue({ saveName: 'Space', gameVersion: '2.1.26', mods: [{ name: 'space-age', version: '2.1.26' }] });
+    renderWizard({
+      flow: 'import', step: 'upload', source: 'save', templateId: 'old', saveStaged: true, saveFileName: 'Base',
+      importTemplateId: 'old', importDone: true, importMissing: [],
+    });
+    const file = (await screen.findByLabelText('Save file (.zip)')) as HTMLInputElement;
+    fireEvent.change(file, { target: { files: [new File(['x'], 'Space.zip')] } });
+    await waitFor(() => expect(apiMocks.uploadDraftSave).toHaveBeenCalled());
+    fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('Factorio 2.1.26')).toBeTruthy();
+    const name = screen.getByLabelText('Name of the new template *') as HTMLInputElement;
+    expect(name.value).toBe('Space');
+    expect(name.disabled).toBe(false);
+    expect(screen.getByRole('button', { name: 'Make the template and get its mods' })).toBeTruthy();
+  });
+
   test('discarding an import says its template goes too; the server deletes it with the draft', async () => {
     const onClose = vi.fn();
     apiMocks.getDraft.mockResolvedValue({ state: { ...draftState, flow: 'import', step: 'mods', source: 'save', importTemplateId: 'new', importDone: true } });
@@ -536,4 +592,97 @@ test('bringing a save warns about a missing Factorio.com account, unless the sav
   expect(await shown({ flow: 'import', step: 'review', saveMods: [{ name: 'flib', version: '1.0.0' }] })).toBe(true);
   expect(await shown({ flow: 'import', step: 'review', saveMods: [{ name: 'base', version: '2.1.25' }] })).toBe(false);
   expect(await shown({ flow: 'quick', source: 'generate', templateId: 't1' })).toBe(false);
+});
+
+describe('CreateServerForm: saving as you go', () => {
+  const saved = () => apiMocks.updateDraft.mock.calls.map(([, p]) => p as Record<string, unknown>);
+
+  test('a description typed just before going Back to the start is saved, not lost', async () => {
+    apiMocks.getDraft.mockResolvedValue({ state: draftState });
+    const onBack = vi.fn();
+    const { unmount } = render(<CreateServerForm onClose={vi.fn()} onBack={onBack} onCreated={vi.fn()} dnsEnabled={false} baseDomain={null} draftId="d1" />);
+    const description = await screen.findByLabelText('Description');
+    await waitFor(() => expect(apiMocks.updateDraft).toHaveBeenCalled());
+    fireEvent.change(description, { target: { value: 'Rail world' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the start' }));
+    unmount();
+    expect(onBack).toHaveBeenCalled();
+    expect(saved().some((p) => p.description === 'Rail world')).toBe(true);
+  });
+
+  test('leaving the page saves what was typed, even without the Back button', async () => {
+    const { unmount } = render(<CreateServerForm onClose={vi.fn()} onCreated={vi.fn()} dnsEnabled={false} baseDomain={null} draftId="d1" />);
+    const description = await screen.findByLabelText('Description');
+    fireEvent.change(description, { target: { value: 'Rail world' } });
+    unmount();
+    expect(saved().some((p) => p.description === 'Rail world')).toBe(true);
+  });
+
+  test('a name over 100 characters is flagged and left unsaved, while the other fields still save', async () => {
+    const { onCreated } = renderWizard();
+    const name = await screen.findByLabelText('Name *');
+    fireEvent.change(name, { target: { value: 'x'.repeat(101) } });
+    fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Rail world' } });
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Keep this to 100 characters or fewer/);
+    expect(name.getAttribute('aria-invalid')).toBe('true');
+    await waitFor(() => expect(saved().some((p) => p.description === 'Rail world')).toBe(true), { timeout: 2000 });
+    expect(saved().some((p) => typeof p.name === 'string' && p.name.length > 100)).toBe(false);
+    expect(saved().find((p) => p.description === 'Rail world')!.name).toBeUndefined();
+    expect(screen.queryByRole('button', { name: 'Create server' })).toBeNull();
+    expect(onCreated).not.toHaveBeenCalled();
+
+    fireEvent.change(name, { target: { value: 'Factory Two' } });
+    await waitFor(() => expect(saved().some((p) => p.name === 'Factory Two')).toBe(true), { timeout: 2000 });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  test('a save that fails says so instead of "Saved as you go", until one works', async () => {
+    renderWizard();
+    const description = await screen.findByLabelText('Description');
+    await waitFor(() => expect(apiMocks.updateDraft).toHaveBeenCalled());
+    apiMocks.updateDraft.mockRejectedValue(new Error('description: Too big'));
+    fireEvent.change(description, { target: { value: 'Rail world' } });
+    expect(await screen.findByText("Your latest changes aren't saved: description: Too big", {}, { timeout: 2000 })).toBeTruthy();
+    expect(screen.queryByText(/Saved as you go/)).toBeNull();
+    expect(toasts.toastError).toHaveBeenCalledTimes(1);
+    apiMocks.updateDraft.mockResolvedValue({});
+    fireEvent.change(description, { target: { value: 'Rail world 2' } });
+    expect(await screen.findByText(/Saved as you go/, {}, { timeout: 2000 })).toBeTruthy();
+  });
+});
+
+describe('CreateServerForm: a draft that is gone', () => {
+  const notFound = () => Object.assign(new Error('Draft not found'), { status: 404 });
+
+  test('a draft that became a server opens that server instead of hanging on Loading', async () => {
+    apiMocks.getDraft.mockRejectedValue(notFound());
+    apiMocks.getServer.mockResolvedValue({ server: { id: 'd1', name: 'Factory One' } });
+    const onCreated = vi.fn();
+    render(<CreateServerForm onClose={vi.fn()} onCreated={onCreated} dnsEnabled={false} baseDomain={null} draftId="d1" />);
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith('d1'));
+    expect(apiMocks.getServer).toHaveBeenCalledWith('d1');
+  });
+
+  test('a discarded draft says so and offers a way back', async () => {
+    apiMocks.getDraft.mockRejectedValue(notFound());
+    apiMocks.getServer.mockRejectedValue(notFound());
+    const onClose = vi.fn();
+    const onBack = vi.fn();
+    const onCreated = vi.fn();
+    render(<CreateServerForm onClose={onClose} onBack={onBack} onCreated={onCreated} dnsEnabled={false} baseDomain={null} draftId="d1" />);
+    expect((await screen.findByRole('alert')).textContent).toContain("This new server isn't here any more");
+    expect(screen.queryByText('Loading…')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Back to Servers/ }));
+    expect(onClose).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Start a new server' }));
+    expect(onBack).toHaveBeenCalled();
+    expect(onCreated).not.toHaveBeenCalled();
+  });
+
+  test('another failure shows its message instead of Loading', async () => {
+    apiMocks.getDraft.mockRejectedValue(Object.assign(new Error('Server error'), { status: 500 }));
+    render(<CreateServerForm onClose={vi.fn()} onCreated={vi.fn()} dnsEnabled={false} baseDomain={null} draftId="d1" />);
+    expect((await screen.findByRole('alert')).textContent).toContain('Server error');
+    expect(apiMocks.getServer).not.toHaveBeenCalled();
+  });
 });

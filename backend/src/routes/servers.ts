@@ -106,6 +106,8 @@ const draftPatchSchema = z.object({
   mapSettings: z.record(z.string(), z.unknown()).nullable().optional(),
   mods: z.array(modEntrySchema).optional(),
   exchangeString: z.string().max(200000).optional(),
+  decodedString: z.string().max(200000).optional(),
+  mapGenEdited: z.boolean().optional(),
   saveStaged: z.boolean().optional(),
   saveFileName: z.string().max(300).optional(),
   chosenTemplateId: z.string().min(1).max(100).nullable().optional(),
@@ -278,6 +280,14 @@ export function serversRouter(ctx: AppContext): Router {
   // The same test as a template draft's, with the world this server will have.
   mountTestRoutes(r, '/draft/:id/test', ctx.newServerTests, (id) => !!manager.getDraft(id).applied_modpack_id);
 
+  // The old Test & Create stream, replaced by the test routes above and finalize.
+  r.get(
+    '/draft/:id/test-create',
+    asyncHandler(async () => {
+      throw new AppError(t('servers.errors.test_create_gone'), 410, 'GONE');
+    }),
+  );
+
   // The Server Template a new server will use.
   r.put(
     '/draft/:id/template',
@@ -300,7 +310,7 @@ export function serversRouter(ctx: AppContext): Router {
       if (!serverFiles.saveExists(draft.id, draft.save_name)) throw new ValidationError(t('saves.errors.upload_first'));
       const { name } = parse(z.object({ name: nameSchema }), req.body);
       const { templateId } = await importTemplateFromSave(
-        { modpacks: ctx.modpacks, packs: ctx.modpacksRepo, packMods: ctx.packMods, updateDraft: (id, patch) => manager.updateDraft(id, patch) },
+        { modpacks: ctx.modpacks, packs: ctx.modpacksRepo, packMods: ctx.packMods, updateDraft: (id, patch) => manager.updateDraft(id, patch), importOf: (id) => draftBody(manager.getDraft(id)).state.importTemplateId },
         draft.id,
         serverFiles.savePath(draft.id, draft.save_name),
         name,
@@ -313,10 +323,14 @@ export function serversRouter(ctx: AppContext): Router {
     '/draft/:id/save',
     upload.single('file'),
     asyncHandler(async (req, res) => {
-      manager.getDraft(req.params.id); // 404 unless a draft
+      const draft = manager.getDraft(req.params.id); // 404 unless a draft
       if (!req.file) throw new ValidationError(t('errors.no_file'));
       const filename = (req.body?.name as string) || req.file.originalname || 'save.zip';
-      res.status(201).json(await manager.stageDraftSave(req.params.id, req.file.buffer, filename));
+      const imported = draftBody(draft).state.importTemplateId;
+      const staged = await manager.stageDraftSave(req.params.id, req.file.buffer, filename);
+      // Another save starts the import over; the template made from the last one goes, unless something uses it by now.
+      if (imported) ctx.modpacks.deleteIfUnused(imported);
+      res.status(201).json(staged);
     }),
   );
 
@@ -778,11 +792,13 @@ export function serversRouter(ctx: AppContext): Router {
   );
 
   // Prune the current world to the branch being played: every other run, and the autosaves
-  // and points each earlier run made after the point the next one went back to.
+  // and points each earlier run made after the point the next one went back to. `plan` is the
+  // `prune.plan` the Saves tab showed; when the saves changed since, it answers 409.
   r.post(
     '/:id/keep-only-this-branch',
     asyncHandler(async (req, res) => {
-      const summary = await manager.keepOnlyThisBranch(req.params.id);
+      const body = parse(z.object({ plan: z.string().max(64).optional() }), req.body ?? {});
+      const summary = await manager.keepOnlyThisBranch(req.params.id, body.plan);
       res.json({ summary, view: manager.restorePointsView(req.params.id) });
     }),
   );
@@ -942,6 +958,17 @@ export function serversRouter(ctx: AppContext): Router {
   r.get('/:id/backups/:name/download', backupsGone);
   r.post('/:id/backups/:name/restore', backupsGone);
   r.delete('/:id/backups/:name', backupsGone);
+
+  // ---- Image updates ----
+  // Servers update through their Server Template now; the old per-server routes answer 410.
+
+  const imageUpdateGone = asyncHandler(async () => {
+    throw new AppError(t('servers.errors.image_update_gone'), 410, 'GONE');
+  });
+  r.post('/:id/image-update/check', imageUpdateGone);
+  r.post('/:id/image-update/apply', imageUpdateGone);
+  r.get('/:id/image-update/schedule', imageUpdateGone);
+  r.put('/:id/image-update/schedule', imageUpdateGone);
 
   // ---- Mods ----
 

@@ -164,8 +164,21 @@ export class TemplateDraftService {
       diff(t('templates.changes.version'), live.factorio_tag, draft.factorio_tag, { kind: 'version' });
       const ignoring = (row: ModpackRow) => (row.ignore_mod_updates ? t('common.on') : t('common.off'));
       diff(t('templates.changes.ignore_updates'), ignoring(live), ignoring(draft));
-      const preset = (row: ModpackRow) => (row.default_preset_id && this.presets.getById(row.default_preset_id)?.name) || t('presets.default');
-      diff(t('templates.changes.default_preset'), preset(live), preset(draft));
+      // Compared the way publish maps them: a draft's own preset stands for the live one it copies.
+      // No default means the built-in Default. Built-ins go by name, which is unique among them.
+      const chosen = (row: ModpackRow) => {
+        const p = row.default_preset_id ? this.presets.getById(row.default_preset_id) : undefined;
+        if (!p || p.builtin === 1) return { key: `builtin:${p?.name ?? 'Default'}`, name: p?.name ?? t('presets.default'), builtin: true };
+        return { key: (p.modpack_id === draft.id && p.origin_id) || p.id, name: p.name, builtin: false };
+      };
+      const [oldDefault, newDefault] = [chosen(live), chosen(draft)];
+      if (oldDefault.key !== newDefault.key) {
+        // A template's own preset may share a built-in's name; say which is which.
+        const label = (c: typeof oldDefault) =>
+          oldDefault.name !== newDefault.name ? c.name
+          : t(c.builtin ? 'templates.changes.builtin_preset' : 'templates.changes.own_preset', { name: c.name });
+        out.push({ what: t('templates.changes.default_preset'), from: label(oldDefault), to: label(newDefault) });
+      }
     }
     const config = (row: ModpackRow | null) => {
       const { settings, ...rest } = parseConfig(row?.config_json);
@@ -296,7 +309,8 @@ export class TemplateDraftService {
   }
 
   /**
-   * Put a built-in template back as it came: its draft, its own presets and its config go.
+   * Put a built-in template back as it came: its draft, its own presets, its config and its
+   * default World Gen Preset go.
    * Servers using it get the change like a publish.
    */
   reset(id: string): void {
@@ -305,7 +319,7 @@ export class TemplateDraftService {
     if (this.packs.draftOf(id)) this.discard(id);
     this.db.transaction(() => {
       this.presets.deleteByModpack(id);
-      this.packs.update(id, { config_json: null });
+      this.packs.update(id, { config_json: null, default_preset_id: null });
       this.events.add(id, t('templates.reset_note'), 'reset');
     })();
     this.onPublished(id);

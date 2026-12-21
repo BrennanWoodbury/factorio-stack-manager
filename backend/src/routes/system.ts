@@ -7,6 +7,7 @@ import { imageRepo } from '../services/advancedSettings.js';
 import { gameModeIssue } from '../services/imageProfile.js';
 import { addNotification, NOTIFICATION_KINDS, notifications } from '../db/history.js';
 import { factorioTagSchema, notificationSchema, parse } from '../lib/schemas.js';
+import { nextRun, scheduleProblem } from '../lib/schedule.js';
 
 /** Game modes whose availability depends on the Factorio version. */
 const CHECKED_MODES = ['vanilla', 'space_age', 'space_age_no_quality', 'modded'];
@@ -24,6 +25,13 @@ export function systemRouter(ctx: AppContext): Router {
   r.get('/builtin-mods', asyncHandler(async (req, res) => {
     res.json(await ctx.packMods.builtinMods(String(req.query.tag || 'stable')));
   }));
+
+  // When a schedule runs next, by the server's clock (the browser's may differ), or why it can't be used.
+  r.get('/next-run', (req, res) => {
+    const cron = String(req.query.cron ?? '');
+    const problem = scheduleProblem(cron);
+    res.json({ next: problem ? null : nextRun(cron)?.toISOString() ?? null, problem });
+  });
 
   // Notification History. The browser adds each notification it shows; restarts are added by addRestartEvent.
   r.get('/notifications', (_req, res) => void res.json({ notifications: notifications(ctx.db) }));

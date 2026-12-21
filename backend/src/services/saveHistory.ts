@@ -28,6 +28,7 @@ interface Checkpoint {
   runId: number;
   createdAt: string;
   available: boolean;
+  /** The runs that keep it: each that left it behind as a fork, or starts from it. */
   holds: number[];
   /** Pinned: it never ages out. */
   pinned: boolean;
@@ -544,10 +545,13 @@ export class SaveHistory {
       SELECT serial, run_id AS runId, created_at AS createdAt, available, pinned
       FROM save_checkpoints WHERE server_id = ? ORDER BY serial DESC
     `).all(id);
+    // Held: kept for a fork, or the autosave a branch starts from (see prune).
     const holds = new Map<number, number[]>();
-    for (const hold of this.db.prepare<{ serial: number; runId: number }>(
-      'SELECT serial, run_id AS runId FROM save_holds WHERE server_id = ? ORDER BY serial, run_id',
-    ).all(id)) {
+    for (const hold of this.db.prepare<{ serial: number; runId: number }>(`
+      SELECT serial, run_id AS runId FROM save_holds WHERE server_id = ?
+      UNION SELECT source_serial, id FROM save_runs WHERE server_id = ? AND source_serial IS NOT NULL
+      ORDER BY serial, runId
+    `).all(id, id)) {
       const owners = holds.get(hold.serial) ?? [];
       owners.push(hold.runId);
       holds.set(hold.serial, owners);
@@ -646,7 +650,8 @@ export class SaveHistory {
     this.db.transaction(() => {
       // Take the SQLite write lock before deleting any files so a concurrent
       // restore cannot create a new hold between checking and unlinking.
-      // Each tree keeps its own newest `keep`; autosaves a fork keeps don't count and stay.
+      // Each tree keeps its own newest `keep`; autosaves a fork keeps, and the one each branch
+      // starts from, don't count and stay. A branch's source goes only when the branch does.
       const stale = this.db.prepare<{ serial: number }>(`
         WITH free AS (
           SELECT c.serial, r.tree_id AS tree,
@@ -654,6 +659,7 @@ export class SaveHistory {
           FROM save_checkpoints c JOIN save_runs r ON r.server_id = c.server_id AND r.id = c.run_id
           WHERE c.server_id = ? AND c.available = 1 AND c.pinned = 0
             AND NOT EXISTS (SELECT 1 FROM save_holds h WHERE h.server_id = c.server_id AND h.serial = c.serial)
+            AND NOT EXISTS (SELECT 1 FROM save_runs s WHERE s.server_id = c.server_id AND s.source_serial = c.serial)
         )
         UPDATE save_checkpoints SET available = 0
         WHERE server_id = ? AND serial IN (SELECT serial FROM free WHERE newest > ?)

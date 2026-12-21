@@ -702,8 +702,27 @@ test('an imported list says which mods need their file uploaded', async () => {
   assert.equal((await h.packMods.status(made.id)).mods.find((m) => m.name === 'mine')!.state, 'downloaded');
 });
 
+test('an uploaded mod whose file is missing says so, enabled or not', async () => {
+  const h = harness();
+  h.packMods.upload(PACK, zip('mine', '0.1.0'));
+  h.packMods.upload(PACK, zip('off', '0.1.0'));
+  h.modpacks.setMods(PACK, h.modpacks.get(PACK).mods.map((m) => ({ ...m, enabled: m.name !== 'off' })));
+  await h.packMods.sync(PACK);
+  const here = (await h.packMods.status(PACK)).mods;
+  assert.deepEqual(['mine', 'off'].map((n) => here.find((m) => m.name === n)!.file), [true, true]);
+  const made = h.modpacks.importManifest({ ...h.modpacks.exportManifest(PACK), name: 'Imported' });
+  await h.packMods.sync(made.id);
+  const gone = (await h.packMods.status(made.id)).mods;
+  const off = gone.find((m) => m.name === 'off')!;
+  assert.deepEqual([off.state, off.file], ['disabled', false]);
+  assert.equal(gone.find((m) => m.name === 'mine')!.file, false);
+  assert.throws(() => h.packMods.uploadedFile(made.id, 'off'), /not found/i);
+  h.packMods.upload(made.id, zip('off', '0.1.0'), 'off');
+  assert.equal((await h.packMods.status(made.id)).mods.find((m) => m.name === 'off')!.file, true);
+});
+
 const globals = await import('../src/services/globalDefaults.js');
-const { parseConfig, storeConfig, templateConfigSchema } = await import('../src/services/templateConfig.js');
+const { parseConfig, settingsProblem, storeConfig, templateConfigSchema } = await import('../src/services/templateConfig.js');
 
 function configHarness() {
   const h = harness();
@@ -829,7 +848,13 @@ test('clones keep settings; exported files leave out player names and the passwo
   assert.deepEqual(h.drafts.config(h.modpacks.importManifest({ ...file, name: 'In' }).id), { maxPlayers: 3, settings: { auto_pause: false } });
   h.packs.update(PACK, { config_json: storeConfig({ maxPlayers: 3, settings: { game_password: 'pw' } }) });
   assert.deepEqual(h.modpacks.exportManifest(PACK).config, { maxPlayers: 3 });
-  assert.equal(templateConfigSchema.safeParse({ settings: { autosave_interval: 0 } }).success, false);
+});
+
+test('an autosave interval of 0 turns autosaves off, the same for templates, servers and the global defaults', () => {
+  assert.equal(templateConfigSchema.safeParse({ settings: { autosave_interval: 0 } }).success, true);
+  assert.equal(templateConfigSchema.safeParse({ settings: { autosave_interval: -1 } }).success, false);
+  assert.equal(settingsProblem({ autosave_interval: 0 }), null);
+  assert.notEqual(settingsProblem({ autosave_interval: -1 }), null);
 });
 
 test('a new server tests the world it will have, and only an unchanged one counts', async () => {
@@ -837,9 +862,11 @@ test('a new server tests the world it will have, and only an unchanged one count
   await h.packMods.sync(PACK);
   h.addServer('d1', 'draft');
   const kept: string[] = [];
+  const madeWith: (string | null)[] = [];
   const getDraft = (id: string) => h.servers.getById(id)!;
   const tests = new NewServerTestService(h.db, {
     getDraft, fullMapSettings: async () => null, keepTestedWorld: (id) => void kept.push(id),
+    newWorldMapGen: async (_row, packId) => (madeWith.push(packId), { autoplace_controls: { 'iron-ore': {} } }),
   }, h.packs, h.packMods, h.mods, {} as never);
   assert.throws(() => tests.get('d1'), /Choose a published Server Template/);
   await h.modpacks.useForDraft(PACK, 'd1');
@@ -860,6 +887,9 @@ test('a new server tests the world it will have, and only an unchanged one count
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ftm-nst-'));
   await raw.prepare('d1', dir);
   assert.deepEqual(fs.readdirSync(dir), ['map-gen-settings.json']);
+  // The test makes its world from the same settings the server would, for its template's mods.
+  assert.deepEqual(madeWith, [PACK]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'map-gen-settings.json'), 'utf8')), { autoplace_controls: { 'iron-ore': {} } });
   raw.passedWith('d1', dir);
   assert.deepEqual(kept, []);
   fs.writeFileSync(path.join(dir, 'made.zip'), 'x');
@@ -904,7 +934,7 @@ test('importing a save makes a published template, leaves out mods the portal la
   const file = path.join(process.env.DATA_DIR!, 'import.zip');
   fs.writeFileSync(file, saveZip([{ name: 'base', version: '2.0.77' }, { name: 'foo', version: '1.0.0' }, { name: 'gone', version: '1.0.0' }]));
   const patches: Record<string, unknown>[] = [];
-  const deps = { modpacks: h.modpacks, packs: h.packs, packMods: h.packMods, updateDraft: async (_id: string, p: Record<string, unknown>) => void patches.push(p) };
+  const deps = { modpacks: h.modpacks, packs: h.packs, packMods: h.packMods, updateDraft: async (_id: string, p: Record<string, unknown>) => void patches.push(p), importOf: () => patches[0]?.importTemplateId as string };
   const { templateId, done } = await importTemplateFromSave(deps, 'd1', file, 'Old Host');
   assert.equal(h.packs.getById(templateId)!.published, 1, 'published straight away');
   assert.equal(h.packs.getById(templateId)!.factorio_tag, 'stable');
@@ -921,6 +951,22 @@ test('importing a save makes a published template, leaves out mods the portal la
   const newer = await importTemplateFromSave(deps, 'd2', file, 'Newer');
   assert.equal(h.packs.getById(newer.templateId)!.factorio_tag, 'latest');
   await newer.done;
+});
+
+test('an import whose save was replaced while its mods downloaded leaves the draft alone', async () => {
+  const h = harness();
+  h.addServer('d1', 'draft');
+  const file = path.join(process.env.DATA_DIR!, 'replaced.zip');
+  fs.writeFileSync(file, saveZip([{ name: 'base', version: '2.0.77' }, { name: 'foo', version: '1.0.0' }]));
+  const patches: Record<string, unknown>[] = [];
+  let importing: string | undefined;
+  const deps = { modpacks: h.modpacks, packs: h.packs, packMods: h.packMods, updateDraft: async (_id: string, p: Record<string, unknown>) => void patches.push(p), importOf: () => importing };
+  const { templateId, done } = await importTemplateFromSave(deps, 'd1', file, 'First');
+  importing = undefined; // another save was uploaded
+  await done;
+  assert.equal(patches.length, 1, 'only the start was recorded');
+  assert.equal(h.servers.getById('d1')!.applied_modpack_id ?? null, null);
+  assert.ok(templateId);
 });
 
 test('a template config from before scheduled backups were removed keeps everything else', () => {

@@ -296,7 +296,12 @@ th { color: var(--muted); font-weight: 500; font-size: 12px; }
   position: absolute; top: 40px; right: 0; z-index: 41; width: 360px;
   max-height: 70vh; display: flex; flex-direction: column;
   background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
-  box-shadow: 0 12px 32px var(--shadow); overflow: hidden;
+  box-shadow: 0 12px 32px var(--shadow); overflow: hidden; max-width: calc(100vw - 16px);
+}
+/* On a narrow screen the bell isn't at the right edge, so span the viewport instead.
+   With top left as auto, the panel sits just under the bell wherever the header wraps it. */
+@media (max-width: 660px) {
+  .notif-panel { position: fixed; top: auto; left: 8px; right: 8px; width: auto; margin-top: 6px; }
 }
 .notif-list { overflow-y: auto; }
 .notif-item {
@@ -693,6 +698,7 @@ input[type="checkbox"]:disabled, input[type="radio"]:disabled { filter: grayscal
 .server-card.server-row { display: flex; flex-direction: column; align-items: stretch; gap: 4px; background: var(--panel-2); }
 .server-row .restart-status { margin: 6px 0 0; flex: none; }
 .server-row-actions { margin-top: 8px; justify-content: flex-end; }
+.server-row[role="link"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .server-card.server-draft { border-style: dashed; background: transparent; }
 .panel.danger-zone { border-color: var(--red); }
 /* The same card at the top of a server's page: not a link, so no pointer or hover. */
@@ -761,13 +767,15 @@ button.icon-button { padding: 2px 5px; line-height: 0; }
 .server-addresses .copy-value .mono { min-width: 0; }
 .mod-updates-flag { border-color: var(--warn); }
 .mod-updates-badge { color: var(--warn); }
-/* A server's name and the icons after it, which stay beside a long name. */
-.server-name { display: flex; align-items: center; gap: 8px; }
+/* A server's name and the icons after it, which stay beside a long name. On a card a long name
+   is cut with an ellipsis (the whole name is its tooltip); the page's title wraps. Its status stays whole. */
+.server-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.server-name > strong { font-size: 15px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.server-name > .page-title { min-width: 0; }
+.server-name + .row { flex: none; }
 .server-access { display: inline-flex; flex: none; gap: 6px; }
 /* A stopped server's card: one line, the height of its name. */
 .server-card.server-row.server-collapsed { flex-direction: row; align-items: center; justify-content: space-between; padding-top: 8px; padding-bottom: 8px; }
-.server-collapsed .server-name { min-width: 0; }
-.server-collapsed strong { font-size: 15px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .server-collapsed .lifecycle button { padding: 2px 10px; line-height: 18px; }
 /* A page's title row: title and a line about it on the left, its buttons on the right. */
 .page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
@@ -806,6 +814,8 @@ button.icon-only { display: inline-flex; align-items: center; justify-content: c
 .modal-head h3 { margin: 0; }
 .modal-body { overflow-y: auto; min-height: 0; }
 .modal-actions { justify-content: flex-end; flex-wrap: wrap; margin-top: 16px; }
+/* The dialog itself takes focus when it opens, so Tab starts inside it; it needs no outline. */
+.modal-backdrop [role="dialog"]:focus { outline: none; }
 
 /* Utilities: use these instead of style={{ ... }} for spacing, alignment and color. */
 .m-0 { margin: 0; }

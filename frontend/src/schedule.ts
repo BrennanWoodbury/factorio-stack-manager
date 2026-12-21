@@ -18,15 +18,3 @@ export function scheduleProblem(expr: string): string | null {
     return (err as Error).message.replace(/^CronPattern: /, '');
   }
 }
-
-/** The next few times a schedule runs. */
-export function nextRuns(expr: string, count = 1): Date[] {
-  try {
-    const cron = new Cron(expr.trim(), { paused: true });
-    const runs = cron.nextRuns(count);
-    cron.stop();
-    return runs;
-  } catch {
-    return [];
-  }
-}
