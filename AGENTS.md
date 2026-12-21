@@ -206,6 +206,9 @@ otherwise for a particular case.
   `.claude/worktrees/`.
 - **"Review todo" means show `TODO.md`**, with no analysis. "Add to todo: …" means add that item
   and nothing more.
+- **"Make that a rule" means write it in this file.** When someone asks for something to be a rule,
+  add it here in the section it fits, in plain words, and say where it went. Agreeing to it in chat
+  isn't enough.
 - **Review for consistency before committing a large change.** Look across the app for places
   that now look or behave differently from the new work.
 - **When another session has worked on the repo**, check `TODO.md` against the code and report
