@@ -51,9 +51,12 @@ steps, upgrade instructions, or checklist ticks that the diff doesn't support.
        the behavior, don't assume.
      - `.version` unchanged, or MAJOR bumped exactly once for a breaking change. Flag a missing
        required MAJOR bump and leave this item unchecked.
-     - `README.md` / Unraid template — only if a documented contract changed.
-     - `UPGRADING.md` — verify that manual upgrade or rollback steps from **What changed**
-       are documented here. Mark the checklist item N/A if neither requires action.
+     - Website — list the pages and screenshots on factorio-stack-manager.com that this
+       change makes out of date (AGENTS.md, "A change to FSM updates the website too"). N/A if none.
+     - Unraid template / `DOCKERHUB.md` — only if a documented contract changed.
+     - Upgrade steps — verify that manual upgrade or rollback steps from **What changed**
+       are written for the website's upgrade page. Mark the checklist item N/A if neither
+       requires action.
      Leave unaddressed items unchecked with a short inline note explaining why, instead
      of ticking them to look complete.
 

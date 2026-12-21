@@ -3,8 +3,8 @@ import path from 'node:path';
 
 /**
  * Central runtime configuration, sourced entirely from environment variables so
- * the whole stack is configured via docker-compose / .env. See README for the
- * meaning of each var and the required Cloudflare token permissions.
+ * the whole stack is configured via docker-compose / .env. What each
+ * one means: https://factorio-stack-manager.com/reference/environment-variables/
  */
 
 function req(name: string): string {
@@ -123,7 +123,7 @@ export const config = {
 
   // Anonymous usage ping: once at startup and nightly, sends a random per-install
   // id (generated locally, never derived from IP/MAC/hostname), the app version,
-  // OS and a few counts (jobs/telemetry.ts, listed in the README) to a self-hosted
+  // OS and a few counts (jobs/telemetry.ts, listed on the website) to a self-hosted
   // Aptabase collector — see
   // https://github.com/BrennanWoodbury/telemetry-collector-aptabase for how it's
   // stored. The switch on FSM Settings → Advanced turns it off; TELEMETRY_ENABLED=false

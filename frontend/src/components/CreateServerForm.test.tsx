@@ -686,3 +686,13 @@ describe('CreateServerForm: a draft that is gone', () => {
     expect(apiMocks.getServer).not.toHaveBeenCalled();
   });
 });
+
+test.each([
+  ['custom', 'template', '/features/server-templates/'],
+  ['custom', 'world', '/features/maps/'],
+  ['import', 'upload', '/features/creating-servers/#bring-a-save'],
+  ['quick', 'create', '/features/creating-servers/'],
+] as const)('the docs link in a %s server goes to the page about its %s step', async (flow, step, page) => {
+  renderWizard({ flow, step });
+  await waitFor(() => expect(screen.getByRole('link', { name: 'Docs' }).getAttribute('href')).toBe(`https://factorio-stack-manager.com${page}`));
+});

@@ -41,6 +41,7 @@ header comment says more.
 | Sizes, dates, durations, counts | `format.ts` | Dates and times follow FSM Settings → Language and dates. `formatBytes`, `formatTime`, `formatShortTime`, `formatDate`, `formatClock`, `formatDuration`, `formatCount`, `uptime`, `playTime`, `minutes`. Never call `toLocaleString()` on a date or write a size formatter inline. |
 | Colours | The variables in `:root` at the top of `styles.css` (Steel and copper palette) | `--accent` copper: actions, the main button, the active tab. `--warn` brass: warnings, drafts, things needing attention. `--accent-2` steel blue: information and hover. `--green` / `--red`: running / failed. `--accent-text` on an accent or brass fill. A tint is `color-mix(in srgb, var(--x) 15%, transparent)`. Native controls (checkboxes, radios, sliders) take `--accent-2` through `accent-color`, never the system's colour. Never write a hex or rgba colour anywhere else; keep text at 4.5:1 or better. |
 | Spacing, alignment, red/green text | Utility classes at the end of `styles.css` | `mt-4/8/12/16`, `mb-…`, `m-0`, `gap-8/12`, `items-center`, `wrap`, `pre-wrap`, `text-red`, `text-green`, `w-auto`. Use `style={{}}` only for one-off values. |
+| A link to the website's docs | `docs="saves"` on a `TabBar`, else `<DocsLink page="saves" />`; `<DocsText page="…" />` inside a sentence (`components/DocsLink.tsx`) | Every address is listed in `website.ts`; add new ones there. Give each new tab its page. Never write the website's address in a component. |
 | A page's main tabs | `TabBar` (`components/PageHeader.tsx`) | Under the page's title. A tab can be `{ disabled, title }`. |
 | Tabs inside a tab | `SubTabs` (same file) | The same props, drawn smaller and plainer: the main tabs are bold, with a tint behind the open one. Only for big, separate jobs done one at a time, as on a template's Mods tab. Short or related lists are sections of one panel (`PanelSection`), and picking one of a few ways is `ChoiceCards`. Its styles (`.sub-tabs`, `.sub-tab`) are separate from the main tabs' (`.tabs`, `.tab`): change one without the other. |
 | Description and buttons above a tab's panel | `TabHead` (same file) | `PageHeader` for a page's title row. |
@@ -108,7 +109,7 @@ otherwise for a particular case.
   same columns; never make a `<td>` itself a flex box (put a `.row` inside it).
 - **Plain words, one vocabulary.** Say what happens in everyday terms ("deleted", not "go";
   "unsaved", not "updates"). Pick one word per idea and use it everywhere, from labels to
-  History lines to errors to the README. For saves: a server plays its *world*; its history is
+  History lines to errors to the website. For saves: a server plays its *world*; its history is
   *timelines* of *branches*; *saves* stay, *autosaves* age out unless *pinned*.
 - **Labels and tabs.** Title Case for tab labels, with counts where they help ("Mods (12)",
   "Built-in Mods (3)"). A page's open tab lives in the address (`?tab=`), so refresh, Back and
@@ -121,6 +122,9 @@ otherwise for a particular case.
 - **Dates, sizes and times** go through `format.ts`, which follows FSM Settings → Language and
   dates. **Lists that change by themselves** reload with `useLoad({ every })` or `usePoll`, which
   pause while the tab is hidden, rather than asking for a Refresh button.
+- **Link to the website's docs for more.** Where a setting or feature has a page on
+  `factorio-stack-manager.com`, link to it for the details. The link is an extra: the description and
+  tooltips in place must still be enough to use it.
 - **Built-in before custom, in the same order everywhere** (presets, templates, mods), with the
   default first.
 - **Things stay where they are.** A control doesn't move when the state changes (Start and Stop
@@ -182,6 +186,26 @@ otherwise for a particular case.
   (a server's own copy of its mods) gets one button that brings it up to date, not code paths
   that keep it working.
 
+### Documentation
+
+- **The website is the main home for user docs.** Guides, settings, upgrade notes, troubleshooting and
+  the API are written and organized in the
+  [website's repo](https://github.com/OccamsChainsaw42/factorio-stack-manager-site) and read at
+  `factorio-stack-manager.com`. This repo links to them instead of keeping its own copy.
+- **Don't add user docs here.** When a change needs docs, write them on the website and link to them.
+  The website describes the released version, so publish them when the change is released.
+- **A change to FSM updates the website too.** When a change adds, removes or alters something a user
+  sees or sets, work out which website pages it affects and write their update as part of the same work:
+  the feature's page, the guide, the reference page and any screenshot that no longer matches. The
+  website's `AGENTS.md` ("Structure") says what goes on which page. Name the pages in the PR, or say that
+  none are affected.
+- **What stays here:** a short `README.md` that says what FSM is and links to the website, and docs for
+  people working on the code (`AGENTS.md`, `CONTRIBUTING.md`, `TODO.md`, the skills). The Docker Hub
+  page and the Unraid template keep the short text they need, and link to the website for the rest.
+- **Pointer pages stay.** `UPGRADING.md`, `docs/API.md` and `docs/multiple-fsms.md` only link to the website.
+  Older versions of FSM and people's compose files link to them, and to `README.md`'s usage statistics and
+  "Can't connect by domain name" headings, so keep those files and headings, and don't add docs to them.
+
 ### Testing and checking
 
 - **Test the behaviour, in words.** Name tests for what they show ("a pinned autosave never ages
@@ -206,6 +230,12 @@ otherwise for a particular case.
   `.claude/worktrees/`.
 - **"Review todo" means show `TODO.md`**, with no analysis. "Add to todo: …" means add that item
   and nothing more.
+- **"Make that a rule" means write it in this file.** When someone asks for something to be a rule,
+  add it here in the section it fits, in plain words, and say where it went. Agreeing to it in chat
+  isn't enough. Commit it straight away, without asking and without pushing.
+- **Changes to working docs get their own commit.** A change to this file, a skill,
+  `CONTRIBUTING.md` or another doc about how we work is committed by itself, one commit per change,
+  never mixed in with code.
 - **Review for consistency before committing a large change.** Look across the app for places
   that now look or behave differently from the new work.
 - **When another session has worked on the repo**, check `TODO.md` against the code and report

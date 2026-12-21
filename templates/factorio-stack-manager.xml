@@ -21,6 +21,8 @@
   <Overview>
 Run and manage **many Factorio dedicated servers** from one web UI.
 
+Docs and guides: https://factorio-stack-manager.com
+
 This container is the manager only. It creates each Factorio server as its own
 sibling container through the Docker socket, so servers keep running across a
 manager update and are managed entirely from the UI: create, start/stop, live

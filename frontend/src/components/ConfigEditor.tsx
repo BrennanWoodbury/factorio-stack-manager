@@ -10,6 +10,7 @@ import { Checkbox } from './Checkbox';
 import { t } from '../i18n';
 import { api } from '../api';
 import { useLoad } from '../useLoad';
+import { DocsText } from './DocsLink';
 import { Trans } from 'react-i18next';
 
 /** Whose config a page edits: the global defaults, a template's or a server's. */
@@ -156,7 +157,7 @@ function LanDiscoveryNote() {
   const { data } = useLoad(() => api.systemStatus(), [], { onError: 'silent' });
   const lan = data?.lan;
   if (!lan) return null;
-  const note = lan.hostNetwork ? t('config_editor.lan_discovery_on') : t('config_editor.lan_needs_host_network');
+  const note = lan.hostNetwork ? t('config_editor.lan_discovery_on') : <Trans i18nKey="config_editor.lan_needs_host_network" components={{ c1: <DocsText page="hostNetworking" /> }} />;
   return <span className="small muted lan-note">{note}</span>;
 }
 

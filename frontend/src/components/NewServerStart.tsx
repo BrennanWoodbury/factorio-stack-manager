@@ -6,6 +6,7 @@ import { loadPublishedTemplates, startingTemplate } from '../publishedTemplates'
 import { IconUpload, IconWorld } from './icons';
 import { BackButton } from './Button';
 import { Panel } from './Panel';
+import { DocsLink } from './DocsLink';
 import { ChoiceCards } from './ChoiceCards';
 import { t } from '../i18n';
 
@@ -65,7 +66,7 @@ export function NewServerStart({ templateId, onStarted, onClose }: {
   return (
     <>
       <BackButton className="mb-16" onClick={onClose}>{t('new_server_start.back_to_servers')}</BackButton>
-      <Panel title={t('new_server_start.new_server')} note={t('new_server_start.how_do_you_want_to_start')}>
+      <Panel title={t('new_server_start.new_server')} note={t('new_server_start.how_do_you_want_to_start')} actions={<DocsLink page="creatingServers" />}>
         <ChoiceCards
           disabled={busy}
           choices={WAYS.map((w) => ({ key: w.flow, icon: <w.Icon size={26} />, title: w.title, blurb: w.blurb, onPick: () => void start(w) }))}

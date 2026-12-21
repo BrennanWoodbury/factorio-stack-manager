@@ -6,6 +6,15 @@ Small jobs left for a later session.
 
 - Blueprint synchronization across servers, using blueprint storage
   (`blueprint-storage.dat`).
+- **FSM-wide offsite backups**, with their own tab in FSM Settings. Still to decide: where the
+  backups go. Probably some sort of cloud storage, but without building and keeping up a separate
+  integration for every provider.
+
+## Server cards
+
+- **Show an icon when a server is not whitelisted,** different from the whitelisted one, so one or the
+  other always shows. A server anyone can join is easy to miss: it happens whenever its whitelists are
+  left empty.
 
 ## From manual regression testing
 
@@ -26,7 +35,6 @@ Brennan's audit of `:scratch` (`3630392`, 2026-12-19). All its findings are fixe
 as of 2026-12-20 (one commit each, full regression and the saves smoke test passing); 4 and 24
 were fixed earlier by the old-backups work. Left to check or follow up:
 
-- **Check on a real server:** joining from a separate client on the LAN.
 - **Template Config saves the whole config**, so a stale tab can still overwrite a template
   draft (3 fixed this for Global and server Config only).
 - **Delete branch and Delete timeline** work out their list again on confirm; they could check

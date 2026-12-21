@@ -32,10 +32,14 @@ import { NeedsFactorioAccount } from './NeedsFactorioAccount';
 import { Checkbox } from './Checkbox';
 import { Panel } from './Panel';
 import { t } from '../i18n';
+import type { DocsPage } from '../website';
 import { Trans } from 'react-i18next';
 
 /** Create (no id) or edit a shared modpack: name, description, mod list, re-apply to servers, export. */
 export type TemplateTab = 'general' | 'mods' | 'templates' | 'config' | 'history';
+const TAB_DOCS: Record<TemplateTab, DocsPage> = {
+  general: 'serverTemplates', mods: 'mods', templates: 'worldGenPresets', config: 'serverSettings', history: 'templateHistory',
+};
 
 export function ModpackDetail({
   id,
@@ -468,6 +472,7 @@ export function ModpackDetail({
       <TabBar
         label={t('modpack_detail.template_sections')}
         current={shownTab}
+        docs={TAB_DOCS[shownTab]}
         onChange={(next) => (next === 'templates' && (tab === 'general' || tab === 'mods') && worldDirty ? setAskTemplates(true) : setTab(next))}
         tabs={[
           ['general', t('server_detail.general')],

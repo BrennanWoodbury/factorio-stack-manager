@@ -235,7 +235,7 @@
   "config_editor": {
     "public_server_list": "Public server list",
     "lan": "LAN",
-    "lan_needs_host_network": "To show up in Factorio's Browse LAN games, FSM must run on Host networking. On Unraid, set Network Type to Host; with Docker Compose, see UPGRADING.md. FSM's web page then moves to port 34190, unless you set PORT to the port you use now.",
+    "lan_needs_host_network": "To show up in Factorio's Browse LAN games, FSM must run on Host networking. On Unraid, set Network Type to Host; with Docker Compose, <c1>follow these steps</c1>. FSM's web page then moves to port 34190, unless you set PORT to the port you use now.",
     "lan_discovery_on": "LAN discovery is on: servers with LAN ticked show up in Browse LAN games.",
     "from_its_template": "From its template",
     "global_default": "Global default",
@@ -593,7 +593,7 @@
     "api_token_2": "API token {{value}}",
     "opens_cloudflare_with_the_dns_edit": "Opens Cloudflare with the <c1>DNS:Edit</c1> permission and a name filled in. Under <c2>Zone Resources</c2>, choose <c3>Specific zone</c3> and the zone for <c4>{{value}}</c4>, so the token can only change that one. Create it, then paste the token here.",
     "the_test_checks_the_zone_and": "The test checks the zone and token with Cloudflare and finds your public IP. It changes nothing in Cloudflare.",
-    "doesnt_connect_from_your_own_network_2": "<c1>Doesn't connect from your own network?</c1> If the domain works for players outside your network but times out for anyone on the same LAN as this host, that's <c2>NAT hairpinning</c2>: a router limitation, not a DNS problem FSM can fix. Turn on NAT loopback/reflection on your router if it supports it, or add one local DNS override for the generated host record. It's shared by every server, so one override fixes them all. <c3>How to fix it</c3> .",
+    "doesnt_connect_from_your_own_network_2": "<c1>Doesn't connect from your own network?</c1> If the domain works for players outside your network but times out for anyone on the same LAN as this host, that's <c2>NAT hairpinning</c2>: a router limitation, not a DNS problem FSM can fix. Turn on NAT loopback/reflection on your router if it supports it, or add one local DNS override for the generated host record. It's shared by every server, so one override fixes them all. <c3>How to fix it</c3>.",
     "finish_step_first": "Finish step {{waitingOn}} first",
     "preview_updates_as_you_type": "<c1>Preview</c1> (updates as you type):",
     "a_record_your_public_ip": "A record <c1>{{host}}</c1> → your public IP",
@@ -777,7 +777,12 @@
     "note": "Each one opens a short form on GitHub, where the people who make FSM read and answer it. You'll need a free GitHub account, and GitHub will ask you to sign in or create one if you haven't. Posts are public, so don't include passwords.",
     "close": "Close"
   },
+  "docs_link": {
+    "docs": "Docs",
+    "tooltip": "Read about this on FSM's website"
+  },
   "footer": {
+    "website": "Website",
     "github": "GitHub",
     "releases": "Releases",
     "mit_license": "MIT License"
@@ -1717,8 +1722,8 @@
   },
   "port_forwarding": {
     "title": "Let players outside your network join",
-    "forward_to_address": "On your router, forward UDP ports <c1>{{ports}}</c1> to <c2>{{address}}</c2>, the computer running FSM. You only need to do this once, for all your servers. Players on your own network can join without it.",
-    "forward": "On your router, forward UDP ports <c1>{{ports}}</c1> to the computer running FSM. You only need to do this once, for all your servers. Players on your own network can join without it.",
+    "forward_to_address": "On your router, forward UDP ports <c1>{{ports}}</c1> to <c2>{{address}}</c2>, the computer running FSM. You only need to do this once, for all your servers. Players on your own network can join without it. <c3>More about connecting</c3>.",
+    "forward": "On your router, forward UDP ports <c1>{{ports}}</c1> to the computer running FSM. You only need to do this once, for all your servers. Players on your own network can join without it. <c3>More about connecting</c3>.",
     "hint": "For players outside your network to join, UDP ports {{ports}} must be forwarded on your router to the computer running FSM."
   },
   "switch": {
