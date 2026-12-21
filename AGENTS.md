@@ -121,6 +121,9 @@ otherwise for a particular case.
 - **Dates, sizes and times** go through `format.ts`, which follows FSM Settings → Language and
   dates. **Lists that change by themselves** reload with `useLoad({ every })` or `usePoll`, which
   pause while the tab is hidden, rather than asking for a Refresh button.
+- **Link to the website's docs for more.** Where a setting or feature has a page on
+  `factorio-stack-manager.com`, link to it for the details. The link is an extra: the description and
+  tooltips in place must still be enough to use it.
 - **Built-in before custom, in the same order everywhere** (presets, templates, mods), with the
   default first.
 - **Things stay where they are.** A control doesn't move when the state changes (Start and Stop
