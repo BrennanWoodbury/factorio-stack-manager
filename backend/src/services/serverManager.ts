@@ -15,7 +15,7 @@ import { DockerService, containerStatusLabel, conflictingHostPorts, type Contain
 import { DnsService } from './dnsService.js';
 import { hasSubdomain, noSubdomain, serverDnsEnabled } from './dnsSettings.js';
 import { RconService } from './rconService.js';
-import { deepMerge, serverFiles, sanitizeName, replaceSettingFields, type ModEntry } from './serverFiles.js';
+import { deepMerge, isUnfinishedSave, serverFiles, sanitizeName, replaceSettingFields, type ModEntry } from './serverFiles.js';
 import { advanced, imageRepo } from './advancedSettings.js';
 import { SaveHistory } from './saveHistory.js';
 import { getFactorioAccount } from './factorioAccount.js';
@@ -121,8 +121,13 @@ function cleanSaveName(name: string): string {
   return clean || 'save';
 }
 
+/** A name without the `.tmp` Factorio gives a save it's still writing, which FSM leaves out of its lists. */
+function withoutTmp(name: string): string {
+  return name.replace(/(\.tmp)+$/i, '');
+}
+
 function persistentSaveName(requested: string): string {
-  const name = sanitizeName(requested);
+  const name = withoutTmp(sanitizeName(requested));
   if (sanitizeName(name) !== name || name === '.') {
     throw new ValidationError(t('saves.errors.bad_name'));
   }
@@ -825,7 +830,7 @@ export class ServerManager {
   }> {
     const draft = this.getDraft(id);
     requireSave(openSaveBuffer(buffer));
-    const name = sanitizeName(filename.replace(/\.zip$/i, '')) || 'save';
+    const name = withoutTmp(sanitizeName(filename.replace(/\.zip$/i, ''))) || 'save';
     serverFiles.ensureDirs(id);
     serverFiles.writeSave(id, name, buffer);
     // It replaces the world this draft had (another upload, or a tested one), which would
@@ -1529,7 +1534,7 @@ export class ServerManager {
     const fix = (dir: string, kind: 'save' | 'backup') => {
       if (!fs.existsSync(dir)) return;
       for (const file of fs.readdirSync(dir)) {
-        if (!/\.zip$/i.test(file)) continue;
+        if (!/\.zip$/i.test(file) || isUnfinishedSave(file)) continue;
         const name = file.slice(0, -4);
         if (file.endsWith('.zip') && usableSaveName(name)) continue;
         const isCurrent = kind === 'save' && name === this.get(id).save_name;
@@ -2296,6 +2301,7 @@ export class ServerManager {
    */
   adoptLooseSaves(id: string): void {
     const row = this.get(id);
+    this.forgetUnfinishedSaves(id);
     const points = savePoints(this.db, id);
     const adopt = (name: string, kind: PointKind, at: string) => {
       const tree = this.saveHistory.createTree(id, name, 'imported');
@@ -2312,6 +2318,21 @@ export class ServerManager {
     }
   }
 
+  /**
+   * FSM once took a save Factorio was still writing (`_autosave3.tmp`) for one added by hand and
+   * gave it a timeline. Remove those: the file is gone and nothing was ever played from it.
+   */
+  private forgetUnfinishedSaves(id: string): void {
+    const points = savePoints(this.db, id);
+    for (const [name, p] of points) {
+      if (p.kind !== 'added-by-hand' || !isUnfinishedSave(`${name}.zip`) || serverFiles.saveExists(id, name)) continue;
+      forgetPoint(this.db, id, name);
+      const tree = p.tree;
+      if (tree === null || tree === this.saveHistory.currentTree(id) || this.saveHistory.treeRuns(id, tree).length) continue;
+      if ([...points].some(([other, o]) => other !== name && o.tree === tree)) continue;
+      if (this.saveHistory.trees(id).some((t) => t.id === tree)) this.saveHistory.deleteTree(id, tree);
+    }
+  }
 
   /** What deleting a branch (a run and every run restored from it) would delete. */
   branchSummary(id: string, runId: number): DeleteSummary {

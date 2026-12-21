@@ -19,7 +19,7 @@ const { ServersRepo } = await import('../src/db/serversRepo.js');
 const { ServerManager } = await import('../src/services/serverManager.js');
 const { serverFiles } = await import('../src/services/serverFiles.js');
 const { setAdvanced } = await import('../src/services/advancedSettings.js');
-const { savePoints } = await import('../src/services/savePoints.js');
+const { recordPoint, savePoints } = await import('../src/services/savePoints.js');
 const { writeBundle, MANIFEST } = await import('../src/services/timelineBundle.js');
 
 /** A save Factorio 2.1.25 wrote, holding `text` where the map would be, to tell saves apart. */
@@ -522,6 +522,43 @@ test('a save added by hand, and an old backup, each become a timeline of their o
   assert.equal(label(serverFiles.savePath(id, backup.name)), 'old backup');
   h.manager.adoptLooseSaves(id);
   assert.equal(h.manager.restorePointsView(id).trees.length, view.trees.length, 'adopted once');
+});
+
+test('a save Factorio is still writing is never listed or given a timeline', async () => {
+  const h = harness();
+  const id = await server(h);
+  const before = h.manager.restorePointsView(id).trees.length;
+  for (const name of ['_autosave3.tmp', 'my-world.tmp']) fs.writeFileSync(serverFiles.savePath(id, name), 'half a zip');
+  h.manager.adoptLooseSaves(id);
+  const view = h.manager.restorePointsView(id);
+  assert.equal(view.trees.length, before);
+  assert.equal(view.points.some((p) => p.name.endsWith('.tmp')), false);
+  assert.equal(serverFiles.listSaves(id).some((s) => s.name.endsWith('.tmp')), false);
+  assert.ok(fs.existsSync(serverFiles.savePath(id, '_autosave3.tmp')), 'the file is Factorio\'s, so it stays');
+});
+
+test('an uploaded save named like an unfinished one is kept under its real name, so it shows', async () => {
+  const h = harness();
+  const id = await server(h);
+  const up = await h.manager.uploadPoint(id, '_rescued.tmp', world('rescued'), false);
+  assert.equal(up.name, '_rescued');
+  assert.ok(h.manager.restorePointsView(id).points.some((p) => p.name === '_rescued'));
+});
+
+test('a timeline FSM once made from an unfinished save is removed, and only that', async () => {
+  const h = harness();
+  const id = await server(h);
+  fs.writeFileSync(serverFiles.savePath(id, 'by-hand'), world('by hand'));
+  h.manager.adoptLooseSaves(id);
+  const before = h.manager.restorePointsView(id).trees.map((t) => t.id);
+  const tree = h.manager.saveHistory.createTree(id, '_autosave3.tmp', 'imported');
+  recordPoint(h.db, id, '_autosave3.tmp', { kind: 'added-by-hand', tree });
+  // A save by hand whose file went missing keeps its timeline: only unfinished saves are cleared.
+  fs.rmSync(serverFiles.savePath(id, 'by-hand'));
+  h.manager.adoptLooseSaves(id);
+  assert.deepEqual(h.manager.restorePointsView(id).trees.map((t) => t.id), before);
+  assert.equal(savePoints(h.db, id).has('_autosave3.tmp'), false);
+  assert.equal(savePoints(h.db, id).has('by-hand'), true);
 });
 
 test('after a crash, a start picks up the newest autosave rather than the world as of the last stop', async () => {
