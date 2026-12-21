@@ -160,7 +160,7 @@ test('usage statistics are on by default and save as 0 when turned off', async (
   const box = (await screen.findByLabelText('Send anonymous usage statistics')) as HTMLInputElement;
   expect(box.checked).toBe(true);
   expect(box.disabled).toBe(false);
-  expect(screen.getByRole('link', { name: "what's sent" }).getAttribute('href')).toMatch(/README\.md#anonymous-usage-statistics$/);
+  expect(screen.getByRole('link', { name: "what's sent" }).getAttribute('href')).toMatch(/factorio-stack-manager\.com\/reference\/usage-statistics\/$/);
   fireEvent.click(box);
   fireEvent.click(save());
   await waitFor(() => expect(api.setAdvanced).toHaveBeenCalledWith({ telemetry: 0 }));

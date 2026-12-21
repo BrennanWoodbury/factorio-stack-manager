@@ -1147,7 +1147,7 @@ export class ServerManager {
     fromTemplate: string[];
     inherited: Record<CascadeDef['key'], Inherited>;
   } {
-    const row = this.get(id);
+    const row = this.withTemplateSettings(id);
     const globalDefaults = inheritedSettings(this.db, row);
     return {
       settings: serverFiles.getAdvancedSettings(row, globalDefaults),
@@ -1314,10 +1314,21 @@ export class ServerManager {
     return clean;
   }
 
+  /**
+   * A server with the template settings to show for it. A stopped one shows its template's newest
+   * published version, which its next start takes; one that's running, or that Docker is
+   * restarting after a crash, shows what it started with.
+   */
+  private withTemplateSettings(id: string): ServerRow {
+    const row = this.get(id);
+    const next = row.status === 'stopped' ? this.templates?.nextStart(id) : null;
+    return next ? { ...row, template_config_json: next.config } : row;
+  }
+
   /** Names a server gets from the global list and its template. */
   inheritedNames(id: string, list: 'whitelist' | 'adminlist'): string[] {
     const global = list === 'whitelist' ? this.getGlobalWhitelist() : this.getGlobalAdminlist();
-    return this.sanitizeNames([...global, ...(serverConfig(this.get(id))[list] ?? [])]);
+    return this.sanitizeNames([...global, ...(serverConfig(this.withTemplateSettings(id))[list] ?? [])]);
   }
 
   /** Effective whitelist for a server = global ∪ template ∪ per-server (deduped). */
@@ -1327,7 +1338,7 @@ export class ServerManager {
 
   /** Who can find and join a server, by the settings and whitelist its start writes. Says only whether there is a password. */
   access(id: string): { public: boolean; hasPassword: boolean; whitelistCount: number } {
-    const row = this.get(id);
+    const row = this.withTemplateSettings(id);
     const settings = serverFiles.getAdvancedSettings(row, inheritedSettings(this.db, row));
     return {
       public: (settings.visibility as { public?: unknown } | null | undefined)?.public === true,

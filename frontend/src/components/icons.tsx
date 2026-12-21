@@ -3,7 +3,7 @@ import type { SVGProps } from 'react';
 /**
  * Minimal line icons (original artwork, ~Material/Feather weight): 24px grid,
  * `currentColor` stroke, rounded joins. Size via the `size` prop; color via CSS
- * `color`. For new UI icons, follow the frontend icon convention in README.md.
+ * `color`. For new UI icons, follow the frontend icon convention in CONTRIBUTING.md.
  */
 type IconProps = { size?: number } & SVGProps<SVGSVGElement>;
 

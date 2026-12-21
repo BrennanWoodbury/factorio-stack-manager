@@ -29,6 +29,9 @@ import { useFactorioImage } from '../useFactorioImage';
 import { FactorioDownload } from './FactorioDownload';
 import { NeedsFactorioAccount } from './NeedsFactorioAccount';
 import { Panel, PanelSection } from './Panel';
+import { PageHeader } from './PageHeader';
+import { DocsLink } from './DocsLink';
+import type { DocsPage } from '../website';
 import { t } from '../i18n';
 import { Trans } from 'react-i18next';
 
@@ -42,6 +45,10 @@ const STEPS: Record<NewServerFlow, Step[]> = {
   quick: ['create'],
   custom: ['template', 'world', 'details', 'create'],
   import: ['upload', 'review', 'mods', 'create'],
+};
+const STEP_DOCS: Record<Step, DocsPage> = {
+  template: 'serverTemplates', world: 'maps', details: 'creatingServers', create: 'creatingServers',
+  upload: 'bringASave', review: 'bringASave', mods: 'bringASave',
 };
 const STEP_LABEL: Record<Step, string> = {
   get template() { return t('create_server_form.template'); },
@@ -770,7 +777,7 @@ export function CreateServerForm({
         <span className="grow" />
         <Button variant="danger-ghost" onClick={() => setDiscarding(true)}>{t('create_server_form.discard')}</Button>
       </div>
-      <h1 className="page-title">{FLOW_TITLE[flow]}</h1>
+      <PageHeader title={FLOW_TITLE[flow]} actions={<DocsLink page={STEP_DOCS[step]} />} />
 
       {steps.length > 1 && (
         <nav className="new-server-steps" aria-label={t('create_server_form.steps')}>

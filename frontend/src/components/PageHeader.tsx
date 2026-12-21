@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
 import { Button } from './Button';
+import { DocsLink } from './DocsLink';
+import type { DocsPage } from '../website';
 
 /** A page's big title, an optional line about it, and its buttons on the right. */
 export function PageHeader({ title, description, actions }: {
@@ -41,10 +43,12 @@ interface TabsProps<K extends string> {
   tabs: readonly (readonly [K, ReactNode] | readonly [K, ReactNode, TabOptions])[];
   current: K;
   onChange: (key: K) => void;
+  /** The website's page about the open tab, linked at the end of the row. */
+  docs?: DocsPage;
 }
 
 /** What both kinds of tabs do. It has no look of its own: each kind brings its own classes. */
-function Tabs<K extends string>({ label, tabs, current, onChange, barClass, tabClass }: TabsProps<K> & { barClass: string; tabClass: string }) {
+function Tabs<K extends string>({ label, tabs, current, onChange, docs, barClass, tabClass }: TabsProps<K> & { barClass: string; tabClass: string }) {
   return (
     <nav className={barClass} aria-label={label}>
       {tabs.map(([key, text, options]) => (
@@ -60,6 +64,7 @@ function Tabs<K extends string>({ label, tabs, current, onChange, barClass, tabC
           {text}
         </Button>
       ))}
+      {docs && <DocsLink page={docs} />}
     </nav>
   );
 }

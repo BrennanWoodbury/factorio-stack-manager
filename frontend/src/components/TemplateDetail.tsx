@@ -14,6 +14,7 @@ import { Button, BackButton } from './Button';
 import { Banner } from './Banner';
 import { Loading } from './Loading';
 import { PanelHead } from './Panel';
+import { DocsLink } from './DocsLink';
 import { t } from '../i18n';
 import { Trans } from 'react-i18next';
 
@@ -196,7 +197,7 @@ export function TemplateDetail({ packId: own = null, id, onBack, onOpenPreset, u
       {id && saved?.name && <h1 className="page-title">{saved.name}</h1>}
 
       <div className="panel">
-        <PanelHead title={id ? t('template_detail.details') : t('template_detail.new_world_gen_preset')} />
+        <PanelHead title={id ? t('template_detail.details') : t('template_detail.new_world_gen_preset')} actions={<DocsLink page="worldGenPresets" />} />
         {builtin && <div className="small muted info-note">{t('template_detail.built_in_world_gen_preset_to')}</div>}
         {!own && !builtin && <div className="small muted info-note">{t('template_detail.a_custom_world_gen_preset_every')}</div>}
         <fieldset className="plain template-fields" disabled={locked}>

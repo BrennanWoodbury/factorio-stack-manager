@@ -8,7 +8,8 @@
 #
 # EXISTING INSTALLS: this file used to run the manager on a bridge, with the web UI on
 # port 8080. Taking this version moves the web UI to port 34190, unless WEB_PORT is set
-# in .env. Read "Docker Compose now uses host networking" in UPGRADING.md first.
+# in .env. First read:
+# https://factorio-stack-manager.com/reference/upgrading-to-2-4/#docker-compose-now-uses-host-networking
 
 services:
   manager:
@@ -16,13 +17,15 @@ services:
     # development uses docker-compose.dev.yml instead. Set FSM_TAG in .env for another
     # release or a test build.
     image: brennanwoodbury/factorio-stack-manager:${FSM_TAG:-latest}
-    # A second FSM on this machine needs its own name: see "Running more than one FSM" in the README.
+    # A second FSM on this machine needs its own name: see
+    # https://factorio-stack-manager.com/reference/multiple-fsms/
     container_name: ${FSM_CONTAINER_NAME:-factorio-stack-manager}
     restart: unless-stopped
     # Give the manager time to gracefully stop the Factorio containers on shutdown
     # (only matters when STOP_SERVERS_ON_SHUTDOWN=true).
     stop_grace_period: 90s
-    # Needed for LAN discovery. To stay on a bridge without it, see UPGRADING.md.
+    # Needed for LAN discovery. To stay on a bridge without it, see
+    # https://factorio-stack-manager.com/reference/upgrading-to-2-4/#stay-on-a-bridge
     network_mode: host
     environment:
       # Web UI + API port on the host. Put a TLS reverse proxy in front in production.
