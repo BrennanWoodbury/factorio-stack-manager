@@ -14,6 +14,7 @@ import { Button } from './Button';
 import { Loading } from './Loading';
 import { isImageRepo } from '../imageRepo';
 import { t } from '../i18n';
+import { DocsText } from './DocsLink';
 
 /** How FSM finds the public IP. Stored with the DNS settings, whose API saves it, but used with or without DNS. */
 const PUBLIC_IP = { ddnsSchedule: '*/5 * * * *', ipCheckUrl: 'https://api.ipify.org' };
@@ -175,7 +176,7 @@ const GROUPS: { id?: 'images'; title: string; note: string; rows: { key: Key; la
         unit: '',
         toggle: true,
         get about() {
-          return <Trans i18nKey="advanced_panel.send_usage_statistics_about" components={{ c1: <a href="https://github.com/BrennanWoodbury/factorio-stack-manager/blob/main/README.md#anonymous-usage-statistics" target="_blank" rel="noreferrer" /> }} />;
+          return <Trans i18nKey="advanced_panel.send_usage_statistics_about" components={{ c1: <DocsText page="usageStatistics" /> }} />;
         },
       },
     ],

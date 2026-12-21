@@ -21,9 +21,14 @@ import { TabBar } from './PageHeader';
 import { Loading } from './Loading';
 import { formatBytes, formatTime } from '../format';
 import { t } from '../i18n';
+import type { DocsPage } from '../website';
 
 type Tab = 'overview' | 'general' | 'config' | 'mods' | 'saves' | 'console' | 'history';
 const TABS: Tab[] = ['overview', 'general', 'config', 'mods', 'saves', 'console', 'history'];
+const TAB_DOCS: Record<Tab, DocsPage> = {
+  overview: 'serverDashboard', general: 'serverTemplates', config: 'serverSettings', mods: 'mods',
+  saves: 'saves', console: 'consoleAndLogs', history: 'serverHistory',
+};
 const TAB_LABELS: Record<Tab, string> = {
   get overview() { return t('server_detail.overview'); },
   get general() { return t('server_detail.general'); },
@@ -71,7 +76,7 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
 
       <ServerSummary page server={server} status={status} system={system} onChanged={() => void load()} />
 
-      <TabBar label={t('server_detail.server_sections')} current={tab} onChange={setTab} tabs={tabs.map((tab) => [tab, TAB_LABELS[tab]] as const)} />
+      <TabBar label={t('server_detail.server_sections')} current={tab} onChange={setTab} docs={TAB_DOCS[tab]} tabs={tabs.map((tab) => [tab, TAB_LABELS[tab]] as const)} />
 
       {tab === 'overview' && (
         <Overview server={server} status={status} system={system} />

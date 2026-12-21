@@ -183,6 +183,8 @@ th { color: var(--muted); font-weight: 500; font-size: 12px; }
 .tab:disabled { color: var(--muted); background: transparent; border-bottom-color: transparent; cursor: not-allowed; }
 .tab.active { color: var(--text); background: color-mix(in srgb, var(--accent) 14%, transparent); border-bottom-color: var(--accent); }
 .tab:focus-visible { outline: 2px solid var(--accent-2); outline-offset: -2px; }
+/* The Docs link at the end of the row (DocsLink), out of the tabs' way. */
+.tabs .docs-link { margin-left: auto; align-self: center; }
 /* Narrower on a phone, so a server's tabs take no more rows than they need. */
 @media (max-width: 660px) { .tab { padding: 9px 12px; } }
 

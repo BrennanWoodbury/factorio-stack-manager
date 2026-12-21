@@ -16,11 +16,6 @@ Small jobs left for a later session.
   other always shows. A server anyone can join is easy to miss: it happens whenever its whitelists are
   left empty.
 
-## Links to the website
-
-- **Link to the website** (`factorio-stack-manager.com`) at the bottom of every page, near the license.
-- **Link the FSM Settings pages to the website's docs**, each to the page that explains it.
-
 ## From manual regression testing
 
 Reproduced on a fresh install of `:scratch` (`3630392`) on 2026-12-18.
