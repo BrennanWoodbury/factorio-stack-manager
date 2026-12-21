@@ -26,8 +26,7 @@ Brennan's audit of `:scratch` (`3630392`, 2026-12-19). All its findings are fixe
 as of 2026-12-20 (one commit each, full regression and the saves smoke test passing); 4 and 24
 were fixed earlier by the old-backups work. Left to check or follow up:
 
-- **Check on a real server:** a Pyanodons template (31) starts from Quick start, and a server
-  joins from a separate client on the LAN.
+- **Check on a real server:** joining from a separate client on the LAN.
 - **Template Config saves the whole config**, so a stale tab can still overwrite a template
   draft (3 fixed this for Global and server Config only).
 - **Delete branch and Delete timeline** work out their list again on confirm; they could check
