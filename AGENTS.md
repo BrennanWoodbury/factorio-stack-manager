@@ -193,6 +193,11 @@ otherwise for a particular case.
   `factorio-stack-manager.com`. This repo links to them instead of keeping its own copy.
 - **Don't add user docs here.** When a change needs docs, write them on the website and link to them.
   The website describes the released version, so publish them when the change is released.
+- **A change to FSM updates the website too.** When a change adds, removes or alters something a user
+  sees or sets, work out which website pages it affects and write their update as part of the same work:
+  the feature's page, the guide, the reference page and any screenshot that no longer matches. The
+  website's `AGENTS.md` ("Structure") says what goes on which page. Name the pages in the PR, or say that
+  none are affected.
 - **What stays here:** a short `README.md` that says what FSM is and links to the website, and docs for
   people working on the code (`AGENTS.md`, `CONTRIBUTING.md`, `TODO.md`, the skills). The Docker Hub
   page and the Unraid template keep the short text they need, and link to the website for the rest.
