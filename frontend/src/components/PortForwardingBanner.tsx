@@ -3,6 +3,7 @@ import type { SystemStatus } from '../types';
 import { forwarding } from '../portForwarding';
 import { Notice } from './Notice';
 import { t } from '../i18n';
+import { DocsText } from './DocsLink';
 
 /**
  * How to let players in from outside the network. It comes back if the ports change, or the
@@ -23,7 +24,7 @@ export function PortForwardingBanner({ system }: { system: SystemStatus }) {
         <Trans
           i18nKey={address ? 'port_forwarding.forward_to_address' : 'port_forwarding.forward'}
           values={{ ports, address }}
-          components={{ c1: <strong />, c2: <strong /> }}
+          components={{ c1: <strong />, c2: <strong />, c3: <DocsText page="connect" /> }}
         />
       </div>
     </Notice>

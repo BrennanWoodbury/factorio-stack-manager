@@ -3,8 +3,8 @@ import path from 'node:path';
 
 /**
  * Central runtime configuration, sourced entirely from environment variables so
- * the whole stack is configured via docker-compose / .env. See README for the
- * meaning of each var and the required Cloudflare token permissions.
+ * the whole stack is configured via docker-compose / .env. What each
+ * one means: https://factorio-stack-manager.com/reference/environment-variables/
  */
 
 function req(name: string): string {
@@ -123,7 +123,7 @@ export const config = {
 
   // Anonymous usage ping: once at startup and nightly, sends a random per-install
   // id (generated locally, never derived from IP/MAC/hostname), the app version,
-  // OS and a few counts (jobs/telemetry.ts, listed in the README) to a self-hosted
+  // OS and a few counts (jobs/telemetry.ts, listed on the website) to a self-hosted
   // Aptabase collector — see
   // https://github.com/BrennanWoodbury/telemetry-collector-aptabase for how it's
   // stored. The switch on FSM Settings → Advanced turns it off; TELEMETRY_ENABLED=false
@@ -135,7 +135,7 @@ export const config = {
   // of the box under the opt-out model, not just when self-hosters opt in.
   // App-Keys are not secret (Aptabase's own design: they ship inside client
   // apps/bundles same as any SDK key), so baking this in is intentional.
-  aptabaseHost: opt('APTABASE_HOST', 'https://metrics.bwoody.net'),
+  aptabaseHost: opt('APTABASE_HOST', 'https://metrics.factorio-stack-manager.com'),
   aptabaseAppKey: opt('APTABASE_APP_KEY', 'A-SH-8471241288'),
 } as const;
 

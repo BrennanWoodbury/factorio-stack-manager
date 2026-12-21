@@ -18,6 +18,7 @@ test('on a bridge, the LAN checkbox says FSM must run on Host networking and how
   api.systemStatus.mockResolvedValue({ lan: { hostNetwork: false } });
   renderEditor();
   expect(await screen.findByText(/FSM must run on Host networking\. On Unraid, set Network Type to Host/)).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'follow these steps' }).getAttribute('href')).toMatch(/^https:\/\/factorio-stack-manager\.com\/reference\//);
 });
 
 test('on host networking, the LAN checkbox says LAN discovery is on', async () => {

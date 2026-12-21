@@ -55,6 +55,19 @@ const open = () =>
     </MemoryRouter>,
   );
 
+test.each([
+  ['defaults', '/features/creating-servers/'],
+  ['account', '/features/managing-fsm/#factoriocom-account'],
+  ['dates', '/features/managing-fsm/#language-and-dates'],
+])('the %s tab of FSM Settings links to its own page on the website', (tab, page) => {
+  render(
+    <MemoryRouter initialEntries={[`/settings#settings/${tab}`]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <SettingsView />
+    </MemoryRouter>,
+  );
+  expect(screen.getByRole('link', { name: 'Docs' }).getAttribute('href')).toBe(`https://factorio-stack-manager.com${page}`);
+});
+
 test('FSM Settings warns at the top without a Factorio.com account, and its button opens that tab', async () => {
   const page = () => render(
     <MemoryRouter initialEntries={['/settings#settings/defaults']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>

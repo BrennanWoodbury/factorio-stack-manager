@@ -12,18 +12,20 @@ import { FsmHistoryPanel } from './FsmHistoryPanel';
 import { DatesTimesPanel } from './DatesTimesPanel';
 import { NewServersPanel } from './NewServersPanel';
 import { FsmVersion } from './SystemChips';
+import { DocsLink } from './DocsLink';
+import type { DocsPage } from '../website';
 import { t } from '../i18n';
 
 /** FSM's own settings, one tab each. */
-const TABS: { key: string; label: string; render: () => ReactNode }[] = [
-  { key: 'defaults', get label() { return t('settings_view.defaults'); }, render: () => <NewServersPanel /> },
-  { key: 'account', get label() { return t('settings_view.factorio_com_account'); }, render: () => <FactorioAccountPanel /> },
-  { key: 'dns', get label() { return t('settings_view.dns_cloudflare'); }, render: () => <DnsSettingsPanel /> },
-  { key: 'api-keys', get label() { return t('settings_view.api_keys'); }, render: () => <ApiKeysPanel /> },
-  { key: 'logs', get label() { return t('settings_view.logs'); }, render: () => <ManagerLogsPanel /> },
-  { key: 'history', get label() { return t('settings_view.history'); }, render: () => <FsmHistoryPanel /> },
-  { key: 'dates', get label() { return t('settings_view.language_and_dates'); }, render: () => <DatesTimesPanel /> },
-  { key: 'advanced', get label() { return t('settings_view.advanced'); }, render: () => <AdvancedPanel /> },
+const TABS: { key: string; docs: DocsPage; label: string; render: () => ReactNode }[] = [
+  { key: 'defaults', docs: 'creatingServers', get label() { return t('settings_view.defaults'); }, render: () => <NewServersPanel /> },
+  { key: 'account', docs: 'factorioAccount', get label() { return t('settings_view.factorio_com_account'); }, render: () => <FactorioAccountPanel /> },
+  { key: 'dns', docs: 'serverNames', get label() { return t('settings_view.dns_cloudflare'); }, render: () => <DnsSettingsPanel /> },
+  { key: 'api-keys', docs: 'apiKeys', get label() { return t('settings_view.api_keys'); }, render: () => <ApiKeysPanel /> },
+  { key: 'logs', docs: 'fsmLogs', get label() { return t('settings_view.logs'); }, render: () => <ManagerLogsPanel /> },
+  { key: 'history', docs: 'notifications', get label() { return t('settings_view.history'); }, render: () => <FsmHistoryPanel /> },
+  { key: 'dates', docs: 'languageAndDates', get label() { return t('settings_view.language_and_dates'); }, render: () => <DatesTimesPanel /> },
+  { key: 'advanced', docs: 'schedulesAndLimits', get label() { return t('settings_view.advanced'); }, render: () => <AdvancedPanel /> },
 ];
 
 /** Where links from before Global Config had its own page go now. */
@@ -56,6 +58,7 @@ export function SettingsView() {
         tabs={TABS.map((tab) => [tab.key, tab.label] as const)}
         current={current.key}
         onChange={open}
+        docs={current.docs}
       />
       <div key={current.key}>{current.render()}</div>
     </>
@@ -71,7 +74,7 @@ export function GlobalConfigView() {
   return (
     <>
       <NeedsFactorioAccount why="public" />
-      <PageHeader title={t('settings_view.global_config')} description={t('settings_view.what_every_server_starts_from_game')} />
+      <PageHeader title={t('settings_view.global_config')} description={t('settings_view.what_every_server_starts_from_game')} actions={<DocsLink page="serverSettings" />} />
       <GlobalServerSettings focus={focus} />
     </>
   );

@@ -32,3 +32,12 @@ test('main tabs and sub tabs share no class of their own, so one can be restyled
   expect(classes(TabBar)).toEqual(new Set(['tabs', 'tab']));
   expect(classes(SubTabs)).toEqual(new Set(['sub-tabs', 'sub-tab']));
 });
+
+test('main tabs can end with a link to the docs for the open tab', () => {
+  const { rerender } = render(<TabBar label="Sections" tabs={TABS} current="one" onChange={vi.fn()} docs="saves" />);
+  const link = screen.getByRole('link', { name: 'Docs' });
+  expect(link.getAttribute('href')).toBe('https://factorio-stack-manager.com/features/saves/');
+  expect(link.getAttribute('target')).toBe('_blank');
+  rerender(<TabBar label="Sections" tabs={TABS} current="one" onChange={vi.fn()} />);
+  expect(screen.queryByRole('link')).toBeNull();
+});

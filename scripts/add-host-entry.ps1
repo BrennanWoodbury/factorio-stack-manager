@@ -5,7 +5,9 @@
 
 .DESCRIPTION
   A per-machine workaround for NAT hairpinning when you don't run a local DNS
-  server. See the README's Troubleshooting section for background and the
+  server. See
+  https://factorio-stack-manager.com/reference/troubleshooting/#a-name-works-for-friends-but-not-for-you
+  for background and the
   local-DNS-override alternative, which fixes every device on the LAN instead
   of just this one.
 

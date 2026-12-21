@@ -36,5 +36,6 @@ when changing validation, compatibility, or version-policy behavior. -->
 
 - [ ] Tests cover the changed behavior, or the reason they do not is explained above
 - [ ] `.version` is unchanged, or MAJOR is increased exactly once for a breaking change
-- [ ] `README.md` and the Unraid template are updated where their documented contract changed
-- [ ] Manual upgrade or rollback steps are described above and documented in `UPGRADING.md`, or marked N/A
+- [ ] The [website](https://factorio-stack-manager.com) pages and screenshots this changes are listed here, or marked N/A:
+- [ ] The Unraid template and `DOCKERHUB.md` are updated where their documented contract changed
+- [ ] Manual upgrade or rollback steps are described above and ready for the website's upgrade page, or marked N/A

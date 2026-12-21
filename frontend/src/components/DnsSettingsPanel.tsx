@@ -11,6 +11,7 @@ import { OkMark } from './OkMark';
 import { Panel } from './Panel';
 import { Switch } from './Switch';
 import { t } from '../i18n';
+import { DocsText } from './DocsLink';
 import { Trans } from 'react-i18next';
 
 /**
@@ -327,9 +328,7 @@ export function DnsSettingsPanel() {
         </div>
       </DnsStep>
 
-      <div className="small muted dns-note" style={{ marginTop: 18 }}><Trans i18nKey="dns_settings_panel.doesnt_connect_from_your_own_network_2" components={{ c1: <strong />, c2: <strong />, c3: <a href="https://github.com/BrennanWoodbury/factorio-stack-manager/blob/main/README.md#cant-connect-by-domain-name-from-the-same-network-as-the-host"
-          target="_blank"
-          rel="noreferrer" /> }} /></div>
+      <div className="small muted dns-note" style={{ marginTop: 18 }}><Trans i18nKey="dns_settings_panel.doesnt_connect_from_your_own_network_2" components={{ c1: <strong />, c2: <strong />, c3: <DocsText page="nameFailsAtHome" /> }} /></div>
     </Panel>
     </>
   );

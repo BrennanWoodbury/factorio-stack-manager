@@ -263,8 +263,35 @@ Editing an existing migration, changing the schema without a migration, or a one
 without the next MAJOR fails the check. Package version fields and the Unraid template's release
 date and notes are ignored, so keeping them current doesn't make a patch release.
 
-[UPGRADING.md](UPGRADING.md) covers which tag to follow, how to roll back, and what counts as a
-breaking change.
+### What counts as a breaking change
+
+These are treated as a public contract. Changing any of them incompatibly requires a
+**major** version, and upgrade steps in the release notes and on the website:
+
+- **Environment variable names and meanings** — the Unraid template and everyone's
+  compose file are written against them. Renamed variables keep the old name working
+  for at least one major, with a startup warning.
+- **The Unraid template's `Config` targets** — an existing install's settings are keyed
+  by these; changing one silently drops a user's value.
+- **The data directory layout** — `manager.db`, `servers/<id>/{saves,mods,config}`.
+- **Default ports and port-range behaviour** — people have forwarded these on a router.
+- **Anything requiring manual action after an update.**
+
+Most of that list is checked mechanically on every pull request rather than left to
+memory. The Version policy check reports the responsible files and rules, the release
+class, and the predicted version. A breaking change cannot merge until `MAJOR` in
+`.version` is increased exactly once.
+
+Of the HTTP API, only the routes an API key can use are covered, since people's scripts call them:
+the [website](https://factorio-stack-manager.com/reference/api/) lists them. The rest serve the web UI,
+which ships in the same image.
+
+Migrations are additive wherever possible, append the next numeric migration, and each
+one declares whether an older build can still read the database afterwards
+(`backwardCompatible`). Additive ones are a minor release — they cost a user nothing,
+including the ability to roll back. A migration that renames, removes or rewrites what
+an older build reads is a major on its own, is flagged by the version policy, and the
+release notes say so explicitly.
 
 ## Continuous integration
 
@@ -291,6 +318,6 @@ skip the image jobs.
 
 When `DOCKERHUB.md` changes on `main`, `.github/workflows/dockerhub-description.yml` publishes it as
 the Docker Hub overview, with the same variable and secrets. It stays under Docker Hub's 25 KB limit
-and links back to the GitHub README. The action is pinned to a commit, so a changed upstream tag
+and links to the website. The action is pinned to a commit, so a changed upstream tag
 can't change what runs with the token. CI checks the size and refuses relative links, which Docker
 Hub can't follow.

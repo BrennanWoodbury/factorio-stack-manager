@@ -72,6 +72,7 @@ export function ModpacksView({
         ['custom', t('lists.custom_count', { count: lists.custom.length })],
       ] as const}
       current={active}
+      docs="serverTemplates"
       onChange={setTab}
     />
   );

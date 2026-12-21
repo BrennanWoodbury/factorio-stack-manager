@@ -133,7 +133,8 @@ describe('Feedback in the top bar', () => {
       expect(screen.getByRole('button', { name }).className).toBe('ghost icon-only');
     }
     const footer = within(screen.getByRole('contentinfo')).getAllByRole('link');
-    expect(footer.map((a) => a.textContent)).toEqual(['GitHub', 'Releases', 'MIT License']);
+    expect(footer.map((a) => a.textContent)).toEqual(['Website', 'GitHub', 'Releases', 'MIT License']);
+    expect(footer[0].getAttribute('href')).toBe('https://factorio-stack-manager.com');
   });
 
   // The dev container has only the frontend folder, so there are no forms to check there.
