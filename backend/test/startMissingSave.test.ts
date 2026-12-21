@@ -124,6 +124,18 @@ test('starting with a missing save falls back to the newest save on disk', async
   assert.equal(repo.getById(id)!.status, 'running');
 });
 
+test('a missing save never falls back to one a crash left half written', async () => {
+  const { repo, manager } = harness();
+  const id = await activeServer(repo, manager);
+  serverFiles.deleteSave(id, 'my-world');
+  serverFiles.writeSave(id, '_autosave1', Buffer.from('autosave'));
+  serverFiles.writeSave(id, '_autosave2.tmp', Buffer.from('half an autosave'));
+  const later = new Date(Date.now() + 60_000);
+  fs.utimesSync(serverFiles.savePath(id, '_autosave2.tmp'), later, later);
+  await manager.start(id);
+  assert.equal(repo.getById(id)!.save_name, '_autosave1');
+});
+
 test('a save that still exists is left alone', async () => {
   const { repo, manager } = harness();
   const id = await activeServer(repo, manager);
@@ -207,6 +219,14 @@ test('saves and backups added by hand get a usable name, keeping their label and
   assert.deepEqual(manager.fixSaveNames(id), [], 'a second pass has nothing to do');
   const { serverEvents } = await import('../src/db/history.js');
   assert.ok(serverEvents(db, id).some((e) => e.message === 'Renamed save My Base (v2)!.zip to My Base-v2-2, a name FSM can use.'));
+});
+
+test('a save Factorio is still writing is never renamed', async () => {
+  const { repo, manager } = harness();
+  const id = await activeServer(repo, manager);
+  fs.writeFileSync(path.join(serverFiles.savesDir(id), 'World #1.tmp.zip'), 'half a zip');
+  assert.deepEqual(manager.fixSaveNames(id), []);
+  assert.ok(fs.existsSync(path.join(serverFiles.savesDir(id), 'World #1.tmp.zip')));
 });
 
 test('the world a running server plays keeps its name until it stops, then follows the rename', async () => {
