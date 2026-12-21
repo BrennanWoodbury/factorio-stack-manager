@@ -208,7 +208,7 @@ otherwise for a particular case.
   and nothing more.
 - **"Make that a rule" means write it in this file.** When someone asks for something to be a rule,
   add it here in the section it fits, in plain words, and say where it went. Agreeing to it in chat
-  isn't enough.
+  isn't enough. Commit it straight away, without asking and without pushing.
 - **Changes to working docs get their own commit.** A change to this file, a skill,
   `CONTRIBUTING.md` or another doc about how we work is committed by itself, one commit per change,
   never mixed in with code.
