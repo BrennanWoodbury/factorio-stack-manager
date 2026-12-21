@@ -464,6 +464,32 @@ test('the server list says whether a server is public, has a password and is whi
   assert.equal((await access())[2], 3, 'alice, bob and dave count once each, whatever the capitals');
 });
 
+test("a stopped server shows its template's newest published settings, and a running one what it started with", async (t) => {
+  const a = await api(t);
+  const id = await newServer(a, 'Fulgora');
+  const shown = async () => {
+    const s = (await a.call('GET', '/servers')).body.servers.find((x: { id: string }) => x.id === id);
+    const config = (await a.call('GET', `/servers/${id}/settings`)).body;
+    const list = (await a.call('GET', `/servers/${id}/whitelist`)).body;
+    return { password: [s.hasPassword, !!config.settings.game_password], whitelist: [s.whitelistCount, list.inherited.length] };
+  };
+  const publish = (config: object) => a.ctx.modpacksRepo.update(a.template, { config_json: JSON.stringify(config) });
+  const open = { password: [false, false], whitelist: [0, 0] };
+  const closed = { password: [true, true], whitelist: [2, 2] };
+
+  publish({ settings: { game_password: 'test-only-pass' }, whitelist: ['bob', 'carol'] });
+  assert.deepEqual(await shown(), closed, 'stopped: the whitelist its next start will use');
+  a.ctx.drafts.useNewest(id); // as a start does
+
+  publish({});
+  assert.deepEqual(await shown(), open, 'stopped again: it would start open, so it says so');
+
+  for (const status of ['running', 'crashed']) {
+    a.ctx.repo.setStatus(id, status);
+    assert.deepEqual(await shown(), closed, `${status}: still the whitelist it started with`);
+  }
+});
+
 test('a server whose whitelist is damaged still lists, without saying who can join', async (t) => {
   const a = await api(t);
   const id = await newServer(a, 'Damaged');
