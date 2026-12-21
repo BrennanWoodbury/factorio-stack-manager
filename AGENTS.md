@@ -196,8 +196,8 @@ otherwise for a particular case.
 - **What stays here:** a short `README.md` that says what FSM is and links to the website, and docs for
   people working on the code (`AGENTS.md`, `CONTRIBUTING.md`, `TODO.md`, the skills). The Docker Hub
   page and the Unraid template keep the short text they need, and link to the website for the rest.
-- **Some user docs haven't moved yet:** parts of `README.md`, `UPGRADING.md`, `docs/API.md` and
-  `docs/multiple-fsms.md`. Until each one moves, keep it correct here, because the website copies it.
+- **Old copies are still here,** to be replaced with links: parts of `README.md`, `UPGRADING.md`,
+  `docs/API.md` and `docs/multiple-fsms.md`. The website has the current text, so make changes there.
 
 ### Testing and checking
 
