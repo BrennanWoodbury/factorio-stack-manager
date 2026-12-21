@@ -12,6 +12,9 @@ vi.mock('../api', () => ({ api }));
 const render = (ui: React.ReactNode, at = '/servers') =>
   draw(<MemoryRouter initialEntries={[at]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>{ui}</MemoryRouter>);
 
+/** Lets the clock move on: a notice is new only if it came after the bell appeared, to the millisecond. */
+const tick = () => new Promise((r) => setTimeout(r, 5));
+
 beforeEach(() => {
   api.addNotification.mockReset().mockResolvedValue(undefined);
   api.notifications.mockResolvedValue({ notifications: [] });
@@ -27,6 +30,7 @@ afterEach(() => {
 test('the bell counts new notices, lists them, and clears them', async () => {
   render(<NotificationsCenter />);
   expect(screen.getByRole('button', { name: 'Notifications' })).toBeTruthy();
+  await tick();
   act(() => {
     toastSuccess('Saved the template');
     toastError('Docker is down');
@@ -41,7 +45,7 @@ test('the bell counts new notices, lists them, and clears them', async () => {
 test('a notice that arrives while the list is open isn\'t new once it is closed', async () => {
   render(<NotificationsCenter />);
   fireEvent.click(screen.getByRole('button', { name: 'Notifications' }));
-  await new Promise((r) => setTimeout(r, 5));
+  await tick();
   act(() => toastSuccess('Seen while open'));
   expect(screen.getByText('Seen while open')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Close' }));
@@ -57,8 +61,9 @@ test('each notification is saved to History once, also under StrictMode and afte
   expect(api.addNotification).toHaveBeenCalledTimes(1);
 });
 
-test('one FSM already keeps itself shows under the bell without being saved again', () => {
+test('one FSM already keeps itself shows under the bell without being saved again', async () => {
   render(<NotificationsCenter />);
+  await tick();
   act(() => toast('Nauvis: Restarted', 'success', { saved: true }));
   expect(screen.getByRole('button', { name: 'Notifications, 1 new' })).toBeTruthy();
   expect(api.addNotification).not.toHaveBeenCalled();
@@ -81,6 +86,7 @@ test('nothing is saved while signed out, when there is no bell', () => {
 test('See more opens Notification History in FSM Settings and closes the list, and what was cleared is still there', async () => {
   api.notifications.mockResolvedValue({ notifications: [{ id: 1, at: '2026-12-01T10:00:00Z', kind: 'success', message: 'Saved the template', by: 'Admin' }] });
   render(<><NotificationsCenter /><SettingsView /></>, '/settings#settings/account');
+  await tick();
   await screen.findByRole('button', { name: 'Factorio.com account', current: 'page' });
   act(() => toastSuccess('Saved the template'));
   fireEvent.click(screen.getByRole('button', { name: 'Notifications, 1 new' }));
