@@ -698,6 +698,7 @@ input[type="checkbox"]:disabled, input[type="radio"]:disabled { filter: grayscal
 .server-card.server-row { display: flex; flex-direction: column; align-items: stretch; gap: 4px; background: var(--panel-2); }
 .server-row .restart-status { margin: 6px 0 0; flex: none; }
 .server-row-actions { margin-top: 8px; justify-content: flex-end; }
+.server-row[role="link"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .server-card.server-draft { border-style: dashed; background: transparent; }
 .panel.danger-zone { border-color: var(--red); }
 /* The same card at the top of a server's page: not a link, so no pointer or hover. */
@@ -813,6 +814,8 @@ button.icon-only { display: inline-flex; align-items: center; justify-content: c
 .modal-head h3 { margin: 0; }
 .modal-body { overflow-y: auto; min-height: 0; }
 .modal-actions { justify-content: flex-end; flex-wrap: wrap; margin-top: 16px; }
+/* The dialog itself takes focus when it opens, so Tab starts inside it; it needs no outline. */
+.modal-backdrop [role="dialog"]:focus { outline: none; }
 
 /* Utilities: use these instead of style={{ ... }} for spacing, alignment and color. */
 .m-0 { margin: 0; }
