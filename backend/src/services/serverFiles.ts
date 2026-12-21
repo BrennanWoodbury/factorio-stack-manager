@@ -665,14 +665,16 @@ end)
     return fs
       .readdirSync(dir)
       // Dot files are FSM's own, such as a restore being copied into place.
-      .filter((f) => f.endsWith('.zip') && !f.startsWith('.'))
-      .map((f) => {
-        const stat = fs.statSync(path.join(dir, f));
-        return {
+      .filter((f) => f.endsWith('.zip') && !f.startsWith('.') && !isUnfinishedSave(f))
+      .flatMap((f) => {
+        // Gone since the folder was read: Factorio replaces its autosaves while it runs.
+        const stat = fs.statSync(path.join(dir, f), { throwIfNoEntry: false });
+        if (!stat) return [];
+        return [{
           name: f.replace(/\.zip$/, ''),
           sizeBytes: stat.size,
           modifiedAt: stat.mtime.toISOString(),
-        };
+        }];
       })
       .sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
   }
@@ -785,6 +787,14 @@ export function parseBackupName(name: string): { source: string; kind: BackupKin
 }
 
 /** Prevent path traversal / illegal filename chars in user-supplied save names. */
+/**
+ * A save Factorio is still writing: it writes `<name>.tmp.zip`, then renames it to `<name>.zip`.
+ * One left behind was cut off by a kill or crash. Never a save FSM lists, labels, renames or starts.
+ */
+export function isUnfinishedSave(file: string): boolean {
+  return /\.tmp\.zip$/i.test(file);
+}
+
 export function sanitizeName(name: string): string {
   const trimmed = name.trim().replace(/\.zip$/i, '');
   if (!/^[A-Za-z0-9 _.-]+$/.test(trimmed) || trimmed.includes('..')) {
