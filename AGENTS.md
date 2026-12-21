@@ -109,7 +109,7 @@ otherwise for a particular case.
   same columns; never make a `<td>` itself a flex box (put a `.row` inside it).
 - **Plain words, one vocabulary.** Say what happens in everyday terms ("deleted", not "go";
   "unsaved", not "updates"). Pick one word per idea and use it everywhere, from labels to
-  History lines to errors to the README. For saves: a server plays its *world*; its history is
+  History lines to errors to the website. For saves: a server plays its *world*; its history is
   *timelines* of *branches*; *saves* stay, *autosaves* age out unless *pinned*.
 - **Labels and tabs.** Title Case for tab labels, with counts where they help ("Mods (12)",
   "Built-in Mods (3)"). A page's open tab lives in the address (`?tab=`), so refresh, Back and
@@ -202,8 +202,9 @@ otherwise for a particular case.
 - **What stays here:** a short `README.md` that says what FSM is and links to the website, and docs for
   people working on the code (`AGENTS.md`, `CONTRIBUTING.md`, `TODO.md`, the skills). The Docker Hub
   page and the Unraid template keep the short text they need, and link to the website for the rest.
-- **Old copies are still here,** to be replaced with links: parts of `README.md`, `UPGRADING.md`,
-  `docs/API.md` and `docs/multiple-fsms.md`. The website has the current text, so make changes there.
+- **Pointer pages stay.** `UPGRADING.md`, `docs/API.md` and `docs/multiple-fsms.md` only link to the website.
+  Older versions of FSM and people's compose files link to them, and to `README.md`'s usage statistics and
+  "Can't connect by domain name" headings, so keep those files and headings, and don't add docs to them.
 
 ### Testing and checking
 
