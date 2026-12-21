@@ -10,12 +10,6 @@ Small jobs left for a later session.
   backups go. Probably some sort of cloud storage, but without building and keeping up a separate
   integration for every provider.
 
-## Server cards
-
-- **Show an icon when a server is not whitelisted,** different from the whitelisted one, so one or the
-  other always shows. A server anyone can join is easy to miss: it happens whenever its whitelists are
-  left empty.
-
 ## From manual regression testing
 
 Reproduced on a fresh install of `:scratch` (`3630392`) on 2026-12-18.

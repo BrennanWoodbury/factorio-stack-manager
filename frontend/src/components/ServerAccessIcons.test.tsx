@@ -42,12 +42,37 @@ test.each(places)('$place shows public, password and whitelisted beside the name
   expect(container.querySelector('.server-name')!.contains(screen.getByRole('img', { name: 'Public' }))).toBe(true);
 });
 
-test.each(places)('$place shows no icons for a private, open server, or when FSM could not read its settings', (at) => {
+test.each(places)('$place says when a server is not whitelisted, and that anyone with the address can join', (at) => {
   show({ public: false, hasPassword: false, whitelistCount: 0 }, at);
-  expect(tooltips()).toEqual([]);
-  cleanup();
+  expect(tooltips()).toEqual(['Not whitelisted: anyone with the address can join.']);
+  expect(screen.getByRole('img', { name: 'Not whitelisted' }).classList).toContain('text-warn');
+  expect(screen.queryByRole('img', { name: 'Whitelisted' })).toBeNull();
+});
+
+test.each(places)('$place says a server that is not whitelisted but has a password needs both', (at) => {
+  show({ public: false, hasPassword: true, whitelistCount: 0 }, at);
+  expect(tooltips()).toEqual([
+    'Password: players need a password to join.',
+    'Not whitelisted: anyone with the address and the password can join.',
+  ]);
+});
+
+test.each(places)('$place shows neither whitelist icon while who can join is not known', (at) => {
   show({}, at);
   expect(tooltips()).toEqual([]);
+});
+
+test('whitelisted and not whitelisted are different pictures, and only not whitelisted stands out', () => {
+  const [card] = places;
+  const icon = (whitelistCount: number, name: string) => {
+    show({ whitelistCount }, card);
+    const found = screen.getByRole('img', { name });
+    cleanup();
+    return { shape: found.querySelector('path')!.getAttribute('d'), standsOut: found.classList.contains('text-warn') };
+  };
+  const [on, off] = [icon(2, 'Whitelisted'), icon(0, 'Not whitelisted')];
+  expect(off.shape).not.toBe(on.shape);
+  expect([on.standsOut, off.standsOut]).toEqual([false, true]);
 });
 
 test('each icon shows on its own, and one whitelisted player reads as one', () => {
