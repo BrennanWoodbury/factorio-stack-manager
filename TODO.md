@@ -10,6 +10,11 @@ Small jobs left for a later session.
   backups go. Probably some sort of cloud storage, but without building and keeping up a separate
   integration for every provider.
 
+## Links to the website
+
+- **Link to the website** (`factorio-stack-manager.com`) at the bottom of every page, near the license.
+- **Link the FSM Settings pages to the website's docs**, each to the page that explains it.
+
 ## From manual regression testing
 
 Reproduced on a fresh install of `:scratch` (`3630392`) on 2026-12-18.
