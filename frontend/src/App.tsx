@@ -33,20 +33,26 @@ import { Toaster } from './ui';
 import { ConfirmHost } from './components/ConfirmHost';
 import { RestartWatcher } from './useRestarts';
 import { Button } from './components/Button';
+import { Loading } from './components/Loading';
+import { useLoad } from './useLoad';
 import { t } from './i18n';
 
 /**
- * Loads how dates and times are shown and FSM's language (FSM Settings → Language and dates), and draws the app again
- * when that changes so every time follows it.
+ * Loads how dates and times are shown and FSM's language (FSM Settings → Language and dates) before
+ * the app first draws, so nothing typed is lost to them arriving late. Saving new ones there draws
+ * the app again, so every time follows them.
  */
 function DisplayPrefsShell({ children }: { children: ReactNode }) {
-  const [version, setVersion] = useState(0);
-  useEffect(() => {
-    const stop = onDisplayPrefs(() => setVersion((v) => v + 1));
-    // Until they load, or if they can't, the browser's own formats are used.
-    Promise.resolve().then(() => api.displayPrefs()).then((r) => setDisplayPrefs(r.prefs), () => {});
-    return stop;
+  // If they can't load, the browser's own formats are used.
+  const { data, error } = useLoad(async () => {
+    setDisplayPrefs((await api.displayPrefs()).prefs);
+    return true;
   }, []);
+  const loaded = data !== null || error !== null;
+  const [version, setVersion] = useState(0);
+  // Only once they're in: their first arrival mustn't draw the app again.
+  useEffect(() => (loaded ? onDisplayPrefs(() => setVersion((v) => v + 1)) : undefined), [loaded]);
+  if (!loaded) return <Loading />;
   return <Fragment key={version}>{children}</Fragment>;
 }
 
