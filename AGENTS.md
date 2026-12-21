@@ -209,6 +209,9 @@ otherwise for a particular case.
 - **"Make that a rule" means write it in this file.** When someone asks for something to be a rule,
   add it here in the section it fits, in plain words, and say where it went. Agreeing to it in chat
   isn't enough.
+- **Changes to working docs get their own commit.** A change to this file, a skill,
+  `CONTRIBUTING.md` or another doc about how we work is committed by itself, one commit per change,
+  never mixed in with code.
 - **Review for consistency before committing a large change.** Look across the app for places
   that now look or behave differently from the new work.
 - **When another session has worked on the repo**, check `TODO.md` against the code and report
