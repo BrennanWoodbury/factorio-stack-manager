@@ -2,18 +2,34 @@
 
 ## How releases reach you
 
-Runtime and schema changes release automatically after their reviewed pull request
-merges to `main`. Documentation, tests, CI, and maintainer tooling do not release:
+A tag picks which FSM image you run. Use `latest` unless you have a reason not to.
 
-| Tag on Docker Hub | Moves when | Use it if |
+| Tag | Moves when | Use it if |
 | --- | --- | --- |
 | `latest` | a version is released | you want releases as they land (the Unraid template tracks this) |
 | `1`, `1.4` | a release in that line | you want fixes but not the next major/minor |
 | `1.4.2` | never | you want an exact, reproducible build |
-| `edge` | every push to `main` | you're testing unreleased work and accept breakage |
 
-`edge` is not supported for real servers. It has had no release testing and may contain
-migrations that are still being iterated on.
+The rest are test builds:
+
+| Tag | Moves when | What's in it |
+| --- | --- | --- |
+| `edge` | every push to `main` | work that is merged for the next release, or already in the newest one |
+| `dev` | every push to `development` that passes its checks | changes gathered and tested together before they go to `main` |
+| `scratch` | every push to `scratch-pad` that passes its checks | the newest work, which changes most and breaks most |
+| `main-<commit>` | never | the `edge` build of one commit |
+
+Test builds are not supported for real servers. They have had no release testing and may contain
+migrations that are still being iterated on, so going back to a release can mean restoring an older
+database: see [Rolling back](#rolling-back).
+
+To choose a tag with Docker Compose, set `FSM_TAG` in `.env` and run
+`docker compose up -d --pull always`. On Unraid, change the end of the container's **Repository**,
+such as `brennanwoodbury/factorio-stack-manager:1.4`, and apply. **FSM Settings** shows the version and
+tag you're running.
+
+Runtime and schema changes release automatically after their reviewed pull request merges to `main`.
+Documentation, tests, CI and maintainer tooling don't make a release.
 
 ## Upgrading
 
