@@ -1,6 +1,7 @@
 import type { DockerService } from './dockerService.js';
 import type { ServerRow } from '../db/models.js';
 import { getLogger } from '../lib/logger.js';
+import { t } from '../lib/i18n.js';
 
 const log = getLogger('image');
 
@@ -220,11 +221,7 @@ export function gameModeIssue(mode: string, profile: ImageProfile): string | nul
   if (mode !== 'space_age_no_quality') return null;
   if (!profile.mods.has('space-age')) return null;
   if (!dependencyClosure(['space-age'], profile).has('quality')) return null;
-  return (
-    `"Space Age — without Quality" needs Factorio 2.1 or newer. On ${profile.gameVersion} the ` +
-    'space-age mod requires quality, so it cannot be disabled. Choose a newer Factorio version ' +
-    'or switch to plain Space Age.'
-  );
+  return t('servers.errors.no_quality_needs_21', { version: profile.gameVersion });
 }
 
 /* ------------------------------------------------------------------ *
@@ -295,7 +292,7 @@ export class ImageProfileService {
   /** Profile for an image, pulling it first if it isn't local. */
   async forImage(image: string): Promise<ImageProfile> {
     const identity = await this.docker.imageIdentity(image, { pullIfMissing: true });
-    if (!identity) throw new Error(`image ${image} is unavailable`);
+    if (!identity) throw new Error(t('docker.image_missing', { image }));
     return this.resolve(image, identity);
   }
 
@@ -337,7 +334,7 @@ export class ImageProfileService {
     try {
       const raw = await this.docker.runImageShell(image, INTROSPECT_SCRIPT);
       const mods = parseModInfo(raw);
-      if (mods.length === 0) throw new Error('no mod manifests found in the image');
+      if (mods.length === 0) throw new Error(t('docker.image_no_mods'));
       const version =
         identity.factorioVersion ?? mods.find((m) => m.name === 'base')?.version ?? 'unknown';
       profile = {

@@ -26,7 +26,7 @@ function Harness({ initial = {} as MapGenSettings }: { initial?: MapGenSettings 
   );
 }
 
-const picker = () => screen.getByRole('combobox', { name: 'World generation template' });
+const picker = () => screen.getByRole('combobox', { name: 'World Gen Preset' });
 
 beforeEach(() => {
   apiMocks.listMapGenTemplates.mockResolvedValue({
@@ -155,5 +155,13 @@ describe('world generation template picker', () => {
 
     await act(async () => {});
     expect((picker() as HTMLSelectElement).value).toBe('');
+  });
+
+  test('a seed being tried does not hide which preset it is', async () => {
+    apiMocks.listMapGenTemplates.mockResolvedValue({ templates: [{ id: 'p', name: 'Peaceful', settings: PEACEFUL, modpackId: 'x' }] });
+    render(<MapGenEditor value={{ ...PEACEFUL, seed: 7 }} onChange={() => {}} />);
+    const picker = (await screen.findByLabelText('World Gen Preset')) as HTMLSelectElement;
+    await waitFor(() => expect(picker.value).toBe('p'));
+    expect(screen.queryByText('modified')).toBeNull();
   });
 });

@@ -44,7 +44,12 @@ const imageVersionFile = new URL('../build-version', import.meta.url);
 export const config = {
   /** Build identity, stamped into the image by CI from the release tag. */
   appVersion: existsSync(imageVersionFile) ? readFileSync(imageVersionFile, 'utf8').trim() : opt('APP_VERSION', 'dev'),
+  /** Whether FSM runs from its own Docker image, rather than from source. */
+  fromImage: existsSync(imageVersionFile),
+  /** The web UI's port. Unset, it is 8080 on a bridge and HOST_NETWORK_PORT on the host's network (see webPort). */
   port: intOpt('PORT', 8080),
+  /** Whether PORT was set explicitly, so the host-network default must not override it. */
+  portExplicit: process.env.PORT !== undefined && process.env.PORT !== '',
   listenHost: process.env.LISTEN_HOST || undefined,
   dataDir: path.resolve(opt('DATA_DIR', path.resolve(process.cwd(), '../data'))),
   dbPath: opt('DB_PATH', path.resolve(opt('DATA_DIR', path.resolve(process.cwd(), '../data')), 'manager.db')),
@@ -61,6 +66,7 @@ export const config = {
 
   // Docker
   dockerSocket: opt('DOCKER_SOCKET', '/var/run/docker.sock'),
+  // Read once, on first start, as the Factorio image repository in FSM Settings → Advanced (seedImageRepo).
   factorioImage: opt('FACTORIO_IMAGE', 'factoriotools/factorio:stable'),
   // Shared user-defined bridge network that the manager and every Factorio
   // container join, so the manager can reach RCON over the Docker network.
@@ -117,9 +123,11 @@ export const config = {
 
   // Anonymous usage ping: once at startup and nightly, sends a random per-install
   // id (generated locally, never derived from IP/MAC/hostname), the app version,
-  // OS, and a count of managed servers to a self-hosted Aptabase collector — see
-  // https://github.com/BrennanWoodbury/telemetry-collector-aptabase for exactly what's
-  // collected and why. Opt-out: set TELEMETRY_ENABLED=false, or air-gapped
+  // OS and a few counts (jobs/telemetry.ts, listed in the README) to a self-hosted
+  // Aptabase collector — see
+  // https://github.com/BrennanWoodbury/telemetry-collector-aptabase for how it's
+  // stored. The switch on FSM Settings → Advanced turns it off; TELEMETRY_ENABLED=false
+  // turns it off for good and locks that switch. Air-gapped
   // installs can leave APTABASE_HOST/APTABASE_APP_KEY unset (both required; the
   // job stays off if either is empty, so it never fires at a placeholder URL).
   telemetryEnabled: opt('TELEMETRY_ENABLED', 'true') !== 'false',
@@ -132,6 +140,24 @@ export const config = {
 } as const;
 
 export type AppConfig = typeof config;
+
+/**
+ * The web UI's port on the host's network when PORT isn't set. On a bridge the
+ * container's own 8080 is mapped to any host port, but on the host's network FSM
+ * takes a port on the server itself, where 8080 is often taken (SABnzbd,
+ * qBittorrent, UniFi). 34190 sits just below Factorio's 34197 and clear of FSM's
+ * default game, RCON and LAN ports.
+ */
+export const HOST_NETWORK_PORT = 34190;
+
+/** The port the web UI listens on: PORT when set, else 8080 on a bridge or HOST_NETWORK_PORT on the host's network. */
+export function webPort(cfg: Pick<AppConfig, 'port' | 'portExplicit'>, hostNetwork: boolean): number {
+  if (cfg.portExplicit || !hostNetwork) return cfg.port;
+  return HOST_NETWORK_PORT;
+}
+
+/** Where FSM writes the port it listens on, for the image's health check. */
+export const WEB_PORT_FILE = '/tmp/fsm-web-port';
 
 /**
  * Startup can improve on the configured host servers dir by reading the manager's
@@ -147,6 +173,20 @@ export function setHostServersDir(dir: string): void {
 /** The servers dir as the *host* Docker daemon sees it. */
 export function getHostServersDir(): string {
   return hostServersDirOverride ?? config.hostServersDir;
+}
+
+/** One folder per modpack; a sibling of the servers dir. */
+export const modpacksDir = path.resolve(config.dataDir, 'ModPacks');
+
+let hostModpacksDir: string | null = null;
+
+export function setHostModpacksDir(dir: string): void {
+  hostModpacksDir = dir;
+}
+
+/** The modpacks dir as the *host* Docker daemon sees it. */
+export function getHostModpacksDir(): string {
+  return hostModpacksDir ?? path.join(path.dirname(getHostServersDir()), 'ModPacks');
 }
 
 /** Directory (as the manager process sees it) holding all per-server data dirs. */

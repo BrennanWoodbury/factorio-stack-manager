@@ -104,6 +104,13 @@ test('an additive migration produces a minor release', () => {
   assert.deepEqual(policy.violations, []);
 });
 
+test('a migration that opens on the line where the one before it closes still counts', () => {
+  const before = migrations([{ version: 1 }, { version: 2 }]).replace('},\n  {\n    version: 2', '},  {\n    version: 2');
+  const result = analyzeMigrations(before, `${before.replace(/\n\];$/, '')}\n  {\n    version: 3,\n    backwardCompatible: true,\n    up: (db) => db.exec("SELECT 1"),\n  },\n];`, true);
+  assert.deepEqual(result.violations, []);
+  assert.deepEqual(result.additive, [3]);
+});
+
 test('a one-way migration requires a manual major increase', () => {
   const result = analyzeMigrations(migrations([{ version: 1 }]), migrations([{ version: 1 }, { version: 2, flag: false }]), true);
   const rejected = evaluatePolicy({ changedFiles: [], baseMajor: 1, declaredMajor: 1, previous, migrations: result });

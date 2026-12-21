@@ -1,27 +1,27 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { SettingsView } from './SettingsView';
 import * as clipboard from '../clipboard';
 import { Toaster } from '../ui';
+import { ConfirmHost } from './ConfirmHost';
+import { stubFetch } from '../test-fetch';
 
 const endpoint = '/api/system/api-keys';
 const observer = { id: 'key-1', name: 'Monitor', access: 'read', createdAt: '2026-12-01T12:00:00.000Z' };
 
 function openKeys() {
   render(
-    <MemoryRouter initialEntries={['/settings#settings/whitelist']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <MemoryRouter initialEntries={['/settings#settings/api-keys']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <SettingsView />
       <Toaster />
     </MemoryRouter>,
   );
-  const manager = screen.getByRole('group', { name: 'Manager config' });
-  fireEvent.click(within(manager).getByRole('button', { name: 'API keys' }));
 }
 
 function mockRequests() {
-  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ whitelist: [] }));
-  vi.stubGlobal('fetch', fetch);
+  const fetch = vi.fn();
+  stubFetch(fetch);
   return fetch;
 }
 
@@ -69,22 +69,39 @@ describe('manager API keys', () => {
     expect(screen.getByRole('textbox', { name: 'Key name' })).toBeTruthy();
   });
 
+  test('the access hint is one whole sentence for read keys and adds starting and stopping for write keys', async () => {
+    mockRequests().mockResolvedValueOnce(Response.json({ keys: [] }));
+    openKeys();
+
+    await screen.findByText(/no api keys/i);
+    const mode = screen.getByRole('combobox', { name: 'Access' });
+    const hint = document.getElementById('api-key-permissions')!;
+    expect(hint.textContent).toBe('This key can list servers, check their status, and read logs.');
+    expect(hint.textContent).not.toMatch(/false|undefined/);
+    fireEvent.change(mode, { target: { value: 'write' } });
+    expect(hint.textContent).toMatch(/^This key can list servers, check their status, and read logs\. It can also start, stop, and restart servers/);
+    expect(hint.textContent).not.toMatch(/false|undefined/);
+  });
+
   test('revokes the selected key only after confirmation and retains it on error', async () => {
     const fetch = mockRequests()
       .mockResolvedValueOnce(Response.json({ keys: [observer] }))
       .mockResolvedValueOnce(Response.json({ error: { message: 'Could not revoke key' } }, { status: 503 }))
       .mockResolvedValueOnce(new Response(null, { status: 204 }));
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
+    render(<ConfirmHost />);
     openKeys();
 
     const revoke = await screen.findByRole('button', { name: 'Revoke Monitor' });
     fireEvent.click(revoke);
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Monitor'));
+    expect(await screen.findByText(`Revoke "Monitor"?`)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(fetch).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ method: 'DELETE' }));
     fireEvent.click(revoke);
+    fireEvent.click(await screen.findByRole('button', { name: 'Revoke key' }));
     expect(await screen.findByText('Could not revoke key')).toBeTruthy();
     expect(screen.getByText('Monitor')).toBeTruthy();
     fireEvent.click(revoke);
+    fireEvent.click(await screen.findByRole('button', { name: 'Revoke key' }));
     expect(await screen.findByText(/no api keys/i)).toBeTruthy();
     expect(fetch).toHaveBeenCalledWith(endpoint + '/key-1', expect.objectContaining({ method: 'DELETE' }));
   });

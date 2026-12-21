@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ValidationError } from '../lib/errors.js';
 import type { FactorioAccount } from './factorioAccount.js';
+import { t } from '../lib/i18n.js';
 
 /**
  * Locating a Factorio *install* (the thing that has graphics), as opposed to the
@@ -76,7 +77,7 @@ export function localInstallMatches(installDir: string | undefined, version: str
 /** Current stable/experimental versions per build, from factorio.com. */
 export async function fetchLatestReleases(fetchImpl: typeof fetch = fetch): Promise<LatestReleases> {
   const res = await fetchImpl(RELEASES_URL);
-  if (!res.ok) throw new ValidationError(`Could not read Factorio releases (HTTP ${res.status})`);
+  if (!res.ok) throw new ValidationError(t('factorio.errors.releases', { status: res.status }));
   return (await res.json()) as LatestReleases;
 }
 
@@ -122,22 +123,22 @@ export async function downloadFactorio(
 ): Promise<{ bytes: number; path: string }> {
   if (!opts.account.username || !opts.account.token) {
     throw new ValidationError(
-      'A factorio.com username and token are required to download game assets (Settings → Factorio account)',
+      t('factorio.errors.needs_account'),
     );
   }
 
   const url = downloadUrl(opts.version, opts.build ?? 'expansion', opts.account, opts.distro);
   const res = await fetchImpl(url, { redirect: 'follow' });
   if (res.status === 403 || res.status === 401) {
-    throw new ValidationError('factorio.com rejected the credentials (check username/token)');
+    throw new ValidationError(t('factorio.errors.refused'));
   }
   if (res.status === 404) {
     throw new ValidationError(
-      `Factorio ${opts.version} is not downloadable — experimental builds are removed once superseded`,
+      t('factorio.errors.gone', { version: opts.version }),
     );
   }
   if (!res.ok || !res.body) {
-    throw new ValidationError(`Factorio download failed (HTTP ${res.status})`);
+    throw new ValidationError(t('factorio.errors.download', { status: res.status }));
   }
 
   const total = Number(res.headers.get('content-length')) || undefined;

@@ -42,8 +42,8 @@ test('distinguishes rejected credentials from portal errors without returning up
     ...[401, 403].map((status): [() => Promise<Response>, string] => [
       async () => new Response(candidate.token, { status }), 'Factorio.com rejected the username or token.',
     ]),
-    [async () => { throw new TypeError(candidate.token); }, 'Couldn’t reach the Factorio mod portal. Try again later.'],
-    [async () => { throw new DOMException(candidate.token, 'TimeoutError'); }, 'Couldn’t reach the Factorio mod portal. Try again later.'],
+    [async () => { throw new TypeError(candidate.token); }, "Couldn't reach the Factorio mod portal. Try again later."],
+    [async () => { throw new DOMException(candidate.token, 'TimeoutError'); }, "Couldn't reach the Factorio mod portal. Try again later."],
     [async () => new Response(null, { status: 503 }), 'The Factorio mod portal is unavailable. Try again later.'],
     [async () => new Response(null, { status: 429 }), 'Too many portal requests. Try again later.'],
     [async () => new Response('<html>login</html>'), 'Unexpected response from the Factorio mod portal.'],

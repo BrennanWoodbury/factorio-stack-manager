@@ -1,0 +1,85 @@
+import { afterEach, expect, test, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import type { Server, ServerStatus } from '../types';
+import { ServerSummary } from './ServerSummary';
+
+vi.mock('../api', () => ({ api: { restarts: vi.fn().mockResolvedValue({ pending: {}, events: [] }) } }));
+vi.mock('react-router-dom', () => ({
+  useNavigate: () => vi.fn(),
+  Link: ({ to, children }: { to: string; children: React.ReactNode }) => <a href={to}>{children}</a>,
+}));
+
+const server = {
+  id: 'server-1', name: 'Nauvis', maxPlayers: 0, gamePort: 34197, status: 'running', appliedModpackId: null,
+} as Server;
+
+/** Each place a server shows, with the class that tells it apart. */
+const places = [
+  { place: 'the dashboard card', page: false, status: 'running', shape: '.server-row:not(.server-collapsed):not(.server-summary-page)' },
+  { place: "a stopped server's row", page: false, status: 'stopped', shape: '.server-collapsed' },
+  { place: "the server's page", page: true, status: 'running', shape: '.server-summary-page' },
+];
+
+function show(access: Partial<Server>, { page, status }: { page: boolean; status: string }, onOpen?: (id: string) => void) {
+  return render(
+    <ServerSummary server={{ ...server, status, ...access }} status={{ id: 'server-1', status, running: status === 'running' } as ServerStatus}
+      system={null} page={page} onOpen={onOpen} onChanged={vi.fn()} />,
+  ).container;
+}
+const tooltips = () => screen.queryAllByRole('img').map((icon) => icon.title);
+
+afterEach(cleanup);
+
+test.each(places)('$place shows public, password and whitelisted beside the name, in that order', ({ shape, ...at }) => {
+  const container = show({ public: true, hasPassword: true, whitelistCount: 3 }, at);
+  expect(container.querySelector(shape)).not.toBeNull();
+  expect(screen.getAllByRole('img').map((icon) => icon.getAttribute('aria-label'))).toEqual(['Public', 'Password', 'Whitelisted']);
+  expect(tooltips()).toEqual([
+    "Public: anyone can find it in Factorio's server list.",
+    'Password: players need a password to join.',
+    'Whitelisted: only the 3 players on its whitelist can join.',
+  ]);
+  expect(container.querySelector('.server-name')!.contains(screen.getByRole('img', { name: 'Public' }))).toBe(true);
+});
+
+test.each(places)('$place shows no icons for a private, open server, or when FSM could not read its settings', (at) => {
+  show({ public: false, hasPassword: false, whitelistCount: 0 }, at);
+  expect(tooltips()).toEqual([]);
+  cleanup();
+  show({}, at);
+  expect(tooltips()).toEqual([]);
+});
+
+test('each icon shows on its own, and one whitelisted player reads as one', () => {
+  const [card] = places;
+  show({ public: true }, card);
+  expect(tooltips()).toEqual(["Public: anyone can find it in Factorio's server list."]);
+  cleanup();
+  show({ hasPassword: true }, card);
+  expect(tooltips()).toEqual(['Password: players need a password to join.']);
+  cleanup();
+  show({ whitelistCount: 1 }, card);
+  expect(tooltips()).toEqual(['Whitelisted: only the 1 player on its whitelist can join.']);
+});
+
+test('clicking an icon on the dashboard opens the server', () => {
+  const onOpen = vi.fn();
+  show({ public: true }, places[1], onOpen);
+  fireEvent.click(screen.getByRole('img', { name: 'Public' }));
+  expect(onOpen).toHaveBeenCalledWith('server-1');
+});
+
+test.each(places.slice(0, 2))('$place keeps a long name on one line, with the whole name in its tooltip', (at) => {
+  const name = 'A'.repeat(85);
+  const container = show({ name, public: true }, at);
+  const shown = container.querySelector('.server-name > strong')!;
+  expect(shown.textContent).toBe(name);
+  expect(shown.getAttribute('title')).toBe(name);
+  expect(screen.getByRole('img', { name: 'Public' })).toBeTruthy();
+});
+
+test("the server's page shows a long name whole, as its title", () => {
+  const name = 'A'.repeat(85);
+  const container = show({ name }, places[2]);
+  expect(container.querySelector('.server-name > h1.page-title')!.textContent).toBe(name);
+});

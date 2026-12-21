@@ -49,7 +49,7 @@ describe('path helpers', () => {
 });
 
 describe('levelLabel', () => {
-  test('maps multipliers onto the game’s qualitative scale', () => {
+  test("maps multipliers onto the game's qualitative scale", () => {
     expect(levelLabel(0)).toBe('None');
     expect(levelLabel(0.25)).toBe('Very low');
     expect(levelLabel(0.7)).toBe('Low');

@@ -1,3 +1,4 @@
+import './env.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
@@ -10,7 +11,9 @@ import {
   SERVER_ID_LABEL,
   LEGACY_MANAGED_LABEL,
   LEGACY_SERVER_ID_LABEL,
+  INSTANCE_LABEL,
 } from '../src/services/dockerService.js';
+import { getHostServersDir } from '../src/config.js';
 
 /**
  * Docker container labels are immutable once a container exists, so containers
@@ -66,36 +69,55 @@ test('log download streams all retained stdout and stderr as a finite text file'
   assert.equal(await text(logs), older + '  warning 🔧\n\nready');
 });
 
-test('stopAllManaged filters containers by either the new or legacy managed label', async () => {
+/** Containers on a host shared with another FSM install: this one's, older ones of its servers, and the other's. */
+const shared = () => [
+  { Id: 'labelled', ImageID: 'img-1', Labels: { [MANAGED_LABEL]: 'true', [SERVER_ID_LABEL]: 'ours-new', [INSTANCE_LABEL]: getHostServersDir() } },
+  { Id: 'older', ImageID: 'img-2', Labels: { [MANAGED_LABEL]: 'true', [SERVER_ID_LABEL]: 'ours-old' } },
+  { Id: 'legacy', ImageID: 'img-2', Labels: { [LEGACY_MANAGED_LABEL]: 'true', [LEGACY_SERVER_ID_LABEL]: 'ours-legacy' } },
+  { Id: 'theirs', ImageID: 'img-3', Labels: { [MANAGED_LABEL]: 'true', [SERVER_ID_LABEL]: 'their-server', [INSTANCE_LABEL]: '/elsewhere/servers' } },
+  { Id: 'theirs-old', ImageID: 'img-3', Labels: { [MANAGED_LABEL]: 'true', [SERVER_ID_LABEL]: 'their-old-server' } },
+  { Id: 'unmanaged', ImageID: 'img-4', Labels: {} },
+];
+const ours = (id: string) => id.startsWith('ours');
+
+test("stopAllManaged stops this install's containers, under either label generation, and never another install's", async () => {
   const service = new DockerService(fakeConfig());
-  let capturedFilters: unknown;
+  const stopped: string[] = [];
   withFakeDocker(service, {
-    listContainers: async (opts: { filters?: unknown }) => {
-      capturedFilters = opts?.filters;
-      return [];
-    },
+    // Docker's own filter would want both generations' labels at once.
+    listContainers: async (opts?: { filters?: unknown }) => (opts?.filters ? [] : shared()),
+    getContainer: (id: string) => ({ stop: async () => void stopped.push(id) }),
   });
-
-  await service.stopAllManaged();
-
-  assert.deepEqual(capturedFilters, {
-    label: [`${MANAGED_LABEL}=true`, `${LEGACY_MANAGED_LABEL}=true`],
-  });
+  assert.equal(await service.stopAllManaged(ours), 3);
+  assert.deepEqual(stopped.sort(), ['labelled', 'legacy', 'older']);
 });
 
-test('runningServerIds reads the server id from either label generation', async () => {
+test("runningServerIds lists this install's servers, under either label generation, and not another install's", async () => {
   const service = new DockerService(fakeConfig());
-  withFakeDocker(service, {
-    listContainers: async () => [
-      { Labels: { [SERVER_ID_LABEL]: 'new-server' } },
-      { Labels: { [LEGACY_SERVER_ID_LABEL]: 'legacy-server' } },
-      { Labels: {} },
-    ],
-  });
+  withFakeDocker(service, { listContainers: async (opts?: { filters?: unknown }) => (opts?.filters ? [] : shared()) });
+  assert.deepEqual((await service.runningServerIds(ours)).sort(), ['ours-legacy', 'ours-new', 'ours-old']);
+});
 
-  const ids = await service.runningServerIds();
+test("runningGames lists this install's servers that are up, with the game port Docker publishes", async () => {
+  const service = new DockerService(fakeConfig());
+  const udp = (port: number) => [{ Type: 'tcp', PrivatePort: 27015, PublicPort: 27016 }, { Type: 'udp', PrivatePort: port, PublicPort: port }];
+  const [labelled, older, legacy, theirs] = shared();
+  withFakeDocker(service, { listContainers: async () => [
+    { ...labelled, State: 'running', Ports: udp(34197) },
+    { ...older, State: 'restarting', Ports: udp(34198) }, // crash-looping
+    { ...legacy, State: 'running', Ports: [] }, // nothing published, so nobody could join
+    { ...theirs, State: 'running', Ports: udp(34199) },
+  ] });
+  assert.deepEqual(await service.runningGames(ours), [{ id: 'ours-new', port: 34197 }]);
+});
 
-  assert.deepEqual(ids.sort(), ['legacy-server', 'new-server']);
+test('another install on the same host is noticed, and the images of its containers are not counted as ours', async () => {
+  const service = new DockerService(fakeConfig());
+  withFakeDocker(service, { listContainers: async () => shared() });
+  assert.equal(await service.otherInstallHere(ours), true);
+  assert.deepEqual([...await service.imagesInOwnContainers(ours)].sort(), ['img-1', 'img-2']);
+  withFakeDocker(service, { listContainers: async () => shared().filter((c) => !c.Id.startsWith('theirs')) });
+  assert.equal(await service.otherInstallHere(ours), false, 'alone on the host');
 });
 
 test("hostPortsInUse excludes the caller's own container under either label generation", async () => {
@@ -209,39 +231,6 @@ test('checking an image reports registry failures even when the tag exists local
   await assert.rejects(() => service.pullImage('factorio:stable'), /offline/);
 });
 
-test('pinned creation uses the reviewed image even after the tag moves', async () => {
-  const service = new DockerService(fakeConfig());
-  let image: string | undefined;
-  withFakeDocker(service, {
-    createContainer: async (options: { Image: string }) => {
-      image = options.Image;
-      return { id: 'new-container' };
-    },
-  });
-  await service.createContainer({ game_port: 1, rcon_port: 2 } as never, '/data', 'sha256:reviewed');
-  assert.equal(image, 'sha256:reviewed');
-});
-
-test('updates stop by immutable container ID and cannot force-remove a running world', async () => {
-  const service = new DockerService(fakeConfig());
-  const operations: unknown[] = [];
-  withFakeDocker(service, {
-    getContainer: (id: string) => ({
-      stop: async (options: { t: number; abortSignal?: AbortSignal }) => {
-        assert.ok(options.abortSignal instanceof AbortSignal, 'bound the wait for a daemon response');
-        operations.push([id, 'stop', { t: options.t }]);
-      },
-      remove: async (options: unknown) => operations.push([id, 'remove', options]),
-    }),
-  });
-  await service.stopForImageUpdate('outgoing-container');
-  await service.removeStopped('outgoing-container');
-  assert.deepEqual(operations, [
-    ['outgoing-container', 'stop', { t: -1 }],
-    ['outgoing-container', 'remove', { force: false, v: false }],
-  ]);
-});
-
 test('canceling a scheduled registry pull aborts the Docker request', async () => {
   const service = new DockerService(fakeConfig());
   const controller = new AbortController();
@@ -267,4 +256,93 @@ test('reading a specific boot uses its immutable container ID and Docker numeric
     },
   });
   await service.logs('server', 200, { containerId: 'immutable-container', startedAt: '2024-04-24T00:00:00.125123456Z' });
+});
+
+test('an image is named by a version only when it holds that version', async () => {
+  const service = new DockerService(fakeConfig());
+  const tags: unknown[] = [];
+  let holds = '2.1.26';
+  withFakeDocker(service, {
+    getImage: () => ({
+      inspect: async () => ({ Config: { Labels: { 'factorio.version': holds } } }),
+      tag: async (opts: unknown) => tags.push(opts),
+    }),
+  });
+  // stable moved on since the test, so it must not be called 2.1.12.
+  assert.equal(await service.nameImage('factoriotools/factorio:stable', '2.1.12'), false);
+  assert.deepEqual(tags, []);
+  holds = '2.1.12';
+  assert.equal(await service.nameImage('factoriotools/factorio:stable', '2.1.12'), true);
+  assert.deepEqual(tags, [{ repo: 'factoriotools/factorio', tag: '2.1.12' }]);
+});
+
+test("short-lived containers are removed with their anonymous volumes, and a server's container keeps the usual removal", async () => {
+  const service = new DockerService(fakeConfig());
+  const removals: { id: string; v: boolean }[] = [];
+  const container = (id: string) => ({
+    id,
+    start: async () => {},
+    wait: async () => ({ StatusCode: 0 }),
+    logs: async () => Buffer.alloc(0),
+    stop: async () => {},
+    kill: async () => {},
+    remove: async (opts: { v: boolean }) => void removals.push({ id, v: opts.v }),
+  });
+  withFakeDocker(service, {
+    createContainer: async (opts: { name: string }) => container(opts.name),
+    getContainer: (id: string) => container(id),
+    listContainers: async () => [{ Id: 'left-from-last-run' }],
+  });
+  (service as unknown as { ensureImage: () => Promise<void> }).ensureImage = async () => {};
+  const server = { id: 's1', name: 'Base', factorio_tag: 'stable' } as Parameters<DockerService['runOneShot']>[0];
+
+  await service.runImageShell('factoriotools/factorio:stable', 'true');
+  await service.runOneShot(server, '/srv/s1', ['--version']);
+  await (await service.startIdle('factoriotools/factorio:stable', [])).remove();
+  await service.removeLeftoverTemp();
+  assert.equal(removals.length, 4);
+  assert.ok(removals.every((r) => r.v), 'every short-lived container takes its volumes with it');
+
+  removals.length = 0;
+  await service.remove('s1');
+  assert.deepEqual(removals.map((r) => r.v), [false], "a server's container is removed as before");
+});
+
+test('unused volumes say whether Docker made them for a container and how big they are, as the disk-usage API reports', async () => {
+  const service = new DockerService(fakeConfig());
+  const anon = { 'com.docker.volume.anonymous': '' };
+  withFakeDocker(service, {
+    listVolumes: async (opts: { filters: Record<string, string[]> }) => {
+      assert.deepEqual(opts.filters, { dangling: ['true'] }, 'only volumes no container uses, running or stopped');
+      return { Volumes: [{ Name: 'a', Labels: anon }, { Name: 'named', Labels: null }, { Name: 'unknown', Labels: anon }, { Name: 'not-in-df', Labels: anon }, { Name: 'taken', Labels: anon }] };
+    },
+    df: async () => ({
+      Volumes: [
+        { Name: 'a', Labels: anon, UsageData: { Size: 0, RefCount: 0 } },
+        { Name: 'named', Labels: {}, UsageData: { Size: 0, RefCount: 0 } },
+        { Name: 'unknown', Labels: anon, UsageData: { Size: -1, RefCount: -1 } },
+        { Name: 'taken', Labels: anon, UsageData: { Size: 0, RefCount: 1 } },
+        { Name: 'in-use', Labels: anon, UsageData: { Size: 0, RefCount: 2 } },
+      ],
+    }),
+  });
+  assert.deepEqual(await service.unusedVolumes(), [
+    { name: 'a', anonymous: true, size: 0, inUse: false },
+    { name: 'named', anonymous: false, size: 0, inUse: false },
+    { name: 'unknown', anonymous: true, size: null, inUse: false },
+    { name: 'not-in-df', anonymous: true, size: null, inUse: false },
+    { name: 'taken', anonymous: true, size: 0, inUse: true },
+  ]);
+});
+
+test('counting leftover volumes asks only the volume list, for anonymous ones no container uses', async () => {
+  const service = new DockerService(fakeConfig());
+  withFakeDocker(service, {
+    listVolumes: async (opts: { filters: Record<string, string[]> }) => {
+      assert.deepEqual(opts.filters, { dangling: ['true'], label: ['com.docker.volume.anonymous'] });
+      return { Volumes: [{ Name: 'a' }, { Name: 'b' }] };
+    },
+    df: async () => assert.fail('no disk-usage call on a page load'),
+  });
+  assert.equal(await service.anonymousUnusedVolumeCount(), 2);
 });
