@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Adds/updates a hosts-file entry so THIS machine resolves the shared host
 # record to a LAN IP instead of its public IP - a per-machine workaround for
-# NAT hairpinning when you don't run a local DNS server. See the README's
-# Troubleshooting section for background and the local-DNS-override
+# NAT hairpinning when you don't run a local DNS server. See
+# https://factorio-stack-manager.com/reference/troubleshooting/#a-name-works-for-friends-but-not-for-you
+# for background and the local-DNS-override
 # alternative, which fixes every device on the LAN instead of just this one.
 #
 # Usage: sudo ./add-host-entry.sh <host-record> <lan-ip>

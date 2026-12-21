@@ -20,9 +20,10 @@ The manager includes:
 - Optional Cloudflare DNS SRV records and DDNS for per-server hostnames
 - Automatic database snapshots before migrations
 
-[Source and full documentation](https://github.com/BrennanWoodbury/factorio-stack-manager) ·
-[Upgrade and rollback guide](https://github.com/BrennanWoodbury/factorio-stack-manager/blob/main/UPGRADING.md) ·
-[Changelog](https://github.com/BrennanWoodbury/factorio-stack-manager/blob/main/CHANGELOG.md) ·
+[Website and docs](https://factorio-stack-manager.com) ·
+[Upgrading and rolling back](https://factorio-stack-manager.com/reference/upgrading/) ·
+[Source](https://github.com/BrennanWoodbury/factorio-stack-manager) ·
+[Releases](https://github.com/BrennanWoodbury/factorio-stack-manager/releases) ·
 [Issues and support](https://github.com/BrennanWoodbury/factorio-stack-manager/issues)
 
 ## Quick start with Docker Compose
@@ -65,14 +66,14 @@ Open `http://<docker-host>:34190` and sign in with `ADMIN_PASSWORD`.
 **Already running the manager with Compose?** This example used to run on a bridge with
 the web UI on port 8080. Your own file keeps working as it is. If you switch to this one,
 the web UI moves to port 34190; set `PORT: 8080` to keep the old address. See the
-[upgrade guide](https://github.com/BrennanWoodbury/factorio-stack-manager/blob/main/UPGRADING.md#docker-compose-now-uses-host-networking).
+[upgrade notes](https://factorio-stack-manager.com/reference/upgrading-to-2-4/#docker-compose-now-uses-host-networking).
 
 The manager creates Factorio servers through the mounted Docker socket. Those
 servers are not declared in this Compose file and will appear as separate
 containers on the host.
 
 One manager runs many servers. To run a second manager on the same host, see
-[Running more than one FSM](https://github.com/BrennanWoodbury/factorio-stack-manager/blob/main/docs/multiple-fsms.md).
+[Running more than one FSM](https://factorio-stack-manager.com/reference/multiple-fsms/).
 
 ## Before creating an internet-accessible server
 
@@ -90,71 +91,31 @@ creates DNS SRV records so players can use names such as
 
 ## Unraid
 
-An Unraid Community Applications template is maintained with the project. Until
-the app is listed in Community Applications, use the raw template URL:
-
-```text
-https://raw.githubusercontent.com/BrennanWoodbury/factorio-stack-manager/main/templates/factorio-stack-manager.xml
-```
-
-In Unraid, set **Admin Password** and make **Game Port Range** match the UDP range
-forwarded on your router. The remaining fields have usable defaults.
-
-New Unraid installs use Network Type **Host**, so servers with LAN visibility show
-up in Factorio's **Browse LAN games** (see below). The web UI is on port 34190, or on
-**Web UI Port (Host network)** if you set it.
-
-For Unraid-specific help, open the
+Install **Factorio Stack Manager** from **Apps**, and set **Admin Password**. See
+[Install on Unraid](https://factorio-stack-manager.com/get-started/unraid/). For help, open the
 [Unraid support form](https://github.com/BrennanWoodbury/factorio-stack-manager/issues/new?template=unraid-support.yml).
-Reports are tracked in this project with the `unraid` label.
 
 ## LAN discovery
 
-A game on a Docker bridge can't announce itself to your LAN, so other machines
-don't list it in **Browse LAN games**. With host networking, as in the Compose file
-above, the manager announces servers with LAN visibility on your LAN. To switch an
-install that runs on a bridge, see the
-[upgrade guide](https://github.com/BrennanWoodbury/factorio-stack-manager/blob/main/UPGRADING.md#lan-discovery-host-networking).
+With host networking, as in the Compose file above, servers can show up in Factorio's **Browse LAN
+games** on your network. See [Show up in Browse LAN games](https://factorio-stack-manager.com/get-started/connect/#show-up-in-browse-lan-games).
 
 ## Image tags
 
 | Tag | Meaning |
 | --- | --- |
-| `latest` | Most recent tested release; used by the Unraid template |
-| `1` | Most recent release in major version 1 |
-| `1.0` | Most recent patch in the 1.0 release line |
-| `1.0.0` | An immutable exact release |
-| `edge` | Latest build from `main`; unsupported and not release-tested |
-| `scratch` | CI-tested build from `scratch-pad` for trying changes before release |
-| `dev` | CI-tested build from the protected `development` branch |
-| `main-<sha>` | A specific development build |
+| `latest` | The newest release; used by the Unraid template |
+| `2`, `2.4` | The newest release in that line |
+| `2.4.0` | One exact release |
+| `edge`, `dev`, `scratch`, `main-<commit>` | Test builds: not for servers you care about |
 
-For a stable installation, use `latest` or a numbered release tag. Read the
-[upgrade guide](https://github.com/BrennanWoodbury/factorio-stack-manager/blob/main/UPGRADING.md)
-before changing major versions. To roll back, select the exact version tag you
-want and recreate the manager container.
+[Image tags](https://factorio-stack-manager.com/reference/image-tags/) explains each one. Read
+[Upgrading and rolling back](https://factorio-stack-manager.com/reference/upgrading/) before changing to a new major version or an older one.
 
 ## Configuration
 
-| Variable | Required | Default | Purpose |
-| --- | --- | --- | --- |
-| `ADMIN_PASSWORD` | Yes | — | Password for the web interface |
-| `PORT` | No | `8080` (bridge) / `34190` (host network) | Port the web interface listens on; with host networking, its port on the host |
-| `DATA_DIR` | No | `/app/data` in the image | Persistent manager database and server data |
-| `HOST_SERVERS_DIR` | No | Auto-detected | Override the host-side source behind `DATA_DIR` only if mount detection cannot resolve it |
-| `JWT_SECRET` | No | Derived | Secret used to sign login sessions; changing it logs everyone out |
-| `GAME_PORT_RANGE` | No | `34197-34297` | UDP game ports previously forwarded on the router |
-| `RCON_PORT_RANGE` | No | `27015-27115` | Host-loopback TCP ports used for server administration |
-| `FACTORIO_IMAGE` | No | `factoriotools/factorio:stable` | Used once, on first start, as the default for FSM Settings → Advanced → Factorio image repository; ignored after that |
-| `FACTORIO_NETWORK` | No | `factorio-net` | Docker network shared by the manager and game servers |
-| `RCON_MODE` | No | `network` in containers | How the manager reaches game-server RCON; host networking always uses `127.0.0.1` |
-| `PUID` / `PGID` | No | `845` | UID and GID used by Factorio server containers |
-| `RESUME_SERVERS_ON_STARTUP` | No | `true` | Resume servers that were running before manager shutdown |
-| `STOP_SERVERS_ON_SHUTDOWN` | No | `false` | Stop game servers when the manager stops |
-| `SKIP_DB_BACKUP` | No | `false` | Skip the automatic pre-migration snapshot; not recommended |
-
-DNS, DDNS, the Factorio.com account, server defaults, and other application
-settings are configured in the web interface rather than environment variables.
+`ADMIN_PASSWORD` is the only required setting. [Environment variables](https://factorio-stack-manager.com/reference/environment-variables/)
+lists every one. DNS, the Factorio.com account, server defaults and other settings are in the web UI.
 
 ## Persistent data
 
