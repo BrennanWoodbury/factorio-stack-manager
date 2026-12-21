@@ -135,7 +135,7 @@ export const config = {
   // of the box under the opt-out model, not just when self-hosters opt in.
   // App-Keys are not secret (Aptabase's own design: they ship inside client
   // apps/bundles same as any SDK key), so baking this in is intentional.
-  aptabaseHost: opt('APTABASE_HOST', 'https://metrics.bwoody.net'),
+  aptabaseHost: opt('APTABASE_HOST', 'https://metrics.factorio-stack-manager.com'),
   aptabaseAppKey: opt('APTABASE_APP_KEY', 'A-SH-8471241288'),
 } as const;
 
