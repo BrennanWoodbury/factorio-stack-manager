@@ -138,6 +138,31 @@ test('built-in templates keep their mods and name, can be cloned, and cannot be 
   assert.equal((await call('POST', `/modpacks/${clone.body.pack.id}/reset`)).status, 409, 'only a built-in resets');
 });
 
+test('a built-in template whose default World Gen Preset was changed counts as customized, and Reset puts Default back', async (t) => {
+  const { call, ctx } = await api(t);
+  ctx.mapGenTemplates.ensureGlobals();
+  ensureBuiltins(ctx.modpacksRepo, ctx.mapGenTemplates, ctx.drafts);
+  const base = ((await call('GET', '/modpacks')).body.modpacks as { id: string; name: string }[]).find((p) => p.name === 'Base Game (Stable)')!;
+  const presets = (await call('GET', '/mapgen-templates')).body.templates as { id: string; name: string; builtin: boolean }[];
+  const builtin = (name: string) => presets.find((p) => p.builtin && p.name === name)!.id;
+  const pack = async () => (await call('GET', `/modpacks/${base.id}`)).body.pack;
+  assert.equal((await pack()).customDefaultPreset, false, 'a fresh built-in starts with Default');
+
+  // As if a draft choosing Death world had been published.
+  ctx.modpacksRepo.update(base.id, { default_preset_id: builtin('Death world') });
+  assert.equal((await pack()).customDefaultPreset, true);
+  ctx.modpacksRepo.update(base.id, { default_preset_id: builtin('Default') });
+  assert.equal((await pack()).customDefaultPreset, false, 'choosing Default itself changes nothing');
+
+  ctx.modpacksRepo.update(base.id, { default_preset_id: builtin('Death world') });
+  assert.equal((await call('POST', `/modpacks/${base.id}/draft`)).status, 201);
+  assert.equal((await call('POST', `/modpacks/${base.id}/reset`)).status, 200);
+  const after = await pack();
+  assert.equal(after.defaultPresetId, null);
+  assert.equal(after.customDefaultPreset, false);
+  assert.equal(after.draftId, null);
+});
+
 test('a template exports without player lists or the password and imports as a new one', async (t) => {
   const { call } = await api(t);
   const id = (await call('POST', '/modpacks', { name: 'Shared', mods: [{ name: 'rail', enabled: true, version: '1.0.0' }] })).body.pack.id;
@@ -151,6 +176,44 @@ test('a template exports without player lists or the password and imports as a n
   assert.equal(imported.body.pack.name, 'Shared (2)', 'a clashing name gets a number');
   assert.deepEqual(imported.body.mods.map((m: { name: string; version: string }) => [m.name, m.version]), [['rail', '1.0.0']]);
   assert.equal((await call('POST', '/modpacks/import', { manifest: { factorioTag: 'not a tag!!' } })).status, 400);
+});
+
+test('an import that lists a mod twice is refused and makes no template', async (t) => {
+  const { call } = await api(t);
+  const res = await call('POST', '/modpacks/import', {
+    manifest: { name: 'Imported', mods: [{ name: 'myMod', enabled: true }, { name: 'myMod', enabled: true }] },
+  });
+  assert.equal(res.status, 400, JSON.stringify(res.body));
+  assert.equal(res.body.error.code, 'VALIDATION');
+  assert.match(res.body.error.message, /myMod more than once/);
+  const list = await call('GET', '/modpacks');
+  assert.ok(!list.body.modpacks.some((p: { name: string }) => p.name.startsWith('Imported')), 'no empty template is left');
+});
+
+test('an import with a mod that has no name is refused and makes no template', async (t) => {
+  const { call } = await api(t);
+  const res = await call('POST', '/modpacks/import', { manifest: { name: 'Nameless', mods: [{ enabled: true }] } });
+  assert.equal(res.status, 400, JSON.stringify(res.body));
+  const list = await call('GET', '/modpacks');
+  assert.ok(!list.body.modpacks.some((p: { name: string }) => p.name.startsWith('Nameless')));
+});
+
+test('an import that fails part-way leaves no template behind', async (t) => {
+  const { call, ctx } = await api(t);
+  ctx.mapGenTemplates.importManifest = () => {
+    throw new Error('preset failed');
+  };
+  const res = await call('POST', '/modpacks/import', {
+    manifest: {
+      name: 'Halfway',
+      mods: [{ name: 'rail', enabled: true }],
+      templates: [{ name: 'My Preset', settings: { seed: 1 } }],
+    },
+  });
+  assert.equal(res.status, 500);
+  const list = await call('GET', '/modpacks');
+  assert.ok(!list.body.modpacks.some((p: { name: string }) => p.name.startsWith('Halfway')), 'the template and its mods are rolled back');
+  assert.equal((ctx.db.prepare("SELECT COUNT(*) AS n FROM modpack_mods WHERE name = 'rail'").get() as { n: number }).n, 0);
 });
 
 test('a template a server runs on cannot be deleted; an unused one goes with its draft', async (t) => {
@@ -245,4 +308,23 @@ test('a draft whose mods changed needs a passed test and every mod downloaded be
   assert.equal(untested.status, 409, JSON.stringify(untested.body));
   assert.match(untested.body.error.message, /Test the mods first/);
   assert.equal((await call('GET', `/modpacks/${id}`)).body.pack.draftId, draftId, 'the draft is still there');
+});
+
+test('a passed mod test survives a new name or description, and a mod or version change clears it', async (t) => {
+  const { call, ctx } = await api(t);
+  const id = (await call('POST', '/modpacks', { name: 'Tested', mods: [{ name: 'rail', enabled: true }] })).body.pack.id;
+  const pass = () => ctx.modpacksRepo.setTest(id, JSON.stringify({ state: 'passed', revision: ctx.packMods.revision(id), problems: [] }));
+  pass();
+  assert.equal(ctx.draftTests.passed(id), true);
+
+  const words = await call('PATCH', `/modpacks/${id}`, { name: 'Tested well', description: 'Only words', baseGame: 'space_age', factorioTag: 'stable' });
+  assert.equal(words.status, 200, JSON.stringify(words.body));
+  assert.equal(ctx.draftTests.passed(id), true, 'the same base game and version, sent again, keep the pass');
+
+  await call('PUT', `/modpacks/${id}/mods`, { mods: [{ name: 'rail', enabled: true }, { name: 'belts', enabled: true }] });
+  assert.equal(ctx.draftTests.passed(id), false, 'a mod change needs a new test');
+
+  pass();
+  await call('PATCH', `/modpacks/${id}`, { factorioTag: 'latest' });
+  assert.equal(ctx.draftTests.passed(id), false, 'a new Factorio version needs a new test');
 });

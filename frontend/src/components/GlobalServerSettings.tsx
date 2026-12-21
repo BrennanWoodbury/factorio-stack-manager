@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
 import type { GlobalDefaults, ServerConfig } from '../types';
 import { toastSuccess, run } from '../ui';
-import { ConfigEditor, configKey, configProblem, SaveButtons, tidyConfig } from './ConfigEditor';
+import { changedFields, ConfigEditor, configKey, configProblem, SaveButtons, tidyConfig } from './ConfigEditor';
 import { t } from '../i18n';
 
 interface Saved {
@@ -52,7 +52,7 @@ export function GlobalServerSettings({ focus }: { focus?: string | null }) {
   const save = async () => {
     if (!saved || !config) return;
     setSaving(true);
-    await run(async () => {
+    const ok = await run(async () => {
       const was = tidyConfig(saved.config);
       const now = tidyConfig(config);
       const { settings, whitelist, adminlist, ...scalars } = now;
@@ -60,12 +60,16 @@ export function GlobalServerSettings({ focus }: { focus?: string | null }) {
         Object.entries(scalars).filter(([k, v]) => (was as Record<string, unknown>)[k] !== v),
       ) as Partial<GlobalDefaults>;
       if (Object.keys(changed).length > 0) await api.setGlobalDefaults(changed);
-      if (JSON.stringify(settings ?? {}) !== JSON.stringify(was.settings ?? {})) await api.setGlobalAdvancedSettings(settings ?? {});
+      // Only the fields changed here, so a save from another tab isn't undone.
+      const fields = changedFields(was.settings, settings);
+      if (fields.length > 0) await api.setGlobalAdvancedSettings(settings ?? {}, fields);
       if (JSON.stringify(whitelist ?? []) !== JSON.stringify(was.whitelist ?? [])) await api.setGlobalWhitelist(whitelist ?? []);
       if (JSON.stringify(adminlist ?? []) !== JSON.stringify(was.adminlist ?? [])) await api.setGlobalAdminlist(adminlist ?? []);
       toastSuccess(t('global_server_settings.saved_servers_that_use_these_get'));
       await load();
     });
+    // A write that failed part-way may have kept the ones before it: compare with what's saved now.
+    if (!ok) await run(async () => setSaved(await loadGlobals()));
     setSaving(false);
   };
 

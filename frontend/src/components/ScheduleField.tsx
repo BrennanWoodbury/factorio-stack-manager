@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { api } from '../api';
 import { formatTime } from '../format';
-import { nextRuns, scheduleProblem } from '../schedule';
+import { scheduleProblem } from '../schedule';
 import { t } from '../i18n';
+import { useLoad } from '../useLoad';
 
 export interface SchedulePreset {
   label: string;
@@ -57,7 +59,19 @@ export function ScheduleField({ id, label, value, onChange, presets = SCHEDULE_P
   const daily = DAILY.exec(value.trim());
   const time = daily ? `${pad(Number(daily[2]))}:${pad(Number(daily[1]))}` : '04:00';
   const problem = scheduleProblem(value);
-  const [next] = problem ? [] : nextRuns(value);
+  // The server works out the next run, by its clock; asked once typing pauses.
+  const [asked, setAsked] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setAsked(value), 400);
+    return () => clearTimeout(timer);
+  }, [value]);
+  const { data: answer } = useLoad(
+    () => (scheduleProblem(asked) ? Promise.resolve(null) : api.nextRun(asked)),
+    [asked],
+    { onError: 'silent', keep: false },
+  );
+  const shown = !problem && asked === value ? answer : null;
+  const next = shown?.next ? new Date(shown.next) : null;
 
   const pick = (m: string) => {
     const chosen: Mode = m === 'daily' || m === 'custom' ? m : Number(m);
@@ -93,9 +107,9 @@ export function ScheduleField({ id, label, value, onChange, presets = SCHEDULE_P
           />
         )}
       </div>
-      <div className={`small mt-4 ${problem ? 'text-red' : 'muted'}`}>
-        {problem ?? (next ? t('schedule_field.next_run_value1', { value1: formatTime(next) }) : '')}
-        {!problem && mode === 'custom' && t('schedule_field.minute_hour_day_month_weekday')}
+      <div className={`small mt-4 ${problem || shown?.problem ? 'text-red' : 'muted'}`}>
+        {problem ?? shown?.problem ?? (next ? t('schedule_field.next_run_value1', { value1: formatTime(next) }) : '')}
+        {!problem && !shown?.problem && mode === 'custom' && t('schedule_field.minute_hour_day_month_weekday')}
       </div>
     </div>
   );

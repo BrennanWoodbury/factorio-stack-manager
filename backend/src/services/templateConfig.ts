@@ -10,7 +10,8 @@ const gameSettings = z
     visibility: z.object({ public: z.boolean(), lan: z.boolean() }).strict(),
     require_user_verification: z.boolean(),
     allow_commands: z.enum(['true', 'false', 'admins-only']),
-    autosave_interval: z.number().int().min(1).max(10080),
+    // 0 turns Factorio's autosaves off.
+    autosave_interval: z.number().int().min(0).max(10080),
     autosave_slots: z.number().int().min(1).max(1000),
     afk_autokick_interval: z.number().int().min(0).max(10080),
     auto_pause: z.boolean(),
@@ -28,8 +29,6 @@ const gameSettings = z
 export const serverSettingsSchema = gameSettings
   .extend({
     visibility: z.object({ public: z.boolean(), lan: z.boolean() }).partial().strict(),
-    // Older versions allowed 0 here; a saved 0 still saves.
-    autosave_interval: z.number().int().min(0).max(10080),
   })
   .partial()
   .passthrough();

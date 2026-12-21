@@ -222,7 +222,7 @@ test('a download shows its progress and can be canceled', async () => {
   const onCancel = vi.fn();
   render(
     <ModProgress
-      status={{ name: 'big', state: 'downloading', version: null,
+      status={{ name: 'big', state: 'downloading', version: null, file: false,
         progress: { received: 50_000_000, total: 200_000_000, bytesPerSecond: 2_000_000, stalled: false, attempt: 2 } }}
       onCancel={onCancel}
     />,
@@ -788,6 +788,29 @@ test('a custom mod blocks the store mod of the same name, is never looked up, an
   expect(api.modDetails).not.toHaveBeenCalledWith('rail', expect.anything(), expect.anything());
 });
 
+test('a custom mod without its file offers Replace file instead of Download', async () => {
+  api.getModpack.mockResolvedValue({
+    pack, mods: [
+      { name: 'rail', enabled: true, version: null, uploaded: true },
+      { name: 'lost', enabled: false, version: null, uploaded: true },
+    ], usedBy: [], templates: [],
+  });
+  api.packDownloads.mockResolvedValue({
+    ready: true, working: false, done: 1, total: 1, error: null, revision: 'r',
+    mods: [
+      { name: 'rail', state: 'downloaded', version: '0.1.0', file: true },
+      { name: 'lost', state: 'disabled', version: null, file: false },
+    ],
+  });
+  await open();
+  modTab(/^Custom Mods/);
+  const tab = within(screen.getByRole('region', { name: 'Custom mods' }));
+  expect(await tab.findByRole('button', { name: 'Download rail' })).toBeTruthy();
+  expect(tab.queryByRole('button', { name: 'Download lost' })).toBeNull();
+  expect(tab.getByText('File missing. Upload it with Replace file.')).toBeTruthy();
+  expect(tab.getByRole('button', { name: 'Replace the file of lost' })).toBeTruthy();
+});
+
 test('mods from a save join the queue, and the ones that cannot are flagged', async () => {
   api.modsFromSave.mockResolvedValue({
     gameVersion: '2.1.20', series: '2.1', found: [{ name: 'alpha', title: 'Alpha' }, { name: 'rail', title: 'Rail Tools' }],
@@ -810,12 +833,12 @@ const configTab = () => fireEvent.click(within(screen.getByRole('navigation', { 
 test('config shows the global default until it is set, saves only itself, and can go back', async () => {
   await open();
   configTab();
-  const interval = (await screen.findByLabelText('Autosave interval (min)')) as HTMLInputElement;
+  const interval = (await screen.findByLabelText('Autosave interval (min, 0=off)')) as HTMLInputElement;
   expect(interval.value).toBe('10');
   expect(screen.getByText(/Added to the global list: gus/)).toBeTruthy();
   fireEvent.change(interval, { target: { value: '3' } });
-  expect(screen.getByRole('button', { name: 'Revert Autosave interval (min)' }).textContent).toBe('Revert to global (10)');
-  fireEvent.click(screen.getByRole('button', { name: 'Revert Autosave interval (min)' }));
+  expect(screen.getByRole('button', { name: 'Revert Autosave interval (min, 0=off)' }).textContent).toBe('Revert to global (10)');
+  fireEvent.click(screen.getByRole('button', { name: 'Revert Autosave interval (min, 0=off)' }));
   expect(screen.queryByRole('button', { name: 'Save draft' })).toBeNull();
   fireEvent.change(interval, { target: { value: '3' } });
   fireEvent.change(screen.getByLabelText('Max players (0 = unlimited)'), { target: { value: '8' } });
@@ -829,8 +852,8 @@ test('config shows the global default until it is set, saves only itself, and ca
 test('a config number the game would refuse keeps the draft from being saved', async () => {
   await open();
   configTab();
-  fireEvent.change(await screen.findByLabelText('Autosave interval (min)'), { target: { value: '0' } });
-  expect(screen.getByRole('alert').textContent).toBe('Autosave interval (min) must be 1 or more.');
+  fireEvent.change(await screen.findByLabelText('Autosave interval (min, 0=off)'), { target: { value: '-1' } });
+  expect(screen.getByRole('alert').textContent).toBe('Autosave interval (min, 0=off) must be 0 or more.');
   for (const button of screen.getAllByRole('button', { name: 'Save draft' }) as HTMLButtonElement[]) expect(button.disabled).toBe(true);
 });
 
@@ -966,4 +989,41 @@ test('the draft section shows the Factorio version, as it is picked on General',
   expect(draft.getByText('Stable (automatic updates)')).toBeTruthy();
   fireEvent.click(screen.getByRole('radio', { name: /^Experimental/ }));
   expect(draft.getByText('Experimental (automatic updates)')).toBeTruthy();
+});
+
+const presets = [
+  { id: 'b-default', name: 'Default', description: '', modpackId: null, builtin: true, settings: { seed: null } },
+  { id: 'b-death', name: 'Death world', description: '', modpackId: null, builtin: true, settings: { seed: null } },
+];
+
+test('making a preset the default keeps unsaved edits and queued mods', async () => {
+  api.getModpack.mockResolvedValue({ pack: { ...pack, draftOf: 'live' }, mods: [], usedBy: [], templates: presets });
+  api.updateModpack.mockResolvedValue({ pack: { ...pack, draftOf: 'live', defaultPresetId: 'b-death' } });
+  render(<ModpackDetail tab="mods" id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
+  await screen.findByDisplayValue('Pack');
+  await queueRail();
+  await queue().findByText('Rail Tools');
+  fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Biters everywhere' } });
+  fireEvent.click(screen.getByRole('button', { name: 'World Gen Presets' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Continue without saving' }));
+  await screen.findByRole('region', { name: 'World Gen Presets' });
+  const loads = api.getModpack.mock.calls.length;
+  fireEvent.click(screen.getByRole('button', { name: 'Make default' }));
+  await waitFor(() => expect(screen.getByText('Death world').parentElement!.textContent).toMatch(/Default for new servers/));
+  expect(api.updateModpack).toHaveBeenCalledWith('p', { defaultPresetId: 'b-death' });
+  expect(api.getModpack.mock.calls.length).toBe(loads);
+  expect((screen.getByLabelText('Description') as HTMLTextAreaElement).value).toBe('Biters everywhere');
+  expect(screen.getByRole('status').textContent).toBe('1 to add, 0 to remove');
+  expect(topBar().getByRole('button', { name: 'Save draft' })).toBeTruthy();
+});
+
+test('viewing a built-in preset opens it over the template, so its unsaved edits are there on Back', async () => {
+  api.getModpack.mockResolvedValue({ pack: { ...pack, draftOf: 'live' }, mods: [], usedBy: [], templates: presets });
+  const openTemplate = vi.fn();
+  const openPreset = vi.fn();
+  render(<ModpackDetail tab="templates" id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={openTemplate} onOpenPreset={openPreset} />);
+  await screen.findByRole('region', { name: 'World Gen Presets' });
+  fireEvent.click(screen.getAllByRole('button', { name: 'View' })[1]);
+  expect(openTemplate).toHaveBeenCalledWith('b-death');
+  expect(openPreset).not.toHaveBeenCalled();
 });

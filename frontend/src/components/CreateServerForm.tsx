@@ -20,7 +20,7 @@ import { Button, BackButton } from './Button';
 import { Banner } from './Banner';
 import { ChoiceCards } from './ChoiceCards';
 import { ModItem, ModList } from './ModItem';
-import { Loading } from './Loading';
+import { ErrorLine, Loading } from './Loading';
 import { Checkbox } from './Checkbox';
 import { OkMark } from './OkMark';
 import { usePoll } from '../usePoll';
@@ -31,6 +31,10 @@ import { NeedsFactorioAccount } from './NeedsFactorioAccount';
 import { Panel, PanelSection } from './Panel';
 import { t } from '../i18n';
 import { Trans } from 'react-i18next';
+
+/** The server's limits on a name and a subdomain (nameSchema and the draft's subdomain). */
+const NAME_MAX = 100;
+const SUBDOMAIN_MAX = 63;
 
 type Step = 'template' | 'world' | 'details' | 'create' | 'upload' | 'review' | 'mods';
 
@@ -72,6 +76,7 @@ export function CreateServerForm({
   onClose: () => void;
   /** Back to the first screen, with the ways to start. */
   onBack?: () => void;
+  /** Opens the server it became: also when the draft was created earlier and its page is opened again. */
   onCreated: (id: string) => void;
   dnsEnabled: boolean;
   baseDomain: string | null;
@@ -81,6 +86,8 @@ export function CreateServerForm({
   onOpenDraft?: (id: string) => void;
 }) {
   const [loaded, setLoaded] = useState(false);
+  /** Why the draft couldn't be opened: it's gone, or the request failed. */
+  const [openProblem, setOpenProblem] = useState<string | null>(null);
   const [flow, setFlow] = useState<NewServerFlow>('custom');
   const [step, setStep] = useState<Step>('create');
   const [source, setSource] = useState<DraftSource>('generate');
@@ -142,13 +149,12 @@ export function CreateServerForm({
         setName(state.name ?? '');
         setSubdomain(state.subdomain ?? '');
         setDescription(state.description ?? '');
-        if (state.mapGen) {
-          setMapGen(state.mapGen);
-          setMapGenEdited(true);
-        }
+        if (state.mapGen) setMapGen(state.mapGen);
+        // Drafts from before mapGenEdited was kept count any world as changed by hand.
+        setMapGenEdited(state.mapGenEdited ?? !!state.mapGen);
         if (state.mapSettings) setMapSettings(state.mapSettings);
         if (state.exchangeString) setExchangeString(state.exchangeString);
-        if (state.source === 'import' && state.exchangeString && state.mapGen) setImportDecoded(true);
+        if (state.source === 'import' && state.exchangeString && state.mapGen && state.decodedString === state.exchangeString) setImportDecoded(true);
         if (state.saveStaged && state.saveFileName) {
           setSavedSaveName(state.saveFileName);
           setTemplateName((n) => n || state.saveFileName!.replace(/\.zip$/i, ''));
@@ -161,7 +167,15 @@ export function CreateServerForm({
         }
         setLoaded(true);
       } catch (err) {
-        toastError((err as Error).message);
+        if ((err as { status?: number }).status !== 404) {
+          if (!stopped) setOpenProblem((err as Error).message);
+          return;
+        }
+        // Creating keeps the draft's id, so a server by that id is the one it became.
+        const made = await api.getServer(draftId).then(({ server }) => server).catch(() => null);
+        if (stopped) return;
+        if (made) onCreated(made.id);
+        else setOpenProblem(t('create_server_form.draft_gone'));
       }
     })();
     return () => {
@@ -169,11 +183,16 @@ export function CreateServerForm({
     };
   }, [draftId]);
 
+  // Checked here with the server's limits, so a field that's too long is flagged as it's typed
+  // and stays out of the saves until it's fixed, while the other fields still save.
+  const nameProblem = name.length > NAME_MAX ? t('create_server_form.too_long', { max: NAME_MAX }) : null;
+  const subdomainProblem = subdomain.length > SUBDOMAIN_MAX ? t('create_server_form.too_long', { max: SUBDOMAIN_MAX }) : null;
   const patch = useMemo<Partial<DraftState>>(
     () => ({
-      name,
-      subdomain,
+      ...(nameProblem ? {} : { name }),
+      ...(subdomainProblem ? {} : { subdomain }),
       description,
+      mapGenEdited,
       ...(source === 'generate' && mapGen ? { mapGen, mapSettings } : {}),
       ...(source === 'import'
         ? {
@@ -183,17 +202,45 @@ export function CreateServerForm({
           }
         : {}),
     }),
-    [name, subdomain, description, mapGen, mapSettings, exchangeString, importDecoded, source],
+    [name, subdomain, description, mapGenEdited, mapGen, mapSettings, exchangeString, importDecoded, source, nameProblem, subdomainProblem],
   );
 
-  // Save as fields change.
+  /** The last save's problem, until a save works. */
+  const [saveProblem, setSaveProblem] = useState<string | null>(null);
+  /** Changes not sent yet. */
+  const unsaved = useRef<Partial<DraftState> | null>(null);
+  const toasted = useRef<string | null>(null);
+  const flush = useRef(() => {});
+  flush.current = () => {
+    const changes = unsaved.current;
+    unsaved.current = null;
+    if (!changes || finalized.current) return;
+    void api.updateDraft(draftId, changes).then(
+      () => {
+        toasted.current = null;
+        setSaveProblem(null);
+        setSavedRound((n) => n + 1);
+      },
+      (err: Error) => {
+        // Once per problem, not on every key typed.
+        if (toasted.current !== err.message) toastError(t('create_server_form.not_saved', { message: err.message }));
+        toasted.current = err.message;
+        setSaveProblem(err.message);
+      },
+    );
+  };
+
+  // Save as fields change, and straight away when leaving the page.
   useEffect(() => {
     if (!loaded || finalized.current) return;
-    const timer = setTimeout(() => void api.updateDraft(draftId, patch).then(() => setSavedRound((n) => n + 1), () => {}), 600);
+    unsaved.current = patch;
+    const timer = setTimeout(() => flush.current(), 600);
     return () => clearTimeout(timer);
   }, [draftId, loaded, patch]);
+  useEffect(() => () => flush.current(), []);
 
   const goTo = (next: Step) => {
+    flush.current();
     setStep(next);
     void api.updateDraft(draftId, { step: next }).catch(() => {});
   };
@@ -245,7 +292,7 @@ export function CreateServerForm({
       setMapSettings(decodedSettings);
       setMapGenEdited(true);
       setImportDecoded(true);
-      await api.updateDraft(draftId, { exchangeString: text, mapGen: r.mapGen, mapSettings: decodedSettings });
+      await api.updateDraft(draftId, { exchangeString: text, decodedString: text, mapGen: r.mapGen, mapSettings: decodedSettings });
       toastSuccess(t('create_server_form.decoded_review_and_change_it_below'));
     } catch (err) {
       toastError((err as Error).message);
@@ -272,8 +319,18 @@ export function CreateServerForm({
     setUploading(true);
     await run(async () => {
       const { saveName, gameVersion, mods } = await api.uploadDraftSave(draftId, f);
+      const named = (s: string | null) => (s ?? '').replace(/\.zip$/i, '');
+      // Another save starts the import over: the server dropped the template made from the last one.
+      if (imported.importTemplateId) {
+        if (applied === imported.importTemplateId) {
+          setApplied('');
+          setTemplateId('');
+        }
+        setImported({});
+        setDownloads(null);
+      }
+      setTemplateName((n) => (!n || n === named(savedSaveName) ? named(saveName) : n));
       setSavedSaveName(saveName);
-      setTemplateName((n) => n || saveName.replace(/\.zip$/i, ''));
       setSaveInfo(gameVersion || mods ? { gameVersion, mods } : null);
       toastSuccess(t('create_server_form.uploaded_savename', { saveName }));
     });
@@ -345,6 +402,7 @@ export function CreateServerForm({
 
   const discard = async () => {
     setDiscarding(false);
+    finalized.current = true;
     // A template made from its save goes with it.
     await api.discardDraft(draftId).catch(() => {});
     onClose();
@@ -400,14 +458,14 @@ export function CreateServerForm({
     : waiting ? t('create_server_form.after_factorio_downloads')
       : pending ? t('create_server_form.getting_the_template_ready')
         : t('create_server_form.finish_steps_first');
-  const cantCreate = cantTest ?? (name.trim() ? null : t('create_server_form.add_a_name_before_creating_this'));
+  const cantCreate = cantTest ?? (nameProblem ?? subdomainProblem ?? (name.trim() ? null : t('create_server_form.add_a_name_before_creating_this')));
 
   const steps = STEPS[flow];
   const at = steps.indexOf(step);
   const ready: Record<Step, boolean> = {
     template: !!templateId && !choosing,
     world: worldReady,
-    details: name.trim().length > 0,
+    details: name.trim().length > 0 && !nameProblem && !subdomainProblem,
     create: true,
     upload: !!savedSaveName && !uploading,
     review: templateName.trim().length > 0 && !importing,
@@ -416,13 +474,25 @@ export function CreateServerForm({
   // A step can be opened once every step before it is done.
   const reachable = (i: number) => steps.slice(0, i).every((s) => ready[s]);
 
+  if (openProblem) {
+    return (
+      <>
+        <div className="save-bar">
+          <BackButton onClick={onClose}>{t('create_server_form.back_to_servers')}</BackButton>
+        </div>
+        <ErrorLine message={openProblem} />
+        {onBack && <Button className="mt-12" onClick={onBack}>{t('create_server_form.start_a_new_server')}</Button>}
+      </>
+    );
+  }
   if (!loaded) return <Loading />;
 
   const nameFields = (
     <div className="new-server-fields">
       <div>
         <label htmlFor="new-name">{t('create_server_form.name')}</label>
-        <input id="new-name" value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
+        <input id="new-name" value={name} onChange={(e) => setName(e.target.value)} required autoFocus aria-invalid={nameProblem ? true : undefined} />
+        <ErrorLine message={nameProblem} />
       </div>
       {dnsEnabled && (
         <div>
@@ -433,7 +503,9 @@ export function CreateServerForm({
             onChange={(e) => setSubdomain(e.target.value.toLowerCase())}
             placeholder="factory1"
             title={t('create_server_form.lowercase_letters_numbers_and_hyphens_leave')}
+            aria-invalid={subdomainProblem ? true : undefined}
           />
+          <ErrorLine message={subdomainProblem} />
           <DnsNamePreview subdomain={subdomain} baseDomain={baseDomain} enabled={dnsEnabled} />
         </div>
       )}
@@ -672,7 +744,9 @@ export function CreateServerForm({
             skip={t('create_server_form.create_without_testing')}
             option={<Checkbox checked={startAfter} onChange={setStartAfter} label={t('create_server_form.start_server_after_creating')} />}
           />
-          <div className="small muted info-note new-server-note">{t('create_server_form.saved_as_you_go_close_this')}</div>
+          {saveProblem
+            ? <div className="small mod-failed info-note new-server-note" role="alert">{t('create_server_form.not_saved', { message: saveProblem })}</div>
+            : <div className="small muted info-note new-server-note">{t('create_server_form.saved_as_you_go_close_this')}</div>}
         </Panel>
       </>
     ),
@@ -692,7 +766,7 @@ export function CreateServerForm({
     <>
       {mayNeedAccount && <NeedsFactorioAccount why="save" />}
       <div className="save-bar">
-        <BackButton onClick={onBack ?? onClose}>{onBack ? t('create_server_form.back_to_the_start') : t('create_server_form.back_to_servers')}</BackButton>
+        <BackButton onClick={() => { flush.current(); (onBack ?? onClose)(); }}>{onBack ? t('create_server_form.back_to_the_start') : t('create_server_form.back_to_servers')}</BackButton>
         <span className="grow" />
         <Button variant="danger-ghost" onClick={() => setDiscarding(true)}>{t('create_server_form.discard')}</Button>
       </div>

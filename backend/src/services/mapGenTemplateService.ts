@@ -368,10 +368,16 @@ export class MapGenTemplateService {
     return [...GAME_PRESETS.map(({ key, ...p }) => ({ ...p, description: t(`presets.builtin.${key}`), settings: deepMerge(base, p.settings) })), this.peaceful()];
   }
 
-  /** One of the factory presets, from an exported template. */
+  /**
+   * An unchanged factory preset, from an exported template: same name, settings and map
+   * settings, and no locked seed. Anything changed, a locked seed included, is the
+   * template's own. Older files have no map settings field, so it's only compared when there.
+   */
   isPremade(manifest: MapGenTemplateManifest): boolean {
     const p = this.premade().find((x) => x.name === manifest.name);
-    return !!p && stable(withoutSeed(manifest.settings)) === stable(withoutSeed(p.settings));
+    if (!p || (manifest.seedLocked === true && isSeed(manifest.settings.seed))) return false;
+    if (manifest.mapSettings !== undefined && stable(presetMapSettings(manifest.mapSettings)) !== stable(presetMapSettings('mapSettings' in p ? p.mapSettings : null))) return false;
+    return stable(withoutSeed(manifest.settings)) === stable(withoutSeed(p.settings));
   }
 
   /**

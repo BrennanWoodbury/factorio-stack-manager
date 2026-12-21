@@ -2,9 +2,11 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App } from './App';
+import { DISPLAY_DEFAULTS, setDisplayPrefs, type DisplayPrefs } from './format';
 
 const apiMocks = vi.hoisted(() => ({
   me: vi.fn(),
+  displayPrefs: vi.fn(),
   login: vi.fn(),
   logout: vi.fn(),
   listServers: vi.fn(),
@@ -68,6 +70,7 @@ beforeEach(() => {
   apiMocks.listMapGenTemplates.mockResolvedValue({ templates: [template] });
   apiMocks.getMapGenTemplate.mockResolvedValue(template);
   apiMocks.me.mockResolvedValue({ authenticated: true });
+  apiMocks.displayPrefs.mockResolvedValue({ prefs: DISPLAY_DEFAULTS, languages: { en: 'English' } });
   apiMocks.listServers.mockResolvedValue({ servers: [] });
   apiMocks.systemStatus.mockResolvedValue(null);
   apiMocks.listDrafts.mockResolvedValue({ drafts: [] });
@@ -76,6 +79,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  setDisplayPrefs(DISPLAY_DEFAULTS);
   vi.clearAllMocks();
 });
 
@@ -340,5 +344,73 @@ describe('App navigation', () => {
     await waitFor(() => expect(window.location.pathname).toBe('/modpacks/draft/templates/rich-draft'));
     await waitFor(() => expect((document.querySelector('#template-name') as HTMLInputElement).matches(':disabled')).toBe(false));
     apiMocks.getModpack = live;
+  });
+});
+
+describe('Display preferences', () => {
+  /** Display preferences that arrive only when `arrive` is called. */
+  const late = () => {
+    let arrive!: (prefs: Partial<DisplayPrefs>) => void;
+    let fail!: () => void;
+    apiMocks.displayPrefs.mockReturnValue(new Promise((resolve, reject) => {
+      arrive = (prefs) => resolve({ prefs: { ...DISPLAY_DEFAULTS, ...prefs }, languages: { en: 'English' } });
+      fail = () => reject(new Error('Not now'));
+    }));
+    return { arrive: (prefs: Partial<DisplayPrefs> = {}) => arrive(prefs), fail: () => fail() };
+  };
+
+  test('the app shows Loading until the display preferences arrive', async () => {
+    const prefs = late();
+    render(<App />);
+    await waitFor(() => expect(apiMocks.displayPrefs).toHaveBeenCalled());
+    expect(screen.getByText('Loading…')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Feedback' })).toBeNull();
+    await act(async () => prefs.arrive({ clock: '24' }));
+    expect(await screen.findByRole('button', { name: 'Feedback' })).toBeTruthy();
+  });
+
+  test("the app still opens, in the browser's formats, when the display preferences can't load", async () => {
+    const prefs = late();
+    render(<App />);
+    await waitFor(() => expect(apiMocks.displayPrefs).toHaveBeenCalled());
+    await act(async () => prefs.fail());
+    expect(await screen.findByRole('button', { name: 'Feedback' })).toBeTruthy();
+  });
+
+  test('typing survives the display preferences arriving late', async () => {
+    const prefs = late();
+    window.history.replaceState(null, '', '/modpacks');
+    render(<App />);
+    await waitFor(() => expect(apiMocks.displayPrefs).toHaveBeenCalled());
+    // Nothing to type into until they are in.
+    expect(screen.queryByRole('button', { name: 'New template' })).toBeNull();
+    await act(async () => prefs.arrive({ clock: '24', date: 'iso' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'New template' }));
+    fireEvent.change(await screen.findByLabelText('Name *'), { target: { value: 'Trains' } });
+    await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+    expect((screen.getByLabelText('Name *') as HTMLInputElement).value).toBe('Trains');
+  });
+
+  test('saving new display preferences draws the app again in them', async () => {
+    window.history.replaceState(null, '', '/modpacks');
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'New template' }));
+    const name = await screen.findByLabelText('Name *');
+    fireEvent.change(name, { target: { value: 'Trains' } });
+    act(() => setDisplayPrefs({ clock: '24', date: 'iso', relative: false }));
+    // A fresh page: the same field, drawn again.
+    await waitFor(() => expect(screen.getByLabelText('Name *')).not.toBe(name));
+    expect((screen.getByLabelText('Name *') as HTMLInputElement).value).toBe('');
+  });
+
+  test('the sign-in screen shows without them, and they load once signed in', async () => {
+    apiMocks.me.mockResolvedValue({ authenticated: false });
+    apiMocks.login.mockResolvedValue({ ok: true });
+    render(<App />);
+    const signIn = await screen.findByRole('button', { name: 'Sign in' });
+    expect(apiMocks.displayPrefs).not.toHaveBeenCalled();
+    fireEvent.click(signIn);
+    expect(await screen.findByRole('button', { name: 'Feedback' })).toBeTruthy();
+    expect(apiMocks.displayPrefs).toHaveBeenCalledTimes(1);
   });
 });

@@ -94,9 +94,12 @@ export function CustomMods({ id, mods, downloads, tag, readOnly, blocked, hasMod
               included
               after={
                 <>
-                  {state?.state === 'failed'
-                    ? <span className="small mod-failed">{state.error}</span>
-                    : <Button size="small" variant="ghost" aria-label={t('custom_mods.download_name', { name: m.name })} onClick={() => window.location.assign(api.uploadedModUrl(id!, m.name))}>{t('custom_mods.download')}</Button>}
+                  {state && !state.file && (
+                    <span className="small mod-failed">{readOnly ? t('custom_mods.file_missing') : t('custom_mods.file_missing_replace')}</span>
+                  )}
+                  {state?.file && (
+                    <Button size="small" variant="ghost" aria-label={t('custom_mods.download_name', { name: m.name })} onClick={() => window.location.assign(api.uploadedModUrl(id!, m.name))}>{t('custom_mods.download')}</Button>
+                  )}
                   {!readOnly && (
                     <Button
                       size="small"

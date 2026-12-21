@@ -14,7 +14,7 @@ export class ServersRepo {
           (id, name, subdomain, description, max_players, game_port, rcon_port,
            rcon_password, save_name, generate_new_save, factorio_username,
            factorio_token, factorio_tag, container_id, status, game_mode,
-           map_gen_settings_json, map_settings_json,
+           map_gen_settings_json, map_settings_json, dns_enabled,
            lifecycle, expires_at, draft_state_json,
            auto_restart, backup_keep_manual,
            auto_restart_overridden, backup_keep_manual_overridden, max_players_overridden)
@@ -22,7 +22,7 @@ export class ServersRepo {
           (@id, @name, @subdomain, @description, @max_players, @game_port, @rcon_port,
            @rcon_password, @save_name, @generate_new_save, @factorio_username,
            @factorio_token, @factorio_tag, @container_id, @status, @game_mode,
-           @map_gen_settings_json, @map_settings_json,
+           @map_gen_settings_json, @map_settings_json, @dns_enabled,
            @lifecycle, @expires_at, @draft_state_json,
            @auto_restart, @backup_keep_manual,
            @auto_restart_overridden, @backup_keep_manual_overridden, @max_players_overridden)`,

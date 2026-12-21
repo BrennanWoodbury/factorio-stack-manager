@@ -213,7 +213,8 @@ export const api = {
   setTree: (id: string, treeId: number, fields: { name?: string; note?: string }) =>
     req<RestorePointsView>('PATCH', `/servers/${id}/trees/${treeId}`, fields),
   /** Prune the current world to the branch being played. */
-  keepOnlyThisBranch: (id: string) => req<{ summary: DeleteSummary; view: RestorePointsView }>('POST', `/servers/${id}/keep-only-this-branch`),
+  /** `plan` is the `prune.plan` the dialog showed: a 409 means the saves changed since, and nothing was deleted. */
+  keepOnlyThisBranch: (id: string, plan: string) => req<{ summary: DeleteSummary; view: RestorePointsView }>('POST', `/servers/${id}/keep-only-this-branch`, { plan }),
   branchSummary: (id: string, runId: number) => req<DeleteSummary>('GET', `/servers/${id}/runs/${runId}/delete-summary`),
   deleteBranch: (id: string, runId: number) => req<{ summary: DeleteSummary; view: RestorePointsView }>('DELETE', `/servers/${id}/runs/${runId}`),
   /** A timeline as one zip: its saves, its kept autosaves and what they are. */
@@ -334,6 +335,8 @@ export const api = {
   builtinMods: (tag: string) =>
     req<{ gameVersion: string; mods: BuiltinMod[] }>('GET', `/system/builtin-mods?tag=${encodeURIComponent(tag)}`),
   factorioVersions: () => req<{ versions: string[] }>('GET', '/system/factorio-versions'),
+  /** When a cron schedule runs next by the server's clock (ISO), or why it can't be used. */
+  nextRun: (cron: string) => req<{ next: string | null; problem: string | null }>('GET', `/system/next-run?cron=${encodeURIComponent(cron)}`),
   modUpdates: (id: string) =>
     req<{ updates: { name: string; from: string; to: string }[]; unchecked: string[]; notDownloaded: string[] }>('GET', `/modpacks/${id}/mod-updates`),
   templateHistory: (id: string) => req<{ events: TemplateEvent[] }>('GET', `/modpacks/${id}/history`),

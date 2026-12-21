@@ -11,8 +11,10 @@ import { Trans } from 'react-i18next';
 type Update = { name: string; from: string; to: string };
 
 /** Newer mod releases, to pick from. Picked ones become unsaved changes. */
-export function ModUpdates({ id, disabled, prompt, onPick, before, children }: {
+export function ModUpdates({ id, mods, disabled, prompt, onPick, before, children }: {
   id: string;
+  /** The template's mods now. A check's results only show for these, so a mod removed since doesn't linger. */
+  mods: readonly string[];
   disabled: boolean;
   /** A live template: ask to put what is found in a new draft, or in the open one. */
   prompt?: 'create' | 'resume';
@@ -22,15 +24,22 @@ export function ModUpdates({ id, disabled, prompt, onPick, before, children }: {
   /** In the same row, after the button. */
   children?: ReactNode;
 }) {
-  const [found, setFound] = useState<{ updates: Update[]; unchecked: string[]; notDownloaded: string[] } | null>(null);
+  const [checked, setChecked] = useState<{ updates: Update[]; unchecked: string[]; notDownloaded: string[] } | null>(null);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState(false);
+  const inPack = (name: string) => mods.includes(name);
+  const found = checked && {
+    updates: checked.updates.filter((u) => inPack(u.name)),
+    unchecked: checked.unchecked.filter(inPack),
+    notDownloaded: checked.notDownloaded.filter(inPack),
+  };
+  const chosen = found?.updates.filter((u) => picked.has(u.name)) ?? [];
 
   const check = async () => {
     setBusy(true);
     await run(async () => {
       const r = await api.modUpdates(id);
-      setFound(r);
+      setChecked(r);
       setPicked(new Set(r.updates.map((u) => u.name)));
     });
     setBusy(false);
@@ -42,8 +51,8 @@ export function ModUpdates({ id, disabled, prompt, onPick, before, children }: {
   };
 
   const pick = () => {
-    onPick((found?.updates ?? []).filter((u) => picked.has(u.name)));
-    setFound(null);
+    onPick(chosen);
+    setChecked(null);
   };
   const list = found?.updates.map((u) => (
     <label key={u.name} className="mod-check" style={{ margin: '6px 0' }}>
@@ -94,8 +103,8 @@ export function ModUpdates({ id, disabled, prompt, onPick, before, children }: {
               </div>
             </>
           }
-          onCancel={() => setFound(null)}
-          onConfirm={() => picked.size > 0 && pick()}
+          onCancel={() => setChecked(null)}
+          onConfirm={() => chosen.length > 0 && pick()}
         />
       )}
       {!prompt && found && found.updates.length > 0 && (
@@ -103,9 +112,9 @@ export function ModUpdates({ id, disabled, prompt, onPick, before, children }: {
           {list}
           <Button
             variant="primary"
-            disabled={picked.size === 0}
+            disabled={chosen.length === 0}
             onClick={pick}
-          ><Trans i18nKey="mod_updates.update_mod" values={{ size: picked.size, value: picked.size === 1 ? '' : 's' }} /></Button>
+          ><Trans i18nKey="mod_updates.update_mod" values={{ size: chosen.length, value: chosen.length === 1 ? '' : 's' }} /></Button>
         </div>
       )}
     </>

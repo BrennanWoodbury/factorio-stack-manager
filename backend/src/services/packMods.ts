@@ -28,6 +28,8 @@ export interface PackModStatus {
   version: string | null;
   /** Size of the downloaded file. */
   size?: number;
+  /** Its zip is in the template's mods folder, so it can be downloaded. */
+  file: boolean;
   /** Mods this one can't run without, when its file is here to say. */
   needs?: string[];
   error?: string;
@@ -140,16 +142,17 @@ export class PackModsService {
       const have = installed.get(e.name);
       const usable = have && !needsDownload(e, have, series);
       const version = have?.version ?? null;
-      if (KNOWN_BUNDLED_MODS.has(e.name)) return { name: e.name, state: e.enabled ? 'included' : 'disabled', version: null };
+      if (KNOWN_BUNDLED_MODS.has(e.name)) return { name: e.name, state: e.enabled ? 'included' : 'disabled', version: null, file: false };
+      const file = !!have;
       const active = job?.active.get(e.name);
-      if (active) return { name: e.name, state: 'downloading', version, progress: active.progress };
-      if (usable) return { name: e.name, state: 'downloaded', version, size, needs: needs(e.name) };
-      if (!e.enabled) return { name: e.name, state: 'disabled', version, size, needs: needs(e.name) };
-      if (e.uploaded !== undefined) return { name: e.name, state: 'failed', version, error: t('mods.upload_again') };
+      if (active) return { name: e.name, state: 'downloading', version, file, progress: active.progress };
+      if (usable) return { name: e.name, state: 'downloaded', version, file, size, needs: needs(e.name) };
+      if (!e.enabled) return { name: e.name, state: 'disabled', version, file, size, needs: needs(e.name) };
+      if (e.uploaded !== undefined) return { name: e.name, state: 'failed', version, file, error: t('mods.upload_again') };
       const error = errors?.get(e.name);
-      if (error) return { name: e.name, state: 'failed', version, error };
-      if (this.canceled.get(packId)?.has(e.name)) return { name: e.name, state: 'canceled', version };
-      return { name: e.name, state: job ? 'waiting' : 'missing', version };
+      if (error) return { name: e.name, state: 'failed', version, file, error };
+      if (this.canceled.get(packId)?.has(e.name)) return { name: e.name, state: 'canceled', version, file };
+      return { name: e.name, state: job ? 'waiting' : 'missing', version, file };
     });
     const needed = mods.filter((m) => m.state !== 'included' && m.state !== 'disabled');
     const done = needed.filter((m) => m.state === 'downloaded').length;

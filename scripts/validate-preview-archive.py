@@ -2,9 +2,10 @@
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import resource
+import shutil
 import stat
 import sys
 import tarfile
@@ -65,6 +66,28 @@ def repack(source, output):
             archive.addfile(clean, source)
             padding = (-entry.size) % 512
             require(source.read(padding) == bytes(padding), "invalid tar padding")
+
+
+def extract(archive, target):
+    """Extract only plain files and directories inside target, on any Python 3.11."""
+    if hasattr(tarfile, "data_filter"):
+        archive.extractall(target, filter="data")
+        return
+    # Python before 3.11.4 has no extraction filters: apply the same limits by hand.
+    root = Path(target)
+    root.mkdir(parents=True)
+    for member in archive:
+        parts = PurePosixPath(member.name).parts
+        require(parts and not PurePosixPath(member.name).is_absolute() and
+                ".." not in parts and (member.isreg() or member.isdir()), "unsafe tar member")
+        path = root.joinpath(*parts)
+        if member.isdir():
+            path.mkdir(parents=True, exist_ok=True)
+            continue
+        path.parent.mkdir(parents=True, exist_ok=True)
+        # "x" refuses to write through anything already at the path, links included.
+        with archive.extractfile(member) as blob, open(path, "xb") as out:
+            shutil.copyfileobj(blob, out)
 
 
 class Layout:
@@ -214,7 +237,7 @@ def validate(artifact, expected_digest, revision, output):
                     # Skopeo reads the directory without restoring tar ownership.
                     with tempfile.TemporaryDirectory(dir=Path(output).parent) as staging:
                         layout = Path(staging, "layout")
-                        sanitized.extractall(layout, filter="data")
+                        extract(sanitized, layout)
                         layout.rename(output)
                     return digest
 

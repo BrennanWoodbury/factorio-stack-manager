@@ -55,6 +55,7 @@ the routes listed above. **SSE** marks a live stream (server-sent events).
 | GET/POST | `/system/api-keys` | list keys / make one |
 | DELETE | `/system/api-keys/:id` | revoke a key |
 | GET | `/system/status` | FSM's version and image tag, a newer release, whether Docker works, DNS and public IP, LAN discovery, free ports |
+| GET | `/system/next-run?cron=` | when a cron schedule runs next, by FSM's clock: `{ next, problem }`, `next` null and `problem` saying why when it can't be used |
 | GET/POST | `/system/notifications` | Notification History, newest first / add one: `{ kind: error\|success\|info, message }` |
 | GET | `/system/factorio-versions` | Factorio versions in the image repository |
 | GET | `/system/builtin-mods` | the mods that come with a Factorio version, and what each needs |
@@ -100,6 +101,7 @@ A new server starts as a draft, with its ports already reserved. Drafts don't ex
 | GET/POST/DELETE | `/servers/draft/:id/test` | the test server: its state / start it / stop it |
 | POST | `/servers/draft/:id/test/approve` | call a running test good |
 | POST | `/servers/draft/:id/finalize` | `{ start? }`: make the server, with the tested world if there is one, and its DNS record |
+| GET | `/servers/draft/:id/test-create` | answers `410`: use the test routes above, then finalize |
 
 ### Servers
 
@@ -138,7 +140,7 @@ A new server starts as a draft, with its ports already reserved. Drafts don't ex
 | PATCH | `/servers/:id/restore-points/:name` · `/runs/:runId` · `/trees/:treeId` | notes on saves and branches; a timeline's name and note |
 | GET | `/servers/:id/{runs/:runId,trees/:treeId}/delete-summary` | what deleting a branch or timeline removes, and the space it frees |
 | DELETE | `/servers/:id/runs/:runId` · `/trees/:treeId` | delete a branch / a timeline |
-| POST | `/servers/:id/keep-only-this-branch` | delete everything in the current timeline that isn't on the way to the branch being played |
+| POST | `/servers/:id/keep-only-this-branch` | `{ plan? }`: delete everything in the current timeline that isn't on the way to the branch being played. `plan` is `prune.plan` from `restore-points`; if the saves changed since, nothing is deleted and it answers 409. Without `plan` it deletes what is there now |
 | GET | `/servers/:id/trees/:treeId/export` | a timeline as one zip (`timeline.json`, `saves/`, `autosaves/`) |
 | POST | `/servers/:id/trees/import` | add a timeline from an export (multipart `file`) |
 | GET/POST | `/servers/:id/saves` | list saves / upload one, kept as a timeline of its own |
@@ -154,6 +156,7 @@ Older routes kept for scripts:
 | DELETE | `/servers/:id/history/:serial/holds/:runId` · `/history/runs/:runId/holds` | answer `410`: delete the branch instead |
 | POST | `/servers/:id/backups` | Save now, as `/saves/capture`; `{ saveName? }` names the save (default `saved-<time>`) |
 | GET/POST/DELETE | `/servers/:id/backups[/:name[/download\|/restore]]` | answer `410`: old backups are ordinary saves now, each a timeline of its own; use the saves routes |
+| POST | `/servers/:id/image-update/{check,apply}` · GET/PUT `/servers/:id/image-update/schedule` | answer `410`: servers update through their Server Template |
 
 ### Restarts
 

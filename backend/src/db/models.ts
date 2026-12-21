@@ -112,6 +112,10 @@ export interface DraftState {
   mods?: { name: string; enabled: boolean }[];
   /** Import flow: the pasted exchange string and the settings it decoded to. */
   exchangeString?: string;
+  /** The exchange string mapGen was decoded from; when it isn't exchangeString, the world isn't decoded. */
+  decodedString?: string;
+  /** The world was changed by hand, so picking another template keeps it instead of bringing that template's default preset. */
+  mapGenEdited?: boolean;
   /** Save flow: a save file has been uploaded into the draft's dir. */
   saveStaged?: boolean;
   saveFileName?: string;

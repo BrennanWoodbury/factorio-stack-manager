@@ -275,3 +275,20 @@ test('a stopped server is one line with only Start; one with a world warning kee
   const full = (await screen.findByRole('button', { name: 'Start' })).closest('.server-card')!;
   expect(full.classList.contains('server-collapsed')).toBe(false);
 });
+
+test('a server\'s card can be reached and opened from the keyboard, and Enter on its own buttons doesn\'t open it', async () => {
+  for (const status of ['running', 'stopped'] as const) {
+    apiMocks.listServers.mockResolvedValue({ servers: [{ ...server, status }] });
+    apiMocks.status.mockResolvedValue({ id: 'server-1', status, running: status === 'running', factorioVersion: '2.0.99' });
+    const onOpen = vi.fn();
+    render(<Dashboard onOpen={onOpen} />);
+    const card = await screen.findByRole('link', { name: 'Nauvis' });
+    expect(card.tabIndex).toBe(0);
+    const button = await within(card).findByRole('button', { name: status === 'running' ? 'Stop' : 'Start' });
+    fireEvent.keyDown(button, { key: 'Enter' });
+    expect(onOpen).not.toHaveBeenCalled();
+    fireEvent.keyDown(card, { key: 'Enter' });
+    expect(onOpen).toHaveBeenCalledWith('server-1');
+    cleanup();
+  }
+});
