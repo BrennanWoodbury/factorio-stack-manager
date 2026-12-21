@@ -10,6 +10,12 @@ Small jobs left for a later session.
   backups go. Probably some sort of cloud storage, but without building and keeping up a separate
   integration for every provider.
 
+## Server cards
+
+- **Show an icon when a server is not whitelisted,** different from the whitelisted one, so one or the
+  other always shows. A server anyone can join is easy to miss: it happens whenever its whitelists are
+  left empty.
+
 ## Links to the website
 
 - **Link to the website** (`factorio-stack-manager.com`) at the bottom of every page, near the license.
