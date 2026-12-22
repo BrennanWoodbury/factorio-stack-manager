@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { DB } from '../db/index.js';
 import { NotFoundError } from '../lib/errors.js';
 import { getLogger } from '../lib/logger.js';
-import { msg, t } from '../lib/i18n.js';
+import { msg } from '../lib/i18n.js';
 
 export type ApiKeyAccess = 'read' | 'write';
 

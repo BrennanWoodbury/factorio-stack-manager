@@ -288,11 +288,6 @@ th { color: var(--muted); font-weight: 500; font-size: 12px; }
 .toast-close:hover { color: var(--text); }
 
 /* Notifications center */
-.notif-badge {
-  position: absolute; top: -4px; right: -4px; min-width: 16px; height: 16px;
-  padding: 0 4px; border-radius: 999px; background: var(--red); color: var(--accent-text);
-  font-size: 10px; font-weight: 700; line-height: 16px; text-align: center;
-}
 .notif-backdrop { position: fixed; inset: 0; z-index: 40; }
 .notif-panel {
   position: absolute; top: 40px; right: 0; z-index: 41; width: 360px;
@@ -333,44 +328,7 @@ th { color: var(--muted); font-weight: 500; font-size: 12px; }
   border: 2px solid var(--border); border-top-color: var(--accent);
   animation: spin 0.7s linear infinite; display: inline-block;
 }
-.spinner.lg { width: 22px; height: 22px; border-width: 3px; }
 @keyframes spin { to { transform: rotate(360deg); } }
-
-/* Inline "experimental" note — modded map-gen surfaces */
-.experimental-note {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--muted);
-  background: color-mix(in srgb, var(--warn) 8%, transparent);
-  border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent);
-  border-radius: var(--radius);
-  padding: 6px 10px;
-}
-.experimental-tag {
-  flex: none;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--accent);
-  border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
-  border-radius: 999px;
-  padding: 1px 7px;
-}
-
-/* Mod chip — e.g. the mods read out of an uploaded save's header */
-.mod-chip {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 5px;
-  font-size: 11px;
-  padding: 2px 8px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--panel-2);
-}
 
 .mapgen-layout { display: grid; grid-template-columns: minmax(180px, 30%) minmax(0, 1fr); gap: 16px; align-items: start; }
 .mapgen-preview { position: sticky; top: 12px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); }
@@ -393,27 +351,15 @@ th { color: var(--muted); font-weight: 500; font-size: 12px; }
 /* Keep the page header and tabs aligned as panels change size or need a scrollbar. */
 html:has(.tabs) { scrollbar-gutter: stable; }
 html:has(.sub-tabs) { scrollbar-gutter: stable; }
-.history-list, .history-holds { list-style: none; padding: 0; margin: 0; }
-.history-list > li, .history-holds > li {
+.history-list { list-style: none; padding: 0; margin: 0; }
+.history-list > li {
   display: flex; align-items: baseline; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap;
 }
 .history-list > li { border-top: 1px solid var(--border); padding: 9px 0; }
 .history-list time { display: inline-block; margin-left: 6px; }
-.history-holds { display: grid; width: 100%; gap: 8px; padding: 8px 0 0 12px; }
-.checkpoint-actions { align-items: center; gap: 10px; }
-.history-runs { display: grid; gap: 8px; }
-.current-run { color: var(--accent); background: var(--panel); margin-left: 4px; }
 @media (pointer: coarse) {
-  .history-list button, .checkpoint-actions a, .checkpoint-dialog button { min-height: 44px; }
-  .checkpoint-actions a { display: inline-flex; align-items: center; }
+  .history-list button { min-height: 44px; }
 }
-.history-actions { justify-content: flex-end; margin-top: 18px; }
-.checkpoint-dialog fieldset { border: 1px solid var(--border); border-radius: 6px; margin: 12px 0; min-width: 0; }
-.checkpoint-dialog label { display: flex; align-items: baseline; gap: 8px; color: var(--text); font-size: 13px; }
-.checkpoint-dialog input { width: auto; }
-.pre-restore-save { margin: 12px 0; }
-.pre-restore-save p { margin: 4px 0 8px; }
-.pre-restore-save #capture-name { width: 100%; }
 
 .help-label { display: flex; align-items: center; gap: 4px; }
 .field-help { display: inline-flex; position: relative; vertical-align: middle; }
@@ -429,39 +375,6 @@ button.field-help-trigger:hover, button.field-help-trigger:focus-visible { color
   font-size: 13px; font-weight: normal; line-height: 1.45; text-transform: none; letter-spacing: normal;
 }
 
-.current-world {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  border-left: 3px solid var(--accent);
-}
-.current-world-icon {
-  display: grid;
-  place-items: center;
-  width: 48px;
-  height: 48px;
-  flex-shrink: 0;
-  border-radius: var(--radius);
-  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
-  color: var(--accent);
-}
-.current-world h2 { margin: 0 0 4px; color: var(--muted); font-size: 13px; font-weight: 500; }
-.world-name { font-size: 22px; font-weight: 650; overflow-wrap: anywhere; }
-.current-world p { margin: 5px 0 0; }
-.world-history-link { margin-left: auto; white-space: nowrap; }
-.saves-section > .spread, .save-library > .spread { flex-wrap: wrap; }
-.saves-section h2, .save-library h2 { margin: 0; }
-.saves-section > .spread p, .save-library > .spread p { margin: 4px 0 0; }
-.saves-section .history-list, .saves-section .save-table-wrap { margin-top: 14px; }
-.retained-link { display: inline-block; margin-top: 10px; }
-.save-table-wrap { overflow-x: auto; }
-.save-table-wrap .row { align-items: center; }
-.save-library tr:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
-@media (max-width: 600px) {
-  .current-world { flex-wrap: wrap; gap: 10px; }
-  .world-history-link { margin-left: 0; }
-}
-
 
 .manager-log-output { overflow-wrap: anywhere; }
 
@@ -470,7 +383,6 @@ button.field-help-trigger:hover, button.field-help-trigger:focus-visible { color
   position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
   padding: 10px 0; margin-bottom: 8px; background: var(--bg);
 }
-.mod-sections { display: flex; flex-direction: column; gap: 16px; }
 .mod-builder { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
 .mod-pane { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--border); border-radius: var(--radius); }
 .mod-pane-head { padding: 12px; border-bottom: 1px solid var(--border); }
@@ -483,11 +395,9 @@ button.field-help-trigger:hover, button.field-help-trigger:focus-visible { color
   background: var(--panel-2); border-radius: 6px;
 }
 .mod-row > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.mod-summary { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .mod-pack-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
 .mod-pack-tools > input { flex: 1; min-width: 140px; width: auto; }
 .mod-check { display: flex; align-items: center; gap: 8px; margin: 0; }
-.mod-name { flex: 1; min-width: 0; flex-wrap: wrap; }
 .mod-gone .mono { text-decoration: line-through; opacity: .6; }
 .wide .mapgen-layout { grid-template-columns: minmax(260px, 40%) minmax(0, 1fr); }
 .wide .mapgen-preview img { width: 100% !important; }
@@ -597,10 +507,9 @@ input[type="checkbox"]:disabled, input[type="radio"]:disabled { filter: grayscal
 .mod-header { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; margin-bottom: 12px; }
 .mod-header-title { flex: 1 1 260px; }
 /* Two columns. The title and the buttons are one height, so the text under each is level. */
-.mod-header h2, .mod-header-buttons button, .mod-header-actions button { min-height: 36px; margin: 0; }
+.mod-header h2, .mod-header-buttons button { min-height: 36px; margin: 0; }
 .mod-header h2 { display: flex; align-items: center; }
 .mod-header-buttons .button-link { display: inline-flex; align-items: center; min-height: 36px; }
-.mod-header-actions { display: flex; flex-direction: column; align-items: flex-end; max-width: 100%; }
 .mod-header-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 /* A note under the buttons wraps to their width, so it never widens the column and moves them. */
 .mod-update-note { margin-top: 4px; text-align: right; width: 0; min-width: 100%; }
@@ -647,6 +556,7 @@ input[type="checkbox"]:disabled, input[type="radio"]:disabled { filter: grayscal
 .setting-row .password-input input { width: 200px; }
 .password-input button { display: inline-flex; padding: 6px 8px; font-size: 18px; }
 .config-names { max-width: 480px; margin-top: 10px; }
+.config-names.with-reasons { max-width: 720px; }
 
 /* Why a server needs a restart, on its card between the name and the buttons. */
 .restart-status { flex: 0 1 300px; min-width: 0; margin: 0 16px; padding: 8px 12px; border-left: 3px solid var(--accent); border-radius: 4px; background: color-mix(in srgb, var(--accent) 8%, transparent); cursor: default; }
@@ -654,7 +564,6 @@ input[type="checkbox"]:disabled, input[type="radio"]:disabled { filter: grayscal
 .restart-status .row { flex-wrap: nowrap; gap: 6px; margin-top: 6px; }
 .restart-reason { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: pre-line; overflow-wrap: anywhere; color: var(--muted); margin-top: 2px; }
 .server-card > :last-child, .spread > .lifecycle { flex: none; }
-.restart-event { padding: 8px 0; border-top: 1px solid var(--border); white-space: pre-line; }
 .history-table { width: 100%; }
 .history-table td { vertical-align: top; }
 .history-table .nowrap { white-space: nowrap; }
@@ -706,7 +615,6 @@ input[type="checkbox"]:disabled, input[type="radio"]:disabled { filter: grayscal
 /* The same card at the top of a server's page: not a link, so no pointer or hover. */
 .server-card.server-summary-page { cursor: default; margin-bottom: 16px; padding: 16px 20px; }
 .server-card.server-summary-page:hover { border-color: var(--border); }
-.badge.fork-chip { background: color-mix(in srgb, var(--accent-2) 15%, transparent); color: var(--accent-2); border: 0; padding: 2px 8px; min-height: 0; }
 .badge.draft { background: color-mix(in srgb, var(--warn) 15%, transparent); color: var(--warn); }
 
 /* Making a new server. */
@@ -748,8 +656,7 @@ button.tint-green:hover:not(:disabled), .button-link.tint-green:hover { backgrou
 button.tint-red:hover:not(:disabled) { background: color-mix(in srgb, var(--red) 22%, transparent); border-color: var(--red); }
 button.tint-blue:hover:not(:disabled) { background: color-mix(in srgb, var(--accent-2) 24%, transparent); border-color: var(--accent-2); }
 button.tint-accent:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 24%, transparent); border-color: var(--accent); }
-.server-card button:not([class*="tint-"]):not(.danger):not(.primary),
-.points-table :is(button, .button-link):not([class*="tint-"]):not(.danger):not(.primary):not(.icon-only) { border-color: color-mix(in srgb, var(--border) 75%, var(--muted)); }
+.server-card button:not([class*="tint-"]):not(.danger):not(.primary) { border-color: color-mix(in srgb, var(--border) 75%, var(--muted)); }
 .copy-value { min-width: 0; }
 .copy-value button { vertical-align: middle; }
 .server-addresses { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -760,10 +667,19 @@ button.icon-button { padding: 2px 5px; line-height: 0; }
 .header-count.is-running { color: var(--green); }
 .header-count.is-stopped { color: var(--text); }
 .header-count.is-crashed { color: var(--red); font-weight: 600; }
+/* How many things wait for you (components/CountBadge.tsx). Its negative margins keep a tab's height. */
+.count-badge {
+  display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
+  min-width: 18px; height: 18px; margin: -4px 0 -4px 7px; padding: 0 5px; vertical-align: middle;
+  border: 1px solid var(--accent); border-radius: 999px; background: var(--accent); color: var(--accent-text);
+  font-size: 11px; font-weight: 700; line-height: 1;
+}
+/* In the top bar it sits on the button's corner, so the bar stays as wide and as high as without it. */
+.app-header button:has(> .count-badge) { position: relative; }
+.app-header .count-badge { position: absolute; top: -8px; right: -5px; margin: 0; pointer-events: none; }
+/* The open page's button is copper itself, so its number is copper on dark. */
+button.primary > .count-badge { background: var(--accent-text); color: var(--accent); }
 .server-times { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex: none; }
-.restore-history { margin-bottom: 16px; }
-.restore-history h3 { font-size: 15px; margin: 14px 0 6px; }
-.restore-history h3:focus { outline: none; }
 /* Every line on a server card is as tall as one with a copy button, so they're evenly spaced. */
 .server-addresses > span { display: flex; align-items: center; gap: 4px; min-height: 22px; }
 .server-addresses .copy-value .mono { min-width: 0; }
@@ -793,8 +709,6 @@ button.icon-button { padding: 2px 5px; line-height: 0; }
 
 /* The game settings as JSON: tall enough to read the whole file, and as wide as the panel. */
 .json-editor { width: 100%; min-height: 420px; resize: vertical; font-size: 13px; line-height: 1.45; }
-
-.preset-list-title { margin: 0 0 8px; font-size: 15px; }
 
 /* A button with only an icon, such as FSM Settings in the top bar. */
 button.icon-only { display: inline-flex; align-items: center; justify-content: center; padding: 6px 10px; }
@@ -829,6 +743,7 @@ button.icon-only { display: inline-flex; align-items: center; justify-content: c
 .pre-wrap { white-space: pre-wrap; }
 .text-red { color: var(--red); }
 .text-green { color: var(--green); }
+.text-info { color: var(--accent-2); }
 .w-auto { width: auto; }
 
 /* ScheduleField */
@@ -841,37 +756,11 @@ button.icon-only { display: inline-flex; align-items: center; justify-content: c
 /* Docker and public IP in the top bar (SystemChips). */
 .system-chips { display: inline-flex; align-items: center; gap: 14px; padding: 5px 10px; border-right: 1px solid var(--border); }
 .text-warn { color: var(--warn); }
-.exchange-export {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 10px;
-  padding: 8px 12px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg);
-}
-.exchange-export code {
-  flex: 1 1 12rem;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  user-select: all;
-}
-
-/* The Saves tab's trees: a world's runs nest under the autosave they were restored from. */
-.points-table .tree-row td { background: color-mix(in srgb, var(--accent-2) 10%, transparent); }
-.points-table .run-row > td:first-child { color: var(--muted); }
 /* Disk use beside the Saves buttons: the same height and shape as a small button, not a link. */
 .disk-use { display: inline-flex; align-items: center; align-self: center; box-sizing: border-box; min-height: 36px; gap: 6px; padding: 4px 12px; font-size: 14px; line-height: 18px;
   border: 1px solid var(--border); border-radius: 6px; background: color-mix(in srgb, var(--panel-2) 50%, transparent); white-space: nowrap; }
 .delete-list { margin: 8px 0; padding-left: 20px; }
 .delete-list li { margin: 2px 0; }
-.points-table td { vertical-align: middle; }
-.points-table .actions-cell { white-space: nowrap; width: 1%; }
-.points-table .actions-cell > .row { justify-content: flex-end; flex-wrap: nowrap; }
 
 /* The Saves tab: branches on the left, the picked branch's saves on the right. */
 .saves-panes { display: grid; grid-template-columns: minmax(220px, 300px) 1fr; gap: 16px; align-items: start; }
@@ -891,7 +780,6 @@ button.branch-item.selected { background: color-mix(in srgb, var(--accent-2) 15%
 .branch-item-arrow { flex: none; margin-left: auto; color: var(--muted); }
 button.branch-item.selected .branch-item-arrow, button.branch-item:hover .branch-item-arrow { color: var(--accent-2); }
 button.branch-item.two-line .branch-item-label { display: flex; flex-direction: column; gap: 2px; }
-.branch-timeline-head { padding: 4px 2px; font-size: 13px; }
 .branch-item-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .save-list { list-style: none; margin: 0; padding: 0; }
 .save-list li + li { border-top: 1px solid var(--border); }
@@ -901,6 +789,10 @@ button.save-row:hover { background: color-mix(in srgb, var(--panel-2) 70%, trans
 button.save-row.unusable .save-row-name { opacity: 0.6; }
 .save-row-name, .save-row-extra { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .save-row-played { text-align: right; }
+/* A player on the Players tab: the row, and beside it a help icon for a name from elsewhere. */
+.player-item { display: flex; align-items: center; gap: 4px; }
+button.player-row { flex: 1; min-width: 0; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.player-row > :last-child { text-align: right; }
 .details-table th { width: 110px; }
 .mr-auto { margin-right: auto; }
 .danger-zone-inline { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); }

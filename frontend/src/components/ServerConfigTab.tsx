@@ -17,7 +17,7 @@ interface Loaded {
 
 /** What the server sets itself, and what it falls back to. */
 export async function loadServerConfig(id: string): Promise<Loaded> {
-  const [{ server }, settings, wl, al] = await Promise.all([api.getServer(id), api.getSettings(id), api.getWhitelist(id), api.getAdminlist(id)]);
+  const [{ server }, settings, wl, al, bl] = await Promise.all([api.getServer(id), api.getSettings(id), api.getWhitelist(id), api.getAdminlist(id), api.getBanlist(id)]);
   const own: ServerConfig = {};
   const baseConfig: ServerConfig = {};
   for (const key of SCALARS) {
@@ -29,6 +29,7 @@ export async function loadServerConfig(id: string): Promise<Loaded> {
   if (Object.keys(mine).length > 0) own.settings = mine;
   if (wl.whitelist.length > 0) own.whitelist = wl.whitelist;
   if (al.adminlist.length > 0) own.adminlist = al.adminlist;
+  if (bl.banlist.length > 0) own.banlist = bl.banlist;
   baseConfig.settings = settings.globalDefaults;
   const fromTemplate = new Set(settings.fromTemplate ?? []);
   return {
@@ -40,7 +41,7 @@ export async function loadServerConfig(id: string): Promise<Loaded> {
         if (scalar) return scalar.from;
         return fromTemplate.has(key) ? 'template' : 'global';
       },
-      names: { whitelist: wl.inherited ?? [], adminlist: al.inherited ?? [] },
+      names: { whitelist: wl.inherited ?? [], adminlist: al.inherited ?? [], banlist: bl.inherited },
     },
   };
 }
@@ -63,6 +64,7 @@ export async function saveServerConfig(id: string, was: ServerConfig, now: Serve
   if (fields.length > 0) await api.updateSettings(id, after.settings ?? {}, fields);
   if (JSON.stringify(after.whitelist ?? []) !== JSON.stringify(before.whitelist ?? [])) await api.setWhitelist(id, after.whitelist ?? []);
   if (JSON.stringify(after.adminlist ?? []) !== JSON.stringify(before.adminlist ?? [])) await api.setAdminlist(id, after.adminlist ?? []);
+  if (JSON.stringify(after.banlist ?? []) !== JSON.stringify(before.banlist ?? [])) await api.setBanlist(id, after.banlist ?? [], before.banlist ?? []);
 }
 
 /**

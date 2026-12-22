@@ -126,7 +126,7 @@ async function main() {
       kvSet(ctx.db, 'vanilla_modpack_seeded', '1');
     }
     ctx.mapGenTemplates.adoptOrphans();
-    ensureBuiltins(ctx.modpacksRepo, ctx.mapGenTemplates, ctx.drafts);
+    ensureBuiltins(ctx.modpacksRepo);
     seedDefaultTemplate(ctx.db);
     // A default may have changed with this version: servers that inherit it follow.
     refreshInherited(ctx.db);
@@ -174,6 +174,7 @@ async function main() {
     .then((n) => n > 0 && startupLog.info(`removed ${n} leftover temporary container(s)`))
     .catch((err) => startupLog.warn('temporary container cleanup skipped', { error: err }));
   ctx.packWorldGen.cleanScratch();
+  ctx.autoUpdates.cleanUp();
   void downloadDefaultImage(ctx.db, ctx.modpacksRepo, ctx.docker);
 
   // One-time: repoint everything at the new DNS host label the rebrand introduced,
@@ -250,6 +251,7 @@ async function main() {
     shutdownLog.info('shutting down');
     historyScan.stop();
     ctx.manager.stopHistoryScans();
+    ctx.autoUpdates.stop();
     await ctx.previews.stopAll().catch(() => {});
     ctx.ddns.stop();
     ctx.playTime.stop();

@@ -2,7 +2,7 @@ import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import { SCHEMA_SQL } from './schema.js';
-import { dropInterruptedImageUpdates, runMigrations, schemaVersion } from './migrations.js';
+import { dropInterruptedImageUpdates, runMigrations } from './migrations.js';
 import { getLogger } from '../lib/logger.js';
 
 const log = getLogger('db');

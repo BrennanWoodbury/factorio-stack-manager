@@ -9,12 +9,20 @@ import type { MapGenSettings } from '../types';
 import { toastError, toastSuccess } from '../ui';
 import { FieldHelp } from './FieldHelp';
 import { PreviewStarting } from './PreviewStarting';
-import { randomSeed } from './MapPreview';
 import { useAdvanced } from '../useAdvanced';
 import { Modal } from './Modal';
 import { Button } from './Button';
 import { Checkbox } from './Checkbox';
 import { t } from '../i18n';
+
+/**
+ * A random map seed in Factorio's full uint32 range (0 … 2^32-1), excluding 0 and 1
+ * — low sentinel values that are reported to be treated as "pick a random seed"
+ * rather than as the literal seed. Yields 2 … 4294967295.
+ */
+export function randomSeed(): number {
+  return Math.floor(Math.random() * (2 ** 32 - 2)) + 2;
+}
 
 const AUTO_KEY = 'fsm.autoPreview';
 const WAIT_MS = 1000;

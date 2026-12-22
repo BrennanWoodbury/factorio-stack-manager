@@ -29,6 +29,30 @@ test('built-in and custom templates have their own tabs, and a draft sits beside
   expect(screen.queryByText('Mine')).toBeNull();
 });
 
+test("each tab counts its own templates that wait for you, by the backend's word for it", async () => {
+  const modUpdates = { checkedAt: '', updates: [{ name: 'rail', from: '1.0.0', to: '1.1.0' }] };
+  api.listModpacks.mockResolvedValue({ modpacks: [
+    pack('b', 'Base', { builtin: true, waiting: true }),
+    pack('m', 'Mine', { waiting: true }), pack('n', 'Other', { waiting: true }), pack('o', 'Unflagged', { modUpdates, waiting: false }),
+  ] });
+  render(<ModpacksView onOpen={() => {}} onNew={() => {}} />);
+  await screen.findByText('Mine');
+  const tab = (name: string) => {
+    const button = screen.getByRole('button', { name });
+    return [button.querySelector('.count-badge')?.textContent, button.title];
+  };
+  expect(tab('Built-in (1)')).toEqual(['1', '1 template has a draft or updates waiting']);
+  expect(tab('Custom (3)')).toEqual(['2', '2 templates have a draft or updates waiting']);
+});
+
+test('a tab with nothing waiting has no counter', async () => {
+  api.listModpacks.mockResolvedValue({ modpacks: [pack('b', 'Base', { builtin: true, waiting: true }), pack('m', 'Mine')] });
+  render(<ModpacksView onOpen={() => {}} onNew={() => {}} />);
+  await screen.findByText('Mine');
+  expect(screen.getByRole('button', { name: 'Custom (1)' }).textContent).toBe('Custom (1)');
+  expect(document.querySelectorAll('.count-badge')).toHaveLength(1);
+});
+
 test('with no custom templates the built-in ones show first', async () => {
   api.listModpacks.mockResolvedValue({ modpacks: [pack('b', 'Base', { builtin: true })] });
   render(<ModpacksView onOpen={() => {}} onNew={() => {}} />);

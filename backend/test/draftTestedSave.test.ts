@@ -33,7 +33,6 @@ function harness() {
     undefined as never,
     undefined as never,
     undefined as never,
-    undefined as never,
   );
   return { repo, manager };
 }

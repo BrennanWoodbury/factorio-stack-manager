@@ -34,7 +34,9 @@ import { ConfirmHost } from './components/ConfirmHost';
 import { RestartWatcher } from './useRestarts';
 import { Button } from './components/Button';
 import { Loading } from './components/Loading';
+import { CountBadge, updateCountTitle } from './components/CountBadge';
 import { useLoad } from './useLoad';
+import { useSystemStatus } from './useSystemStatus';
 import { t } from './i18n';
 
 /**
@@ -211,6 +213,60 @@ const TABS = [
   { path: '/config', get label() { return t('app.global_config'); }, within: ['/config'] },
 ];
 
+/** The bar at the top of every page. It loads FSM's status once for everything in it, apart from the pages so they aren't drawn again with it. */
+function TopBar({ version, onLoggedOut }: { version?: string; onLoggedOut: () => void }) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const system = useSystemStatus();
+  const updates = system?.templatesWaiting;
+
+  return (
+    <header className="app-header">
+      <div className="row" style={{ alignItems: 'center', gap: 18 }}>
+        <div className="brand" style={{ cursor: 'pointer' }} onClick={() => navigate('/servers')}>
+          <BrandMark size={26} />
+          <h1>{t('app.factorio_stack_manager')}</h1>
+        </div>
+        <SystemChips system={system} />
+        <ServerCounts onOpen={() => navigate('/servers')} />
+      </div>
+      <div className="row items-center">
+        {TABS.map((tab) => (
+          <Button
+            key={tab.path}
+            className={tab.within.some((p) => location.pathname.startsWith(p)) ? 'primary' : 'ghost'}
+            title={tab.path === '/modpacks' ? updateCountTitle(updates) : undefined}
+            onClick={() => navigate(tab.path)}
+          >
+            {tab.label}
+            {tab.path === '/modpacks' && <CountBadge count={updates} />}
+          </Button>
+        ))}
+        <TempContainersFlag />
+        <NotificationsCenter />
+        <Button
+          variant={location.pathname.startsWith('/settings') ? 'primary' : 'ghost'}
+          iconOnly
+          icon={<SettingsIcon fontSize="small" />}
+          aria-label={t('app.fsm_settings')}
+          title={t('app.fsm_settings')}
+          onClick={() => navigate('/settings')}
+        />
+        <FeedbackButton version={version} />
+        <Button
+          variant="ghost"
+          onClick={async () => {
+            await api.logout();
+            onLoggedOut();
+          }}
+        >
+          {t('app.log_out')}
+        </Button>
+      </div>
+    </header>
+  );
+}
+
 function Shell({ version, onLoggedOut }: { version?: string; onLoggedOut: () => void }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -218,51 +274,11 @@ function Shell({ version, onLoggedOut }: { version?: string; onLoggedOut: () => 
   return (
     <>
       <div className="app-shell">
-        <header className="app-header">
-          <div className="row" style={{ alignItems: 'center', gap: 18 }}>
-            <div className="brand" style={{ cursor: 'pointer' }} onClick={() => navigate('/servers')}>
-              <BrandMark size={26} />
-              <h1>{t('app.factorio_stack_manager')}</h1>
-            </div>
-            <SystemChips />
-            <ServerCounts onOpen={() => navigate('/servers')} />
-          </div>
-          <div className="row items-center">
-            {TABS.map((tab) => (
-              <Button
-                key={tab.path}
-                className={tab.within.some((p) => location.pathname.startsWith(p)) ? 'primary' : 'ghost'}
-                onClick={() => navigate(tab.path)}
-              >
-                {tab.label}
-              </Button>
-            ))}
-            <TempContainersFlag />
-            <NotificationsCenter />
-            <Button
-              variant={location.pathname.startsWith('/settings') ? 'primary' : 'ghost'}
-              iconOnly
-              icon={<SettingsIcon fontSize="small" />}
-              aria-label={t('app.fsm_settings')}
-              title={t('app.fsm_settings')}
-              onClick={() => navigate('/settings')}
-            />
-            <FeedbackButton version={version} />
-            <Button
-              variant="ghost"
-              onClick={async () => {
-                await api.logout();
-                onLoggedOut();
-              }}
-            >
-              {t('app.log_out')}
-            </Button>
-          </div>
-        </header>
+        <TopBar version={version} onLoggedOut={onLoggedOut} />
         <div className={location.pathname.startsWith('/modpacks') || location.pathname.startsWith('/presets') || location.pathname.startsWith('/servers') || location.pathname.startsWith('/settings') || location.pathname.startsWith('/config') ? 'container wide' : 'container'}>
           <Routes>
             <Route path="/" element={<Navigate to="/servers" replace />} />
-            <Route path="/servers" element={<Dashboard onOpen={(id) => navigate(`/servers/${id}`)} />} />
+            <Route path="/servers" element={<Dashboard onOpen={(id, tab) => navigate(`/servers/${id}${tab ? `?tab=${tab}` : ''}`)} />} />
             <Route path="/servers/new" element={<NewServerRoute />} />
             <Route path="/servers/new/:draftId" element={<CreateServerRoute />} />
             <Route path="/servers/:id" element={<ServerDetailRoute />} />

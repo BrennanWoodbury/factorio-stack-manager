@@ -806,6 +806,42 @@ const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 43,
+    backwardCompatible: true,
+    // How the account's bookmarks differ from the Bookmarked Mods template.
+    up: (db) => {
+      const have = db.prepare<{ name: string }>('PRAGMA table_info(modpacks)').all();
+      if (have.length > 0 && !have.some((c) => c.name === 'bookmark_changes_json')) {
+        db.exec('ALTER TABLE modpacks ADD COLUMN bookmark_changes_json TEXT');
+      }
+    },
+  },
+  {
+    version: 44,
+    backwardCompatible: true,
+    // Allow automated updates: the setting (off), why the last try wasn't published, and which drafts are FSM's own.
+    up: (db) => {
+      const have = db.prepare<{ name: string }>('PRAGMA table_info(modpacks)').all().map((c) => c.name);
+      if (have.length === 0) return;
+      for (const [c, type] of [['automated_updates', 'INTEGER NOT NULL DEFAULT 0'], ['auto_failed_json', 'TEXT'], ['auto_draft', 'INTEGER NOT NULL DEFAULT 0']]) {
+        if (!have.includes(c)) db.exec(`ALTER TABLE modpacks ADD COLUMN ${c} ${type}`);
+      }
+    },
+  },
+  {
+    version: 45,
+    backwardCompatible: true,
+    // Bans from Global Config and templates: a template's own, kept apart from config_json, whose
+    // unknown keys an older build refuses, and which bans FSM put on each server because of them.
+    // Every ban a server has already is its own.
+    up: (db) => {
+      for (const [table, column] of [['modpacks', 'bans_json'], ['servers', 'inherited_bans_json']]) {
+        const have = db.prepare<{ name: string }>(`PRAGMA table_info(${table})`).all();
+        if (have.length > 0 && !have.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT`);
+      }
+    },
+  },
 ];
 
 /** Highest migration this build knows how to apply. */

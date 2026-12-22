@@ -29,7 +29,7 @@ const profile = {
   ]),
 };
 
-function harness(bootLog: string | Error = 'Hosting game at IP ADDR', running = false, dockerOverrides = {}, rcon = {}, config = {}) {
+function harness(bootLog: string | Error = 'Hosting game at IP ADDR', running = false, dockerOverrides = {}, rcon = {}) {
   const db = openDb(':memory:');
   const repo = new ServersRepo(db);
   const createContainerCalls: unknown[] = [];
@@ -64,7 +64,6 @@ function harness(bootLog: string | Error = 'Hosting game at IP ADDR', running = 
     } as never,
     { createServerSrv: async () => {} } as never,
     rcon as never,
-    config as never,
     { installedMods: () => [], downloadMissing: async () => [] } as never,
     { forServer: async () => profile, peekImage: async () => profile } as never,
   );

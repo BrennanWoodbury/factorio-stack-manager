@@ -6,31 +6,20 @@ Small jobs left for a later session.
 
 - Blueprint synchronization across servers, using blueprint storage
   (`blueprint-storage.dat`).
+  - First step: browse a save's blueprints. List the game blueprints with their names, books and
+    what they contain, and copy each one's string. FSM would read them by opening a copy of the
+    save in Factorio with a helper mod, as it does for map exchange strings. Not tried yet: test
+    it on a throwaway world first, including what comes out of a player's own "My blueprints".
+  - Draw blueprints as a plan view (coloured boxes at the right size, arrows for direction), using
+    building sizes from the server's own data. No game graphics needed.
+  - Icons: Factorio's terms don't allow distributing them, and the server has none. Build without
+    them, then ask Wube (support@factorio.com) once there's a screen to show. Check with Brennan
+    before asking.
 - **FSM-wide offsite backups**, with their own tab in FSM Settings. Still to decide: where the
   backups go. Probably some sort of cloud storage, but without building and keeping up a separate
   integration for every provider.
+- **Live map generator from save file module.**
 
-## From manual regression testing
-
-Reproduced on a fresh install of `:scratch` (`3630392`) on 2026-12-18.
-
-### Translations
+## Translations
 
 - **Review all labels in the system for integration into the translation system.**
-
-### Server Templates
-
-- **Notification counter on the Server Templates button** (in copper) when updates are pending,
-  such as mod updates.
-
-## From the scratch-pad regression audit
-
-Brennan's audit of `:scratch` (`3630392`, 2026-12-19). All its findings are fixed on local-dev
-as of 2026-12-20 (one commit each, full regression and the saves smoke test passing); 4 and 24
-were fixed earlier by the old-backups work. Left to check or follow up:
-
-- **Template Config saves the whole config**, so a stale tab can still overwrite a template
-  draft (3 fixed this for Global and server Config only).
-- **Delete branch and Delete timeline** work out their list again on confirm; they could check
-  it like Keep only this branch now does (1).
-- **A server's own Nauvis preview** still runs without the server's mods (6/31).

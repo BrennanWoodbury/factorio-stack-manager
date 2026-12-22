@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import type { Server } from '../types';
 import { Dashboard } from './Dashboard';
@@ -111,7 +111,7 @@ describe('Dashboard', () => {
     render(<Dashboard onOpen={vi.fn()} />);
     const players = await screen.findByTitle('Players online');
     expect(screen.getByTitle('/mnt/user/appdata/fsm/servers/server-1').textContent).toMatch(/Folder: servers\/server-1/);
-    expect(players.textContent).toBe(' 3 / 8');
+    expect(players.textContent).toBe('3 / 8');
     expect(players.querySelector('svg')).toBeTruthy();
     expect(screen.getByTitle('Time since it started').textContent).toBe('Up 2h 5m');
     expect(screen.getByText('Played 2h 30m')).toBeTruthy();
@@ -156,6 +156,24 @@ describe('Dashboard', () => {
     render(<Dashboard onOpen={vi.fn()} />);
     await screen.findByText(/No servers yet/);
     expect(screen.queryByText(title)).toBeNull();
+  });
+
+  test('a release that comes out while the dashboard is open shows by itself, below how to forward the ports', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const update = { enabled: true, latestVersion: '2.4.1', url: 'https://example.com/release', updateAvailable: false };
+      apiMocks.systemStatus.mockResolvedValue({ ...system(false), version: '2.4.1', update });
+      render(<Dashboard onOpen={vi.fn()} />);
+      await screen.findByText('Let players outside your network join');
+      expect(document.querySelectorAll('.banner')).toHaveLength(1);
+      apiMocks.systemStatus.mockResolvedValue({ ...system(false), version: '2.4.1', update: { ...update, latestVersion: '2.5.0', updateAvailable: true } });
+      await act(() => vi.advanceTimersByTimeAsync(15_000));
+      const banners = [...document.querySelectorAll('.banner')].map((b) => b.textContent);
+      expect(banners).toHaveLength(2);
+      expect(banners[1]).toContain('FSM 2.5.0 is available');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test('without DNS, the public IP and port show with a copy button that copies exactly that', async () => {

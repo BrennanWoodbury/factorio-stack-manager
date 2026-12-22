@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
 import type { GlobalDefaults, ServerConfig } from '../types';
-import { toastSuccess, run } from '../ui';
+import { toast, toastSuccess, run } from '../ui';
 import { changedFields, ConfigEditor, configKey, configProblem, SaveButtons, tidyConfig } from './ConfigEditor';
 import { t } from '../i18n';
 
@@ -10,11 +10,12 @@ interface Saved {
 }
 
 async function loadGlobals(): Promise<Saved> {
-  const [{ defaults: d }, { settings }, { whitelist }, { adminlist }] = await Promise.all([
+  const [{ defaults: d }, { settings }, { whitelist }, { adminlist }, { banlist }] = await Promise.all([
     api.getGlobalDefaults(),
     api.getGlobalAdvancedSettings(),
     api.getGlobalWhitelist(),
     api.getGlobalAdminlist(),
+    api.getGlobalBanlist(),
   ]);
   return {
     config: {
@@ -25,6 +26,7 @@ async function loadGlobals(): Promise<Saved> {
       settings,
       whitelist,
       adminlist,
+      banlist,
     },
   };
 }
@@ -55,7 +57,7 @@ export function GlobalServerSettings({ focus }: { focus?: string | null }) {
     const ok = await run(async () => {
       const was = tidyConfig(saved.config);
       const now = tidyConfig(config);
-      const { settings, whitelist, adminlist, ...scalars } = now;
+      const { settings, whitelist, adminlist, banlist, ...scalars } = now;
       const changed = Object.fromEntries(
         Object.entries(scalars).filter(([k, v]) => (was as Record<string, unknown>)[k] !== v),
       ) as Partial<GlobalDefaults>;
@@ -65,7 +67,9 @@ export function GlobalServerSettings({ focus }: { focus?: string | null }) {
       if (fields.length > 0) await api.setGlobalAdvancedSettings(settings ?? {}, fields);
       if (JSON.stringify(whitelist ?? []) !== JSON.stringify(was.whitelist ?? [])) await api.setGlobalWhitelist(whitelist ?? []);
       if (JSON.stringify(adminlist ?? []) !== JSON.stringify(was.adminlist ?? [])) await api.setGlobalAdminlist(adminlist ?? []);
+      const { waiting } = JSON.stringify(banlist ?? []) === JSON.stringify(was.banlist ?? []) ? { waiting: [] } : await api.setGlobalBanlist(banlist ?? []);
       toastSuccess(t('global_server_settings.saved_servers_that_use_these_get'));
+      if (waiting.length > 0) toast(t('global_server_settings.bans_waiting', { count: waiting.length, servers: waiting.join(', ') }));
       await load();
     });
     // A write that failed part-way may have kept the ones before it: compare with what's saved now.

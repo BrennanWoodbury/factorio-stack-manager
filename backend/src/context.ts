@@ -27,10 +27,13 @@ import { ModService } from './services/modService.js';
 import { ImageProfileService } from './services/imageProfile.js';
 import { DdnsJob } from './jobs/ddns.js';
 import { PlayTimeJob } from './jobs/playTime.js';
+import { BansService } from './services/bans.js';
+import { PlayersService } from './services/players.js';
 import { UpdateCheckJob } from './jobs/updateCheck.js';
 import { TelemetryJob } from './jobs/telemetry.js';
 import { refreshInherited } from './services/globalDefaults.js';
 import { RestartJob } from './jobs/restarts.js';
+import { AutoUpdates } from './jobs/autoUpdates.js';
 import { BookmarksJob } from './jobs/bookmarks.js';
 import { fetchBookmarks, getFactorioAccount, factorioAccountConfigured } from './services/factorioAccount.js';
 import type { TemplateChange } from './services/serverManager.js';
@@ -61,11 +64,14 @@ export interface AppContext {
   manager: ServerManager;
   ddns: DdnsJob;
   playTime: PlayTimeJob;
+  players: PlayersService;
+  bans: BansService;
   restarts: RestartJob;
   templateChange: (serverId: string, templateId: string) => Promise<TemplateChange>;
   updateCheck: UpdateCheckJob;
   telemetry: TelemetryJob;
   bookmarks: BookmarksJob;
+  autoUpdates: AutoUpdates;
   /** Announces servers on the LAN when FSM is on the host's network; started by index.ts. */
   lanAnnouncer: LanAnnouncer;
 }
@@ -105,12 +111,16 @@ export function buildContext(config: AppConfig): AppContext {
   const modpacks = new ModpackService(modpacksRepo, repo, mods, mapGenTemplatesRepo, packMods);
   const mapGenTemplates = new MapGenTemplateService(mapGenTemplatesRepo, repo, modpacksRepo, (id) => packMods.describe(id));
   const packWorldGen = new PackWorldGenService(docker, mods, modpacksRepo, packMods, previews);
-  const manager = new ServerManager(db, repo, allocator, docker, dns, rcon, config, mods, imageProfiles);
+  const manager = new ServerManager(db, repo, allocator, docker, dns, rcon, mods, imageProfiles);
   const drafts = new TemplateDraftService(db, modpacksRepo, mapGenTemplatesRepo, repo, packMods);
   manager.packMods = packMods;
   manager.worldGen = (id) => packWorldGen.schema(id, { once: true });
   manager.templates = drafts;
-  modpacks.refreshConfig = (id) => refreshInherited(db, id);
+  // The template a server follows may have changed, and its bans with it.
+  modpacks.refreshConfig = (id) => {
+    refreshInherited(db, id);
+    void bans.sync(id);
+  };
   packMods.nameImage = (tag, version) => docker.nameImage(docker.imageFor({ factorio_tag: tag }), version);
   packMods.imageDownload = (tag) => docker.imageDownload(docker.imageFor({ factorio_tag: tag }));
   const templateUpdates = new TemplateUpdateJob(modpacksRepo, repo, drafts.events, {
@@ -135,7 +145,22 @@ export function buildContext(config: AppConfig): AppContext {
     remembered: () => kvJson<string[]>(db, 'own-images', []),
     remember: (ids) => setKvJson(db, 'own-images', ids),
   });
-  templateUpdates.afterRun = () => images.cleanUp();
+  const autoUpdates = new AutoUpdates(modpacksRepo, drafts, {
+    latest: async (name, id) => {
+      const series = await packMods.seriesOf(runTag(modpacksRepo.getById(id)!));
+      return (await mods.latestRelease(name, series ?? undefined)).version;
+    },
+    download: (id) => packMods.ensure(id),
+    testLoad: (id) => packWorldGen.testLoad(id),
+    revision: async (id) => {
+      await packMods.learnVersion(id);
+      return packMods.revision(id);
+    },
+  });
+  templateUpdates.afterRun = () => {
+    void autoUpdates.run();
+    return images.cleanUp();
+  };
   manager.recordVersion = (id) => templateUpdates.recordFirstVersion(id);
   const draftTests = new DraftTestService(modpacksRepo, packMods, mods, docker);
   const newServerTests = new NewServerTestService(db, manager, modpacksRepo, packMods, mods, docker);
@@ -144,13 +169,26 @@ export function buildContext(config: AppConfig): AppContext {
   drafts.onPublished = () => {
     // Restart switches follow a published template straight away.
     refreshInherited(db);
+    void bans.syncAll();
     void templateUpdates.run();
     void restarts.check();
   };
   const ddns = new DdnsJob(dns);
+  const running = async (id: string) => (await docker.status(id)).running;
+  const bans = new BansService(db, repo, modpacksRepo, rcon, {
+    running,
+    busy: (id) => manager.isBusy(id),
+    event: (id, message) => manager.event(id, 'players', message),
+  });
+  manager.placeBans = (id) => bans.syncForStart(id);
+  const players = new PlayersService(db, manager, rcon, bans, {
+    running,
+    templateName: (server) => (server.applied_modpack_id ? (modpacksRepo.getById(server.applied_modpack_id)?.name ?? null) : null),
+  });
   const playTime = new PlayTimeJob(db, {
     servers: () => manager.list(),
-    running: async (id) => (await docker.status(id)).running,
+    running,
+    players: (server) => players.readQuietly(server),
     time: (server) => rcon.gameTime(server),
     world: (id) => manager.currentWorld(id),
   });
@@ -168,7 +206,8 @@ export function buildContext(config: AppConfig): AppContext {
     const version = /^\d+\.\d+\.\d+$/.test(tag) ? tag : packMods.describe(to.id).factorioVersion;
     const server = manager.get(serverId);
     const now = server.modpack_mounted === 1 && server.applied_modpack_id ? modpacksRepo.getById(server.applied_modpack_id) : undefined;
-    return manager.templateChange(serverId, { id: to.id, name: to.name, config_json: to.config_json, version }, now?.name ?? null);
+    const change = await manager.templateChange(serverId, { id: to.id, name: to.name, config_json: to.config_json, version }, now?.name ?? null);
+    return { ...change, bansLost: bans.lostWith(serverId, to.id) };
   };
   const bookmarks = new BookmarksJob(db, modpacksRepo, {
     bookmarks: async () => {
@@ -182,12 +221,8 @@ export function buildContext(config: AppConfig): AppContext {
       if (series) await mods.latestRelease(name, series);
       return (await mods.resolveDependencies(name, have)).required.map((d) => d.name);
     },
-    openDraft: (id) => drafts.open(id),
-    modsChanged: (id) => {
-      draftTests.clear(id);
-      void packMods.sync(id).catch(() => {});
-    },
   });
+  bookmarks.afterRun = () => void autoUpdates.run();
   const updateCheck = new UpdateCheckJob(config);
   const telemetry = new TelemetryJob(config, db, repo, {
     templates: () => modpacksRepo.list(),
@@ -199,5 +234,5 @@ export function buildContext(config: AppConfig): AppContext {
     lanVisible: (id) => serverFiles.startedLanVisible(id),
     gamePorts: config.gamePortRange,
   });
-  return { config, db, repo, allocator, docker, dns, rcon, mods, modpacks, modpacksRepo, templateUpdates, images, draftTests, newServerTests, drafts, mapGenTemplates, packMods, previews, packWorldGen, manager, ddns, playTime, restarts, templateChange, updateCheck, telemetry, bookmarks, lanAnnouncer };
+  return { config, db, repo, allocator, docker, dns, rcon, mods, modpacks, modpacksRepo, templateUpdates, images, draftTests, newServerTests, drafts, mapGenTemplates, packMods, previews, packWorldGen, manager, ddns, playTime, players, bans, restarts, templateChange, updateCheck, telemetry, bookmarks, autoUpdates, lanAnnouncer };
 }

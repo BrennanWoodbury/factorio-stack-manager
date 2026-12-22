@@ -2,7 +2,8 @@ import { Rcon } from 'rcon-client';
 import type { AppConfig } from '../config.js';
 import type { ServerRow } from '../db/models.js';
 import { RconError } from '../lib/errors.js';
-import { parseFactorioTime, parsePlayers } from '../lib/factorioReplies.js';
+import { parseAllPlayers, parseFactorioTime, parsePlayers, playerCommandWorked, type PlayerCommand, type WorldPlayer } from '../lib/factorioReplies.js';
+import { isOnePlayer } from '../lib/schemas.js';
 import { RCON_PORT_INTERNAL } from './dockerService.js';
 import { t } from '../lib/i18n.js';
 
@@ -31,8 +32,9 @@ export function rconTarget(
 
 /**
  * Maintains RCON connections to running servers. `send` is the one way to talk to a
- * server; the methods below it read one thing each (players, in-game time) by sending a
- * command and parsing the reply with lib/factorioReplies. Add a new read the same way.
+ * server; the methods below it read one thing each (who is online, everyone who has joined,
+ * in-game time) by sending a command and parsing the reply with lib/factorioReplies. Add a new
+ * read the same way.
  * Connections are lazy and pooled per server; a dropped connection is transparently
  * re-established on the next call.
  *
@@ -95,6 +97,36 @@ export class RconService {
   async players(server: ServerRow): Promise<{ count: number; names: string[] }> {
     const { declared, names } = parsePlayers(await this.send(server, '/players online'));
     return { count: declared ?? names.length, names };
+  }
+
+  /**
+   * Everyone who has ever joined the world the server is playing, and who of them is online,
+   * from `/players` (which, unlike Lua commands, doesn't disable achievements). The list is part
+   * of the save, so going back to an earlier save drops whoever joined after it. Factorio gives
+   * names only: no join or last-seen times. Throws when the reply isn't the whole list.
+   */
+  async allPlayers(server: ServerRow): Promise<WorldPlayer[]> {
+    const players = parseAllPlayers(await this.send(server, '/players'));
+    if (!players) throw new RconError(t('rcon.player_list'));
+    return players;
+  }
+
+  /**
+   * Kick, ban, promote or whitelist a player, or undo it. Factorio saves each at once in the
+   * server's own list files. Throws with Factorio's words when it refuses.
+   */
+  async player(server: ServerRow, command: PlayerCommand, name: string, reason = ''): Promise<void> {
+    if (!isOnePlayer(name)) throw new RconError(t('players.errors.one_name'));
+    // One line, so a reason can never hold anything but words.
+    const words = reason.replace(/[\p{Cc}\s]+/gu, ' ').trim();
+    const reply = await this.send(server, `/${command} ${name}${words ? ` ${words}` : ''}`);
+    if (!playerCommandWorked(command, reply)) throw new RconError(t('players.errors.refused', { reply: reply.trim() }));
+  }
+
+  /** Let only whitelisted players join from now on, or anyone again. Factorio answers with a blank line. */
+  async useWhitelist(server: ServerRow, on: boolean): Promise<void> {
+    const reply = (await this.send(server, `/whitelist ${on ? 'enable' : 'disable'}`)).trim();
+    if (reply) throw new RconError(t('players.errors.refused', { reply }));
   }
 
   /** Maintenance may disconnect players, so only an explicit game count is usable. */

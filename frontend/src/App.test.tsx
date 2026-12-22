@@ -2,11 +2,13 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App } from './App';
+import { clearHistory, toastSuccess } from './ui';
 import { DISPLAY_DEFAULTS, setDisplayPrefs, type DisplayPrefs } from './format';
 
 const apiMocks = vi.hoisted(() => ({
   me: vi.fn(),
   displayPrefs: vi.fn(),
+  addNotification: vi.fn(async () => undefined),
   login: vi.fn(),
   logout: vi.fn(),
   listServers: vi.fn(),
@@ -57,6 +59,7 @@ const apiMocks = vi.hoisted(() => ({
   getGlobalAdvancedSettings: async () => ({ settings: {} }),
   getGlobalWhitelist: async () => ({ whitelist: [] }),
   getGlobalAdminlist: async () => ({ adminlist: [] }),
+  getGlobalBanlist: async () => ({ banlist: [] }),
   getDns: async () => ({
     dns: { enabled: false, baseDomain: '', cloudflareZoneId: '', cloudflareZoneName: '', ipCheckUrl: '' },
   }),
@@ -148,6 +151,64 @@ describe('Feedback in the top bar', () => {
       expect(text, `${asked.get('template')} is missing`).toBeTruthy();
       expect(/^ +id: app-version$/m.test(text)).toBe(asked.has('app-version'));
     }
+  });
+});
+
+describe('The Server Templates counter in the top bar', () => {
+  const templates = async () => screen.findByRole('button', { name: 'Server Templates' });
+
+  test.each([
+    [1, '1 template has a draft or updates waiting'],
+    [2, '2 templates have a draft or updates waiting'],
+  ])('shows %i on the button and says why, without changing its name', async (count, why) => {
+    apiMocks.systemStatus.mockResolvedValue({ docker: { ok: true }, templatesWaiting: count });
+    render(<App />);
+    await screen.findByText('Docker');
+    const button = await templates();
+    expect(button.querySelector('.count-badge')?.textContent).toBe(String(count));
+    // The tooltip is also what a screen reader says after the name.
+    expect(button.title).toBe(why);
+    expect(document.querySelectorAll('.app-header .count-badge')).toHaveLength(1);
+    fireEvent.click(button);
+    await screen.findByRole('heading', { name: 'Server Templates' });
+    expect((await templates()).classList.contains('primary')).toBe(true);
+    expect((await templates()).querySelector('.count-badge')).toBeTruthy();
+  });
+
+  test('looks the same as the number on the bell', async () => {
+    apiMocks.systemStatus.mockResolvedValue({ docker: { ok: true }, templatesWaiting: 1 });
+    render(<App />);
+    await screen.findByText('Docker');
+    await new Promise((r) => setTimeout(r, 5));
+    act(() => toastSuccess('Saved'));
+    const bell = await screen.findByRole('button', { name: 'Notifications, 1 new' });
+    const numbers = [(await templates()), bell].map((b) => b.querySelector('.count-badge')!);
+    expect(numbers[0].outerHTML).toBe(numbers[1].outerHTML);
+    // Straight inside its button, which is what puts it on the corner.
+    expect(numbers.map((n) => n.parentElement?.tagName)).toEqual(['BUTTON', 'BUTTON']);
+    act(() => clearHistory());
+  });
+
+  test('is not there when nothing is waiting', async () => {
+    apiMocks.systemStatus.mockResolvedValue({ docker: { ok: true }, templatesWaiting: 0 });
+    render(<App />);
+    await screen.findByText('Docker');
+    expect((await templates()).textContent).toBe('Server Templates');
+    expect((await templates()).title).toBe('');
+  });
+
+  test('is not there before the status loads', async () => {
+    apiMocks.systemStatus.mockReturnValue(new Promise(() => {}));
+    render(<App />);
+    expect((await templates()).textContent).toBe('Server Templates');
+  });
+
+  test('shares one status request with the Docker chip', async () => {
+    window.history.pushState(null, '', '/modpacks');
+    apiMocks.systemStatus.mockResolvedValue({ docker: { ok: true }, templatesWaiting: 1 });
+    render(<App />);
+    await screen.findByText('Docker');
+    expect(apiMocks.systemStatus).toHaveBeenCalledTimes(1);
   });
 });
 

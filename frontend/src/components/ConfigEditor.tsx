@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Visibility from '@mui/icons-material/Visibility';
 import VisibilityOff from '@mui/icons-material/VisibilityOff';
-import type { ServerConfig } from '../types';
-import { NameRows, PLAYER_NAME_MAX } from './NameRows';
+import type { Ban, ServerConfig } from '../types';
+import { NameRows, PLAYER_NAME_MAX, REASON_MAX, validName, type NameRow } from './NameRows';
 import { Button } from './Button';
 import { Loading } from './Loading';
 import { PanelHead, PanelSection, SettingRow } from './Panel';
@@ -23,7 +23,7 @@ export interface ConfigBase {
   /** Where a value comes from: the server's template or the global defaults. */
   from: (key: string) => ConfigSource;
   /** Names the page's own lists add to. */
-  names: { whitelist: string[]; adminlist: string[] };
+  names: { whitelist: string[]; adminlist: string[]; banlist: Ban[] };
 }
 
 interface Field {
@@ -87,6 +87,13 @@ const LISTS = [
   { key: 'adminlist', get title() { return t('config_editor.server_admins'); }, get note() { return t('config_editor.adminlist_note'); }, get add() { return t('config_editor.add_user_to_admin_list'); } },
 ] as const;
 
+/** Who the bans on a page apply to. */
+const BANS_NOTE: Record<ConfigScope, string> = {
+  get global() { return t('config_editor.bans_global'); },
+  get template() { return t('config_editor.bans_template'); },
+  get server() { return t('config_editor.bans_server'); },
+};
+
 const COMMANDS: Record<string, string> = { get true() { return t('config_editor.anyone'); }, get false() { return t('config_editor.nobody'); }, get 'admins-only'() { return t('config_editor.admins_only'); } };
 
 const INTRO: Record<ConfigScope, string> = {
@@ -116,8 +123,20 @@ export function configProblem(config: ServerConfig): string | null {
   for (const l of LISTS) {
     if ((config[l.key] ?? []).some((n) => n.trim().length > PLAYER_NAME_MAX)) return t('config_editor.name_too_long', { list: l.title, max: PLAYER_NAME_MAX });
   }
+  const banned = tidyBans(config.banlist);
+  for (const [i, { name, reason }] of banned.entries()) {
+    if (name && !validName(name)) return t('config_editor.ban_one_name', { name });
+    if (!name) return t('config_editor.ban_needs_name');
+    if (reason === '') return t('config_editor.ban_needs_reason', { name });
+    if (reason && reason.length > REASON_MAX) return t('config_editor.ban_reason_long', { name, count: REASON_MAX });
+    if (banned.findIndex((b) => b.name.toLowerCase() === name.toLowerCase()) !== i) return t('config_editor.ban_twice', { name });
+  }
   return null;
 }
+
+/** Bans without the empty rows. */
+const tidyBans = (bans: Ban[] = []): Ban[] =>
+  bans.map((b) => ({ name: b.name.trim(), reason: b.reason === null ? null : b.reason.trim() })).filter((b) => b.name || b.reason);
 
 /** As it is saved: no blank names. */
 export function tidyConfig<C extends ServerConfig>(config: C): C {
@@ -127,6 +146,9 @@ export function tidyConfig<C extends ServerConfig>(config: C): C {
     if (names.length > 0) out[key] = names;
     else delete out[key];
   }
+  const bans = tidyBans(out.banlist);
+  if (bans.length > 0) out.banlist = bans;
+  else delete out.banlist;
   return out;
 }
 
@@ -263,6 +285,28 @@ export function ConfigEditor({ scope, config, base, readOnly = false, raw = fals
         </PanelSection>
       ));
 
+  /** The whitelist, the admins or the bans: names that add to the ones the page inherits. */
+  const nameList = (l: { key: string; title: string; note: string; add: string }, rows: NameRow[], added: string[] = [], change: (rows: NameRow[]) => Partial<ServerConfig>, reasons = false) => (
+    <PanelSection key={l.key} id={`config-group-${l.key}`} title={l.title} note={l.note}>
+      {base && (
+        <div className="small muted info-note">
+          {scope === 'template' ? t('config_editor.added_to_the_global_list') : t('config_editor.added_to_its_templates_and_the')}
+          {added.length > 0 ? `: ${added.join(', ')}` : t('config_editor.which_are_empty')}.
+        </div>
+      )}
+      <div className={reasons ? 'config-names with-reasons' : 'config-names'}>
+        <NameRows
+          rows={rows}
+          reasons={reasons}
+          disabled={readOnly}
+          addLabel={l.add}
+          note={LIST_NOTE[scope](rows.filter((r) => r.name.trim()).length)}
+          onChange={(next) => onChange({ ...config, ...change(next) })}
+        />
+      </div>
+    </PanelSection>
+  );
+
   return (
     <div ref={root}>
       <div className="panel">
@@ -273,30 +317,11 @@ export function ConfigEditor({ scope, config, base, readOnly = false, raw = fals
         />
         {problem && <div className="small mod-failed" role="alert">{problem}</div>}
         {groups((id) => id !== 'restarts')}
-      {LISTS.map((l) => {
-        const names = config[l.key] ?? [];
-        const count = names.filter((n) => n.trim()).length;
-        const added = base?.names[l.key] ?? [];
-        return (
-          <PanelSection key={l.key} id={`config-group-${l.key}`} title={l.title} note={l.note}>
-            {base && (
-              <div className="small muted info-note">
-                {scope === 'template' ? t('config_editor.added_to_the_global_list') : t('config_editor.added_to_its_templates_and_the')}
-                {added.length > 0 ? `: ${added.join(', ')}` : t('config_editor.which_are_empty')}.
-              </div>
-            )}
-            <div className="config-names">
-              <NameRows
-                rows={names}
-                disabled={readOnly}
-                addLabel={l.add}
-                note={LIST_NOTE[scope](count)}
-                onChange={(rows) => onChange({ ...config, [l.key]: rows })}
-              />
-            </div>
-          </PanelSection>
-        );
-      })}
+        {LISTS.map((l) => nameList(l, (config[l.key] ?? []).map((name) => ({ name })), base?.names[l.key], (rows) => ({ [l.key]: rows.map((r) => r.name) })))}
+        {nameList(
+          { key: 'banlist', title: t('config_editor.ban_list'), note: `${BANS_NOTE[scope]} ${t('config_editor.bans_note')}`, add: t('config_editor.add_ban') },
+          config.banlist ?? [], base?.names.banlist.map((b) => b.name), (rows) => ({ banlist: rows.map((r) => ({ name: r.name, reason: r.reason ?? null })) }), true,
+        )}
       {/* FSM's own, so after everything that goes to Factorio. */}
       {groups((id) => id === 'restarts')}
       {raw && !readOnly && <RawSettings config={config} scope={scope} onChange={onChange} />}

@@ -4,14 +4,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { createHash, randomUUID, randomBytes } from 'node:crypto';
-import type { AppConfig } from '../config.js';
 import { kvGet, kvJson, kvSet, setKvJson, type DB } from '../db/index.js';
 import { fileStamp, forgetPoint, notePoint, POINT_KINDS, recordPoint, renamePoint, savePoints, type Point, type PointKind } from './savePoints.js';
 import { describeSave, unpackBundle, type Manifest } from './timelineBundle.js';
 import type { WorldWarning, ServerRow, DraftState } from '../db/models.js';
 import { ServersRepo } from '../db/serversRepo.js';
 import { PortAllocator } from './portAllocator.js';
-import { DockerService, containerStatusLabel, conflictingHostPorts, type ContainerStatus } from './dockerService.js';
+import { DockerService, containerStatusLabel, conflictingHostPorts } from './dockerService.js';
 import { DnsService } from './dnsService.js';
 import { hasSubdomain, noSubdomain, serverDnsEnabled } from './dnsSettings.js';
 import { RconService } from './rconService.js';
@@ -20,7 +19,7 @@ import { advanced, imageRepo } from './advancedSettings.js';
 import { SaveHistory } from './saveHistory.js';
 import { getFactorioAccount } from './factorioAccount.js';
 import { newestFitting, savedIn, tooNew, type SaveOption } from './worldVersion.js';
-import { portalModsFor, bundledModsFor, gameModeForSave } from './saveInspect.js';
+import { portalModsFor, gameModeForSave } from './saveInspect.js';
 import { openSave, openSaveBuffer, requireHeader, requireSave } from './saveFile.js';
 import { keepKnownControls, type PackWorldGen } from './packWorldGen.js';
 import {
@@ -83,6 +82,8 @@ export interface TemplateChange {
   /** Players who could join or admin only because of the old template. */
   whitelistLost: string[];
   adminsLost: string[];
+  /** Players only the old template bans. */
+  bansLost: string[];
   /** Nobody is on the whitelist any more, so anyone could join. */
   opens: boolean;
 }
@@ -341,7 +342,6 @@ export class ServerManager {
     private readonly docker: DockerService,
     private readonly dns: DnsService,
     private readonly rcon: RconService,
-    private readonly config: AppConfig,
     private readonly mods: ModService,
     imageProfiles: ImageProfileService,
   ) {
@@ -763,7 +763,7 @@ export class ServerManager {
     id: string,
     template: { id: string; name: string; config_json?: string | null; version: string },
     from: string | null,
-  ): Promise<TemplateChange> {
+  ): Promise<Omit<TemplateChange, 'bansLost'>> {
     const row = this.get(id);
     const world = this.worldFile(row);
     // An unreadable world says nothing about its version.
@@ -1044,6 +1044,9 @@ export class ServerManager {
   /** Something a running server only reads when it starts may have changed. Set at startup. */
   onRestartNeeded: (id: string) => void = () => {};
 
+  /** Put the bans a server inherits in its ban list before it starts (BansService). Set at startup. */
+  placeBans: (id: string) => Promise<void> = async () => {};
+
   /** Called each time a server's container has started, however it was; the game is still loading. */
   onStarted: (id: string) => void = () => {};
 
@@ -1290,13 +1293,85 @@ export class ServerManager {
     }
   }
 
-  async setServerWhitelist(id: string, names: string[]): Promise<string[]> {
-    this.get(id); // 404 if unknown
+  async setServerWhitelist(id: string, names: string[]): Promise<ListChange> {
+    return this.setOwnNames(id, 'whitelist', names);
+  }
+
+  /** One change to a server's lists at a time, so a second one starts from the first's result. */
+  private readonly listChanges = new Map<string, Promise<unknown>>();
+
+  private setOwnNames(id: string, list: 'whitelist' | 'adminlist', names: string[]): Promise<ListChange> {
+    const change = (this.listChanges.get(id) ?? Promise.resolve()).catch(() => {}).then(() => this.changeOwnNames(id, list, names));
+    this.listChanges.set(id, change);
+    return change.finally(() => {
+      if (this.listChanges.get(id) === change) this.listChanges.delete(id);
+    });
+  }
+
+  /**
+   * Save a server's own whitelist or admin list. A running server is told first, so it needs no
+   * restart for it: the list is then saved together with the note that the server has it, as the
+   * restart check looks every second and would see a change in between. When the server can't be
+   * told, its next start brings the list in, and it shows a pending restart as for any setting.
+   */
+  private async changeOwnNames(id: string, list: 'whitelist' | 'adminlist', names: string[]): Promise<ListChange> {
+    const row = this.get(id); // 404 if unknown
+    const part = list === 'whitelist' ? 'whitelist' : 'admins';
     const clean = this.sanitizeNames(names);
-    this.repo.setWhitelistJson(id, JSON.stringify(clean));
-    this.event(id, 'settings', msg('history.changed_whitelist', { count: clean.length }));
+    let live: boolean | null = null;
+    if (row.status === 'running') {
+      const before = list === 'whitelist' ? this.effectiveWhitelist(id) : this.effectiveAdminlist(id);
+      try {
+        await this.tellNames(row, list, before, this.sanitizeNames([...this.inheritedNames(id, list), ...clean]));
+        live = true;
+      } catch (err) {
+        live = false;
+        managerLog.warn(`could not change the ${list} of running server ${id}; its next start will`, { error: err });
+      }
+    }
+
+    this.db.transaction(() => {
+      const applied = (): Applied | null => {
+        const json = this.get(id).applied_json;
+        return json ? (JSON.parse(json) as Applied) : null;
+      };
+      const was = applied();
+      const hash = () => this.startParts(this.get(id), was!.config)[part];
+      // Still the run that was told, and it had the list as it was: anything already waiting for a restart still waits.
+      const upToDate = live && was && was.at === (row.applied_json ? (JSON.parse(row.applied_json) as Applied).at : null) && hash() === was.parts[part];
+      const own = list === 'whitelist' ? this.getServerWhitelist(id) : this.getServerAdminlist(id);
+      if (list === 'whitelist') this.repo.setWhitelistJson(id, JSON.stringify(clean));
+      else this.repo.setAdminlistJson(id, JSON.stringify(clean));
+      if (upToDate) {
+        was.parts[part] = hash();
+        this.repo.update(id, { applied_json: JSON.stringify(was) } as never);
+      }
+      this.event(id, 'players', listChange(list, own, clean));
+    })();
     await this.maybeAutoRestart(id, true);
-    return clean;
+    return { names: clean, live };
+  }
+
+  /** Bring a running server from one list to another. Factorio updates its own file with each command. */
+  private async tellNames(row: ServerRow, list: 'whitelist' | 'adminlist', before: string[], after: string[]): Promise<void> {
+    const without = (from: string[], those: string[]) => {
+      const keys = new Set(those.map((n) => n.toLowerCase()));
+      return from.filter((n) => !keys.has(n.toLowerCase()));
+    };
+    const added = without(after, before);
+    const removed = without(before, after);
+    if (list === 'adminlist') {
+      for (const name of added) await this.rcon.player(row, 'promote', name);
+      for (const name of removed) await this.rcon.player(row, 'demote', name);
+      return;
+    }
+    // Open it before the last name goes, and close it only once everyone is on: nobody is locked out in between.
+    if (after.length === 0 && before.length > 0) await this.rcon.useWhitelist(row, false);
+    for (const name of added) await this.rcon.player(row, 'whitelist add', name);
+    for (const name of removed) await this.rcon.player(row, 'whitelist remove', name);
+    if (after.length > 0 && before.length === 0) await this.rcon.useWhitelist(row, true);
+    // Factorio leaves an empty list behind, which would shut everyone out if Docker restarts the server by itself.
+    if (after.length === 0) serverFiles.writeWhitelist(row.id, []);
   }
 
   getGlobalWhitelist(): string[] {
@@ -1327,8 +1402,16 @@ export class ServerManager {
 
   /** Names a server gets from the global list and its template. */
   inheritedNames(id: string, list: 'whitelist' | 'adminlist'): string[] {
-    const global = list === 'whitelist' ? this.getGlobalWhitelist() : this.getGlobalAdminlist();
-    return this.sanitizeNames([...global, ...(serverConfig(this.withTemplateSettings(id))[list] ?? [])]);
+    const { global, template } = this.namesBySource(id, list);
+    return this.sanitizeNames([...global, ...template]);
+  }
+
+  /** The names a server gets from Global Config and from its template, apart. */
+  namesBySource(id: string, list: 'whitelist' | 'adminlist'): { global: string[]; template: string[] } {
+    return {
+      global: list === 'whitelist' ? this.getGlobalWhitelist() : this.getGlobalAdminlist(),
+      template: serverConfig(this.withTemplateSettings(id))[list] ?? [],
+    };
   }
 
   /** Effective whitelist for a server = global ∪ template ∪ per-server (deduped). */
@@ -1359,13 +1442,8 @@ export class ServerManager {
     }
   }
 
-  async setServerAdminlist(id: string, names: string[]): Promise<string[]> {
-    this.get(id);
-    const clean = this.sanitizeNames(names);
-    this.repo.setAdminlistJson(id, JSON.stringify(clean));
-    this.event(id, 'settings', msg('history.changed_admins', { count: clean.length }));
-    await this.maybeAutoRestart(id, true);
-    return clean;
+  async setServerAdminlist(id: string, names: string[]): Promise<ListChange> {
+    return this.setOwnNames(id, 'adminlist', names);
   }
 
   getGlobalAdminlist(): string[] {
@@ -1399,6 +1477,11 @@ export class ServerManager {
     if (this.lifecycleBusy.has(id) || this.db.prepare('SELECT 1 FROM history_boot_intents WHERE server_id = ?').get(id)) {
       throw new AppError(t('servers.errors.busy'), 409, 'SERVER_BUSY');
     }
+  }
+
+  /** Starting, stopping, restoring or otherwise changing. */
+  isBusy(id: string): boolean {
+    return this.lifecycleBusy.has(id) || this.hasBootIntent(id);
   }
 
   private async withLifecycle<T>(id: string, action: () => Promise<T>): Promise<T> {
@@ -1883,6 +1966,7 @@ export class ServerManager {
     // Effective whitelist / admin list = global ∪ per-server. Written each start.
     serverFiles.writeWhitelist(id, this.effectiveWhitelist(id));
     serverFiles.writeAdminlist(id, this.effectiveAdminlist(id));
+    await this.placeBans(id);
     const follows = row.modpack_mounted === 1;
     this.starting.set(id, {
       at: new Date().toISOString(),
@@ -2673,46 +2757,6 @@ export class ServerManager {
   }
 
   /**
-   * Render a map preview PNG for the given settings (or the server's saved ones) via
-   * a throwaway one-shot. Runs the binary with `--generate-map-preview`, mounting the
-   * server's data dir (so its mods resolve), and returns the PNG bytes. Preview-only:
-   * writes to a scratch dir, never touches the real save/config.
-   */
-  async previewMap(
-    id: string,
-    opts: { mapGen?: Record<string, unknown>; planet?: string; seed?: number; size?: number } = {},
-  ): Promise<Buffer> {
-    const row = this.get(id);
-    serverFiles.ensureDirs(id);
-    const settings = opts.mapGen ?? serverFiles.getMapGenSettings(row);
-    const settingsPath = serverFiles.writePreviewSettings(id, settings);
-    const size = Math.min(2048, Math.max(256, Math.floor(opts.size ?? 1024)));
-    const args = [
-      '--generate-map-preview',
-      serverFiles.previewOutContainerPath(),
-      '--map-preview-size',
-      String(size),
-      '--map-gen-settings',
-      settingsPath,
-    ];
-    // Non-Nauvis planets (Vulcanus, Fulgora, …) only exist with Space Age loaded, so
-    // enable it per game mode and mount the mod dir. Nauvis previews keep the original
-    // bundled-defaults path untouched (no regression).
-    const planet = opts.planet;
-    if (planet && planet !== 'nauvis') {
-      await this.applyGameModeMods(row);
-      args.push('--mod-directory', '/factorio/mods');
-    }
-    if (planet) args.push('--map-preview-planet', planet);
-    if (opts.seed !== undefined && Number.isFinite(opts.seed)) args.push('--map-gen-seed', String(Math.floor(opts.seed)));
-    const { exitCode, logs } = await this.docker.runOneShot(row, serverFiles.hostDir(id), args, 90_000, { what: t('containers.map_preview'), why: row.name });
-    if (exitCode !== 0) {
-      throw new DockerError(t('templates.errors.preview_failed', { code: exitCode, logs: logs.slice(-500) }));
-    }
-    return serverFiles.readPreview(id);
-  }
-
-  /**
    * Decode a Factorio map exchange string into JSON using Factorio's own parser
    * (`helpers.parse_map_exchange_string`) in a throwaway scenario one-shot — mounts
    * the server's mods so their controls resolve. Returns the map-gen + map settings.
@@ -3041,6 +3085,25 @@ export class ServerManager {
     }
     return result;
   }
+}
+
+/** A server's own whitelist or admin list after a change. `live`: a running server has it already; null when it isn't running. */
+export interface ListChange {
+  names: string[];
+  live: boolean | null;
+}
+
+/** What changed in a whitelist or admin list, for History: who, when it was one player. */
+function listChange(list: 'whitelist' | 'adminlist', before: string[], after: string[]): Message {
+  const has = (names: string[], name: string) => names.some((n) => n.toLowerCase() === name.toLowerCase());
+  const added = after.filter((n) => !has(before, n));
+  const removed = before.filter((n) => !has(after, n));
+  const [on, off, many] = list === 'whitelist'
+    ? ['history.whitelist_added', 'history.whitelist_removed', 'history.changed_whitelist']
+    : ['history.admin_added', 'history.admin_removed', 'history.changed_admins'];
+  if (added.length === 1 && removed.length === 0) return msg(on, { name: added[0] });
+  if (removed.length === 1 && added.length === 0) return msg(off, { name: removed[0] });
+  return msg(many, { count: after.length });
 }
 
 /** "max_upload_slots" or "maxPlayers" in words. */

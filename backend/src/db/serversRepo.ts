@@ -151,6 +151,11 @@ export class ServersRepo {
       .run(json, id);
   }
 
+  /** Not a change to the server, so `updated_at` stays. */
+  setInheritedBans(id: string, json: string | null): void {
+    this.db.prepare('UPDATE servers SET inherited_bans_json = ? WHERE id = ?').run(json, id);
+  }
+
   setMapGenSettingsJson(id: string, json: string): void {
     this.db
       .prepare("UPDATE servers SET map_gen_settings_json = ?, updated_at = datetime('now') WHERE id = ?")

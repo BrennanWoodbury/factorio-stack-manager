@@ -495,3 +495,71 @@ test('v42 adds FSM\'s own History, empty, without touching server History', t =>
     db.close();
   }
 });
+
+test('v43 adds a place for changed bookmarks and leaves templates as they are', t => {
+  const dir = tmpDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'manager.db');
+  const old = openDb(file);
+  old.exec(`
+    ALTER TABLE modpacks DROP COLUMN bookmark_changes_json;
+    INSERT INTO modpacks (id, name, mod_updates_json) VALUES ('p1', 'Mine', '{"updates":[]}');
+    PRAGMA user_version = 42;
+  `);
+  old.close();
+  const db = openDb(file);
+  try {
+    const row = db.prepare<Record<string, unknown>>('SELECT name, mod_updates_json, bookmark_changes_json FROM modpacks').get();
+    assert.deepEqual({ ...row }, { name: 'Mine', mod_updates_json: '{"updates":[]}', bookmark_changes_json: null });
+  } finally {
+    db.close();
+  }
+});
+
+test('v44 adds automated updates, off for every template there is', t => {
+  const dir = tmpDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'manager.db');
+  const old = openDb(file);
+  old.exec(`
+    ALTER TABLE modpacks DROP COLUMN automated_updates;
+    ALTER TABLE modpacks DROP COLUMN auto_failed_json;
+    ALTER TABLE modpacks DROP COLUMN auto_draft;
+    INSERT INTO modpacks (id, name) VALUES ('p1', 'Mine');
+    INSERT INTO modpacks (id, name, draft_of, published) VALUES ('d1', 'draft:d1', 'p1', 0);
+    PRAGMA user_version = 43;
+  `);
+  old.close();
+  const db = openDb(file);
+  try {
+    const rows = db.prepare<Record<string, unknown>>('SELECT id, automated_updates, auto_failed_json, auto_draft FROM modpacks ORDER BY id').all();
+    assert.deepEqual(rows.map((r) => ({ ...r })), [
+      { id: 'd1', automated_updates: 0, auto_failed_json: null, auto_draft: 0 },
+      { id: 'p1', automated_updates: 0, auto_failed_json: null, auto_draft: 0 },
+    ]);
+  } finally {
+    db.close();
+  }
+});
+
+test('v45 adds inherited bans: every ban a server has already is its own, and templates ban nobody', t => {
+  const dir = tmpDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'manager.db');
+  const old = openDb(file);
+  old.exec(`
+    ALTER TABLE modpacks DROP COLUMN bans_json;
+    ALTER TABLE servers DROP COLUMN inherited_bans_json;
+    INSERT INTO modpacks (id, name, config_json) VALUES ('p1', 'Mine', '{"whitelist":["ann"]}');
+    PRAGMA user_version = 44;
+  `);
+  old.close();
+  const db = openDb(file);
+  try {
+    const row = db.prepare<Record<string, unknown>>('SELECT config_json, bans_json FROM modpacks').get();
+    assert.deepEqual({ ...row }, { config_json: '{"whitelist":["ann"]}', bans_json: null });
+    assert.ok(db.prepare<{ name: string; dflt_value: unknown }>('PRAGMA table_info(servers)').all().some((c) => c.name === 'inherited_bans_json' && c.dflt_value === null));
+  } finally {
+    db.close();
+  }
+});

@@ -25,12 +25,22 @@ export interface ModpackRow {
   held_json?: string | null;
   /** Settings its servers inherit (TemplateConfig). */
   config_json?: string | null;
+  /** Players its servers ban (Ban[]). Part of its config, but stored apart: an older FSM refuses a config with a key it doesn't know. */
+  bans_json?: string | null;
   /** The last test of this draft's mods (DraftTest). */
   test_json?: string | null;
   /** Don't look for newer releases of its mods. */
   ignore_mod_updates?: number;
   /** Newer mod releases the update job found (ModUpdatesFound). */
   mod_updates_json?: string | null;
+  /** How the account's bookmarks differ from its mods, as the bookmarks check found them (BookmarkChanges). */
+  bookmark_changes_json?: string | null;
+  /** Let FSM test and publish newer mods, and new bookmarks on Bookmarked Mods, by itself (jobs/autoUpdates.ts). */
+  automated_updates?: number;
+  /** Why FSM didn't publish the updates it last tried by itself (FailedUpdate). */
+  auto_failed_json?: string | null;
+  /** 1 on a draft FSM made to test and publish updates by itself, until someone takes it over. */
+  auto_draft?: number;
   /** A draft's publish note, filled in when it was made for it. */
   draft_note?: string | null;
   /** The World Gen Preset its new servers start with: one of its own or a built-in. Null: the built-in Default. */
@@ -111,6 +121,20 @@ export class ModpacksRepo {
     this.db.prepare('UPDATE modpacks SET mod_updates_json = ? WHERE id = ?').run(json, id);
   }
 
+  /** What the bookmarks check found, without counting as a change to the template. */
+  setBookmarkChanges(id: string, json: string | null): void {
+    this.db.prepare('UPDATE modpacks SET bookmark_changes_json = ? WHERE id = ?').run(json, id);
+  }
+
+  /** The updates FSM tried by itself and why they weren't published; no change to the template. */
+  setAutoFailed(id: string, json: string | null): void {
+    this.db.prepare('UPDATE modpacks SET auto_failed_json = ? WHERE id = ?').run(json, id);
+  }
+
+  automaticDrafts(): ModpackRow[] {
+    return this.db.prepare<ModpackRow>('SELECT * FROM modpacks WHERE draft_of IS NOT NULL AND auto_draft = 1').all();
+  }
+
   getBuiltin(key: string): ModpackRow | undefined {
     return this.db.prepare<ModpackRow>('SELECT * FROM modpacks WHERE builtin = ?').get(key);
   }
@@ -129,13 +153,6 @@ export class ModpacksRepo {
     return this.db
       .prepare<ModpackModRow>('SELECT * FROM modpack_mods WHERE modpack_id = ? ORDER BY name ASC')
       .all(modpackId);
-  }
-
-  countMods(modpackId: string): number {
-    const row = this.db
-      .prepare<{ n: number }>('SELECT COUNT(*) AS n FROM modpack_mods WHERE modpack_id = ?')
-      .get(modpackId);
-    return row?.n ?? 0;
   }
 
   /** Replace all mods in a pack atomically. */

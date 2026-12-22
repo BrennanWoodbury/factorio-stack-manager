@@ -372,8 +372,8 @@ test('the four built-in templates take over the plain packs and leave changed on
   h.packs.insert({ id: 'bbbbbbbb', name: 'Vanilla', description: '', factorio_version: '', base_game: 'vanilla' });
   h.packs.insert({ id: 'cccccccc', name: 'Space Age', description: '', factorio_version: '' });
   h.packs.replaceMods('cccccccc', [{ name: 'foo', enabled: true }]);
-  ensureBuiltins(h.packs, svc, h.drafts);
-  ensureBuiltins(h.packs, svc, h.drafts);
+  ensureBuiltins(h.packs);
+  ensureBuiltins(h.packs);
   assert.equal(h.packs.getBuiltin('base-stable')!.id, 'bbbbbbbb');
   assert.equal(h.packs.getById('cccccccc')!.name, 'Space Age', 'a changed pack keeps the name its owner gave it');
   assert.equal(h.packs.list().filter((p) => p.builtin).length, 5);
@@ -386,7 +386,7 @@ test('the four built-in templates take over the plain packs and leave changed on
 test('built-in templates take their current names, with their drafts, and a template of yours with that name moves aside', async () => {
   const h = harness();
   const svc = new MapGenTemplateService(h.presets, h.servers, h.packs);
-  ensureBuiltins(h.packs, svc, h.drafts);
+  ensureBuiltins(h.packs);
   const id = h.packs.getBuiltin('space-age-stable')!.id;
   h.packs.update(id, { name: 'Space Age Stable', description: 'Old words.' });
   const draft = h.drafts.open(id);
@@ -394,7 +394,7 @@ test('built-in templates take their current names, with their drafts, and a temp
   const base = h.packs.getBuiltin('base-stable')!.id;
   h.packs.update(base, { name: 'Base Game Stable' });
   h.packs.insert({ id: 'mine0001', name: 'Base Game (Stable)', description: '', factorio_version: '', base_game: 'vanilla', factorio_tag: 'stable' });
-  ensureBuiltins(h.packs, svc, h.drafts);
+  ensureBuiltins(h.packs);
   assert.equal(h.packs.getById(id)!.name, 'Space Age (Stable)');
   assert.equal(h.packs.getById(draft.id)!.name, 'Space Age (Stable)');
   assert.equal(h.packs.getById('mine0001')!.name, 'Base Game (Stable) (yours)');
@@ -405,7 +405,7 @@ test('built-in templates take their current names, with their drafts, and a temp
 
 test('a built-in template can be reset: its draft, presets and config go, and servers hear of it', async () => {
   const h = harness();
-  ensureBuiltins(h.packs, new MapGenTemplateService(h.presets, h.servers, h.packs), h.drafts);
+  ensureBuiltins(h.packs);
   const id = h.packs.getBuiltin('base-stable')!.id;
   h.packs.update(id, { config_json: JSON.stringify({ maxPlayers: 8 }) });
   h.presets.insert({ id: 'own1', name: 'Mine', description: '', settings_json: '{}', modpack_id: id });
@@ -458,7 +458,7 @@ test('a new Factorio release is used only once the mods pass, and held updates s
 
 test('a template without mods moves to a new release without a test load, and its servers follow', async () => {
   const h = harness();
-  ensureBuiltins(h.packs, new MapGenTemplateService(h.presets, h.servers, h.packs), h.drafts);
+  ensureBuiltins(h.packs);
   const bookmarks = h.packs.getBuiltin('bookmarks')!.id;
   // The user's own, with only Factorio's mods on.
   h.packs.replaceMods(PACK, [{ name: 'base', enabled: true }, { name: 'quality', enabled: true }, { name: 'foo', enabled: false }]);
@@ -557,11 +557,11 @@ test('a mod update draft takes the found versions, notes why, and only one draft
   const h = harness();
   h.packs.update(PACK, { published: 1 });
   h.packs.setModUpdates(PACK, JSON.stringify({ checkedAt: 'now', updates: [{ name: 'foo', from: '1.0.0', to: '1.1.0' }] }));
-  const draft = h.drafts.openForModUpdates(PACK);
+  const draft = h.drafts.takeFlagged(PACK);
   assert.equal(draft.draft_note, 'Updating mods');
-  h.modpacks.setMods(draft.id, h.modpacks.get(draft.id).mods.map((m) => ({ ...m, version: m.name === 'foo' ? '1.1.0' : m.version })));
+  assert.equal(h.packs.listMods(draft.id).find((m) => m.name === 'foo')?.version, '1.1.0');
   assert.match(h.drafts.summary(draft.id).suggestedNote, /^Updating mods/);
-  assert.throws(() => h.drafts.openForModUpdates(PACK), /already has a draft/);
+  assert.throws(() => h.drafts.takeFlagged(PACK), /already has a draft/);
 });
 
 test('a template can turn a built-in mod off, but not one that another needs', async () => {
@@ -945,7 +945,7 @@ test('importing a save makes a published template, leaves out mods the portal la
   assert.equal(h.servers.getById('d1')!.applied_modpack_id, templateId);
 
   // A save newer than Stable can open goes on Experimental.
-  ensureBuiltins(h.packs, new MapGenTemplateService(h.presets, h.servers, h.packs), h.drafts);
+  ensureBuiltins(h.packs);
   h.packs.update(h.packs.getBuiltin('base-stable')!.id, { resolved_tag: '2.0.50' });
   h.addServer('d2', 'draft');
   const newer = await importTemplateFromSave(deps, 'd2', file, 'Newer');
@@ -974,16 +974,35 @@ test('a template config from before scheduled backups were removed keeps everyth
   assert.deepEqual(parseConfig(old), { maxPlayers: 8, whitelist: ['ann'] });
 });
 
-test('the Bookmarked Mods template gets a draft with the bookmarks and what they need, when they change', async () => {
+test('an open draft only gets flagged updates when asked, and only the ones it lacks', () => {
+  const h = harness();
+  h.packs.update(PACK, { published: 1 });
+  h.packs.replaceMods(PACK, ['foo', 'bar', 'gone'].map((name) => ({ name, enabled: name !== 'bar', version: '1.0.0' })));
+  const mine = h.drafts.open(PACK);
+  h.packs.replaceMods(mine.id, [{ name: 'foo', enabled: true, version: '1.2.0' }, { name: 'bar', enabled: false, version: '1.0.0' }, { name: 'extra', enabled: true }]);
+  const update = (name: string) => ({ name, from: '1.0.0', to: '1.1.0' });
+  h.packs.setModUpdates(PACK, JSON.stringify({ checkedAt: 'now', updates: ['foo', 'bar', 'gone'].map(update) }));
+
+  // foo is newer already, and gone was taken out of the draft on purpose.
+  assert.deepEqual(h.modpacks.get(PACK).pack.draftLacks, ['bar']);
+  assert.throws(() => h.drafts.takeFlagged(PACK), /already has a draft/);
+  assert.equal(h.packs.listMods(mine.id).find((m) => m.name === 'bar')?.version, '1.0.0', 'nothing changes without asking');
+
+  h.drafts.takeFlagged(PACK, true);
+  assert.deepEqual(h.packs.listMods(mine.id).map((m) => [m.name, m.enabled, m.version]), [['bar', 0, '1.1.0'], ['extra', 1, null], ['foo', 1, '1.2.0']]);
+  assert.deepEqual(h.modpacks.get(PACK).pack.draftLacks, []);
+  assert.equal(h.packs.getById(mine.id)!.draft_note ?? null, null, 'the note of a draft someone started stays theirs');
+});
+
+test('changed bookmarks flag the Bookmarked Mods template, and never make or change a draft', async () => {
   const { BookmarksJob, lastBookmarksCheck } = await import('../src/jobs/bookmarks.js');
   const { AppError, ValidationError } = await import('../src/lib/errors.js');
   let portalDown = new Set<string>();
   const h = harness();
-  ensureBuiltins(h.packs, new MapGenTemplateService(h.presets, h.servers, h.packs), h.drafts);
+  ensureBuiltins(h.packs);
   const id = h.packs.getBuiltin('bookmarks')!.id;
   assert.equal(h.modpacks.get(id).pack.followsBookmarks, true);
   let answer: { ok: true; bookmarks: string[] } | { ok: false; error: string } = { ok: true, bookmarks: ['rail', 'belts', 'gone', 'old', 'space-age'] };
-  const changed: string[] = [];
   const job = new BookmarksJob(h.db, h.packs, {
     bookmarks: async () => answer,
     needs: async (name, have) => {
@@ -992,63 +1011,77 @@ test('the Bookmarked Mods template gets a draft with the bookmarks and what they
       if (portalDown.has(name)) throw new AppError('Mod portal unreachable: timeout', 502, 'MOD_PORTAL');
       return name === 'rail' ? ['lib', 'belts'].filter((n) => !have.includes(n)) : [];
     },
-    openDraft: (t) => h.drafts.open(t),
-    modsChanged: (d) => changed.push(d),
   });
   const names = (t: string) => h.packs.listMods(t).map((m) => m.name).sort();
+  const flag = () => {
+    const c = h.modpacks.get(id).pack.bookmarkChanges;
+    return c && { added: c.added, removed: c.removed };
+  };
+  const touched = h.packs.getById(id)!.updated_at;
 
   const first = await job.run();
-  const draft = h.packs.draftOf(id)!;
-  assert.deepEqual(names(draft.id), ['belts', 'lib', 'rail']);
-  assert.deepEqual(names(id), [], 'the live version waits for a publish');
-  assert.equal(draft.draft_note, 'Bookmarks changed: added belts, lib, rail');
+  assert.equal(h.packs.draftOf(id), undefined, 'no draft is made');
+  assert.deepEqual(flag(), { added: ['belts', 'lib', 'rail'], removed: [] }, 'with what they need');
+  assert.equal(h.packs.getById(id)!.updated_at, touched, 'a flag is no change to the template');
   assert.deepEqual(first, {
-    ...first, bookmarks: 4, error: null, unchecked: [],
+    ...first, bookmarks: 4, error: null, unchecked: [], changes: { added: ['belts', 'lib', 'rail'], removed: [] },
     skipped: [{ name: 'gone', reason: 'not on the mod portal' }, { name: 'old', reason: 'no release for Factorio 2.0' }],
   });
-  assert.deepEqual(changed, [draft.id]);
 
-  // Nothing new: the draft is left as it is.
+  // Someone starts the draft; a later check leaves it alone and the flag says what it lacks.
+  const draft = h.drafts.takeFlagged(id);
+  assert.deepEqual(names(draft.id), ['belts', 'lib', 'rail']);
+  assert.equal(h.drafts.summary(draft.id).suggestedNote, 'Bookmarks changed: added belts, lib, rail');
+  answer = { ok: true, bookmarks: ['rail', 'belts', 'pipes'] };
   await job.run();
-  assert.equal(changed.length, 1);
+  assert.deepEqual(names(draft.id), ['belts', 'lib', 'rail']);
+  assert.deepEqual(h.modpacks.get(id).pack.draftLacks, ['pipes']);
+  h.drafts.takeFlagged(id, true);
+  assert.deepEqual(names(draft.id), ['belts', 'lib', 'pipes', 'rail']);
+  assert.equal(h.packs.getById(draft.id)!.draft_note, 'Bookmarks changed: added belts, lib, pipes, rail');
 
-  // The portal doesn't answer for rail this time: nothing is taken out because of it.
-  portalDown = new Set(['rail']);
-  answer = { ok: true, bookmarks: ['rail', 'belts'] };
-  const hiccup = await job.run();
-  assert.deepEqual(hiccup!.unchecked, ['rail']);
-  assert.deepEqual(names(draft.id), ['belts', 'lib', 'rail'], 'rail and what it needs stay');
-  portalDown = new Set();
-
-  // Published, then one bookmark goes.
+  // Its changes are published: the flag clears by itself, before the next check.
   h.packs.replaceMods(id, h.packs.listMods(draft.id).map((m) => ({ ...m, enabled: true })));
   h.drafts.discard(draft.id);
+  assert.equal(flag(), null);
+
+  // The portal doesn't answer for rail: neither it nor what it needs is flagged for removal.
+  portalDown = new Set(['rail']);
+  const hiccup = await job.run();
+  assert.deepEqual([hiccup!.unchecked, flag()], [['rail'], null]);
+  portalDown = new Set();
+
+  // Bookmarks go, and one comes back before anyone acts.
   answer = { ok: true, bookmarks: ['belts'] };
   await job.run();
-  const next = h.packs.draftOf(id)!;
-  assert.deepEqual(names(next.id), ['belts']);
-  assert.equal(next.draft_note, 'Bookmarks changed: removed lib, rail');
-
-  // Ignoring mod updates also stops new bookmarks: nothing is read or changed.
-  h.packs.update(id, { ignore_mod_updates: 1 });
-  answer = { ok: true, bookmarks: ['brand-new'] };
-  assert.equal(await job.run(), null);
-  assert.ok(!names(h.packs.draftOf(id)!.id).includes('brand-new'));
-  h.packs.update(id, { ignore_mod_updates: 0 });
-
-  // Something unexpected while making the draft is recorded, not thrown: callers don't wait on it.
+  assert.deepEqual(flag(), { added: [], removed: ['lib', 'pipes', 'rail'] });
   answer = { ok: true, bookmarks: ['belts', 'rail'] };
-  const broken = new BookmarksJob(h.db, h.packs, {
-    bookmarks: async () => answer, needs: async () => [],
-    openDraft: () => { throw new Error('disk full'); }, modsChanged: () => {},
-  });
-  const recorded = await broken.run();
-  assert.equal(recorded!.error, 'The check failed: disk full');
+  portalDown = new Set(['belts']);
+  await job.run();
+  assert.deepEqual(flag(), { added: [], removed: ['pipes'] }, 'an unanswered mod changes nothing else that was flagged');
+  portalDown = new Set();
+  answer = { ok: true, bookmarks: ['belts', 'rail', 'pipes'] };
+  await job.run();
+  assert.equal(flag(), null, 'a bookmark put back clears its flag');
 
+  // Ignoring mod updates also stops new bookmarks, and clears what was flagged.
+  answer = { ok: true, bookmarks: ['belts', 'brand-new'] };
+  await job.run();
+  assert.ok(flag());
+  h.packs.update(id, { ignore_mod_updates: 1 });
+  assert.equal(await job.run(), null);
+  h.packs.update(id, { ignore_mod_updates: 0 });
+  assert.equal(flag(), null);
+
+  // A check that fails keeps the flag as it was.
+  await job.run();
+  const before = flag();
+  const broken = new BookmarksJob(h.db, h.packs, { bookmarks: async () => { throw new Error('disk full'); }, needs: async () => [] });
+  assert.equal((await broken.run())!.error, 'The check failed: disk full');
   answer = { ok: false, error: 'Factorio.com rejected the username or token.' };
   await job.run();
   assert.equal(lastBookmarksCheck(h.db)!.error, 'Factorio.com rejected the username or token.');
-  assert.deepEqual(names(next.id), ['belts'], 'a failed check changes nothing');
+  assert.deepEqual(flag(), before);
 });
 
 test("the background mod check never downloads a template's Factorio image", async () => {
