@@ -743,6 +743,7 @@ button.icon-only { display: inline-flex; align-items: center; justify-content: c
 .pre-wrap { white-space: pre-wrap; }
 .text-red { color: var(--red); }
 .text-green { color: var(--green); }
+.text-info { color: var(--accent-2); }
 .w-auto { width: auto; }
 
 /* ScheduleField */
