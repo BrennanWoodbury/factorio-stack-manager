@@ -115,7 +115,9 @@ test('someone offline cannot be kicked, and the tooltip says why', async () => {
   show([player('bob')]);
   const d = await openPlayer(PLAYERS, 'bob');
   const kick = d.getByRole('button', { name: 'Kick' }) as HTMLButtonElement;
-  expect([kick.disabled, kick.title]).toEqual([true, 'Only a player who is online can be kicked.']);
+  expect(kick.disabled).toBe(true);
+  // Around the button, as a button that is off may not show its own.
+  expect(kick.parentElement!.title).toBe('Only a player who is online can be kicked.');
 });
 
 test('making an admin is confirmed for this server only and adds to its own list', async () => {
@@ -155,24 +157,20 @@ test('taking the last one off the whitelist says it opens the server', async () 
 test.each([
   [{ from: 'global' } as const, 'Global Config', /through Global Config\. They can't be removed here, because your other servers use that list too\. To change it, go to Global Config/],
   [{ from: 'template', template: 'Trains' } as const, 'Template Trains', /through the template Trains\. They can't be removed here, because other servers can use that template too\. To change it, open the template's Config tab/],
-])('a name from %o cannot be removed here, and says why by mouse or keyboard', async (from, source, why) => {
+])('a name from %o cannot be removed here, and says why on hover', async (from, source, why) => {
   show([player('gus', { admin: from, whitelisted: from })]);
   for (const list of [/Admins/, /Whitelist/]) {
     const s = await section(list);
-    expect(s.getByText(source)).toBeTruthy();
-    fireEvent.focus(s.getByRole('button', { name: /^Help for/ }));
-    expect(screen.getByRole('tooltip').textContent).toMatch(why);
-    fireEvent.blur(s.getByRole('button', { name: /^Help for/ }));
+    expect(s.getByText(source).title).toMatch(why);
+    expect(s.getByText(source).closest('button')!.getAttribute('aria-description')).toMatch(why);
   }
   const d = await openPlayer(/Admins/, 'gus');
+  expect(d.queryByRole('button', { name: /^Help for/ }), 'nothing beside the buttons to open').toBeNull();
   for (const name of ['Remove Admin', 'Remove From Whitelist']) {
     const button = d.getByRole('button', { name }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
-    expect(button.title).toMatch(why);
-    const help = button.parentElement!.querySelector<HTMLElement>('.field-help-trigger')!;
-    fireEvent.focus(help);
-    expect(screen.getByRole('tooltip').textContent).toMatch(why);
-    fireEvent.blur(help);
+    expect(button.parentElement!.title).toMatch(why);
+    expect(button.getAttribute('aria-description')).toMatch(why);
   }
 });
 

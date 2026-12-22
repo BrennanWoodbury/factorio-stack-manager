@@ -14,7 +14,6 @@ import { useLoad } from '../useLoad';
 import { Banner } from './Banner';
 import { Button, type ButtonVariant } from './Button';
 import { askConfirm, askText } from './ConfirmHost';
-import { HelpTip } from './FieldHelp';
 import { ErrorLine, Loading } from './Loading';
 import { Modal } from './Modal';
 import { Panel, PanelSection } from './Panel';
@@ -134,7 +133,7 @@ function LastOnline({ player: p }: { player: PlayerEntry }) {
   return <span title={t('players.not_seen_hint')}>{t('players.not_seen')}</span>;
 }
 
-/** One line: online or not, the name, what they are, and what this list adds. The whole row opens the player. */
+/** One line: online or not, the name, what they are, and what this list adds, with `why` as its tooltip. The whole row opens the player. */
 function PlayerRow({ player: p, extra, why, onOpen }: { player: PlayerEntry; extra: ReactNode; why: string | null; onOpen: () => void }) {
   const marks = [
     p.admin && { Icon: AdminPanelSettings, label: t('players.is_admin'), tone: 'muted' },
@@ -143,7 +142,7 @@ function PlayerRow({ player: p, extra, why, onOpen }: { player: PlayerEntry; ext
   ].filter((m) => !!m);
   return (
     <li className="player-item">
-      <Button variant="ghost" className="save-row player-row" onClick={onOpen}>
+      <Button variant="ghost" className="save-row player-row" aria-description={why ?? undefined} onClick={onOpen}>
         <span className="save-row-name inline-icon">
           <Online online={p.online} />
           <strong className="save-row-extra" title={p.name}>{p.name}</strong>
@@ -151,9 +150,8 @@ function PlayerRow({ player: p, extra, why, onOpen }: { player: PlayerEntry; ext
             <span key={label} className={`inline-icon ${tone}`} role="img" aria-label={label} title={label}><Icon style={{ fontSize: 16 }} aria-hidden /></span>
           ))}
         </span>
-        <span className="save-row-extra small muted" title={typeof extra === 'string' ? extra : undefined}>{extra}</span>
+        <span className="save-row-extra small muted" title={why ?? (typeof extra === 'string' ? extra : undefined)}>{extra}</span>
       </Button>
-      {why && <HelpTip name={p.name} text={why} />}
     </li>
   );
 }
@@ -191,12 +189,14 @@ function PlayerDialog({ player: p, data, onAct, onClose }: { player: PlayerEntry
   );
 }
 
-/** An action, or why it can't be done: off, with the reason as its tooltip and in a help icon the keyboard reaches. */
+/**
+ * An action, or why it can't be done: off, with the reason as a tooltip. The tooltip is on the
+ * element around the button, as some browsers show none for a button that is off.
+ */
 function ActionButton({ label, why = null, variant, onClick }: { label: string; why?: string | null; variant?: ButtonVariant; onClick: () => void }) {
   return (
-    <span className="inline-icon">
-      <Button variant={variant} disabled={!!why} title={why ?? undefined} onClick={onClick}>{label}</Button>
-      {why && <HelpTip name={label} text={why} />}
+    <span className="inline-icon" title={why ?? undefined}>
+      <Button variant={variant} disabled={!!why} aria-description={why ?? undefined} onClick={onClick}>{label}</Button>
     </span>
   );
 }
