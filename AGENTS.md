@@ -200,6 +200,9 @@ otherwise for a particular case.
   the feature's page, the guide, the reference page and any screenshot that no longer matches. The
   website's `AGENTS.md` ("Structure") says what goes on which page. Name the pages in the PR, or say that
   none are affected.
+- **Every release ends with the website.** Text for unreleased changes waits in a draft PR on the website's repo,
+  since merging there publishes it. Once the FSM release is out, check that text against it, retake the pictures
+  it changes, show the result, and merge the PR after a clear yes. The release isn't finished until that's done.
 - **What stays here:** a short `README.md` that says what FSM is and links to the website, and docs for
   people working on the code (`AGENTS.md`, `CONTRIBUTING.md`, `TODO.md`, the skills). The Docker Hub
   page and the Unraid template keep the short text they need, and link to the website for the rest.
