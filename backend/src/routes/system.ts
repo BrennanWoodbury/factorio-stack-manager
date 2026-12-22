@@ -74,6 +74,7 @@ export function systemRouter(ctx: AppContext): Router {
         },
         ddns: ctx.ddns.status(),
         lan: ctx.lanAnnouncer.status(),
+        templateUpdatesWaiting: ctx.modpacks.updatesWaitingCount(),
         ports: {
           game: {
             range: ctx.config.gamePortRange,

@@ -151,6 +151,50 @@ describe('Feedback in the top bar', () => {
   });
 });
 
+describe('The Server Templates counter in the top bar', () => {
+  const templates = async () => screen.findByRole('button', { name: 'Server Templates' });
+
+  test.each([
+    [1, '1 template has updates that need you'],
+    [2, '2 templates have updates that need you'],
+  ])('shows %i on the button and says why, without changing its name', async (count, why) => {
+    apiMocks.systemStatus.mockResolvedValue({ docker: { ok: true }, templateUpdatesWaiting: count });
+    render(<App />);
+    await screen.findByText('Docker');
+    const button = await templates();
+    expect(button.querySelector('.update-count')?.textContent).toBe(String(count));
+    // The tooltip is also what a screen reader says after the name.
+    expect(button.title).toBe(why);
+    expect(document.querySelectorAll('.app-header .update-count')).toHaveLength(1);
+    fireEvent.click(button);
+    await screen.findByRole('heading', { name: 'Server Templates' });
+    expect((await templates()).classList.contains('primary')).toBe(true);
+    expect((await templates()).querySelector('.update-count')).toBeTruthy();
+  });
+
+  test('is not there when nothing is waiting', async () => {
+    apiMocks.systemStatus.mockResolvedValue({ docker: { ok: true }, templateUpdatesWaiting: 0 });
+    render(<App />);
+    await screen.findByText('Docker');
+    expect((await templates()).textContent).toBe('Server Templates');
+    expect((await templates()).title).toBe('');
+  });
+
+  test('is not there before the status loads', async () => {
+    apiMocks.systemStatus.mockReturnValue(new Promise(() => {}));
+    render(<App />);
+    expect((await templates()).textContent).toBe('Server Templates');
+  });
+
+  test('shares one status request with the Docker chip', async () => {
+    window.history.pushState(null, '', '/modpacks');
+    apiMocks.systemStatus.mockResolvedValue({ docker: { ok: true }, templateUpdatesWaiting: 1 });
+    render(<App />);
+    await screen.findByText('Docker');
+    expect(apiMocks.systemStatus).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('App navigation', () => {
   test('each tab switch is a real history entry, so Back steps through in-app pages', async () => {
     render(<App />);

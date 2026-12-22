@@ -10,6 +10,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { DeleteTemplateDialog } from './DeleteTemplateDialog';
 import { isCustomized, ResetTemplateDialog } from './ResetTemplateDialog';
 import { Button } from './Button';
+import { UpdateCount, updateCountTitle } from './UpdateCount';
 import { NeedsFactorioAccount } from './NeedsFactorioAccount';
 import { t } from '../i18n';
 import { Trans } from 'react-i18next';
@@ -64,12 +65,13 @@ export function ModpacksView({
   const lists = { custom: packs.filter((p) => !p.builtin), builtin: packs.filter((p) => p.builtin) };
   // Your own first, once there are any.
   const active = tab ?? (lists.custom.length > 0 ? 'custom' : 'builtin');
+  const waiting = (list: Modpack[]) => list.filter((p) => p.updatesWaiting).length;
   const tabs = (
     <TabBar
       label={t('modpacks_view.server_template_sections')}
       tabs={[
-        ['builtin', t('lists.builtin_count', { count: lists.builtin.length })],
-        ['custom', t('lists.custom_count', { count: lists.custom.length })],
+        ['builtin', <>{t('lists.builtin_count', { count: lists.builtin.length })}<UpdateCount count={waiting(lists.builtin)} /></>, { title: updateCountTitle(waiting(lists.builtin)) }],
+        ['custom', <>{t('lists.custom_count', { count: lists.custom.length })}<UpdateCount count={waiting(lists.custom)} /></>, { title: updateCountTitle(waiting(lists.custom)) }],
       ] as const}
       current={active}
       docs="serverTemplates"

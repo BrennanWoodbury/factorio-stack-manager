@@ -1913,5 +1913,9 @@
   "lists": {
     "builtin_count": "Built-in ({{count}})",
     "custom_count": "Custom ({{count}})"
+  },
+  "update_count": {
+    "waiting_one": "{{count}} template has updates that need you",
+    "waiting_other": "{{count}} templates have updates that need you"
   }
 }
