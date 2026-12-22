@@ -10,7 +10,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { DeleteTemplateDialog } from './DeleteTemplateDialog';
 import { isCustomized, ResetTemplateDialog } from './ResetTemplateDialog';
 import { Button } from './Button';
-import { UpdateCount, updateCountTitle } from './UpdateCount';
+import { CountBadge, updateCountTitle } from './CountBadge';
 import { NeedsFactorioAccount } from './NeedsFactorioAccount';
 import { t } from '../i18n';
 import { Trans } from 'react-i18next';
@@ -70,8 +70,8 @@ export function ModpacksView({
     <TabBar
       label={t('modpacks_view.server_template_sections')}
       tabs={[
-        ['builtin', <>{t('lists.builtin_count', { count: lists.builtin.length })}<UpdateCount count={waiting(lists.builtin)} /></>, { title: updateCountTitle(waiting(lists.builtin)) }],
-        ['custom', <>{t('lists.custom_count', { count: lists.custom.length })}<UpdateCount count={waiting(lists.custom)} /></>, { title: updateCountTitle(waiting(lists.custom)) }],
+        ['builtin', <>{t('lists.builtin_count', { count: lists.builtin.length })}<CountBadge count={waiting(lists.builtin)} /></>, { title: updateCountTitle(waiting(lists.builtin)) }],
+        ['custom', <>{t('lists.custom_count', { count: lists.custom.length })}<CountBadge count={waiting(lists.custom)} /></>, { title: updateCountTitle(waiting(lists.custom)) }],
       ] as const}
       current={active}
       docs="serverTemplates"

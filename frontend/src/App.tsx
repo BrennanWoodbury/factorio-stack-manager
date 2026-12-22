@@ -34,7 +34,7 @@ import { ConfirmHost } from './components/ConfirmHost';
 import { RestartWatcher } from './useRestarts';
 import { Button } from './components/Button';
 import { Loading } from './components/Loading';
-import { UpdateCount, updateCountTitle } from './components/UpdateCount';
+import { CountBadge, updateCountTitle } from './components/CountBadge';
 import { useLoad } from './useLoad';
 import { useSystemStatus } from './useSystemStatus';
 import { t } from './i18n';
@@ -239,7 +239,7 @@ function TopBar({ version, onLoggedOut }: { version?: string; onLoggedOut: () =>
             onClick={() => navigate(tab.path)}
           >
             {tab.label}
-            {tab.path === '/modpacks' && <UpdateCount count={updates} />}
+            {tab.path === '/modpacks' && <CountBadge count={updates} />}
           </Button>
         ))}
         <TempContainersFlag />

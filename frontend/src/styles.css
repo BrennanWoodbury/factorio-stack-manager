@@ -288,11 +288,6 @@ th { color: var(--muted); font-weight: 500; font-size: 12px; }
 .toast-close:hover { color: var(--text); }
 
 /* Notifications center */
-.notif-badge {
-  position: absolute; top: -4px; right: -4px; min-width: 16px; height: 16px;
-  padding: 0 4px; border-radius: 999px; background: var(--red); color: var(--accent-text);
-  font-size: 10px; font-weight: 700; line-height: 16px; text-align: center;
-}
 .notif-backdrop { position: fixed; inset: 0; z-index: 40; }
 .notif-panel {
   position: absolute; top: 40px; right: 0; z-index: 41; width: 360px;
@@ -671,18 +666,18 @@ button.icon-button { padding: 2px 5px; line-height: 0; }
 .header-count.is-running { color: var(--green); }
 .header-count.is-stopped { color: var(--text); }
 .header-count.is-crashed { color: var(--red); font-weight: 600; }
-/* How many templates have updates that wait for you (components/UpdateCount.tsx). Its negative margins keep a tab's height. */
-.update-count {
+/* How many things wait for you (components/CountBadge.tsx). Its negative margins keep a tab's height. */
+.count-badge {
   display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
   min-width: 18px; height: 18px; margin: -4px 0 -4px 7px; padding: 0 5px; vertical-align: middle;
   border: 1px solid var(--accent); border-radius: 999px; background: var(--accent); color: var(--accent-text);
   font-size: 11px; font-weight: 700; line-height: 1;
 }
 /* In the top bar it sits on the button's corner, so the bar stays as wide and as high as without it. */
-.app-header button:has(> .update-count) { position: relative; }
-.app-header .update-count { position: absolute; top: -8px; right: -5px; margin: 0; pointer-events: none; }
+.app-header button:has(> .count-badge) { position: relative; }
+.app-header .count-badge { position: absolute; top: -8px; right: -5px; margin: 0; pointer-events: none; }
 /* The open page's button is copper itself, so its number is copper on dark. */
-button.primary > .update-count { background: var(--accent-text); color: var(--accent); }
+button.primary > .count-badge { background: var(--accent-text); color: var(--accent); }
 .server-times { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex: none; }
 /* Every line on a server card is as tall as one with a copy button, so they're evenly spaced. */
 .server-addresses > span { display: flex; align-items: center; gap: 4px; min-height: 22px; }
