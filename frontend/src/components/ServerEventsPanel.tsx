@@ -23,11 +23,12 @@ function linkSaves(message: string, saves: string[]): ReactNode {
   });
 }
 
-type Group = 'all' | 'lifecycle' | 'changes' | 'saves' | 'restarts';
+type Group = 'all' | 'lifecycle' | 'changes' | 'players' | 'saves' | 'restarts';
 
 const GROUPS: Record<Exclude<Group, 'all'>, { label: string; kinds: ServerEvent['kind'][] }> = {
   lifecycle: { get label() { return t('server_events_panel.starts_stops_and_updates'); }, kinds: ['created', 'start', 'stop', 'restart', 'update', 'failed'] },
   changes: { get label() { return t('server_events_panel.settings_mods_and_template'); }, kinds: ['settings', 'mods', 'template'] },
+  players: { get label() { return t('server_events_panel.kicks_bans_admins_and_whitelist'); }, kinds: ['players'] },
   saves: { get label() { return t('server_events_panel.saves_backups_and_restores'); }, kinds: ['restore', 'save', 'backup'] },
   restarts: { get label() { return t('server_events_panel.restart_countdowns'); }, kinds: ['countdown', 'delayed', 'canceled', 'warning'] },
 };
@@ -46,6 +47,7 @@ const LABELS: Record<ServerEvent['kind'], string> = {
   get settings() { return t('server_events_panel.settings'); },
   get mods() { return t('server_events_panel.mods'); },
   get template() { return t('server_events_panel.template'); },
+  get players() { return t('server_events_panel.players'); },
   get restore() { return t('server_events_panel.restore'); },
   get save() { return t('server_events_panel.save'); },
   get backup() { return t('server_events_panel.backup'); },

@@ -1,11 +1,14 @@
 import { createHash } from 'node:crypto';
 import { advanced } from './advancedSettings.js';
 import fs from 'node:fs';
+import http from 'node:http';
+import https from 'node:https';
 import { AppError, ValidationError } from '../lib/errors.js';
 import { t } from '../lib/i18n.js';
 
 const STALL_WARNING_MS = 15_000;
 const STALL_FAIL_MS = 60_000;
+const MAX_REDIRECTS = 5;
 
 export interface DownloadProgress {
   received: number;
@@ -69,6 +72,38 @@ export async function downloadFile(url: string, file: string, opts: DownloadOpti
   }
 }
 
+/** Where a redirect leads, or null for one not to follow: broken, not http(s), or from https down to http. */
+export function redirectTarget(from: URL, location: string): URL | null {
+  const to = URL.parse(location, from);
+  if (!to) return null;
+  return to.protocol === 'https:' || (to.protocol === 'http:' && from.protocol === 'http:') ? to : null;
+}
+
+/**
+ * The answer to a GET, after any redirects (the mod portal sends downloads on to its CDN).
+ *
+ * Not `fetch`: it was measured at about 5 MB/s for a mod that `https` gets at 80 MB/s,
+ * apparently because its HTTP/2 connections take little data at a time.
+ */
+async function get(url: string, headers: http.OutgoingHttpHeaders, signal: AbortSignal): Promise<http.IncomingMessage> {
+  let at = new URL(url);
+  for (let redirects = 0; ; redirects++) {
+    const res = await new Promise<http.IncomingMessage>((resolve, reject) => {
+      const req = (at.protocol === 'http:' ? http : https).get(at, { signal, headers: { 'user-agent': 'node', ...headers } }, resolve);
+      // Stays on: stopping a download part-way can emit another error after the answer came.
+      req.on('error', reject);
+    });
+    // Reading the answer reports its errors; this covers one that comes before or after that.
+    res.on('error', () => {});
+    const { location } = res.headers;
+    if (![301, 302, 303, 307, 308].includes(res.statusCode!) || !location) return res;
+    res.destroy();
+    const to = redirects < MAX_REDIRECTS ? redirectTarget(at, location) : null;
+    if (!to) throw new AppError(t('mods.errors.bad_redirect'), 502, 'MOD_PORTAL');
+    at = to;
+  }
+}
+
 async function once(url: string, part: string, attempt: number, opts: DownloadOptions): Promise<number> {
   const warnAfter = opts.timing?.stallWarningMs ?? STALL_WARNING_MS;
   const failAfter = opts.timing?.stallFailMs ?? STALL_FAIL_MS;
@@ -106,38 +141,41 @@ async function once(url: string, part: string, attempt: number, opts: DownloadOp
 
   let out: fs.promises.FileHandle | undefined;
   try {
-    let res: Response;
+    let res: http.IncomingMessage;
     try {
-      res = await fetch(url, { signal: stop.signal, headers: have > 0 ? { Range: `bytes=${have}-` } : {} });
-    } catch {
+      res = await get(url, have > 0 ? { range: `bytes=${have}-` } : {}, stop.signal);
+    } catch (err) {
+      if (err instanceof AppError) throw err;
       throw stalledOut
         ? new Retryable(t('mods.errors.no_answer', { count: Math.round(failAfter / 1000) }))
         : new Retryable(t('mods.errors.no_connect'));
     }
-    if (res.status === 401 || res.status === 403) {
+    const status = res.statusCode!;
+    if (status === 401 || status === 403) {
       throw new ValidationError(t('mods.errors.login_refused'));
     }
-    if (res.status === 404) throw new ValidationError(t('mods.errors.file_gone'));
-    if (res.status === 416) throw new Retryable(t('mods.errors.no_resume'), true);
-    if (res.status === 429 || res.status >= 500) throw new Retryable(t('mods.errors.portal_problem', { status: res.status }));
-    if (!res.ok) throw new AppError(t('mods.errors.portal_http', { status: res.status }), 502, 'MOD_PORTAL');
+    if (status === 404) throw new ValidationError(t('mods.errors.file_gone'));
+    if (status === 416) throw new Retryable(t('mods.errors.no_resume'), true);
+    if (status === 429 || status >= 500) throw new Retryable(t('mods.errors.portal_problem', { status }));
+    if (status < 200 || status > 299) throw new AppError(t('mods.errors.portal_http', { status }), 502, 'MOD_PORTAL');
     // A refused login can also arrive as a normal page.
-    if ((res.headers.get('content-type') ?? '').includes('text/html')) {
+    if ((res.headers['content-type'] ?? '').includes('text/html')) {
       throw new ValidationError(t('mods.errors.web_page'));
     }
-    if (res.status !== 206) have = 0; // the whole file again
-    const length = Number(res.headers.get('content-length'));
+    if (status !== 206) have = 0; // the whole file again
+    const length = Number(res.headers['content-length']);
     total = Number.isFinite(length) && length > 0 ? have + length : null;
     samples.length = 0;
     samples.push({ at: Date.now(), bytes: have });
     lastData = Date.now();
 
     out = await fs.promises.open(part, have > 0 ? 'a' : 'w');
-    const reader = res.body!.getReader();
+    // Reads the next piece only once the last one is written, so memory stays flat.
+    const reader: AsyncIterator<Buffer> = res[Symbol.asyncIterator]();
     for (;;) {
-      let chunk;
+      let chunk: IteratorResult<Buffer>;
       try {
-        chunk = await reader.read();
+        chunk = await reader.next();
       } catch {
         throw new Retryable(
           stalledOut ? t('mods.errors.stalled', { count: Math.round(failAfter / 1000) }) : t('mods.errors.connection_lost'),

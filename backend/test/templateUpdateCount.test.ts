@@ -38,15 +38,15 @@ async function setup(t: test.TestContext) {
     },
     /** The status' number, checked against the templates that say so themselves. */
     async counted(): Promise<string[]> {
-      const { modpacks } = (await call('GET', '/modpacks')).body as { modpacks: { name: string; updatesWaiting: boolean }[] };
-      const names = modpacks.filter((p) => p.updatesWaiting).map((p) => p.name);
-      assert.equal((await call('GET', '/system/status')).body.templateUpdatesWaiting, names.length, 'the top bar and the list agree');
+      const { modpacks } = (await call('GET', '/modpacks')).body as { modpacks: { name: string; waiting: boolean }[] };
+      const names = modpacks.filter((p) => p.waiting).map((p) => p.name);
+      assert.equal((await call('GET', '/system/status')).body.templatesWaiting, names.length, 'the top bar and the list agree');
       return names;
     },
   };
 }
 
-test('with nothing out, no template has updates waiting', async (t) => {
+test('with nothing out and no drafts, no template is counted', async (t) => {
   const { live, job, counted } = await setup(t);
   await live('Quiet');
   await job.run();
@@ -106,19 +106,34 @@ test('a Factorio update FSM installs by itself does not count', async (t) => {
   assert.deepEqual(await counted(), []);
 });
 
-test('drafts and unpublished templates do not count, whatever is recorded on them', async (t) => {
-  const { live, counted, call, ctx } = await setup(t);
-  const id = await live('Live');
-  const draft = (await call('POST', `/modpacks/${id}/draft`)).body.pack.id;
-  const unpublished = (await call('POST', '/modpacks', { name: 'Unpublished' })).body.pack.id;
-  for (const each of [draft, unpublished]) {
-    ctx.modpacksRepo.update(each, {
-      held_json: JSON.stringify({ version: '2.1.26', reason: 'x', folder: each }),
-      mod_updates_json: JSON.stringify({ checkedAt: '', updates: [{ name: 'rail', from: '1.0.0', to: '1.1.0' }] }),
-    });
-    assert.equal((await call('GET', `/modpacks/${each}`)).body.pack.updatesWaiting, false);
-  }
+test('a draft counts, also one someone started, until it is discarded', async (t) => {
+  const { live, counted, call } = await setup(t);
+  const id = await live('Mine');
+  await live('Other');
+  const draft = (await call('POST', `/modpacks/${id}/draft`)).body.pack;
+  assert.equal(draft.waiting, false, 'its live template is the one that counts');
+  assert.deepEqual(await counted(), ['Mine']);
+  await call('DELETE', `/modpacks/${id}/draft`);
   assert.deepEqual(await counted(), []);
+});
+
+test('a new template counts as a draft until it is first published', async (t) => {
+  const { counted, call, ctx } = await setup(t);
+  const id = (await call('POST', '/modpacks', { name: 'New' })).body.pack.id;
+  assert.deepEqual(await counted(), ['New']);
+  ctx.modpacksRepo.update(id, { published: 1 });
+  assert.deepEqual(await counted(), []);
+});
+
+test('a template with a flag and a draft counts once, and its flag stays when the draft goes', async (t) => {
+  const { live, job, out, counted, call } = await setup(t);
+  const id = await live('Both');
+  out.mods = { rail: '1.1.0' };
+  await job.run();
+  await call('POST', `/modpacks/${id}/mod-updates/draft`);
+  assert.deepEqual(await counted(), ['Both']);
+  await call('DELETE', `/modpacks/${id}/draft`);
+  assert.deepEqual(await counted(), ['Both']);
 });
 
 test('the number drops once the update is published, not while it is still a draft', async (t) => {
@@ -143,4 +158,13 @@ test('the number drops once the update is published, not while it is still a dra
   assert.deepEqual(await counted(), ['Not yet']);
   await job.run();
   assert.deepEqual(await counted(), ['Not yet'], 'the next check finds nothing newer for it');
+});
+
+test('changed bookmarks count until the template ignores updates', async (t) => {
+  const { live, counted, ctx } = await setup(t);
+  const id = await live('Bookmarks');
+  ctx.modpacksRepo.setBookmarkChanges(id, JSON.stringify({ checkedAt: '', added: ['belts'], removed: [] }));
+  assert.deepEqual(await counted(), ['Bookmarks']);
+  ctx.modpacksRepo.update(id, { ignore_mod_updates: 1 });
+  assert.deepEqual(await counted(), []);
 });

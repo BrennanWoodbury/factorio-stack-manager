@@ -40,6 +40,12 @@ export function modpacksRouter(ctx: AppContext): Router {
   /** Saving a pack starts its downloads; the page follows them through /downloads. */
   const download = (id: string, opts: { update?: boolean; retry?: boolean; mod?: string } = {}) => void packMods.sync(id, opts).catch(() => {});
 
+  // Whoever opens or changes a draft FSM is updating by itself takes it over.
+  r.use('/:id', (req, _res, next) => {
+    if (ctx.modpacksRepo.getById(req.params.id)?.auto_draft) ctx.drafts.takeOver(req.params.id);
+    next();
+  });
+
   r.get('/', asyncHandler(async (_req, res) => res.json({ modpacks: modpacks.list() })));
 
   // ---- Settings a template's servers inherit ----
@@ -49,7 +55,7 @@ export function modpacksRouter(ctx: AppContext): Router {
       config: ctx.drafts.config(req.params.id),
       globals: {
         ...getGlobalDefaults(ctx.db), settings: getGlobalAdvancedSettings(ctx.db),
-        whitelist: ctx.manager.getGlobalWhitelist(), adminlist: ctx.manager.getGlobalAdminlist(),
+        whitelist: ctx.manager.getGlobalWhitelist(), adminlist: ctx.manager.getGlobalAdminlist(), banlist: ctx.bans.global(),
       },
     });
   });
@@ -101,13 +107,13 @@ export function modpacksRouter(ctx: AppContext): Router {
 
   r.get('/:id/mod-updates', asyncHandler(async (req, res) => res.json(await packMods.modUpdates(req.params.id))));
 
-  // A draft with the mod updates found for this template, ready to test and publish.
+  // A draft with what is flagged on this template (newer mods, changed bookmarks), ready to test
+  // and publish. `addToOpenDraft` adds what an open draft lacks; otherwise there can't be one yet.
   r.post('/:id/mod-updates/draft', (req, res) => {
-    const found = modpacks.get(req.params.id).pack.modUpdates;
-    if (!found || found.updates.length === 0) throw new ValidationError(t('templates.errors.no_updates'));
-    const draft = ctx.drafts.openForModUpdates(req.params.id);
-    const to = new Map(found.updates.map((u) => [u.name, u.to]));
-    modpacks.setMods(draft.id, modpacks.get(draft.id).mods.map((m) => ({ ...m, version: to.get(m.name) ?? m.version ?? null })));
+    const { addToOpenDraft } = parse(z.object({ addToOpenDraft: z.boolean().optional() }), req.body ?? {});
+    const { draftLacks } = modpacks.get(req.params.id).pack;
+    const draft = ctx.drafts.takeFlagged(req.params.id, addToOpenDraft);
+    if (draftLacks.length > 0) ctx.draftTests.clear(draft.id);
     download(draft.id);
     res.status(201).json(withPresets(draft.id));
   });
@@ -162,6 +168,7 @@ export function modpacksRouter(ctx: AppContext): Router {
           description: descriptionSchema.optional(),
           mods: z.array(modSchema).optional(),
           ignoreModUpdates: z.boolean().optional(),
+          automatedUpdates: z.boolean().optional(),
           ...baseFields,
         }),
         req.body,
@@ -323,6 +330,7 @@ export function modpacksRouter(ctx: AppContext): Router {
           description: descriptionSchema.optional(),
           factorioVersion: z.string().max(20).optional(),
           ignoreModUpdates: z.boolean().optional(),
+          automatedUpdates: z.boolean().optional(),
           defaultPresetId: z.string().nullable().optional(),
           ...baseFields,
         }),

@@ -7,6 +7,7 @@ import { forwarding } from '../portForwarding';
 import { useRestarts } from '../useRestarts';
 import { ServerAccessIcons } from './ServerAccessIcons';
 import { StatusBadge } from './StatusBadge';
+import { Button } from './Button';
 import { LifecycleControls } from './LifecycleControls';
 import { WorldWarning } from './WorldWarning';
 import { RestartStatus } from './RestartStatus';
@@ -23,7 +24,7 @@ import { Trans } from 'react-i18next';
  * things in the same places. On the dashboard (`onOpen`) it opens the server and a stopped
  * one shrinks to a line; on its page (`page`) it also names its template and who is online.
  */
-export function ServerSummary({ server: s, status: st, system, page = false, inTemplate = false, onOpen, onChanged }: {
+export function ServerSummary({ server: s, status: st, system, page = false, inTemplate = false, onOpen, onPlayers, onChanged }: {
   server: Server;
   status: ServerStatus | null | undefined;
   /** FSM's own status, for the address players connect to. Until it loads, only the port shows. */
@@ -33,6 +34,8 @@ export function ServerSummary({ server: s, status: st, system, page = false, inT
   /** On the dashboard, under its template's heading, which already says the Factorio version. */
   inTemplate?: boolean;
   onOpen?: (id: string) => void;
+  /** Open its Players tab, from the player count. */
+  onPlayers?: () => void;
   onChanged: () => void;
 }) {
   const restart = useRestarts()[s.id]?.state;
@@ -55,12 +58,24 @@ export function ServerSummary({ server: s, status: st, system, page = false, inT
       }
     : {};
 
+  // Who is online, or how many have joined a stopped server's world. Either opens its Players tab.
+  const count = running
+    ? st?.players && { text: `${st.players.count}${s.maxPlayers > 0 ? ` / ${s.maxPlayers}` : ''}`, title: t('server_summary.players_online') }
+    : s.playersJoined ? { text: t('server_summary.joined', { count: s.playersJoined }), title: t('server_summary.joined_hint', { count: s.playersJoined }) } : null;
+  const playerCount = count && (
+    <Button variant="ghost" size="small" icon={<Group fontSize="inherit" aria-hidden />} title={count.title} aria-label={`${count.title}: ${count.text}`}
+      onClick={(e) => { e.stopPropagation(); onPlayers?.(); }}>
+      {count.text}
+    </Button>
+  );
+
   // On the dashboard a stopped server is one line: its name and Start. One that needs looking at keeps its card.
   if (!page && status === 'stopped' && !running && !s.worldWarning) {
     return (
       <div className="server-card server-row server-collapsed" {...openProps}>
         <span className="server-name"><strong title={s.name}>{s.name}</strong><ServerAccessIcons server={s} /></span>
         <span className="row items-center gap-12">
+          {playerCount}
           <StatusBadge status={status} />
           <LifecycleControls id={s.id} running={false} onChanged={onChanged} small />
         </span>
@@ -76,12 +91,7 @@ export function ServerSummary({ server: s, status: st, system, page = false, inT
           <ServerAccessIcons server={s} />
         </span>
         <span className="row items-center gap-12">
-          {running && st?.players && (
-            <span className="small muted inline-icon" title={t('server_summary.players_online')}>
-              <Group fontSize="inherit" aria-hidden /> {st.players.count}
-              {s.maxPlayers > 0 ? ` / ${s.maxPlayers}` : ''}
-            </span>
-          )}
+          {playerCount}
           <StatusBadge status={status} />
         </span>
       </div>

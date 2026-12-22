@@ -34,7 +34,7 @@ import { ConfirmHost } from './components/ConfirmHost';
 import { RestartWatcher } from './useRestarts';
 import { Button } from './components/Button';
 import { Loading } from './components/Loading';
-import { UpdateCount, updateCountTitle } from './components/UpdateCount';
+import { CountBadge, updateCountTitle } from './components/CountBadge';
 import { useLoad } from './useLoad';
 import { useSystemStatus } from './useSystemStatus';
 import { t } from './i18n';
@@ -218,7 +218,7 @@ function TopBar({ version, onLoggedOut }: { version?: string; onLoggedOut: () =>
   const navigate = useNavigate();
   const location = useLocation();
   const system = useSystemStatus();
-  const updates = system?.templateUpdatesWaiting;
+  const updates = system?.templatesWaiting;
 
   return (
     <header className="app-header">
@@ -239,7 +239,7 @@ function TopBar({ version, onLoggedOut }: { version?: string; onLoggedOut: () =>
             onClick={() => navigate(tab.path)}
           >
             {tab.label}
-            {tab.path === '/modpacks' && <UpdateCount count={updates} />}
+            {tab.path === '/modpacks' && <CountBadge count={updates} />}
           </Button>
         ))}
         <TempContainersFlag />
@@ -278,7 +278,7 @@ function Shell({ version, onLoggedOut }: { version?: string; onLoggedOut: () => 
         <div className={location.pathname.startsWith('/modpacks') || location.pathname.startsWith('/presets') || location.pathname.startsWith('/servers') || location.pathname.startsWith('/settings') || location.pathname.startsWith('/config') ? 'container wide' : 'container'}>
           <Routes>
             <Route path="/" element={<Navigate to="/servers" replace />} />
-            <Route path="/servers" element={<Dashboard onOpen={(id) => navigate(`/servers/${id}`)} />} />
+            <Route path="/servers" element={<Dashboard onOpen={(id, tab) => navigate(`/servers/${id}${tab ? `?tab=${tab}` : ''}`)} />} />
             <Route path="/servers/new" element={<NewServerRoute />} />
             <Route path="/servers/new/:draftId" element={<CreateServerRoute />} />
             <Route path="/servers/:id" element={<ServerDetailRoute />} />

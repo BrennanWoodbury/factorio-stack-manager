@@ -35,7 +35,10 @@ test('the bell counts new notices, lists them, and clears them', async () => {
     toastSuccess('Saved the template');
     toastError('Docker is down');
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Notifications, 2 new' }));
+  const bell = screen.getByRole('button', { name: 'Notifications, 2 new' });
+  expect(bell.querySelector('.count-badge')?.textContent).toBe('2');
+  fireEvent.click(bell);
+  expect(bell.querySelector('.count-badge'), 'seen, so nothing to count').toBeNull();
   expect(screen.getByText('Saved the template')).toBeTruthy();
   expect(screen.getByText('Docker is down')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Clear' }));

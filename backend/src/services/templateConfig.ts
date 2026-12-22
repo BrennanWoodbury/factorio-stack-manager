@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { playerNameSchema } from '../lib/schemas.js';
+import { banListSchema, playerNameSchema } from '../lib/schemas.js';
 
 const name = playerNameSchema.trim().min(1);
 
@@ -51,6 +51,8 @@ export const templateConfigSchema = z
     autoRestartUpdates: z.boolean(),
     whitelist: z.array(name).max(1000),
     adminlist: z.array(name).max(1000),
+    // Stored in a column of its own (`bans_json`), never in config_json.
+    banlist: banListSchema,
   })
   .partial()
   .strict();
@@ -77,10 +79,11 @@ export function parseConfig(json: string | null | undefined): TemplateConfig {
   }
 }
 
-/** Stored without empty parts and in a fixed order, so equal ones compare equal. */
+/** Stored without its bans, which have their own column, without empty parts and in a fixed order, so equal ones compare equal. */
 export function storeConfig(config: TemplateConfig): string | null {
   const c: Record<string, unknown> = {};
   for (const key of Object.keys(config).sort() as (keyof TemplateConfig)[]) {
+    if (key === 'banlist') continue;
     let value: unknown = config[key];
     if (key === 'whitelist' || key === 'adminlist') {
       value = [...new Set(config[key])];

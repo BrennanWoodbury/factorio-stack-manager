@@ -244,6 +244,8 @@ test('mod updates make a draft only when there are some', async (t) => {
   assert.deepEqual(made.body.mods.map((m: { name: string; version: string }) => [m.name, m.version]), [['rail', '1.1.0']]);
   assert.equal(made.body.pack.draftOf, id);
   assert.equal((await call('POST', `/modpacks/${id}/mod-updates/draft`)).status, 409, 'one draft at a time');
+  const again = await call('POST', `/modpacks/${id}/mod-updates/draft`, { addToOpenDraft: true });
+  assert.deepEqual([again.status, again.body.pack.id], [201, made.body.pack.id], 'the open draft, when asked for');
 });
 
 test('the bookmarks check answers only on the Bookmarked Mods template, and says why it can\'t run', async (t) => {
@@ -263,6 +265,12 @@ test('the bookmarks check answers only on the Bookmarked Mods template, and says
   const offline = await call('POST', `/modpacks/${bookmarks.id}/bookmarks/check`);
   assert.match(offline.body.check.error, /Couldn't reach the Factorio mod portal/);
   assert.equal((await call('GET', `/modpacks/${bookmarks.id}`)).body.pack.draftId, null, 'a failed check makes no draft');
+
+  // Changed bookmarks go into a draft the way mod updates do.
+  ctx.modpacksRepo.setBookmarkChanges(bookmarks.id, JSON.stringify({ checkedAt: 'now', added: ['rail'], removed: [] }));
+  const draft = await call('POST', `/modpacks/${bookmarks.id}/mod-updates/draft`);
+  assert.equal(draft.status, 201);
+  assert.ok(draft.body.mods.some((m: { name: string }) => m.name === 'rail'));
 });
 
 test('an uploaded mod must be a real mod zip; a good one joins the draft', async (t) => {

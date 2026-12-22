@@ -49,7 +49,7 @@ export function groupByTemplate(servers: Server[], drafts: DraftDto[], templates
   return [...groups.values()].sort((a, b) => rank(a) - rank(b) || (a.template?.name ?? '').localeCompare(b.template?.name ?? ''));
 }
 
-export function Dashboard({ onOpen }: { onOpen: (id: string) => void }) {
+export function Dashboard({ onOpen }: { onOpen: (id: string, tab?: string) => void }) {
   const navigate = useNavigate();
   const [servers, setServers] = useState<Server[]>([]);
   const [statuses, setStatuses] = useState<Record<string, ServerStatus>>({});
@@ -173,7 +173,7 @@ function TemplateGroup({ group, order, statuses, system, onOpen, onNew, onOpenTe
   order: number;
   system: SystemStatus | null;
   statuses: Record<string, ServerStatus>;
-  onOpen: (id: string) => void;
+  onOpen: (id: string, tab?: string) => void;
   onNew: (templateId: string) => void;
   onOpenTemplate: (id: string) => void;
   onResume: (draftId: string) => void;
@@ -222,7 +222,7 @@ function TemplateGroup({ group, order, statuses, system, onOpen, onNew, onOpenTe
       </div>
       <div className="server-group-cards">
         {group.servers.map((s) => (
-          <ServerSummary key={s.id} server={s} status={statuses[s.id]} inTemplate={!!template} system={system} onOpen={onOpen} onChanged={onChanged} />
+          <ServerSummary key={s.id} server={s} status={statuses[s.id]} inTemplate={!!template} system={system} onOpen={onOpen} onPlayers={() => onOpen(s.id, 'players')} onChanged={onChanged} />
         ))}
         {group.drafts.map((d) => (
           <DraftCard key={d.id} draft={d} onResume={onResume} onChanged={onChanged} />

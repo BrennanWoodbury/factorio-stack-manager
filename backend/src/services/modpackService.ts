@@ -1,7 +1,9 @@
 import { BOOKMARKS } from './builtinTemplates.js';
 import { randomUUID } from 'node:crypto';
 import type { ModUpdatesFound } from '../jobs/templateUpdates.js';
-import { ModpacksRepo, type BaseGame, type ModpackRow } from '../db/modpacksRepo.js';
+import type { BookmarkChanges } from '../jobs/bookmarks.js';
+import { automaticChanges, bookmarkChangesOf, failedAttempt, flaggedChanges, isAutomatic, leftForSomeone, missingFrom, modUpdatesOf, noChanges } from './templateFlags.js';
+import { ModpacksRepo, type BaseGame, type ModpackModRow, type ModpackRow } from '../db/modpacksRepo.js';
 import type { MapGenTemplatesRepo } from '../db/mapGenTemplatesRepo.js';
 import type { ServerRow } from '../db/models.js';
 import { ServersRepo } from '../db/serversRepo.js';
@@ -33,6 +35,9 @@ export const SPACE_AGE_PACK = {
     { name: 'elevated-rails', enabled: true, version: null },
   ] as ModpackModDto[],
 };
+/** `waiting` for its turn, being tested, or failed, with whether the next check tries again. */
+export type AutoUpdateDto = { state: 'waiting' | 'testing' } | { state: 'failed'; reason: string; retries: boolean };
+
 export interface ModpackDto {
   id: string;
   builtin: boolean;
@@ -44,12 +49,20 @@ export interface ModpackDto {
   held: { version: string; reason: string } | null;
   /** Don't look for newer releases of its mods. */
   ignoreModUpdates: boolean;
+  /** FSM tests and publishes newer mods, and new bookmarks, by itself. No effect while it ignores them. */
+  automatedUpdates: boolean;
+  /** Only while there is something for that to publish. */
+  autoUpdate: AutoUpdateDto | null;
   /** The World Gen Preset its new servers start with; null for the built-in Default. */
   defaultPresetId: string | null;
   /** Newer releases of its mods the update job found; only on a live template. */
   modUpdates: ModUpdatesFound | null;
-  /** It has updates that wait for you (see `updatesWaiting`), so the counters count it. */
-  updatesWaiting: boolean;
+  /** How the account's bookmarks differ from its mods; only on the live Bookmarked Mods template. */
+  bookmarkChanges: BookmarkChanges | null;
+  /** Mods flagged by either whose change its open draft doesn't have yet. */
+  draftLacks: string[];
+  /** It has a draft or something flagged (see `isWaiting`), so the counters count it. */
+  waiting: boolean;
   published: boolean;
   /** Set on a draft: the live template it belongs to. */
   draftOf: string | null;
@@ -89,24 +102,12 @@ export interface ModpackInput {
   factorioTag?: string;
   /** Don't flag newer mod releases for it. */
   ignoreModUpdates?: boolean;
+  /** Let FSM test and publish newer mods, and new bookmarks, by itself. */
+  automatedUpdates?: boolean;
   /** One of its own World Gen Presets or a built-in; null for the built-in Default. */
   defaultPresetId?: string | null;
 }
 
-/**
- * Whether a template has updates that wait for you: newer versions of its mods, unless it ignores
- * them, or a Factorio update on hold. The one rule behind every counter. Drafts and unpublished
- * templates never do, and neither does a Factorio update FSM installs by itself.
- */
-function updatesWaiting(row: ModpackRow): boolean {
-  if (row.draft_of || !row.published) return false;
-  return !!row.held_json || (modUpdatesOf(row)?.updates.length ?? 0) > 0;
-}
-
-/** The newer mod versions found for a template, unless it ignores them. */
-function modUpdatesOf(row: ModpackRow): ModUpdatesFound | null {
-  return row.mod_updates_json && !row.ignore_mod_updates ? (JSON.parse(row.mod_updates_json) as ModUpdatesFound) : null;
-}
 
 /** Apply/download result for one server. */
 export interface ApplyResult {
@@ -132,6 +133,8 @@ export class ModpackService {
   ) {}
 
   private toDto(row: ModpackRow): ModpackDto {
+    const mods = this.repo.listMods(row.id);
+    const draft = this.repo.draftOf(row.id);
     return {
       id: row.id,
       builtin: !!(row.draft_of ? this.repo.getById(row.draft_of) : row)?.builtin,
@@ -139,24 +142,58 @@ export class ModpackService {
       runsVersion: row.resolved_tag ?? null,
       held: row.held_json ? (JSON.parse(row.held_json) as { version: string; reason: string }) : null,
       ignoreModUpdates: !!row.ignore_mod_updates,
+      automatedUpdates: !!row.automated_updates,
+      autoUpdate: this.autoUpdate(row, mods, draft),
       defaultPresetId: row.default_preset_id ?? null,
       modUpdates: modUpdatesOf(row),
-      updatesWaiting: updatesWaiting(row),
+      bookmarkChanges: bookmarkChangesOf(row, mods),
+      draftLacks: this.draftLacks(row, mods, draft),
+      waiting: this.isWaiting(row),
       published: row.published === 1,
       draftOf: row.draft_of,
-      draftId: this.repo.draftOf(row.id)?.id ?? null,
+      draftId: draft?.id ?? null,
       name: row.name,
       description: row.description,
       factorioVersion: row.factorio_version,
       baseGame: row.base_game,
       factorioTag: row.factorio_tag,
       templateCount: this.templates?.listByModpack(row.id).length ?? 0,
-      hasConfig: Object.keys(parseConfig(row.config_json)).length > 0,
+      hasConfig: Object.keys(parseConfig(row.config_json)).length > 0 || !!row.bans_json,
       customDefaultPreset: this.customDefaultPreset(row.default_preset_id),
-      modCount: this.repo.listMods(row.id).filter((m) => !KNOWN_BUNDLED_MODS.has(m.name)).length,
+      modCount: mods.filter((m) => !KNOWN_BUNDLED_MODS.has(m.name)).length,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
+  }
+
+  /**
+   * Whether a template waits for you: it has a draft, or something is flagged on it (newer versions
+   * of its mods or changed bookmarks, unless it ignores them, or a Factorio update on hold). The one
+   * rule behind every counter, so a template with both counts once. A new template is a draft until
+   * it is first published. What FSM does by itself never counts: a Factorio update, or an automated
+   * update of its mods, unless that failed.
+   */
+  private isWaiting(row: ModpackRow): boolean {
+    if (row.draft_of) return false; // its live template counts
+    if (!row.published || row.held_json) return true;
+    const draft = this.repo.draftOf(row.id);
+    return (!!draft && !isAutomatic(draft)) || !noChanges(leftForSomeone(row, this.repo.listMods(row.id)));
+  }
+
+  /** Where an automated update of a live template stands. */
+  private autoUpdate(row: ModpackRow, mods: ModpackModRow[], draft: ModpackRow | undefined): AutoUpdateDto | null {
+    if (isAutomatic(draft)) return { state: 'testing' };
+    const failed = failedAttempt(row, mods);
+    if (failed) return { state: 'failed', reason: failed.reason, retries: failed.unfinished };
+    return draft || noChanges(automaticChanges(row, mods)) ? null : { state: 'waiting' };
+  }
+
+  /** The flagged mods whose change its open draft doesn't have. */
+  private draftLacks(live: ModpackRow, liveMods: ModpackModRow[], draft: ModpackRow | undefined): string[] {
+    const flagged = flaggedChanges(live, liveMods);
+    if (!draft || noChanges(flagged)) return [];
+    const { updates, added, removed } = missingFrom(this.repo.listMods(draft.id), flagged, () => this.packMods?.installed(draft.id) ?? []);
+    return [...updates.map((u) => u.name), ...added, ...removed].sort();
   }
 
   private customDefaultPreset(presetId: string | null | undefined): boolean {
@@ -178,9 +215,9 @@ export class ModpackService {
     return this.repo.list().map((r) => this.toDto(r));
   }
 
-  /** How many templates have updates that wait for you. One query, as the top bar asks every few seconds. */
-  updatesWaitingCount(): number {
-    return this.repo.list().filter(updatesWaiting).length;
+  /** How many templates have a draft or something flagged. */
+  waitingCount(): number {
+    return this.repo.list().filter((r) => this.isWaiting(r)).length;
   }
 
   get(id: string): {
@@ -223,6 +260,7 @@ export class ModpackService {
       published: published ? 1 : 0,
     });
     if (input.ignoreModUpdates) this.repo.update(id, { ignore_mod_updates: 1 });
+    if (input.automatedUpdates) this.repo.update(id, { automated_updates: 1 });
     return this.repo.getById(id)!;
   }
 
@@ -245,6 +283,7 @@ export class ModpackService {
       patch.resolved_tag = null;
     }
     if (fields.ignoreModUpdates !== undefined) patch.ignore_mod_updates = fields.ignoreModUpdates ? 1 : 0;
+    if (fields.automatedUpdates !== undefined) patch.automated_updates = fields.automatedUpdates ? 1 : 0;
     if (fields.defaultPresetId !== undefined) {
       const preset = fields.defaultPresetId ? this.templates?.getById(fields.defaultPresetId) : null;
       if (fields.defaultPresetId && !(preset && (preset.builtin || preset.modpack_id === id))) {
@@ -487,9 +526,8 @@ export class ModpackService {
   }
 }
 
-/** Player names stay here; everything else can go in a file. */
-/** What an exported template carries: not its players, admins or password. */
-function shareable({ whitelist: _w, adminlist: _a, ...config }: TemplateConfig): TemplateConfig {
+/** What an exported template carries: not its players, admins, bans or password. */
+function shareable({ whitelist: _w, adminlist: _a, banlist: _b, ...config }: TemplateConfig): TemplateConfig {
   if (!config.settings?.game_password) return config;
   const { game_password: _p, ...settings } = config.settings;
   return Object.keys(settings).length > 0 ? { ...config, settings } : (({ settings: _s, ...rest }) => rest)(config);

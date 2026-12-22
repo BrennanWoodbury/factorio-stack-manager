@@ -10,7 +10,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { DeleteTemplateDialog } from './DeleteTemplateDialog';
 import { isCustomized, ResetTemplateDialog } from './ResetTemplateDialog';
 import { Button } from './Button';
-import { UpdateCount, updateCountTitle } from './UpdateCount';
+import { CountBadge, updateCountTitle } from './CountBadge';
 import { NeedsFactorioAccount } from './NeedsFactorioAccount';
 import { t } from '../i18n';
 import { Trans } from 'react-i18next';
@@ -65,13 +65,13 @@ export function ModpacksView({
   const lists = { custom: packs.filter((p) => !p.builtin), builtin: packs.filter((p) => p.builtin) };
   // Your own first, once there are any.
   const active = tab ?? (lists.custom.length > 0 ? 'custom' : 'builtin');
-  const waiting = (list: Modpack[]) => list.filter((p) => p.updatesWaiting).length;
+  const waiting = (list: Modpack[]) => list.filter((p) => p.waiting).length;
   const tabs = (
     <TabBar
       label={t('modpacks_view.server_template_sections')}
       tabs={[
-        ['builtin', <>{t('lists.builtin_count', { count: lists.builtin.length })}<UpdateCount count={waiting(lists.builtin)} /></>, { title: updateCountTitle(waiting(lists.builtin)) }],
-        ['custom', <>{t('lists.custom_count', { count: lists.custom.length })}<UpdateCount count={waiting(lists.custom)} /></>, { title: updateCountTitle(waiting(lists.custom)) }],
+        ['builtin', <>{t('lists.builtin_count', { count: lists.builtin.length })}<CountBadge count={waiting(lists.builtin)} /></>, { title: updateCountTitle(waiting(lists.builtin)) }],
+        ['custom', <>{t('lists.custom_count', { count: lists.custom.length })}<CountBadge count={waiting(lists.custom)} /></>, { title: updateCountTitle(waiting(lists.custom)) }],
       ] as const}
       current={active}
       docs="serverTemplates"
@@ -116,7 +116,7 @@ export function ModpacksView({
         <div key={p.id} className="template-group">
         <div className="server-card" onClick={() => onOpen(p.id)}>
           <div>
-            <div style={{ fontWeight: 600, fontSize: 15 }}><span role="link" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') onOpen(p.id); }}>{p.name}</span> <span className={`small ${p.published ? 'muted' : 'mod-waiting'}`}>{p.builtin ? t('modpacks_view.built_in') : p.published ? t('modpacks_view.live') : t('modpacks_view.not_published')}{p.runsVersion ? t('modpacks_view.factorio_runsversion', { runsVersion: p.runsVersion }) : ''}</span>{p.held && <span className="small mod-waiting"> {p.runsVersion ? t('modpacks_view.factorio_version_on_hold', { version: p.held.version }) : t('modpacks_view.mods_need_attention')}</span>}{p.modUpdates && p.modUpdates.updates.length > 0 && <span className="small mod-updates-badge"><Trans i18nKey="modpacks_view.mod_update_2" values={{ length: p.modUpdates.updates.length, value: p.modUpdates.updates.length === 1 ? '' : 's' }} /></span>}</div>
+            <div style={{ fontWeight: 600, fontSize: 15 }}><span role="link" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') onOpen(p.id); }}>{p.name}</span> <span className={`small ${p.published ? 'muted' : 'mod-waiting'}`}>{p.builtin ? t('modpacks_view.built_in') : p.published ? t('modpacks_view.live') : t('modpacks_view.not_published')}{p.runsVersion ? t('modpacks_view.factorio_runsversion', { runsVersion: p.runsVersion }) : ''}</span>{p.held && <span className="small mod-waiting"> {p.runsVersion ? t('modpacks_view.factorio_version_on_hold', { version: p.held.version }) : t('modpacks_view.mods_need_attention')}</span>}{p.modUpdates && p.modUpdates.updates.length > 0 && <span className="small mod-updates-badge"><Trans i18nKey="modpacks_view.mod_update_2" values={{ length: p.modUpdates.updates.length, value: p.modUpdates.updates.length === 1 ? '' : 's' }} /></span>}{p.bookmarkChanges && <span className="small mod-updates-badge"> {t('modpacks_view.bookmarks_changed')}</span>}</div>
             <div className="small muted">
               {p.modCount} {t('modpacks_view.mod')}{p.modCount === 1 ? '' : 's'}
               {' · '}
@@ -170,7 +170,7 @@ export function ModpacksView({
           <div className="server-card template-draft" onClick={() => onOpen(p.draftId!)}>
             <div>
               <strong>{t('modpacks_view.draft')}</strong>
-              <div className="small muted info-note">{t('modpacks_view.not_live_yet')}</div>
+              <div className="small muted info-note">{p.autoUpdate?.state === 'testing' ? t('modpacks_view.fsm_is_testing') : t('modpacks_view.not_live_yet')}</div>
             </div>
             <div className="row template-buttons">
               <Button size="small" onClick={(e) => { e.stopPropagation(); onOpen(p.draftId!); }}>

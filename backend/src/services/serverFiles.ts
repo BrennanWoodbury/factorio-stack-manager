@@ -18,6 +18,20 @@ export interface ModEntry {
   version?: string;
 }
 
+/** Someone banned from a server, as in its `server-banlist.json`. */
+export interface Ban {
+  name: string;
+  /** Null when Factorio keeps none. */
+  reason: string | null;
+}
+
+/** An entry of the ban list: a name, or a name and a reason. Anything else isn't a player. */
+function banOf(entry: unknown): Ban | null {
+  if (typeof entry === 'string') return { name: entry, reason: null };
+  if (!isPlainObject(entry) || typeof entry.username !== 'string') return null;
+  return { name: entry.username, reason: typeof entry.reason === 'string' && entry.reason ? entry.reason : null };
+}
+
 /** Whether a backup was made on demand ('manual') or by the scheduled backups FSM used to make ('auto'). */
 export type BackupKind = 'manual' | 'auto';
 
@@ -629,6 +643,44 @@ end)
     }
     this.ensureDirs(serverId);
     fs.writeFileSync(p, JSON.stringify(names, null, 2));
+  }
+
+  // ---- Ban list: Factorio's own file. It saves each ban there at once, and FSM never replaces it. ----
+
+  banlistPath(serverId: string): string {
+    return path.join(this.configDir(serverId), 'server-banlist.json');
+  }
+
+  /** An entry is a name, or a name with a reason. Null when the file is damaged. */
+  private banEntries(serverId: string): unknown[] | null {
+    const p = this.banlistPath(serverId);
+    if (!fs.existsSync(p)) return [];
+    try {
+      const list: unknown = JSON.parse(fs.readFileSync(p, 'utf8'));
+      return Array.isArray(list) ? list : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Whether the list can be read; a missing one is an empty list. */
+  bansReadable(serverId: string): boolean {
+    return this.banEntries(serverId) !== null;
+  }
+
+  readBans(serverId: string): Ban[] {
+    return (this.banEntries(serverId) ?? []).flatMap((entry) => banOf(entry) ?? []);
+  }
+
+  /** Ban or unban someone on a stopped server (BansService decides which): the next start reads the file. Other entries stay as they are. */
+  setBan(serverId: string, name: string, ban: Ban | null): void {
+    const entries = this.banEntries(serverId);
+    if (!entries) throw new ValidationError(t('players.errors.bans_damaged'));
+    const others = entries.filter((entry) => banOf(entry)?.name.toLowerCase() !== name.toLowerCase());
+    this.ensureDirs(serverId);
+    const p = this.banlistPath(serverId);
+    fs.writeFileSync(`${p}.part`, JSON.stringify([...others, ...(ban ? [{ username: ban.name, reason: ban.reason ?? '' }] : [])], null, 2));
+    fs.renameSync(`${p}.part`, p);
   }
 
   // ---- Saves ----

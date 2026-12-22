@@ -50,6 +50,8 @@ export interface ServerRow {
   max_players_overridden?: number;
   /** Its template's settings as of its last start (TemplateConfig). */
   template_config_json?: string | null;
+  /** Bans FSM put in this server's ban list for Global Config or its template (Ban[]); any other there is its own. */
+  inherited_bans_json?: string | null;
   auto_restart_overridden: number;
   backup_keep_manual_overridden: number;
   /** New-map generation settings (map-gen-settings.json). Nullable => image
@@ -186,6 +188,8 @@ export interface ServerDto {
   folder?: string;
   /** In-game time as last read with `/time`, and when; null until it has run. */
   playTime?: { seconds: number; at: string } | null;
+  /** How many have joined its world, as last read; null when FSM doesn't know. */
+  playersJoined?: number | null;
   /** The timeline being played, and its branch when it has more than one. */
   playing?: { timeline: string; branch: string | null } | null;
   /** Bytes its own files take on disk: saves, autosaves and backups (not its template's mods). */
@@ -227,7 +231,7 @@ export function toDto(
   row: ServerRow,
   connectHost?: string,
   factorioImage?: string,
-  opts?: { hasFactorioCredentials?: boolean; hasWorld?: boolean; templateName?: string | null; folder?: string; playTime?: { seconds: number; at: string } | null; playing?: { timeline: string; branch: string | null } | null; diskBytes?: number; access?: Pick<ServerDto, 'public' | 'hasPassword' | 'whitelistCount'> },
+  opts?: { hasFactorioCredentials?: boolean; hasWorld?: boolean; templateName?: string | null; folder?: string; playTime?: { seconds: number; at: string } | null; playersJoined?: number | null; playing?: { timeline: string; branch: string | null } | null; diskBytes?: number; access?: Pick<ServerDto, 'public' | 'hasPassword' | 'whitelistCount'> },
 ): ServerDto {
   return {
     id: row.id,
@@ -249,6 +253,7 @@ export function toDto(
     templateName: opts?.templateName,
     folder: opts?.folder,
     playTime: opts?.playTime,
+    playersJoined: opts?.playersJoined,
     playing: opts?.playing,
     diskBytes: opts?.diskBytes,
     ...opts?.access,

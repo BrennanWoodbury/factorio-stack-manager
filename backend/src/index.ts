@@ -174,6 +174,7 @@ async function main() {
     .then((n) => n > 0 && startupLog.info(`removed ${n} leftover temporary container(s)`))
     .catch((err) => startupLog.warn('temporary container cleanup skipped', { error: err }));
   ctx.packWorldGen.cleanScratch();
+  ctx.autoUpdates.cleanUp();
   void downloadDefaultImage(ctx.db, ctx.modpacksRepo, ctx.docker);
 
   // One-time: repoint everything at the new DNS host label the rebrand introduced,
@@ -250,6 +251,7 @@ async function main() {
     shutdownLog.info('shutting down');
     historyScan.stop();
     ctx.manager.stopHistoryScans();
+    ctx.autoUpdates.stop();
     await ctx.previews.stopAll().catch(() => {});
     ctx.ddns.stop();
     ctx.playTime.stop();

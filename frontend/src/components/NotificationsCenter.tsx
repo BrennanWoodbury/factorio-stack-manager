@@ -9,6 +9,7 @@ import {
   type Notice,
 } from '../ui';
 import { Button, buttonClass } from './Button';
+import { CountBadge } from './CountBadge';
 import { formatClock } from '../format';
 import type { ReactNode } from 'react';
 import CheckCircleOutline from '@mui/icons-material/CheckCircleOutlined';
@@ -75,7 +76,7 @@ export function NotificationsCenter() {
         icon={
           <>
             <NotificationsNone fontSize="small" />
-            {unread > 0 && <span className="notif-badge">{unread > 99 ? '99+' : unread}</span>}
+            <CountBadge count={unread} />
           </>
         }
       />
