@@ -24,3 +24,7 @@ Small jobs left for a later session.
 
 - **Players tab on a server's page,** with a link to it on the server's card. It shows the players
   online now, and those who have joined the game before (from the save).
+
+## Translations
+
+- **Review all labels in the system for integration into the translation system.**
