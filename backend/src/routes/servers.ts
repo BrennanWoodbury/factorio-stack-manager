@@ -20,7 +20,7 @@ import { getLogger } from '../lib/logger.js';
 import { serverEvents } from '../db/history.js';
 import { mountTestRoutes } from './testRoutes.js';
 import { importTemplateFromSave } from '../services/importFromSave.js';
-import { nameSchema, descriptionSchema, playerNameSchema, saveNameSchema, parse } from '../lib/schemas.js';
+import { nameSchema, descriptionSchema, onePlayerSchema, playerNameSchema, reasonSchema, saveNameSchema, parse } from '../lib/schemas.js';
 import { msg, t } from '../lib/i18n.js';
 
 const finalizeLog = getLogger('finalize');
@@ -150,6 +150,14 @@ export function serversRouter(ctx: AppContext): Router {
     return playTimeFits(time, world) ? { seconds: time.seconds, at: time.at } : null;
   };
 
+  const playersJoined = (id: string) => {
+    try {
+      return ctx.players.joinedCount(id);
+    } catch {
+      return null;
+    }
+  };
+
   // Who can find and join it. One server's damaged config doesn't fail the list.
   const accessOf = (id: string) => {
     try {
@@ -170,6 +178,7 @@ export function serversRouter(ctx: AppContext): Router {
       playing: manager.playing(row.id),
       diskBytes: serverFiles.diskUsage(row.id),
       access: accessOf(row.id),
+      playersJoined: playersJoined(row.id),
     });
 
   // ---- CRUD ----
@@ -588,6 +597,39 @@ export function serversRouter(ctx: AppContext): Router {
     throw new AppError(t('worldgen.errors.server_preview_gone'), 410, 'GONE');
   });
 
+  // ---- Players: who has joined, kicking and banning. Admins and the whitelist change through their own lists below. ----
+
+  const reasoned = z.object({ name: onePlayerSchema, reason: reasonSchema });
+
+  r.get('/:id/players', asyncHandler(async (req, res) => void res.json(await ctx.players.get(req.params.id))));
+
+  r.post(
+    '/:id/players/kick',
+    asyncHandler(async (req, res) => {
+      const { name, reason } = parse(reasoned, req.body);
+      await ctx.players.kick(req.params.id, name, reason);
+      res.status(204).end();
+    }),
+  );
+
+  r.post(
+    '/:id/players/ban',
+    asyncHandler(async (req, res) => {
+      const { name, reason } = parse(reasoned, req.body);
+      await ctx.players.ban(req.params.id, name, reason);
+      res.status(204).end();
+    }),
+  );
+
+  r.post(
+    '/:id/players/unban',
+    asyncHandler(async (req, res) => {
+      const { name } = parse(z.object({ name: playerNameSchema.min(1) }), req.body);
+      await ctx.players.unban(req.params.id, name);
+      res.status(204).end();
+    }),
+  );
+
   // ---- Per-server player whitelist ----
 
   r.get(
@@ -601,7 +643,8 @@ export function serversRouter(ctx: AppContext): Router {
     '/:id/whitelist',
     asyncHandler(async (req, res) => {
       const body = parse(z.object({ whitelist: z.array(playerNameSchema) }), req.body);
-      res.json({ whitelist: await manager.setServerWhitelist(req.params.id, body.whitelist) });
+      const { names, live } = await manager.setServerWhitelist(req.params.id, body.whitelist);
+      res.json({ whitelist: names, live });
     }),
   );
 
@@ -618,7 +661,8 @@ export function serversRouter(ctx: AppContext): Router {
     '/:id/adminlist',
     asyncHandler(async (req, res) => {
       const body = parse(z.object({ adminlist: z.array(playerNameSchema) }), req.body);
-      res.json({ adminlist: await manager.setServerAdminlist(req.params.id, body.adminlist) });
+      const { names, live } = await manager.setServerAdminlist(req.params.id, body.adminlist);
+      res.json({ adminlist: names, live });
     }),
   );
 

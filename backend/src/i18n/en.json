@@ -124,6 +124,13 @@
     "changed_whitelist_other": "Changed the whitelist ({{count}} players).",
     "changed_admins_one": "Changed the admins ({{count}} player).",
     "changed_admins_other": "Changed the admins ({{count}} players).",
+    "whitelist_added": "Added {{name}} to the whitelist.",
+    "whitelist_removed": "Removed {{name}} from the whitelist.",
+    "admin_added": "Made {{name}} an admin.",
+    "admin_removed": "Removed {{name}} as an admin.",
+    "kicked": "Kicked {{name}}. Reason: {{reason}}",
+    "banned": "Banned {{name}}. Reason: {{reason}}",
+    "unbanned": "Unbanned {{name}}.",
     "kept_starting_world": "Kept a copy of the starting world as {{name}}.",
     "renamed_save_usable": "Renamed save {{from}} to {{to}}, a name FSM can use.",
     "renamed_backup_usable": "Renamed backup {{from}} to {{to}}, a name FSM can use.",
@@ -600,7 +607,15 @@
   "players": {
     "errors": {
       "whitelist_list": "whitelist must be an array of names",
-      "admin_list": "adminlist must be an array of names"
+      "admin_list": "adminlist must be an array of names",
+      "one_name": "Enter one Factorio username, without spaces.",
+      "one_line": "The reason has to be one line of text.",
+      "refused": "Factorio didn't do it: {{reply}}",
+      "not_running": "The server isn't running, so nobody can be kicked.",
+      "not_online": "{{name}} isn't online, so they can't be kicked.",
+      "already_banned": "{{name}} is already banned.",
+      "not_banned": "{{name}} isn't banned.",
+      "bans_damaged": "The server's ban list (config/server-banlist.json) is damaged, so FSM left it alone."
     }
   },
   "schedules": {

@@ -57,3 +57,27 @@ export function parseAllPlayers(text: string): WorldPlayer[] | null {
     .map((line) => ({ name: line.replace(/\s*\(online\)$/i, ''), online: /\(online\)$/i.test(line) }));
   return players.length === Number(declared[1]) ? players : null;
 }
+
+/** What FSM does to a player over the console. */
+export type PlayerCommand = 'kick' | 'ban' | 'unban' | 'promote' | 'demote' | 'whitelist add' | 'whitelist remove';
+
+/** What Factorio answers when a command did what was asked, or there was nothing left to do. */
+const DONE: Record<PlayerCommand, RegExp> = {
+  kick: /\bwas kicked\b/i,
+  ban: /^Added \S+ to the banlist\.$|\bwas banned\b|\bis already banned\.$/i,
+  unban: /^Unbanned \S+\.$|\bwas unbanned\b|\bwasn't banned\.$/i,
+  promote: /\bwas promoted\b|\bis already (?:an admin|in the admin list)\b/i,
+  demote: /\bwas demoted\b|\bis not (?:an admin|in the admin list)\b/i,
+  'whitelist add': /^Added \S+ to the whitelist\.$|\bis already whitelisted\.$/i,
+  'whitelist remove': /^Removed \S+ from the whitelist\.$|\bwasn't in the whitelist\.$/i,
+};
+
+/**
+ * Whether a command on a player worked. Some answer with a blank line when they do (`/promote`):
+ * the game says it in chat instead. Anything not known to mean it worked is a refusal, such as
+ * "Player bob doesn't exist."
+ */
+export function playerCommandWorked(command: PlayerCommand, reply: string): boolean {
+  const text = reply.trim();
+  return text === '' || DONE[command].test(text);
+}

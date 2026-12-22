@@ -28,7 +28,7 @@ const ASK_FOR_MS = 10 * 60_000;
  * Whether a reading still describes the server's world. A restored, uploaded or newly made
  * save has another name or a newer file, so it doesn't, until the next read.
  */
-export function playTimeFits(time: PlayTime, world: { name: string; file: string } | null): boolean {
+export function playTimeFits(time: Pick<PlayTime, 'at' | 'save'>, world: { name: string; file: string } | null): boolean {
   if (!time.save) return true;
   if (!world || world.name !== time.save) return false;
   let changed: number;
@@ -67,6 +67,8 @@ export class PlayTimeJob {
       /** In-game seconds played (RconService.gameTime). */
       time: (server: ServerRow) => Promise<number | null>;
       world: (id: string) => { name: string; file: string } | null;
+      /** Read who has joined at the same time (PlayersService). Never fails. */
+      players?: (server: ServerRow) => Promise<void>;
     },
   ) {}
 
@@ -125,6 +127,7 @@ export class PlayTimeJob {
     if (seconds === null || !wanted()) return false;
     const save = this.deps.world(server.id)?.name;
     kvSet(this.db, key(server.id), JSON.stringify({ seconds, at: new Date().toISOString(), save } satisfies PlayTime));
+    await this.deps.players?.(server);
     return true;
   }
 

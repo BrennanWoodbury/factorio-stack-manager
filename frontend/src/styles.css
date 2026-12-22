@@ -792,6 +792,10 @@ button.save-row:hover { background: color-mix(in srgb, var(--panel-2) 70%, trans
 button.save-row.unusable .save-row-name { opacity: 0.6; }
 .save-row-name, .save-row-extra { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .save-row-played { text-align: right; }
+/* A player on the Players tab: the row, and beside it a help icon for a name from elsewhere. */
+.player-item { display: flex; align-items: center; gap: 4px; }
+button.player-row { flex: 1; min-width: 0; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.player-row > :last-child { text-align: right; }
 .details-table th { width: 110px; }
 .mr-auto { margin-right: auto; }
 .danger-zone-inline { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); }

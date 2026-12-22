@@ -3,6 +3,7 @@ import type {
   PointRef,
   RestorePointsView,
   ServerEvent,
+  ServerPlayers,
   Notification,
   TemplateChange,
   Restarts,
@@ -391,11 +392,17 @@ export const api = {
   uploadedModUrl: (id: string, name: string) => `/api/modpacks/${id}/mods/${encodeURIComponent(name)}/file`,
   modsFromSave: (file: File, tag: string) => sendFile<SaveMods>(`/modpacks/save-mods?tag=${encodeURIComponent(tag)}`, file),
 
-  // whitelist
+  // players
+  players: (id: string) => req<ServerPlayers>('GET', `/servers/${id}/players`),
+  kickPlayer: (id: string, name: string, reason: string) => req<void>('POST', `/servers/${id}/players/kick`, { name, reason }),
+  banPlayer: (id: string, name: string, reason: string) => req<void>('POST', `/servers/${id}/players/ban`, { name, reason }),
+  unbanPlayer: (id: string, name: string) => req<void>('POST', `/servers/${id}/players/unban`, { name }),
+
+  // whitelist. `live`: a running server has the change already; null when it isn't running.
   getWhitelist: (id: string) =>
     req<{ whitelist: string[]; inherited?: string[] }>('GET', `/servers/${id}/whitelist`),
   setWhitelist: (id: string, whitelist: string[]) =>
-    req<{ whitelist: string[] }>('PUT', `/servers/${id}/whitelist`, { whitelist }),
+    req<{ whitelist: string[]; live: boolean | null }>('PUT', `/servers/${id}/whitelist`, { whitelist }),
   getGlobalWhitelist: () => req<{ whitelist: string[] }>('GET', '/global/whitelist'),
   setGlobalWhitelist: (whitelist: string[]) =>
     req<{ whitelist: string[] }>('PUT', '/global/whitelist', { whitelist }),
@@ -403,7 +410,7 @@ export const api = {
   // admin list (same shape as whitelist)
   getAdminlist: (id: string) => req<{ adminlist: string[]; inherited?: string[] }>('GET', `/servers/${id}/adminlist`),
   setAdminlist: (id: string, adminlist: string[]) =>
-    req<{ adminlist: string[] }>('PUT', `/servers/${id}/adminlist`, { adminlist }),
+    req<{ adminlist: string[]; live: boolean | null }>('PUT', `/servers/${id}/adminlist`, { adminlist }),
   getGlobalAdminlist: () => req<{ adminlist: string[] }>('GET', '/global/adminlist'),
   setGlobalAdminlist: (adminlist: string[]) =>
     req<{ adminlist: string[] }>('PUT', '/global/adminlist', { adminlist }),

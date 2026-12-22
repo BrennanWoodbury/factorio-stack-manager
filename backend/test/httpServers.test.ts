@@ -162,7 +162,7 @@ test('a server is renamed, its settings saved and reset, and each change is in i
   assert.equal((await a.call('PUT', `/servers/${id}/whitelist`, { whitelist: ['alice', ' alice '] })).status, 200);
   assert.deepEqual((await a.call('GET', `/servers/${id}/whitelist`)).body.whitelist, ['alice']);
   const messages = (await a.call('GET', `/servers/${id}/events`)).body.events.map((e: { message: string }) => e.message);
-  assert.ok(messages.includes('Changed the whitelist (1 player).'), JSON.stringify(messages));
+  assert.ok(messages.includes('Added alice to the whitelist.'), JSON.stringify(messages));
 });
 
 test('two servers cannot share a subdomain', async (t) => {

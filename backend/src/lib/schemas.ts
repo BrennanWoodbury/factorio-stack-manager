@@ -19,6 +19,17 @@ export const notificationSchema = z.string().trim().min(1).max(2000);
 /** A Factorio player name, as in a whitelist or admin list. */
 export const playerNameSchema = z.string().max(100);
 
+/** One player, named to do something to them: a single word, as it goes into a console command. */
+export const onePlayerSchema = playerNameSchema.trim().refine((v) => isOnePlayer(v), () => ({ message: t('players.errors.one_name') }));
+
+/** Whether a name can go into a console command: no spaces or control characters, so it can't become two words. */
+export const isOnePlayer = (name: string): boolean => name.length <= 100 && /^[^\s\p{C}]+$/u.test(name);
+
+/** Why someone was kicked or banned: one line, as it goes into a console command. */
+export const reasonSchema = z.string().trim()
+  .min(1).max(200)
+  .refine((v) => !/[\p{Cc}\u2028\u2029]/u.test(v), () => ({ message: t('players.errors.one_line') }));
+
 /** A Factorio image's tag: stable, latest, or an exact version. */
 export const factorioTagSchema = z.string().refine((v) => /^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$/.test(v), () => ({ message: t('templates.errors.bad_version') }));
 

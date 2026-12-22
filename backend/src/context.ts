@@ -27,6 +27,7 @@ import { ModService } from './services/modService.js';
 import { ImageProfileService } from './services/imageProfile.js';
 import { DdnsJob } from './jobs/ddns.js';
 import { PlayTimeJob } from './jobs/playTime.js';
+import { PlayersService } from './services/players.js';
 import { UpdateCheckJob } from './jobs/updateCheck.js';
 import { TelemetryJob } from './jobs/telemetry.js';
 import { refreshInherited } from './services/globalDefaults.js';
@@ -62,6 +63,7 @@ export interface AppContext {
   manager: ServerManager;
   ddns: DdnsJob;
   playTime: PlayTimeJob;
+  players: PlayersService;
   restarts: RestartJob;
   templateChange: (serverId: string, templateId: string) => Promise<TemplateChange>;
   updateCheck: UpdateCheckJob;
@@ -165,9 +167,15 @@ export function buildContext(config: AppConfig): AppContext {
     void restarts.check();
   };
   const ddns = new DdnsJob(dns);
+  const running = async (id: string) => (await docker.status(id)).running;
+  const players = new PlayersService(db, manager, rcon, {
+    running,
+    templateName: (server) => (server.applied_modpack_id ? (modpacksRepo.getById(server.applied_modpack_id)?.name ?? null) : null),
+  });
   const playTime = new PlayTimeJob(db, {
     servers: () => manager.list(),
-    running: async (id) => (await docker.status(id)).running,
+    running,
+    players: (server) => players.readQuietly(server),
     time: (server) => rcon.gameTime(server),
     world: (id) => manager.currentWorld(id),
   });
@@ -212,5 +220,5 @@ export function buildContext(config: AppConfig): AppContext {
     lanVisible: (id) => serverFiles.startedLanVisible(id),
     gamePorts: config.gamePortRange,
   });
-  return { config, db, repo, allocator, docker, dns, rcon, mods, modpacks, modpacksRepo, templateUpdates, images, draftTests, newServerTests, drafts, mapGenTemplates, packMods, previews, packWorldGen, manager, ddns, playTime, restarts, templateChange, updateCheck, telemetry, bookmarks, autoUpdates, lanAnnouncer };
+  return { config, db, repo, allocator, docker, dns, rcon, mods, modpacks, modpacksRepo, templateUpdates, images, draftTests, newServerTests, drafts, mapGenTemplates, packMods, previews, packWorldGen, manager, ddns, playTime, players, restarts, templateChange, updateCheck, telemetry, bookmarks, autoUpdates, lanAnnouncer };
 }

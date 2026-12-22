@@ -28,6 +28,8 @@ export interface Server {
   folder?: string;
   /** In-game time as last read (every 10 minutes while running), and when. */
   playTime?: { seconds: number; at: string } | null;
+  /** How many have joined its world, as last read; null when FSM doesn't know. */
+  playersJoined?: number | null;
   /** Runs on the modpack's shared mods folder. */
   modpackMounted?: boolean;
   factorioTag: string;
@@ -480,11 +482,37 @@ export interface ServerEvent {
   at: string;
   kind:
     | 'created' | 'start' | 'stop' | 'restart' | 'update' | 'failed'
-    | 'settings' | 'mods' | 'template' | 'restore' | 'save' | 'backup'
+    | 'settings' | 'mods' | 'template' | 'restore' | 'save' | 'backup' | 'players'
     | 'countdown' | 'delayed' | 'canceled' | 'warning';
   message: string;
   /** Admin, an API key, or FSM. */
   by: string;
+}
+
+/** Where a name on a server's whitelist or admin list comes from. Only the server's own can be removed on the server. */
+export type NameSource = { from: 'server' | 'global' } | { from: 'template'; template: string };
+
+/** Someone who has joined a server's world, or is on one of its lists. */
+export interface PlayerEntry {
+  name: string;
+  joined: boolean;
+  online: boolean;
+  /** When FSM last saw them online; null when it never has. */
+  lastOnline: string | null;
+  admin: NameSource | null;
+  whitelisted: NameSource | null;
+  banned: { reason: string | null } | null;
+}
+
+export interface ServerPlayers {
+  running: boolean;
+  /** When the world's players were read; null when FSM doesn't know them. */
+  at: string | null;
+  /** Why they couldn't be read now; the list is then the last one read. */
+  error: string | null;
+  players: PlayerEntry[];
+  whitelistCount: number;
+  hasPassword: boolean;
 }
 
 /** Something that showed up under the bell, for FSM Settings → Notification History. */
