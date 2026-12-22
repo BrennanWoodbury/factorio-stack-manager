@@ -20,6 +20,10 @@ Small jobs left for a later session.
   integration for every provider.
 - **Live map generator from save file module.**
 
+## Settings
+
+- **Add a setting to hide all domains and IPs from the screen** (stream mode or something like that).
+
 ## Translations
 
 - **Review all labels in the system for integration into the translation system.**
