@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import AdminPanelSettings from '@mui/icons-material/AdminPanelSettings';
 import Block from '@mui/icons-material/Block';
 import Circle from '@mui/icons-material/Circle';
@@ -13,11 +13,12 @@ import { run, toast, toastSuccess } from '../ui';
 import { useLoad } from '../useLoad';
 import { Banner } from './Banner';
 import { Button, type ButtonVariant } from './Button';
+import { ConfirmDialog } from './ConfirmDialog';
 import { askConfirm, askText } from './ConfirmHost';
 import { ErrorLine, Loading } from './Loading';
 import { Modal } from './Modal';
 import { REASON_MAX, validName } from './NameRows';
-import { Panel, PanelSection } from './Panel';
+import { Panel } from './Panel';
 
 /** A long list starts with this many names. */
 const FIRST = 10;
@@ -26,12 +27,17 @@ const WORTH_HIDING = 3;
 
 type List = 'admin' | 'whitelist' | 'ban';
 type Action = 'kick' | 'ban' | 'unban' | 'admin' | 'unadmin' | 'whitelist' | 'unwhitelist';
+/** What Add Player can do with a name. */
+type AddAs = 'admin' | 'whitelist' | 'ban';
 
 const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
-/** Online first, then whoever was online last; the rest stay in name order. */
-const onlineFirst = (a: PlayerEntry, b: PlayerEntry) =>
-  Number(b.online) - Number(a.online) || (a.online ? 0 : (b.lastOnline ?? '').localeCompare(a.lastOnline ?? ''));
+/** Banned last; otherwise online first, then admins, then whitelisted. The rest stay in name order, as they arrive. */
+const inOrder = (a: PlayerEntry, b: PlayerEntry) =>
+  Number(!!a.banned) - Number(!!b.banned) || Number(b.online) - Number(a.online) || Number(!!b.admin) - Number(!!a.admin) || Number(!!b.whitelisted) - Number(!!a.whitelisted);
+
+/** Someone only typed by name: on none of the lists. */
+const nobodyYet = (name: string): PlayerEntry => ({ name, joined: false, online: false, lastOnline: null, admin: null, whitelisted: null, banned: null });
 
 /** Where an inherited name comes from, why it can't be removed on this server, and where to change it. */
 function inheritedWhy(list: List, source: NameSource | null, name: string): string | null {
@@ -49,93 +55,118 @@ const sourceName = (source: NameSource) =>
   source.from === 'global' ? t('players.from_global') : source.from === 'template' ? t('players.from_template', { template: source.template }) : t('players.from_server');
 
 /**
- * A server's Players tab: everyone who has joined its world, with who is online first, and its
- * admins, whitelist and bans. Someone banned is under Banned instead of with the players, and
- * stays on the admin list and whitelist. A row in any of them opens the same dialog, with what can be done to that
- * player. Admins and the whitelist are the same lists Config edits.
+ * A server's Players tab: one list of everyone who has joined its world or is an admin,
+ * whitelisted or banned, with icons for what they are. A row opens a dialog with the same facts
+ * and what can be done to that player. Admins and the whitelist are the same lists Config edits.
  */
 export function PlayersPanel({ server, running, onChanged }: { server: Server; running: boolean; onChanged: () => void }) {
   const id = server.id;
   const { data, error, reload } = useLoad(() => api.players(id), [id, running], { every: running ? 5000 : undefined });
   const [open, setOpen] = useState<string | null>(null);
+  const [adding, setAdding] = useState<{ name: string; action: AddAs | null } | null>(null);
 
   if (!data) return error ? <ErrorLine message={error} /> : <Loading />;
   const { players } = data;
   const player = open === null ? null : (players.find((p) => sameName(p.name, open)) ?? null);
 
-  const act = async (action: Action, p: Pick<PlayerEntry, 'name'> & Partial<PlayerEntry>) => {
+  const act = async (action: Action, p: PlayerEntry) => {
     setOpen(null);
     const done = await perform(action, p, server, data);
-    // Back to the player when the question was cancelled, but not to a name that was only typed.
-    if (done === null) return setOpen(players.some((x) => sameName(x.name, p.name)) ? p.name : null);
+    // Back to the player when the question was cancelled.
+    if (done === null) return setOpen(p.name);
     reload();
     if (done) onChanged();
   };
 
-  const add = async (action: 'admin' | 'whitelist' | 'ban') => {
-    const already = (name: string) => {
-      const p = players.find((x) => sameName(x.name, name));
-      return !!p && !!(action === 'admin' ? p.admin : action === 'whitelist' ? p.whitelisted : p.banned);
-    };
-    const name = await askText({
-      title: t(`players.add_${action}`),
-      label: t('name_rows.factorio_username'),
-      confirmLabel: t('players.continue'),
-      validate: (v) => (!validName(v.trim()) ? t('players.one_name') : already(v.trim()) ? t(`players.already_${action}`, { name: v.trim() }) : null),
-    });
-    if (name === null) return;
-    await act(action, players.find((p) => sameName(p.name, name.trim())) ?? { name: name.trim() });
+  const add = async (action: AddAs, name: string) => {
+    setAdding(null);
+    const done = await perform(action, players.find((p) => sameName(p.name, name)) ?? nobodyYet(name), server, data);
+    // Back to what was typed when the question was cancelled.
+    if (done === null) return setAdding({ name, action });
+    reload();
+    if (done) onChanged();
   };
 
-  const here = players.filter((p) => p.joined && !p.banned).sort(onlineFirst);
-  const admins = players.filter((p) => p.admin);
-  const whitelist = players.filter((p) => p.whitelisted);
-  const banned = players.filter((p) => p.banned);
-  const addButton = (action: 'admin' | 'whitelist' | 'ban') => (
-    <Button size="small" icon={<PersonAdd fontSize="small" />} aria-label={t(`players.add_${action}`)} onClick={() => void add(action)}>{t('players.add_player')}</Button>
-  );
-  const rows = (label: string, list: PlayerEntry[], empty: string, extra: (p: PlayerEntry) => ReactNode, why?: (p: PlayerEntry) => string | null) =>
-    list.length === 0 ? <div className="small muted mt-8">{empty}</div> : (
-      <PlayerList label={label} list={list} row={(p) => <PlayerRow key={p.name} player={p} extra={extra(p)} why={why?.(p) ?? null} onOpen={() => setOpen(p.name)} />} />
-    );
+  const list = [...players].sort(inOrder);
   const unknown = data.at === null;
+  const whoCanJoin = data.whitelistCount > 0 ? t('server_summary.whitelisted_hint', { count: data.whitelistCount })
+    : data.hasPassword ? t('server_summary.not_whitelisted_password_hint') : t('server_summary.not_whitelisted_hint');
 
   return (
-    <Panel title={t('players.title')} titleId="players-title" note={t('players.note')}>
+    <Panel
+      title={unknown ? t('players.title') : t('players.title_count', { count: list.length })}
+      titleId="players-title"
+      note={t('players.note')}
+      actions={<Button size="small" icon={<PersonAdd fontSize="small" />} onClick={() => setAdding({ name: '', action: null })}>{t('players.add_player')}</Button>}
+    >
       {data.error && <Banner kind="warning">{t('players.read_failed', { error: data.error })}</Banner>}
       {!data.running && data.at && <div className="small muted mb-12">{t('players.stopped_list', { when: formatTime(data.at) })}</div>}
+      {unknown && <div className="small muted mb-12">{t('players.unknown')}</div>}
+      <div className="small muted">{whoCanJoin}</div>
+      {list.length > 0
+        ? <PlayerList label={t('players.title')} list={list} row={(p) => <PlayerRow key={p.name} player={p} unknown={unknown} onOpen={() => setOpen(p.name)} />} />
+        : !unknown && <div className="small muted mt-8">{t('players.nobody_joined')}</div>}
 
-      <PanelSection title={unknown ? t('players.title') : t('players.joined', { count: here.length })} note={t('players.joined_note')}>
-        {rows(t('players.title'), here, unknown ? t('players.unknown') : t('players.nobody_joined'), (p) => <LastOnline player={p} />)}
-      </PanelSection>
-      <PanelSection title={t('players.admins', { count: admins.length })} actions={addButton('admin')}>
-        {rows(t('players.admins', { count: admins.length }), admins, t('players.no_admins'), (p) => sourceName(p.admin!), (p) => inheritedWhy('admin', p.admin, p.name))}
-      </PanelSection>
-      <PanelSection title={t('players.whitelist', { count: whitelist.length })} actions={addButton('whitelist')}>
-        {rows(t('players.whitelist', { count: whitelist.length }), whitelist, data.hasPassword ? t('server_summary.not_whitelisted_password_hint') : t('server_summary.not_whitelisted_hint'),
-          (p) => sourceName(p.whitelisted!), (p) => inheritedWhy('whitelist', p.whitelisted, p.name))}
-      </PanelSection>
-      <PanelSection title={t('players.banned', { count: banned.length })} actions={addButton('ban')}>
-        {rows(t('players.banned', { count: banned.length }), banned, t('players.nobody_banned'), (p) => banDetail(p.banned!), (p) => banWhy(p))}
-      </PanelSection>
-
+      {adding && <AddPlayerDialog initial={adding} players={players} onAdd={(action, name) => void add(action, name)} onClose={() => setAdding(null)} />}
       {player && <PlayerDialog player={player} data={data} onAct={(action) => void act(action, player)} onClose={() => setOpen(null)} />}
     </Panel>
   );
 }
 
-/** A list's first names and everyone online, with a button under it for the rest. */
+/** A name, and what to do with it: both are needed. What it does is confirmed next. */
+function AddPlayerDialog({ initial, players, onAdd, onClose }: { initial: { name: string; action: AddAs | null }; players: PlayerEntry[]; onAdd: (action: AddAs, name: string) => void; onClose: () => void }) {
+  const id = useId();
+  const [typed, setTyped] = useState(initial.name);
+  const [action, setAction] = useState(initial.action);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => input.current?.focus(), []);
+  const name = typed.trim();
+  const p = players.find((x) => sameName(x.name, name));
+  const already = p && action && (action === 'admin' ? p.admin : action === 'whitelist' ? p.whitelisted : p.banned);
+  const problem = !name ? null : !validName(name) ? t('players.one_name') : already ? t(`players.already_${action}`, { name: p.name }) : null;
+  const ready = !!name && !!action && !problem;
+  const submit = () => ready && onAdd(action, p?.name ?? name);
+  return (
+    <ConfirmDialog
+      title={t('players.add_player')}
+      danger={false}
+      confirmLabel={t('players.continue')}
+      confirmDisabled={!ready}
+      body={
+        <form onSubmit={(e) => { e.preventDefault(); submit(); }}>
+          <label htmlFor={`${id}-name`}>{t('name_rows.factorio_username')}</label>
+          <input id={`${id}-name`} ref={input} value={typed} onChange={(e) => setTyped(e.target.value)} aria-invalid={!!problem} />
+          <div className="mt-12" role="radiogroup" aria-label={t('players.add_as')} aria-required>
+            {(['admin', 'whitelist', 'ban'] as const).map((a) => (
+              <label key={a} className="checkbox mt-8">
+                <input type="radio" name={`${id}-as`} required checked={action === a} onChange={() => setAction(a)} />
+                <span>{t(`players.as_${a}`)} <span className="small muted">{t(`players.as_${a}_about`)}</span></span>
+              </label>
+            ))}
+          </div>
+          {problem && <div className="small mod-failed mt-8" role="alert">{problem}</div>}
+        </form>
+      }
+      onCancel={onClose}
+      onConfirm={submit}
+    />
+  );
+}
+
+/** The first names and everyone online, with a button under them for the rest, which says when someone banned is among them. */
 function PlayerList({ label, list, row }: { label: string; list: PlayerEntry[]; row: (p: PlayerEntry) => ReactNode }) {
   const id = useId();
   const [all, setAll] = useState(false);
   const first = list.filter((p, i) => i < FIRST || p.online);
   const long = list.length - first.length >= WORTH_HIDING;
+  const banned = list.filter((p) => p.banned).length;
+  const hidesBanned = first.filter((p) => p.banned).length < banned;
   return (
     <>
       <ul id={id} className="save-list mt-8" aria-label={label}>{(long && !all ? first : list).map(row)}</ul>
       {long && (
         <Button size="small" variant="ghost" className="mt-8" aria-expanded={all} aria-controls={id} onClick={() => setAll(!all)}>
-          {all ? t('players.show_fewer') : t('players.show_all', { count: list.length })}
+          {all ? t('players.show_fewer') : hidesBanned ? t('players.show_all_banned', { count: list.length, banned }) : t('players.show_all', { count: list.length })}
         </Button>
       )}
     </>
@@ -154,24 +185,37 @@ function LastOnline({ player: p }: { player: PlayerEntry }) {
   return <span title={t('players.not_seen_hint')}>{t('players.not_seen')}</span>;
 }
 
-/** One line: online or not, the name, what they are, and what this list adds, with `why` as its tooltip. The whole row opens the player. */
-function PlayerRow({ player: p, extra, why, onOpen }: { player: PlayerEntry; extra: ReactNode; why: string | null; onOpen: () => void }) {
-  const marks = [
-    p.admin && { Icon: AdminPanelSettings, label: t('players.is_admin'), tone: 'muted' },
-    p.whitelisted && { Icon: HowToReg, label: t('server_summary.whitelisted'), tone: 'muted' },
-    p.banned && { Icon: Block, label: t('players.is_banned'), tone: 'text-red' },
-  ].filter((m) => !!m);
+/** What someone is, as an icon: coloured when it applies, grey when it doesn't. */
+const ROLES = {
+  admin: { Icon: AdminPanelSettings, tone: 'text-info', get label() { return t('players.is_admin'); } },
+  whitelisted: { Icon: HowToReg, tone: 'text-info', get label() { return t('server_summary.whitelisted'); } },
+  banned: { Icon: Block, tone: 'text-red', get label() { return t('players.is_banned'); } },
+};
+type Role = keyof typeof ROLES;
+
+/** Where a role comes from; null when the player doesn't have it. */
+const roleSource = (p: PlayerEntry, role: Role) => (role === 'banned' ? p.banned?.source : p[role]) ?? null;
+
+/** One line: online or not, the name, what they are, and when they were last online or why they're banned. The whole row opens the player. */
+function PlayerRow({ player: p, unknown, onOpen }: { player: PlayerEntry; unknown: boolean; onOpen: () => void }) {
+  const why = banWhy(p);
   return (
     <li className="player-item">
       <Button variant="ghost" className="save-row player-row" aria-description={why ?? undefined} onClick={onOpen}>
         <span className="save-row-name inline-icon">
           <Online online={p.online} />
           <strong className="save-row-extra" title={p.name}>{p.name}</strong>
-          {marks.map(({ Icon, label, tone }) => (
-            <span key={label} className={`inline-icon ${tone}`} role="img" aria-label={label} title={label}><Icon style={{ fontSize: 16 }} aria-hidden /></span>
-          ))}
+          {(Object.keys(ROLES) as Role[]).map((role) => {
+            const source = roleSource(p, role);
+            const { Icon, tone, label } = ROLES[role];
+            return source && (
+              <span key={role} className={`inline-icon ${tone}`} role="img" aria-label={label} title={t('players.role_from', { role: label, source: sourceName(source) })}><Icon style={{ fontSize: 16 }} aria-hidden /></span>
+            );
+          })}
         </span>
-        <span className="save-row-extra small muted" title={why ?? (typeof extra === 'string' ? extra : undefined)}>{extra}</span>
+        {p.banned
+          ? <span className="save-row-extra small muted" title={why ?? banDetail(p.banned)}>{banDetail(p.banned)}</span>
+          : <span className="save-row-extra small muted">{p.joined || p.online ? <LastOnline player={p} /> : unknown ? null : t('players.never_joined')}</span>}
       </Button>
     </li>
   );
@@ -182,11 +226,17 @@ function PlayerDialog({ player: p, data, onAct, onClose }: { player: PlayerEntry
   const whitelistWhy = inheritedWhy('whitelist', p.whitelisted, p.name);
   const unbanWhy = banWhy(p);
   const status = p.online || p.joined ? <LastOnline player={p} /> : data.at === null ? t('players.unknown') : t('players.never_joined');
+  const answer = (role: Role) => {
+    const source = roleSource(p, role);
+    if (!source) return t('players.no');
+    return role === 'banned' ? t('players.yes_because', { reason: banDetail(p.banned!) }) : t('players.yes_from', { source: sourceName(source) });
+  };
   const facts: [string, ReactNode][] = [
     [t('players.status'), <span className="inline-icon"><Online online={p.online} /> {status}</span>],
-    [t('players.admin'), p.admin ? t('players.yes_from', { source: sourceName(p.admin) }) : t('players.no')],
-    [t('players.on_whitelist'), p.whitelisted ? t('players.yes_from', { source: sourceName(p.whitelisted) }) : t('players.no')],
-    ...(p.banned ? [[t('players.is_banned'), banDetail(p.banned)] as [string, ReactNode]] : []),
+    ...(Object.keys(ROLES) as Role[]).map((role): [string, ReactNode] => {
+      const { Icon, tone, label } = ROLES[role];
+      return [label, <span className="inline-icon"><span className={`inline-icon ${roleSource(p, role) ? tone : 'muted'}`}><Icon style={{ fontSize: 16 }} aria-hidden /></span> {answer(role)}</span>];
+    }),
     ...(p.banned?.waiting ? [['', t('players.ban_waiting')] as [string, ReactNode]] : []),
   ];
   return (
@@ -230,7 +280,7 @@ const Lines = ({ lines }: { lines: (ReactNode | false | null)[] }) => <>{lines.f
  * Ask, then do it. True when something changed, false when it failed, null when it was cancelled.
  * What each question says follows the same rules the server applies.
  */
-async function perform(action: Action, p: Pick<PlayerEntry, 'name'> & Partial<PlayerEntry>, server: Server, data: ServerPlayers): Promise<boolean | null> {
+async function perform(action: Action, p: PlayerEntry, server: Server, data: ServerPlayers): Promise<boolean | null> {
   const name = p.name;
   const values = { name, server: server.name };
   const only = <strong>{t('players.only_this_server', values)}</strong>;
