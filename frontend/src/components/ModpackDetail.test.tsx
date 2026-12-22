@@ -924,6 +924,38 @@ test('changed bookmarks use the same flag, which says what the open draft lacks 
   await waitFor(() => expect(go).toHaveBeenCalledWith('d'));
 });
 
+test('Allow automated updates is saved with a draft, and greyed out while mod updates are ignored', async () => {
+  api.getModpack.mockResolvedValue({ pack: { ...pack, published: false, draftOf: 'live' }, mods: [], usedBy: [], templates: [] });
+  api.packDownloads.mockResolvedValue(ready);
+  render(<ModpackDetail tab="mods" id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
+  const box = (await screen.findByLabelText('Allow automated updates')) as HTMLInputElement;
+  expect(box.checked).toBe(false);
+  expect(screen.getByText(/The check shows that the mods load, not that they suit your world\. .*new Factorio versions follow/)).toBeTruthy();
+  fireEvent.click(box);
+  fireEvent.click(screen.getByLabelText('Ignore mod updates'));
+  expect(box.disabled).toBe(true);
+  fireEvent.click(screen.getByLabelText('Ignore mod updates'));
+  save();
+  await waitFor(() => expect(api.updateModpack).toHaveBeenCalledWith('p', { automatedUpdates: true }));
+});
+
+test('the flag says when FSM is testing the updates itself, and why it did not publish them', async () => {
+  const d = liveWithUpdates('d');
+  api.getModpack.mockResolvedValue({ ...d, pack: { ...d.pack, automatedUpdates: true, autoUpdate: { state: 'testing' }, draftLacks: ['alpha'] } });
+  const { unmount } = render(<ModpackDetail tab="mods" id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
+  let flag = within(await screen.findByRole('region', { name: 'Mod updates' }));
+  expect(flag.getByText(/FSM is testing these now/)).toBeTruthy();
+  expect(flag.getAllByRole('button').map((b) => b.textContent)).toEqual(['Open the draft']);
+  unmount();
+  const live = liveWithUpdates(null);
+  api.getModpack.mockResolvedValue({ ...live, pack: { ...live.pack, automatedUpdates: true, autoUpdate: { state: 'failed', reason: 'alpha needs beta', retries: false } } });
+  render(<ModpackDetail tab="mods" id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
+  flag = within(await screen.findByRole('region', { name: 'Mod updates' }));
+  expect(flag.getByText(/didn't publish them/)).toBeTruthy();
+  expect(flag.getByText('alpha needs beta')).toBeTruthy();
+  expect(flag.getByRole('button', { name: 'Make an update draft' })).toBeTruthy();
+});
+
 test('Ignore mod updates is part of the template: locked while live, saved with a draft', async () => {
   api.getModpack.mockResolvedValue({ pack: { ...pack, published: true }, mods: [], usedBy: [], templates: [] });
   api.packDownloads.mockResolvedValue(ready);

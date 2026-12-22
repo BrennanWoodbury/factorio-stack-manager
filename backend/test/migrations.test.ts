@@ -515,3 +515,29 @@ test('v43 adds a place for changed bookmarks and leaves templates as they are', 
     db.close();
   }
 });
+
+test('v44 adds automated updates, off for every template there is', t => {
+  const dir = tmpDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'manager.db');
+  const old = openDb(file);
+  old.exec(`
+    ALTER TABLE modpacks DROP COLUMN automated_updates;
+    ALTER TABLE modpacks DROP COLUMN auto_failed_json;
+    ALTER TABLE modpacks DROP COLUMN auto_draft;
+    INSERT INTO modpacks (id, name) VALUES ('p1', 'Mine');
+    INSERT INTO modpacks (id, name, draft_of, published) VALUES ('d1', 'draft:d1', 'p1', 0);
+    PRAGMA user_version = 43;
+  `);
+  old.close();
+  const db = openDb(file);
+  try {
+    const rows = db.prepare<Record<string, unknown>>('SELECT id, automated_updates, auto_failed_json, auto_draft FROM modpacks ORDER BY id').all();
+    assert.deepEqual(rows.map((r) => ({ ...r })), [
+      { id: 'd1', automated_updates: 0, auto_failed_json: null, auto_draft: 0 },
+      { id: 'p1', automated_updates: 0, auto_failed_json: null, auto_draft: 0 },
+    ]);
+  } finally {
+    db.close();
+  }
+});

@@ -335,6 +335,10 @@ export interface Modpack {
   held?: { version: string; reason: string } | null;
   /** Don't look for newer releases of its mods. */
   ignoreModUpdates?: boolean;
+  /** FSM tests and publishes newer mods, and new bookmarks, by itself. No effect while it ignores them. */
+  automatedUpdates?: boolean;
+  /** Where that stands, while there is something for it to publish. */
+  autoUpdate?: { state: 'waiting' | 'testing' } | { state: 'failed'; reason: string; retries: boolean } | null;
   /** The World Gen Preset its new servers start with; null for the built-in Default. */
   defaultPresetId?: string | null;
   /** Newer releases of its mods the update job found; only on a live template. */

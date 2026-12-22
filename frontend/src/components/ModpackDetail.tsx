@@ -27,6 +27,7 @@ import { Button, ButtonLink, BackButton } from './Button';
 import { Banner } from './Banner';
 import { TabBar } from './PageHeader';
 import { useLoad } from '../useLoad';
+import { usePoll } from '../usePoll';
 import { Loading } from './Loading';
 import { NeedsFactorioAccount } from './NeedsFactorioAccount';
 import { Checkbox } from './Checkbox';
@@ -87,6 +88,7 @@ export function ModpackDetail({
   const [baseGame, setBaseGame] = useState<Modpack['baseGame']>('space_age');
   const [factorioTag, setFactorioTag] = useState('stable');
   const [ignoreModUpdates, setIgnoreModUpdates] = useState(false);
+  const [automatedUpdates, setAutomatedUpdates] = useState(false);
   // The Config tab's part, as on Global Config and a server's page.
   const [mods, setMods] = useState<ModpackMod[]>([]);
   const [queued, setQueued] = useState<PickedMod[]>([]);
@@ -111,6 +113,7 @@ export function ModpackDetail({
     setBaseGame(d?.pack.baseGame ?? 'space_age');
     setFactorioTag(d?.pack.factorioTag ?? 'stable');
     setIgnoreModUpdates(!!d?.pack.ignoreModUpdates);
+    setAutomatedUpdates(!!d?.pack.automatedUpdates);
     setMods(d?.mods ?? []);
     setQueued([]);
     setRemoved(new Set());
@@ -138,6 +141,10 @@ export function ModpackDetail({
     void load();
   }, [load]);
 
+  // FSM is publishing an automated update, which a live page has no unsaved changes to lose to.
+  const auto = isLive(detail?.pack) ? detail?.pack.autoUpdate?.state : undefined;
+  usePoll(load, auto === 'testing' || auto === 'waiting' ? 5000 : null, [load], { now: false });
+
   // Templates can change while the pack has unsaved edits, so leave those alone.
   const reloadTemplates = useCallback(async () => {
     if (!id) return;
@@ -162,6 +169,7 @@ export function ModpackDetail({
     baseGame !== (detail?.pack.baseGame ?? 'space_age') ||
     factorioTag !== (detail?.pack.factorioTag ?? 'stable') ||
     ignoreModUpdates !== !!detail?.pack.ignoreModUpdates ||
+    automatedUpdates !== !!detail?.pack.automatedUpdates ||
     queued.length > 0 ||
     removed.size > 0 ||
     JSON.stringify(mods) !== JSON.stringify(detail?.mods ?? []);
@@ -276,13 +284,14 @@ export function ModpackDetail({
           await api.updateModpack(id, { name: trimmed, description, baseGame, factorioTag });
         }
         if (ignoreModUpdates !== !!p.ignoreModUpdates) await api.updateModpack(id, { ignoreModUpdates });
+        if (automatedUpdates !== !!p.automatedUpdates) await api.updateModpack(id, { automatedUpdates });
         if (!builtin && (modChanges > 0 || JSON.stringify(finalMods) !== JSON.stringify(detail!.mods))) await api.setModpackMods(id, finalMods);
         if (configDirty) await api.setTemplateConfig(id, tidyConfig(config!));
         await load();
         refresh();
         setModTab('pack');
       } else {
-        const made = await api.createModpack({ name: trimmed, description, baseGame, factorioTag, ignoreModUpdates, mods: finalMods });
+        const made = await api.createModpack({ name: trimmed, description, baseGame, factorioTag, ignoreModUpdates, automatedUpdates, mods: finalMods });
         onCreated(made.pack.id);
       }
       toastSuccess(id ? t('modpack_detail.draft_saved') : t('modpack_detail.draft_created'));
@@ -500,6 +509,7 @@ export function ModpackDetail({
               onChange={(e) => setDescription(e.target.value)}
             />
             {(!builtin || bookmarks) && <IgnoreModUpdates ignore={ignoreModUpdates} bookmarks={bookmarks} onChange={setIgnoreModUpdates} />}
+            {(!builtin || bookmarks) && <AutomatedUpdates on={automatedUpdates} ignoring={ignoreModUpdates} bookmarks={bookmarks} onChange={setAutomatedUpdates} />}
           </fieldset>
           {sharing.length > 0 && (
             <div className="small muted mt-16"><Trans i18nKey="modpack_detail.used_by_they_load_published_changes" values={{ value: sharing.map((s) => s.name).join(', ') }} /></div>
@@ -746,7 +756,10 @@ function UpdatesFlag({ pack, onMake, onOpen }: {
   const updates = pack.modUpdates?.updates ?? [];
   const { added = [], removed = [] } = pack.bookmarkChanges ?? {};
   if (updates.length + added.length + removed.length === 0) return null;
-  const lacks = pack.draftLacks ?? [];
+  const auto = pack.autoUpdate;
+  // FSM is working on the open draft itself. Opening it takes it over.
+  const testing = auto?.state === 'testing';
+  const lacks = testing ? [] : pack.draftLacks ?? [];
   const list = (names: string[]) => names.join(', ');
   const make = async () => {
     setBusy(true);
@@ -770,14 +783,22 @@ function UpdatesFlag({ pack, onMake, onOpen }: {
               <div className="small muted">{list(updates.map((u) => `${u.name} ${u.from} → ${u.to}`))}</div>
             </div>
           )}
-          {pack.draftId && (
+          {auto?.state === 'failed' && (
+            <div className="small mt-4">
+              {auto.retries ? t('modpack_detail.automated_update_unfinished') : t('modpack_detail.automated_update_failed')}
+              <div className="pre-wrap muted">{auto.reason}</div>
+            </div>
+          )}
+          {auto?.state === 'waiting' && <div className="small mt-4">{t('modpack_detail.automated_update_waiting')}</div>}
+          {auto?.state === 'testing' && <div className="small mt-4">{t('modpack_detail.automated_update_testing')}</div>}
+          {pack.draftId && !testing && (
             <div className="small mt-4">
               {lacks.length > 0 ? t('modpack_detail.the_draft_lacks', { names: list(lacks) }) : t('modpack_detail.the_draft_has_all_of_it')}
             </div>
           )}
         </div>
         <div className="row">
-          {pack.draftId && <Button variant={lacks.length > 0 ? 'default' : 'primary'} onClick={onOpen}>{t('modpack_detail.open_the_draft')}</Button>}
+          {pack.draftId && <Button variant={lacks.length > 0 || testing ? 'default' : 'primary'} onClick={onOpen}>{t('modpack_detail.open_the_draft')}</Button>}
           {(!pack.draftId || lacks.length > 0) && (
             <Button variant="primary" disabled={busy} onClick={() => void make()}>
               {pack.draftId
@@ -786,6 +807,18 @@ function UpdatesFlag({ pack, onMake, onOpen }: {
             </Button>
           )}
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** Whether FSM tests and publishes updates by itself. Part of the template, so it's changed in a draft. */
+function AutomatedUpdates({ on, ignoring, bookmarks, onChange }: { on: boolean; ignoring: boolean; bookmarks: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <div className="mt-16">
+      <Checkbox checked={on} disabled={ignoring} title={ignoring ? t('modpack_detail.automated_updates_ignored') : undefined} onChange={onChange} label={t('modpack_detail.allow_automated_updates')} />
+      <div className="small muted mt-4">
+        {bookmarks ? t('modpack_detail.automated_updates_bookmarks') : t('modpack_detail.automated_updates_about')} {t('modpack_detail.automated_updates_limits')}
       </div>
     </div>
   );

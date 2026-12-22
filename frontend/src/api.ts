@@ -296,11 +296,11 @@ export const api = {
   listModpacks: () => req<{ modpacks: Modpack[] }>('GET', '/modpacks'),
   getModpack: (id: string) => req<ModpackDetail>('GET', `/modpacks/${id}`),
   createModpack: (
-    input: Partial<Pick<Modpack, 'description' | 'baseGame' | 'factorioTag' | 'ignoreModUpdates'>> & { name: string; mods?: ModpackMod[] },
+    input: Partial<Pick<Modpack, 'description' | 'baseGame' | 'factorioTag' | 'ignoreModUpdates' | 'automatedUpdates'>> & { name: string; mods?: ModpackMod[] },
   ) =>
     req<ModpackDetail>('POST', '/modpacks', input),
   importModpack: (manifest: unknown) => req<ModpackDetail>('POST', '/modpacks/import', { manifest }),
-  updateModpack: (id: string, fields: Partial<Pick<Modpack, 'name' | 'description' | 'baseGame' | 'factorioTag' | 'ignoreModUpdates' | 'defaultPresetId'>>) =>
+  updateModpack: (id: string, fields: Partial<Pick<Modpack, 'name' | 'description' | 'baseGame' | 'factorioTag' | 'ignoreModUpdates' | 'automatedUpdates' | 'defaultPresetId'>>) =>
     req<{ pack: Modpack }>('PATCH', `/modpacks/${id}`, fields),
   openDraft: (id: string) => req<ModpackDetail>('POST', `/modpacks/${id}/draft`),
   /** A new draft with the mod updates found for a live template, its note filled in. */

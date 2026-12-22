@@ -2,7 +2,7 @@ import { BOOKMARKS } from './builtinTemplates.js';
 import { randomUUID } from 'node:crypto';
 import type { ModUpdatesFound } from '../jobs/templateUpdates.js';
 import type { BookmarkChanges } from '../jobs/bookmarks.js';
-import { bookmarkChangesOf, flaggedChanges, missingFrom, modUpdatesOf, noChanges } from './templateFlags.js';
+import { automaticChanges, bookmarkChangesOf, failedAttempt, flaggedChanges, isAutomatic, leftForSomeone, missingFrom, modUpdatesOf, noChanges } from './templateFlags.js';
 import { ModpacksRepo, type BaseGame, type ModpackModRow, type ModpackRow } from '../db/modpacksRepo.js';
 import type { MapGenTemplatesRepo } from '../db/mapGenTemplatesRepo.js';
 import type { ServerRow } from '../db/models.js';
@@ -35,6 +35,9 @@ export const SPACE_AGE_PACK = {
     { name: 'elevated-rails', enabled: true, version: null },
   ] as ModpackModDto[],
 };
+/** `waiting` for its turn, being tested, or failed, with whether the next check tries again. */
+export type AutoUpdateDto = { state: 'waiting' | 'testing' } | { state: 'failed'; reason: string; retries: boolean };
+
 export interface ModpackDto {
   id: string;
   builtin: boolean;
@@ -46,6 +49,10 @@ export interface ModpackDto {
   held: { version: string; reason: string } | null;
   /** Don't look for newer releases of its mods. */
   ignoreModUpdates: boolean;
+  /** FSM tests and publishes newer mods, and new bookmarks, by itself. No effect while it ignores them. */
+  automatedUpdates: boolean;
+  /** Only while there is something for that to publish. */
+  autoUpdate: AutoUpdateDto | null;
   /** The World Gen Preset its new servers start with; null for the built-in Default. */
   defaultPresetId: string | null;
   /** Newer releases of its mods the update job found; only on a live template. */
@@ -95,6 +102,8 @@ export interface ModpackInput {
   factorioTag?: string;
   /** Don't flag newer mod releases for it. */
   ignoreModUpdates?: boolean;
+  /** Let FSM test and publish newer mods, and new bookmarks, by itself. */
+  automatedUpdates?: boolean;
   /** One of its own World Gen Presets or a built-in; null for the built-in Default. */
   defaultPresetId?: string | null;
 }
@@ -133,6 +142,8 @@ export class ModpackService {
       runsVersion: row.resolved_tag ?? null,
       held: row.held_json ? (JSON.parse(row.held_json) as { version: string; reason: string }) : null,
       ignoreModUpdates: !!row.ignore_mod_updates,
+      automatedUpdates: !!row.automated_updates,
+      autoUpdate: this.autoUpdate(row, mods, draft),
       defaultPresetId: row.default_preset_id ?? null,
       modUpdates: modUpdatesOf(row),
       bookmarkChanges: bookmarkChangesOf(row, mods),
@@ -159,11 +170,22 @@ export class ModpackService {
    * Whether a template waits for you: it has a draft, or something is flagged on it (newer versions
    * of its mods or changed bookmarks, unless it ignores them, or a Factorio update on hold). The one
    * rule behind every counter, so a template with both counts once. A new template is a draft until
-   * it is first published. A Factorio update FSM installs by itself never counts.
+   * it is first published. What FSM does by itself never counts: a Factorio update, or an automated
+   * update of its mods, unless that failed.
    */
   private isWaiting(row: ModpackRow): boolean {
     if (row.draft_of) return false; // its live template counts
-    return !row.published || !!row.held_json || !!this.repo.draftOf(row.id) || !noChanges(flaggedChanges(row, this.repo.listMods(row.id)));
+    if (!row.published || row.held_json) return true;
+    const draft = this.repo.draftOf(row.id);
+    return (!!draft && !isAutomatic(draft)) || !noChanges(leftForSomeone(row, this.repo.listMods(row.id)));
+  }
+
+  /** Where an automated update of a live template stands. */
+  private autoUpdate(row: ModpackRow, mods: ModpackModRow[], draft: ModpackRow | undefined): AutoUpdateDto | null {
+    if (isAutomatic(draft)) return { state: 'testing' };
+    const failed = failedAttempt(row, mods);
+    if (failed) return { state: 'failed', reason: failed.reason, retries: failed.unfinished };
+    return draft || noChanges(automaticChanges(row, mods)) ? null : { state: 'waiting' };
   }
 
   /** The flagged mods whose change its open draft doesn't have. */
@@ -238,6 +260,7 @@ export class ModpackService {
       published: published ? 1 : 0,
     });
     if (input.ignoreModUpdates) this.repo.update(id, { ignore_mod_updates: 1 });
+    if (input.automatedUpdates) this.repo.update(id, { automated_updates: 1 });
     return this.repo.getById(id)!;
   }
 
@@ -260,6 +283,7 @@ export class ModpackService {
       patch.resolved_tag = null;
     }
     if (fields.ignoreModUpdates !== undefined) patch.ignore_mod_updates = fields.ignoreModUpdates ? 1 : 0;
+    if (fields.automatedUpdates !== undefined) patch.automated_updates = fields.automatedUpdates ? 1 : 0;
     if (fields.defaultPresetId !== undefined) {
       const preset = fields.defaultPresetId ? this.templates?.getById(fields.defaultPresetId) : null;
       if (fields.defaultPresetId && !(preset && (preset.builtin || preset.modpack_id === id))) {

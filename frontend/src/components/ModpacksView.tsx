@@ -170,7 +170,7 @@ export function ModpacksView({
           <div className="server-card template-draft" onClick={() => onOpen(p.draftId!)}>
             <div>
               <strong>{t('modpacks_view.draft')}</strong>
-              <div className="small muted info-note">{t('modpacks_view.not_live_yet')}</div>
+              <div className="small muted info-note">{p.autoUpdate?.state === 'testing' ? t('modpacks_view.fsm_is_testing') : t('modpacks_view.not_live_yet')}</div>
             </div>
             <div className="row template-buttons">
               <Button size="small" onClick={(e) => { e.stopPropagation(); onOpen(p.draftId!); }}>

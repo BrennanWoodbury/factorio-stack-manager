@@ -317,6 +317,7 @@
       "base_game": "Base game",
       "version": "Factorio version",
       "ignore_updates": "Ignore mod updates",
+      "automated_updates": "Allow automated updates",
       "default_preset": "Default World Gen Preset",
       "builtin_preset": "{{name}} (built-in)",
       "own_preset": "{{name}} (this template's own)",
@@ -363,7 +364,9 @@
     "bookmarks_changed": "Bookmarks changed: {{changes}}",
     "note_added": "added {{names}}",
     "note_removed": "removed {{names}}",
-    "note_updated": "updated {{names}}"
+    "note_updated": "updated {{names}}",
+    "automated_update": "Automated update: {{changes}}",
+    "added_item": "added {{name}} {{version}}"
   },
   "worldgen": {
     "errors": {

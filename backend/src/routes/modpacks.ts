@@ -40,6 +40,12 @@ export function modpacksRouter(ctx: AppContext): Router {
   /** Saving a pack starts its downloads; the page follows them through /downloads. */
   const download = (id: string, opts: { update?: boolean; retry?: boolean; mod?: string } = {}) => void packMods.sync(id, opts).catch(() => {});
 
+  // Whoever opens or changes a draft FSM is updating by itself takes it over.
+  r.use('/:id', (req, _res, next) => {
+    if (ctx.modpacksRepo.getById(req.params.id)?.auto_draft) ctx.drafts.takeOver(req.params.id);
+    next();
+  });
+
   r.get('/', asyncHandler(async (_req, res) => res.json({ modpacks: modpacks.list() })));
 
   // ---- Settings a template's servers inherit ----
@@ -162,6 +168,7 @@ export function modpacksRouter(ctx: AppContext): Router {
           description: descriptionSchema.optional(),
           mods: z.array(modSchema).optional(),
           ignoreModUpdates: z.boolean().optional(),
+          automatedUpdates: z.boolean().optional(),
           ...baseFields,
         }),
         req.body,
@@ -323,6 +330,7 @@ export function modpacksRouter(ctx: AppContext): Router {
           description: descriptionSchema.optional(),
           factorioVersion: z.string().max(20).optional(),
           ignoreModUpdates: z.boolean().optional(),
+          automatedUpdates: z.boolean().optional(),
           defaultPresetId: z.string().nullable().optional(),
           ...baseFields,
         }),

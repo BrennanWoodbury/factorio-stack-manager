@@ -77,6 +77,8 @@ export class BookmarksJob {
     firstAfterMs: 60_000,
   });
   private running?: Promise<BookmarksCheck | null>;
+  /** Runs after each check, such as publishing new bookmarks where that is allowed. */
+  afterRun: () => void = () => {};
 
   constructor(
     private readonly db: DB,
@@ -105,6 +107,7 @@ export class BookmarksJob {
       })
       .then((result) => {
         if (result) setKvJson(this.db, KV, result);
+        this.afterRun();
         return result;
       })
       .finally(() => (this.running = undefined));

@@ -33,6 +33,12 @@ export interface ModpackRow {
   mod_updates_json?: string | null;
   /** How the account's bookmarks differ from its mods, as the bookmarks check found them (BookmarkChanges). */
   bookmark_changes_json?: string | null;
+  /** Let FSM test and publish newer mods, and new bookmarks on Bookmarked Mods, by itself (jobs/autoUpdates.ts). */
+  automated_updates?: number;
+  /** Why FSM didn't publish the updates it last tried by itself (FailedUpdate). */
+  auto_failed_json?: string | null;
+  /** 1 on a draft FSM made to test and publish updates by itself, until someone takes it over. */
+  auto_draft?: number;
   /** A draft's publish note, filled in when it was made for it. */
   draft_note?: string | null;
   /** The World Gen Preset its new servers start with: one of its own or a built-in. Null: the built-in Default. */
@@ -116,6 +122,15 @@ export class ModpacksRepo {
   /** What the bookmarks check found, without counting as a change to the template. */
   setBookmarkChanges(id: string, json: string | null): void {
     this.db.prepare('UPDATE modpacks SET bookmark_changes_json = ? WHERE id = ?').run(json, id);
+  }
+
+  /** The updates FSM tried by itself and why they weren't published; no change to the template. */
+  setAutoFailed(id: string, json: string | null): void {
+    this.db.prepare('UPDATE modpacks SET auto_failed_json = ? WHERE id = ?').run(json, id);
+  }
+
+  automaticDrafts(): ModpackRow[] {
+    return this.db.prepare<ModpackRow>('SELECT * FROM modpacks WHERE draft_of IS NOT NULL AND auto_draft = 1').all();
   }
 
   getBuiltin(key: string): ModpackRow | undefined {

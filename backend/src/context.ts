@@ -31,6 +31,7 @@ import { UpdateCheckJob } from './jobs/updateCheck.js';
 import { TelemetryJob } from './jobs/telemetry.js';
 import { refreshInherited } from './services/globalDefaults.js';
 import { RestartJob } from './jobs/restarts.js';
+import { AutoUpdates } from './jobs/autoUpdates.js';
 import { BookmarksJob } from './jobs/bookmarks.js';
 import { fetchBookmarks, getFactorioAccount, factorioAccountConfigured } from './services/factorioAccount.js';
 import type { TemplateChange } from './services/serverManager.js';
@@ -66,6 +67,7 @@ export interface AppContext {
   updateCheck: UpdateCheckJob;
   telemetry: TelemetryJob;
   bookmarks: BookmarksJob;
+  autoUpdates: AutoUpdates;
   /** Announces servers on the LAN when FSM is on the host's network; started by index.ts. */
   lanAnnouncer: LanAnnouncer;
 }
@@ -135,7 +137,22 @@ export function buildContext(config: AppConfig): AppContext {
     remembered: () => kvJson<string[]>(db, 'own-images', []),
     remember: (ids) => setKvJson(db, 'own-images', ids),
   });
-  templateUpdates.afterRun = () => images.cleanUp();
+  const autoUpdates = new AutoUpdates(modpacksRepo, drafts, {
+    latest: async (name, id) => {
+      const series = await packMods.seriesOf(runTag(modpacksRepo.getById(id)!));
+      return (await mods.latestRelease(name, series ?? undefined)).version;
+    },
+    download: (id) => packMods.ensure(id),
+    testLoad: (id) => packWorldGen.testLoad(id),
+    revision: async (id) => {
+      await packMods.learnVersion(id);
+      return packMods.revision(id);
+    },
+  });
+  templateUpdates.afterRun = () => {
+    void autoUpdates.run();
+    return images.cleanUp();
+  };
   manager.recordVersion = (id) => templateUpdates.recordFirstVersion(id);
   const draftTests = new DraftTestService(modpacksRepo, packMods, mods, docker);
   const newServerTests = new NewServerTestService(db, manager, modpacksRepo, packMods, mods, docker);
@@ -183,6 +200,7 @@ export function buildContext(config: AppConfig): AppContext {
       return (await mods.resolveDependencies(name, have)).required.map((d) => d.name);
     },
   });
+  bookmarks.afterRun = () => void autoUpdates.run();
   const updateCheck = new UpdateCheckJob(config);
   const telemetry = new TelemetryJob(config, db, repo, {
     templates: () => modpacksRepo.list(),
@@ -194,5 +212,5 @@ export function buildContext(config: AppConfig): AppContext {
     lanVisible: (id) => serverFiles.startedLanVisible(id),
     gamePorts: config.gamePortRange,
   });
-  return { config, db, repo, allocator, docker, dns, rcon, mods, modpacks, modpacksRepo, templateUpdates, images, draftTests, newServerTests, drafts, mapGenTemplates, packMods, previews, packWorldGen, manager, ddns, playTime, restarts, templateChange, updateCheck, telemetry, bookmarks, lanAnnouncer };
+  return { config, db, repo, allocator, docker, dns, rcon, mods, modpacks, modpacksRepo, templateUpdates, images, draftTests, newServerTests, drafts, mapGenTemplates, packMods, previews, packWorldGen, manager, ddns, playTime, restarts, templateChange, updateCheck, telemetry, bookmarks, autoUpdates, lanAnnouncer };
 }

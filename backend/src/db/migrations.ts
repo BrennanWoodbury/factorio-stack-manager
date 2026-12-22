@@ -817,6 +817,18 @@ const MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    version: 44,
+    backwardCompatible: true,
+    // Allow automated updates: the setting (off), why the last try wasn't published, and which drafts are FSM's own.
+    up: (db) => {
+      const have = db.prepare<{ name: string }>('PRAGMA table_info(modpacks)').all().map((c) => c.name);
+      if (have.length === 0) return;
+      for (const [c, type] of [['automated_updates', 'INTEGER NOT NULL DEFAULT 0'], ['auto_failed_json', 'TEXT'], ['auto_draft', 'INTEGER NOT NULL DEFAULT 0']]) {
+        if (!have.includes(c)) db.exec(`ALTER TABLE modpacks ADD COLUMN ${c} ${type}`);
+      }
+    },
+  },
 ];
 
 /** Highest migration this build knows how to apply. */
