@@ -5,6 +5,7 @@ import { api } from '../api';
 import type { DraftDto, Modpack, Server, ServerStatus, SystemStatus } from '../types';
 import { run, toastError, toastSuccess } from '../ui';
 import { PortForwardingBanner } from './PortForwardingBanner';
+import { UpdateBanner } from './UpdateBanner';
 import { ServerSummary } from './ServerSummary';
 import { RestartAllButton } from './RestartStatus';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -48,7 +49,7 @@ export function groupByTemplate(servers: Server[], drafts: DraftDto[], templates
   return [...groups.values()].sort((a, b) => rank(a) - rank(b) || (a.template?.name ?? '').localeCompare(b.template?.name ?? ''));
 }
 
-export function Dashboard({ onOpen }: { onOpen: (id: string) => void }) {
+export function Dashboard({ onOpen }: { onOpen: (id: string, tab?: string) => void }) {
   const navigate = useNavigate();
   const [servers, setServers] = useState<Server[]>([]);
   const [statuses, setStatuses] = useState<Record<string, ServerStatus>>({});
@@ -81,6 +82,7 @@ export function Dashboard({ onOpen }: { onOpen: (id: string) => void }) {
   return (
     <>
       {system && servers.length > 0 && <PortForwardingBanner system={system} />}
+      {system && <UpdateBanner system={system} />}
       <div className="spread mb-16">
         <h2 className="m-0"><Trans i18nKey="dashboard.servers_2" values={{ length: servers.length }} /></h2>
         <div className="row">
@@ -171,7 +173,7 @@ function TemplateGroup({ group, order, statuses, system, onOpen, onNew, onOpenTe
   order: number;
   system: SystemStatus | null;
   statuses: Record<string, ServerStatus>;
-  onOpen: (id: string) => void;
+  onOpen: (id: string, tab?: string) => void;
   onNew: (templateId: string) => void;
   onOpenTemplate: (id: string) => void;
   onResume: (draftId: string) => void;
@@ -220,7 +222,7 @@ function TemplateGroup({ group, order, statuses, system, onOpen, onNew, onOpenTe
       </div>
       <div className="server-group-cards">
         {group.servers.map((s) => (
-          <ServerSummary key={s.id} server={s} status={statuses[s.id]} inTemplate={!!template} system={system} onOpen={onOpen} onChanged={onChanged} />
+          <ServerSummary key={s.id} server={s} status={statuses[s.id]} inTemplate={!!template} system={system} onOpen={onOpen} onPlayers={() => onOpen(s.id, 'players')} onChanged={onChanged} />
         ))}
         {group.drafts.map((d) => (
           <DraftCard key={d.id} draft={d} onResume={onResume} onChanged={onChanged} />

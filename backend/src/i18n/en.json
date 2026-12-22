@@ -55,7 +55,6 @@
     "uploaded_mod": "Uploaded mod",
     "temp_container": "Temporary container",
     "portal_mod": "Mod on the mod portal",
-    "map_preview": "Map preview",
     "manager_log": "Manager log",
     "draft": "Draft",
     "container": "Current server container",
@@ -85,7 +84,6 @@
   "containers": {
     "making_save": "Creating a new save",
     "making_save_loses": "The unfinished save will be lost.",
-    "map_preview": "Drawing a map preview",
     "read_map_string": "Reading a map string",
     "read_save_map_string": "Reading a save's map string",
     "read_map_settings": "Reading map settings",
@@ -126,6 +124,27 @@
     "changed_whitelist_other": "Changed the whitelist ({{count}} players).",
     "changed_admins_one": "Changed the admins ({{count}} player).",
     "changed_admins_other": "Changed the admins ({{count}} players).",
+    "whitelist_added": "Added {{name}} to the whitelist.",
+    "whitelist_removed": "Removed {{name}} from the whitelist.",
+    "admin_added": "Made {{name}} an admin.",
+    "admin_removed": "Removed {{name}} as an admin.",
+    "kicked": "Kicked {{name}}. Reason: {{reason}}",
+    "banned": "Banned {{name}}. Reason: {{reason}}",
+    "unbanned": "Unbanned {{name}}.",
+    "changed_bans_one": "Changed this server's own bans ({{count}} player).",
+    "changed_bans_other": "Changed this server's own bans ({{count}} players).",
+    "banned_by_global": "Banned {{name}} through Global Config. Reason: {{reason}}",
+    "banned_by_global_n_one": "Banned {{count}} player through Global Config.",
+    "banned_by_global_n_other": "Banned {{count}} players through Global Config.",
+    "banned_by_template": "Banned {{name}} through the template {{template}}. Reason: {{reason}}",
+    "banned_by_template_n_one": "Banned {{count}} player through the template {{template}}.",
+    "banned_by_template_n_other": "Banned {{count}} players through the template {{template}}.",
+    "unbanned_by_global": "Unbanned {{name}}, who was banned through Global Config.",
+    "unbanned_by_global_n_one": "Unbanned {{count}} player who was banned through Global Config.",
+    "unbanned_by_global_n_other": "Unbanned {{count}} players who were banned through Global Config.",
+    "unbanned_by_template": "Unbanned {{name}}, who was banned through the template {{template}}.",
+    "unbanned_by_template_n_one": "Unbanned {{count}} player who was banned through the template {{template}}.",
+    "unbanned_by_template_n_other": "Unbanned {{count}} players who were banned through the template {{template}}.",
     "kept_starting_world": "Kept a copy of the starting world as {{name}}.",
     "renamed_save_usable": "Renamed save {{from}} to {{to}}, a name FSM can use.",
     "renamed_backup_usable": "Renamed backup {{from}} to {{to}}, a name FSM can use.",
@@ -306,7 +325,7 @@
       "in_use_other": "{{servers}} run on this template. Move them to another template first.",
       "mods_download_one": "Couldn't download {{count}} mod for this Server Template:",
       "mods_download_other": "Couldn't download {{count}} mods for this Server Template:",
-      "no_updates": "No mod updates were found for this template.",
+      "no_updates": "No mod updates or bookmark changes were found for this template.",
       "bad_version": "Invalid Factorio version",
       "mods_load_slow": "Factorio took too long to load these mods.",
       "factorio_exit": "Factorio stopped with code {{code}}."
@@ -319,6 +338,7 @@
       "base_game": "Base game",
       "version": "Factorio version",
       "ignore_updates": "Ignore mod updates",
+      "automated_updates": "Allow automated updates",
       "default_preset": "Default World Gen Preset",
       "builtin_preset": "{{name}} (built-in)",
       "own_preset": "{{name}} (this template's own)",
@@ -356,15 +376,22 @@
       },
       "bookmarks": {
         "name": "Bookmarked Mods",
-        "description": "Every mod you bookmarked on the mod portal (mods.factorio.com), and the mods they need. When your bookmarks change, a draft is made for you to test and publish. Players need the Space Age DLC. Follows the stable release."
+        "description": "Every mod you bookmarked on the mod portal (mods.factorio.com), and the mods they need. When your bookmarks change, this template says so, and you can start a draft with the changes. Players need the Space Age DLC. Follows the stable release."
       }
     },
     "plain_pack": "Factorio {{name}} with no extra mods.",
     "space_age_pack": "Factorio Space Age expansion. Enables the official space-age, quality and elevated-rails mods. Requires the Space Age DLC in the server's game data — these mods ship with the game and are not downloaded from the mod portal.",
-    "updating_mods": "Updating mods"
+    "updating_mods": "Updating mods",
+    "bookmarks_changed": "Bookmarks changed: {{changes}}",
+    "note_added": "added {{names}}",
+    "note_removed": "removed {{names}}",
+    "note_updated": "updated {{names}}",
+    "automated_update": "Automated update: {{changes}}",
+    "added_item": "added {{name}} {{version}}"
   },
   "worldgen": {
     "errors": {
+      "server_preview_gone": "A server's own map preview is gone. Draw one with its template's mods: POST /modpacks/:id/preview.",
       "not_exchange_string": "That isn't a Factorio map exchange string: it should start with >>> and end with <<<.",
       "decode_failed": "Factorio couldn't read the map exchange string: {{logs}}",
       "decode_empty": "Factorio read the map exchange string but gave back no map settings.",
@@ -513,6 +540,7 @@
       "no_answer_one": "No answer from the mod portal for {{count}} second.",
       "no_answer_other": "No answer from the mod portal for {{count}} seconds.",
       "no_connect": "Couldn't connect to the mod portal.",
+      "bad_redirect": "The mod portal sent the download to an address FSM can't use.",
       "no_resume": "The download couldn't be continued.",
       "portal_problem": "The mod portal had a problem (HTTP {{status}}).",
       "connection_lost": "The connection was lost.",
@@ -537,6 +565,7 @@
     "connect": "connect to {{host}}:{{port}} failed: {{error}}",
     "command": "command failed: {{error}}",
     "player_count": "Could not confirm the online player count",
+    "player_list": "Could not read the list of players",
     "announce": "Could not announce maintenance: {{reply}}"
   },
   "logs": {
@@ -592,7 +621,18 @@
   "players": {
     "errors": {
       "whitelist_list": "whitelist must be an array of names",
-      "admin_list": "adminlist must be an array of names"
+      "admin_list": "adminlist must be an array of names",
+      "one_name": "Enter one Factorio username, without spaces.",
+      "one_line": "The reason has to be one line of text.",
+      "refused": "Factorio didn't do it: {{reply}}",
+      "not_running": "The server isn't running, so nobody can be kicked.",
+      "not_online": "{{name}} isn't online, so they can't be kicked.",
+      "already_banned": "{{name}} is already banned.",
+      "not_banned": "{{name}} isn't banned.",
+      "needs_reason": "Enter a reason for banning {{name}}.",
+      "banned_globally": "{{name}} is banned through Global Config. Unban them there.",
+      "banned_by_template": "{{name}} is banned through the template {{template}}. Unban them in its Config tab.",
+      "bans_damaged": "The server's ban list (config/server-banlist.json) is damaged, so FSM left it alone."
     }
   },
   "schedules": {

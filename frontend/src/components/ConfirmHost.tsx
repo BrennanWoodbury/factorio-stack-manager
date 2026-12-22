@@ -7,6 +7,8 @@ interface Question {
   /** Text, or a few lines (paragraphs, a short list) when there's more to say. */
   body?: ReactNode;
   confirmLabel: string;
+  /** A red confirm button. A yes/no question has one unless this is false; a question for text only when it's true. */
+  danger?: boolean;
 }
 
 interface TextQuestion extends Question {
@@ -68,6 +70,7 @@ export function ConfirmHost() {
       title={open.q.title}
       body={open.q.body}
       confirmLabel={open.q.confirmLabel}
+      danger={open.q.danger}
       onCancel={() => done(false)}
       onConfirm={() => done(true)}
     />
@@ -84,7 +87,7 @@ function TextDialog({ q, onDone }: { q: TextQuestion; onDone: (value: string | n
   return (
     <ConfirmDialog
       title={q.title}
-      danger={false}
+      danger={q.danger ?? false}
       confirmLabel={q.confirmLabel}
       confirmDisabled={!!problem}
       body={

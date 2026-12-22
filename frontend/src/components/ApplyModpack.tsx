@@ -120,7 +120,7 @@ export function ApplyModpack({ serverId, appliedModpackId, onApplied }: {
 
 function Changes({ change: c }: { change: TemplateChange }) {
   if (c.blocked) return <div className="mod-failed">{c.blocked}</div>;
-  const nothing = !c.version && c.missing.length + c.settings.length + c.whitelistLost.length + c.adminsLost.length === 0;
+  const nothing = !c.version && c.missing.length + c.settings.length + c.whitelistLost.length + c.adminsLost.length + c.bansLost.length === 0;
   return (
     <div className="template-change">
       {c.opens && <div className="mod-failed"><Trans i18nKey="apply_modpack.anyone_could_join_the_whitelist_would" components={{ c1: <strong /> }} /></div>}
@@ -130,6 +130,7 @@ function Changes({ change: c }: { change: TemplateChange }) {
       {c.version && <div><Trans i18nKey="apply_modpack.factorio_2" values={{ from: c.version.from, to: c.version.to }} /></div>}
       {c.whitelistLost.length > 0 && <div><Trans i18nKey="apply_modpack.off_the_whitelist_2" values={{ value: c.whitelistLost.join(', ') }} /></div>}
       {c.adminsLost.length > 0 && <div><Trans i18nKey="apply_modpack.no_longer_admins_2" values={{ value: c.adminsLost.join(', ') }} /></div>}
+      {c.bansLost.length > 0 && <div>{t('apply_modpack.no_longer_banned', { value: c.bansLost.join(', ') })}</div>}
       {c.settings.map((s) => <div key={s.what}>{s.what}: {s.from} → {s.to}</div>)}
       {nothing && <div>{t('apply_modpack.the_mods_come_from_the_template')}</div>}
       <div className="muted">{t('apply_modpack.nothing_changes_until_the_next_start')}</div>

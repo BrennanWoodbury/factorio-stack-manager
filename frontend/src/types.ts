@@ -28,6 +28,8 @@ export interface Server {
   folder?: string;
   /** In-game time as last read (every 10 minutes while running), and when. */
   playTime?: { seconds: number; at: string } | null;
+  /** How many have joined its world, as last read; null when FSM doesn't know. */
+  playersJoined?: number | null;
   /** Runs on the modpack's shared mods folder. */
   modpackMounted?: boolean;
   factorioTag: string;
@@ -70,10 +72,6 @@ export interface Server {
 
 /** Raw map-gen-settings.json object (mirrors Factorio's schema). */
 export type MapGenSettings = Record<string, unknown>;
-export interface MapGen {
-  mapGen: MapGenSettings;
-  mapSettings?: MapGenSettings | null;
-}
 
 /** New-server wizard flow. */
 export type DraftSource = 'generate' | 'import' | 'save';
@@ -339,10 +337,20 @@ export interface Modpack {
   held?: { version: string; reason: string } | null;
   /** Don't look for newer releases of its mods. */
   ignoreModUpdates?: boolean;
+  /** FSM tests and publishes newer mods, and new bookmarks, by itself. No effect while it ignores them. */
+  automatedUpdates?: boolean;
+  /** Where that stands, while there is something for it to publish. */
+  autoUpdate?: { state: 'waiting' | 'testing' } | { state: 'failed'; reason: string; retries: boolean } | null;
   /** The World Gen Preset its new servers start with; null for the built-in Default. */
   defaultPresetId?: string | null;
   /** Newer releases of its mods the update job found; only on a live template. */
   modUpdates?: { checkedAt: string; updates: { name: string; from: string; to: string }[] } | null;
+  /** How the account's bookmarks differ from its mods; only on the live Bookmarked Mods template. */
+  bookmarkChanges?: { checkedAt: string; added: string[]; removed: string[] } | null;
+  /** Mods flagged by either whose change its open draft doesn't have yet. */
+  draftLacks?: string[];
+  /** It has a draft or something flagged, by the backend's rule. The counters count these. */
+  waiting?: boolean;
   /** Set on a draft: the live template it belongs to. */
   draftOf?: string | null;
   draftId?: string | null;
@@ -447,6 +455,8 @@ export interface TemplateChange {
   /** Players who could join or admin only because of the old template. */
   whitelistLost: string[];
   adminsLost: string[];
+  /** Players only the old template bans. */
+  bansLost: string[];
   /** Nobody is on the whitelist any more, so anyone could join. */
   opens: boolean;
 }
@@ -474,11 +484,38 @@ export interface ServerEvent {
   at: string;
   kind:
     | 'created' | 'start' | 'stop' | 'restart' | 'update' | 'failed'
-    | 'settings' | 'mods' | 'template' | 'restore' | 'save' | 'backup'
+    | 'settings' | 'mods' | 'template' | 'restore' | 'save' | 'backup' | 'players'
     | 'countdown' | 'delayed' | 'canceled' | 'warning';
   message: string;
   /** Admin, an API key, or FSM. */
   by: string;
+}
+
+/** Where a name on a server's whitelist, admin list or ban list comes from. Only the server's own can be removed on the server. */
+export type NameSource = { from: 'server' | 'global' } | { from: 'template'; template: string };
+
+/** Someone who has joined a server's world, or is on one of its lists. */
+export interface PlayerEntry {
+  name: string;
+  joined: boolean;
+  online: boolean;
+  /** When FSM last saw them online; null when it never has. */
+  lastOnline: string | null;
+  admin: NameSource | null;
+  whitelisted: NameSource | null;
+  /** `waiting`: inherited, but the server hasn't been told yet. */
+  banned: { reason: string | null; source: NameSource; waiting: boolean } | null;
+}
+
+export interface ServerPlayers {
+  running: boolean;
+  /** When the world's players were read; null when FSM doesn't know them. */
+  at: string | null;
+  /** Why they couldn't be read now; the list is then the last one read. */
+  error: string | null;
+  players: PlayerEntry[];
+  whitelistCount: number;
+  hasPassword: boolean;
 }
 
 /** Something that showed up under the bell, for FSM Settings → Notification History. */
@@ -496,12 +533,19 @@ export interface Restarts {
   events: RestartEvent[];
 }
 
+/** Someone banned, and why; null for a ban made in the game without a reason. */
+export interface Ban {
+  name: string;
+  reason: string | null;
+}
+
 /** Settings a template's servers inherit. Anything left out comes from the global defaults. */
 export interface TemplateConfig {
   settings?: Record<string, unknown>;
   maxPlayers?: number;
   whitelist?: string[];
   adminlist?: string[];
+  banlist?: Ban[];
   /** When its servers restart by themselves. */
   autoRestart?: boolean;
   autoRestartTemplates?: boolean;
@@ -674,6 +718,8 @@ export interface SystemStatus {
     /** The computer's own addresses, one per LAN; empty when FSM can't see them. */
     addresses?: string[];
   };
+  /** How many templates have a draft or something flagged. */
+  templatesWaiting?: number;
 }
 
 export type DebugDurationUnit = 'minutes' | 'hours' | 'days';
@@ -712,8 +758,8 @@ export interface BookmarksCheck {
   /** Bookmarked mods the mod portal didn't answer for; nothing was removed because of them. */
   unchecked: string[];
   error: string | null;
-  /** The note of the draft it made or updated. */
-  draft: string | null;
+  /** How the bookmarks differ from the template, if they do. */
+  changes: { added: string[]; removed: string[] } | null;
 }
 
 /** What the Saves tab shows about one save file. */

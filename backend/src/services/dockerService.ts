@@ -989,10 +989,6 @@ export class DockerService {
     }));
   }
 
-  async restart(serverId: string): Promise<void> {
-    await this.withContainer(serverId, (c) => c.restart({ t: 30 }));
-  }
-
   async remove(serverId: string): Promise<void> {
     try {
       const c = this.docker.getContainer(this.containerName(serverId));

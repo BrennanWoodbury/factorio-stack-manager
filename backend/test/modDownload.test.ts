@@ -6,7 +6,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { downloadFile, DownloadCancelledError, type DownloadProgress } from '../src/services/modDownload.js';
+import { downloadFile, DownloadCancelledError, redirectTarget, type DownloadProgress } from '../src/services/modDownload.js';
 
 const body = Buffer.alloc(300_000, 'factorio');
 const sha1 = createHash('sha1').update(body).digest('hex');
@@ -56,6 +56,49 @@ test('a lost connection continues where it stopped', async () => {
   const r = await downloadFile(s.url, s.file, { sha1, timing });
   assert.equal(r.attempts, 2);
   assert.ok(fs.readFileSync(s.file).equals(body));
+});
+
+test('a redirect is followed to the file', async () => {
+  const s = await serve((req, res) =>
+    req.url === '/cdn' ? void res.writeHead(200, { 'content-length': body.length }).end(body) : void res.writeHead(302, { location: '/cdn' }).end(),
+  );
+  assert.deepEqual(await downloadFile(s.url, s.file, { sha1, timing }), { bytes: body.length, attempts: 1 });
+  assert.ok(fs.readFileSync(s.file).equals(body));
+});
+
+test('a lost connection behind a redirect continues where it stopped', async () => {
+  let sent = false;
+  const s = await serve((req, res) => {
+    if (req.url !== '/cdn') return void res.writeHead(302, { location: '/cdn' }).end();
+    if (!sent) {
+      sent = true;
+      res.writeHead(200, { 'content-length': body.length });
+      res.write(body.subarray(0, 100_000), () => setTimeout(() => res.destroy(), 200));
+      return;
+    }
+    const from = Number(/bytes=(\d+)-/.exec(req.headers.range ?? '')?.[1]);
+    assert.ok(from > 0, 'asked the redirected address to continue');
+    res.writeHead(206, { 'content-length': body.length - from }).end(body.subarray(from));
+  });
+  assert.equal((await downloadFile(s.url, s.file, { sha1, timing })).attempts, 2);
+  assert.ok(fs.readFileSync(s.file).equals(body));
+});
+
+test('endless redirects give up without retrying or leaking the token', async () => {
+  const s = await serve((_q, res) => void res.writeHead(302, { location: '/again?token=secret' }).end());
+  await assert.rejects(
+    () => downloadFile(s.url, s.file, { timing }),
+    (err: Error) => /address FSM can't use/.test(err.message) && !/secret/.test(err.message),
+  );
+  assert.equal(s.count(), 6, 'the first request and five redirects');
+  assert.deepEqual(left(s.file), []);
+});
+
+test('a redirect never leaves https, or goes to anything but the web', () => {
+  const from = new URL('https://mods.example.com/download/x');
+  assert.equal(redirectTarget(from, 'https://cdn.example.com/x')?.href, 'https://cdn.example.com/x');
+  assert.equal(redirectTarget(from, '/y')?.href, 'https://mods.example.com/y');
+  for (const bad of ['http://cdn.example.com/x', 'file:///etc/passwd', 'https://']) assert.equal(redirectTarget(from, bad), null, bad);
 });
 
 test('a stall warns, then fails after three tries without leaking the token', async () => {

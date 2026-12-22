@@ -116,16 +116,6 @@ export function setGlobalDefaults(db: DB, patch: Partial<GlobalDefaults>): void 
   if (patch.modpackId !== undefined) kvSet(db, KV_MODPACK, patch.modpackId ?? '');
 }
 
-/** Column values (+ overridden flags = 0) to seed a new server from the current globals. */
-export function seedCascadeColumns(db: DB): Record<string, number> {
-  const out: Record<string, number> = {};
-  for (const def of CASCADE) {
-    out[def.col] = globalColumnValue(db, def);
-    out[def.ovr] = 0;
-  }
-  return out;
-}
-
 /**
  * FSM's own settings, as opposed to the game's. A server takes its template's game settings
  * when it starts, but these follow the template as soon as it's published.

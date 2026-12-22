@@ -8,8 +8,10 @@ import { ConflictError, DuplicateModpackError, NotFoundError, ValidationError } 
 import { KNOWN_BUNDLED_MODS } from './imageProfile.js';
 import type { PackModsService } from './packMods.js';
 import { compareVersions } from './modCompat.js';
+import { flaggedChanges, isAutomatic, missingFrom, noChanges, withChanges, type FlaggedChanges } from './templateFlags.js';
 import { followsReleases, runTag } from './factorioVersions.js';
 import { refreshInherited } from './globalDefaults.js';
+import { banText, parseBans, storeBans } from './bans.js';
 import { parseConfig, storeConfig, type TemplateConfig } from './templateConfig.js';
 import { serverFiles } from './serverFiles.js';
 import { msg, t } from '../lib/i18n.js';
@@ -92,17 +94,60 @@ export class TemplateDraftService {
   open(id: string): ModpackRow {
     const live = this.row(id);
     if (live.draft_of || !live.published) return live;
+    this.takeOver(id);
     return this.packs.draftOf(id) ?? this.copy(live, { draft_of: live.id, published: 0, name: live.name });
   }
 
-  /** A new draft made to take the mod updates found for a live template, with its note filled in. */
-  openForModUpdates(id: string): ModpackRow {
+  /** Someone opened or changed a template or its draft: a draft FSM was updating by itself is theirs now. */
+  takeOver(id: string): void {
+    const draft = this.packs.draftOf(id) ?? this.packs.getById(id);
+    if (draft?.auto_draft) this.packs.update(draft.id, { auto_draft: 0 });
+  }
+
+  /** A draft FSM makes to publish these changes by itself, with the exact versions to add. */
+  startAutomatic(id: string, changes: FlaggedChanges, versions: Record<string, string>): ModpackRow {
+    const live = this.row(id);
+    if (this.packs.draftOf(id)) throw new ConflictError(t('templates.errors.has_draft'));
+    const draft = this.copy(live, { draft_of: live.id, published: 0, name: live.name, auto_draft: 1 });
+    this.packs.replaceMods(draft.id, withChanges(this.packs.listMods(draft.id), changes).map((m) => ({ ...m, version: versions[m.name] ?? m.version })));
+    // In case someone takes it over.
+    this.packs.update(draft.id, { draft_note: this.flaggedNote(changes) });
+    return this.row(draft.id);
+  }
+
+  /**
+   * Put what is flagged on a live template (newer mods, changed bookmarks) in a draft: a new one,
+   * with its note filled in, or the open one when `addToOpen` says so. An open draft only gets
+   * what it doesn't have yet.
+   */
+  takeFlagged(id: string, addToOpen = false): ModpackRow {
     const live = this.row(id);
     if (live.draft_of || !live.published) throw new ConflictError(t('templates.errors.updates_published_only'));
-    if (this.packs.draftOf(id)) throw new ConflictError(t('templates.errors.has_draft'));
+    const flagged = flaggedChanges(live, this.packs.listMods(id));
+    if (noChanges(flagged)) throw new ValidationError(t('templates.errors.no_updates'));
+    const open = this.packs.draftOf(id);
+    // One FSM is updating by itself is taken over, as it has most of this already.
+    const automatic = isAutomatic(open);
+    if (open && !addToOpen && !automatic) throw new ConflictError(t('templates.errors.has_draft'));
     const draft = this.open(id);
-    this.packs.update(draft.id, { draft_note: t('templates.updating_mods') });
+    const mods = this.packs.listMods(draft.id);
+    const changes = open ? missingFrom(mods, flagged, () => this.packMods.installed(draft.id)) : flagged;
+    if (!noChanges(changes)) this.packs.replaceMods(draft.id, withChanges(mods, changes));
+    // Someone's own draft keeps an empty note; it isn't only about these.
+    if (!open || open.draft_note) this.packs.update(draft.id, { draft_note: this.flaggedNote(flagged) });
     return this.row(draft.id);
+  }
+
+  /** A publish note for the flagged changes. The versions of plain updates are added in `summary`. */
+  private flaggedNote({ updates, added, removed }: FlaggedChanges): string {
+    if (added.length + removed.length === 0) return t('templates.updating_mods');
+    const names = (list: string[]) => list.join(t('common.list_separator'));
+    const parts = [
+      added.length > 0 && t('templates.note_added', { names: names(added) }),
+      removed.length > 0 && t('templates.note_removed', { names: names(removed) }),
+      updates.length > 0 && t('templates.note_updated', { names: names(updates.map((u) => u.name)) }),
+    ].filter((p) => p !== false);
+    return t('templates.bookmarks_changed', { changes: parts.join('; ') }).slice(0, MAX_NOTE);
   }
 
   /** An independent, unpublished copy. No server uses it. */
@@ -113,7 +158,7 @@ export class TemplateDraftService {
     return this.copy(from, { draft_of: null, published: 0, name: wanted });
   }
 
-  private copy(from: ModpackRow, as: { draft_of: string | null; published: 0 | 1; name: string }): ModpackRow {
+  private copy(from: ModpackRow, as: { draft_of: string | null; published: 0 | 1; name: string; auto_draft?: 1 }): ModpackRow {
     const id = randomUUID().slice(0, 8);
     this.db.transaction(() => {
       this.packs.insert({
@@ -129,10 +174,12 @@ export class TemplateDraftService {
         if (p.id === defaultPreset) defaultPreset = copy;
       }
       this.packs.update(id, {
-        config_json: from.config_json ?? null, ignore_mod_updates: from.ignore_mod_updates ?? 0, default_preset_id: defaultPreset,
+        config_json: from.config_json ?? null, bans_json: from.bans_json ?? null, ignore_mod_updates: from.ignore_mod_updates ?? 0, default_preset_id: defaultPreset,
         // A draft runs the exact Factorio its live version runs, so an unchanged one needs no test.
         // With a newer release on hold, the draft is where its mods get fixed, so it runs that one.
-        resolved_tag: as.draft_of && !from.held_json ? (from.resolved_tag ?? null) : null,
+        // An automatic one never changes the Factorio version; the update check does that.
+        resolved_tag: as.draft_of && (!from.held_json || as.auto_draft) ? (from.resolved_tag ?? null) : null,
+        automated_updates: from.automated_updates ?? 0, auto_draft: as.auto_draft ?? 0,
       });
     })();
     this.packMods.copyFiles(from.id, id);
@@ -140,13 +187,15 @@ export class TemplateDraftService {
   }
 
   config(id: string): TemplateConfig {
-    return parseConfig(this.row(id).config_json);
+    const row = this.row(id);
+    const bans = parseBans(row.bans_json).flatMap((b) => (b.reason ? { name: b.name, reason: b.reason } : []));
+    return { ...parseConfig(row.config_json), ...(bans.length > 0 ? { banlist: bans } : {}) };
   }
 
   /** Settings aren't mods, so a passed mod test still counts. */
   setConfig(id: string, config: TemplateConfig): TemplateConfig {
     this.requireEditable(id);
-    this.packs.update(id, { config_json: storeConfig(config) });
+    this.packs.update(id, { config_json: storeConfig(config), bans_json: storeBans(config.banlist ?? []) });
     return this.config(id);
   }
 
@@ -164,6 +213,8 @@ export class TemplateDraftService {
       diff(t('templates.changes.version'), live.factorio_tag, draft.factorio_tag, { kind: 'version' });
       const ignoring = (row: ModpackRow) => (row.ignore_mod_updates ? t('common.on') : t('common.off'));
       diff(t('templates.changes.ignore_updates'), ignoring(live), ignoring(draft));
+      const automated = (row: ModpackRow) => (row.automated_updates ? t('common.on') : t('common.off'));
+      diff(t('templates.changes.automated_updates'), automated(live), automated(draft));
       // Compared the way publish maps them: a draft's own preset stands for the live one it copies.
       // No default means the built-in Default. Built-ins go by name, which is unique among them.
       const chosen = (row: ModpackRow) => {
@@ -182,7 +233,10 @@ export class TemplateDraftService {
     }
     const config = (row: ModpackRow | null) => {
       const { settings, ...rest } = parseConfig(row?.config_json);
-      return new Map(Object.entries({ ...rest, ...settings }).map(([k, v]) => [k, JSON.stringify(v)]));
+      const out = new Map(Object.entries({ ...rest, ...settings }).map(([k, v]) => [k, JSON.stringify(v)]));
+      const bans = parseBans(row?.bans_json);
+      if (bans.length > 0) out.set('banlist', bans.map(banText).join(t('common.list_separator')));
+      return out;
     };
     const [was, now] = [config(live), config(draft)];
     for (const k of new Set([...was.keys(), ...now.keys()])) diff(t('templates.changes.config', { key: k }), was.get(k) ?? null, now.get(k) ?? null);
@@ -233,13 +287,18 @@ export class TemplateDraftService {
       this.row(draftId).draft_of && changes.every(update)
         ? changes.map((c) => t('templates.update_item', { name: c.kind === 'mod' ? c.name : 'Factorio', from: c.from, to: c.to })).join(t('common.list_separator'))
         : '';
-    // A draft made for mod updates starts its note with why.
+    // A draft made from what was flagged starts its note with why.
     const lead = this.row(draftId).draft_note ?? '';
     const suggestedNote = lead && listed ? t('templates.note_with_updates', { lead, listed }) : lead || listed;
     return { changed: changes.length > 0, suggestedNote: suggestedNote.slice(0, MAX_NOTE), warning: this.downgrade(draftId), needsTest: this.needsTest(draftId) };
   }
 
-  async publish(id: string, note: string): Promise<{ id: string; servers: string[] }> {
+  /**
+   * Make a draft the live version. `loaded` is for automated updates: the revision that Factorio
+   * loaded, which stands in for the mod test. It counts for exactly those files, and only while
+   * the draft is still FSM's own.
+   */
+  async publish(id: string, note: string, loaded?: string): Promise<{ id: string; servers: string[] }> {
     const draft = this.row(id);
     if (!draft.draft_of && draft.published) throw new ConflictError(t('templates.errors.no_draft_publish'));
     if (!note.trim()) throw new ValidationError(t('templates.errors.needs_note'));
@@ -252,7 +311,7 @@ export class TemplateDraftService {
     const versions = new Map(this.packMods.installed(draft.id).map((m) => [m.name, m.version]));
     await this.packMods.learnVersion(draft.id);
     const needsTest = this.needsTest(draft.id);
-    if (needsTest && !this.testPassed(draft.id)) {
+    if (needsTest && loaded === undefined && !this.testPassed(draft.id)) {
       throw new ConflictError(t('templates.errors.test_first'));
     }
     // Checking takes a moment; make sure it was for what is being published.
@@ -265,6 +324,9 @@ export class TemplateDraftService {
     const resolved = !needsTest ? (live.resolved_tag ?? null)
       : followsReleases(draft.factorio_tag) && /^\d+\.\d+\.\d+$/.test(tested) ? tested : null;
     if (needsTest && resolved) await this.packMods.nameImage(draft.factorio_tag, resolved);
+    if (loaded !== undefined && (!isAutomatic(this.row(draft.id)) || this.packMods.revision(draft.id) !== loaded)) {
+      throw new ConflictError(t('templates.errors.changed_while_checking'));
+    }
     this.onClosing(draft.id);
     const oldFolder = live.folder ?? live.id;
     const newFolder = draft.folder ?? draft.id;
@@ -296,9 +358,11 @@ export class TemplateDraftService {
       }
       this.packs.update(liveId, {
         name: draft.name, description: draft.description, base_game: draft.base_game,
-        factorio_tag: draft.factorio_tag, ignore_mod_updates: draft.ignore_mod_updates ?? 0, default_preset_id: defaultPreset, folder: newFolder, published: 1, resolved_tag: resolved, config_json: draft.config_json ?? null, held_json: needsTest ? null : (live.held_json ?? null), test_json: null,
+        factorio_tag: draft.factorio_tag, ignore_mod_updates: draft.ignore_mod_updates ?? 0, default_preset_id: defaultPreset, folder: newFolder, published: 1, resolved_tag: resolved, config_json: draft.config_json ?? null, bans_json: draft.bans_json ?? null, held_json: needsTest ? null : (live.held_json ?? null), test_json: null,
         // The update job looks at the published mods again straight after.
         mod_updates_json: null,
+        automated_updates: draft.automated_updates ?? 0, auto_failed_json: null, auto_draft: 0,
+        ...(draft.ignore_mod_updates ? { bookmark_changes_json: null } : {}),
       });
       this.events.add(liveId, note);
     })();
@@ -319,7 +383,7 @@ export class TemplateDraftService {
     if (this.packs.draftOf(id)) this.discard(id);
     this.db.transaction(() => {
       this.presets.deleteByModpack(id);
-      this.packs.update(id, { config_json: null, default_preset_id: null });
+      this.packs.update(id, { config_json: null, bans_json: null, default_preset_id: null });
       this.events.add(id, t('templates.reset_note'), 'reset');
     })();
     this.onPublished(id);

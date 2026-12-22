@@ -42,7 +42,7 @@ export function historyText(row: { message: string; message_key?: string | null;
 /** What a server's History shows. */
 export type ServerEventKind =
   | 'created' | 'start' | 'stop' | 'restart' | 'update' | 'failed'
-  | 'settings' | 'mods' | 'template' | 'restore' | 'save' | 'backup'
+  | 'settings' | 'mods' | 'template' | 'restore' | 'save' | 'backup' | 'players'
   // From the restart countdowns.
   | 'countdown' | 'delayed' | 'canceled' | 'warning';
 

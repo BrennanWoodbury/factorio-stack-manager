@@ -123,7 +123,7 @@ test('after the repository changes, the old one\'s images are unused, stable inc
   });
   t.after(() => api.close());
   const { ctx } = api;
-  ensureBuiltins(ctx.modpacksRepo, ctx.mapGenTemplates, ctx.drafts);
+  ensureBuiltins(ctx.modpacksRepo);
   // The real filter, over images as Docker lists them.
   (ctx.docker as unknown as { docker: unknown }).docker = {
     listImages: async () => [

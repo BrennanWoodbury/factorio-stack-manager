@@ -774,39 +774,4 @@ export class ModService {
     serverFiles.writeModList(serverId, list);
     return { name, version };
   }
-
-  /** Reset a server's mods to just `base` and delete all downloaded zips. */
-  deleteAllMods(serverId: string): void {
-    const modsDir = serverFiles.modsDir(serverId);
-    if (fs.existsSync(modsDir)) {
-      for (const f of fs.readdirSync(modsDir)) {
-        if (f.endsWith('.zip')) fs.rmSync(path.join(modsDir, f));
-      }
-    }
-    serverFiles.writeModList(serverId, [{ name: 'base', enabled: true }]);
-  }
-
-  /** Re-download the latest release of every enabled non-base mod. */
-  async updateAll(
-    server: ServerRow,
-  ): Promise<{ updated: { name: string; version: string }[]; errors: { name: string; error: string }[] }> {
-    const updated: { name: string; version: string }[] = [];
-    const errors: { name: string; error: string }[] = [];
-    for (const entry of serverFiles.readModList(server.id)) {
-      if (!entry.enabled || BUNDLED_MODS.has(entry.name)) continue;
-      try {
-        // Force latest: ignore any pin.
-        const version = await this.downloadMod(server, entry.name);
-        updated.push({ name: entry.name, version });
-      } catch (err) {
-        errors.push({ name: entry.name, error: (err as Error).message });
-      }
-    }
-    return { updated, errors };
-  }
-
-  /** Export a shareable manifest of a server's mod list (names + enabled flags). */
-  exportManifest(serverId: string): { mods: ModEntry[] } {
-    return { mods: serverFiles.readModList(serverId) };
-  }
 }

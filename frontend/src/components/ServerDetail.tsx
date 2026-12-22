@@ -5,6 +5,7 @@ import type { Server, ServerStatus, SystemStatus } from '../types';
 import { Console } from './Console';
 import { ContainerLogs } from './ContainerLogs';
 import { RestorePointsPanel } from './RestorePointsPanel';
+import { PlayersPanel } from './PlayersPanel';
 import { ModsPanel } from './ModsPanel';
 import { ServerConfigTab } from './ServerConfigTab';
 import { ServerGeneralTab } from './ServerGeneralTab';
@@ -23,17 +24,18 @@ import { formatBytes, formatTime } from '../format';
 import { t } from '../i18n';
 import type { DocsPage } from '../website';
 
-type Tab = 'overview' | 'general' | 'config' | 'mods' | 'saves' | 'console' | 'history';
-const TABS: Tab[] = ['overview', 'general', 'config', 'mods', 'saves', 'console', 'history'];
+type Tab = 'overview' | 'general' | 'config' | 'mods' | 'players' | 'saves' | 'console' | 'history';
+const TABS: Tab[] = ['overview', 'general', 'config', 'mods', 'players', 'saves', 'console', 'history'];
 const TAB_DOCS: Record<Tab, DocsPage> = {
   overview: 'serverDashboard', general: 'serverTemplates', config: 'serverSettings', mods: 'mods',
-  saves: 'saves', console: 'consoleAndLogs', history: 'serverHistory',
+  players: 'serverSettings', saves: 'saves', console: 'consoleAndLogs', history: 'serverHistory',
 };
 const TAB_LABELS: Record<Tab, string> = {
   get overview() { return t('server_detail.overview'); },
   get general() { return t('server_detail.general'); },
   get config() { return t('server_detail.config'); },
   get mods() { return t('server_detail.mods'); },
+  get players() { return t('server_detail.players'); },
   get saves() { return t('server_detail.saves'); },
   get console() { return t('server_detail.console'); },
   get history() { return t('server_detail.history'); },
@@ -74,13 +76,14 @@ export function ServerDetail({ id, onBack }: { id: string; onBack: () => void })
     <>
       <BackButton className="mb-16" onClick={onBack}>{t('server_detail.back_to_servers')}</BackButton>
 
-      <ServerSummary page server={server} status={status} system={system} onChanged={() => void load()} />
+      <ServerSummary page server={server} status={status} system={system} onPlayers={() => setTab('players')} onChanged={() => void load()} />
 
       <TabBar label={t('server_detail.server_sections')} current={tab} onChange={setTab} docs={TAB_DOCS[tab]} tabs={tabs.map((tab) => [tab, TAB_LABELS[tab]] as const)} />
 
       {tab === 'overview' && (
         <Overview server={server} status={status} system={system} />
       )}
+      {tab === 'players' && <PlayersPanel key={id} server={server} running={running} onChanged={() => void load()} />}
       {tab === 'console' && (
         <>
           <Console id={id} running={running} />

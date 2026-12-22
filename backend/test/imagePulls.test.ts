@@ -169,7 +169,7 @@ test('a download that fails part way through, or just stops, is a failure with i
 });
 
 function builtins(ctx: Ctx): void {
-  ensureBuiltins(ctx.modpacksRepo, ctx.mapGenTemplates, ctx.drafts);
+  ensureBuiltins(ctx.modpacksRepo);
 }
 
 test('startup downloads the default template\'s image when it\'s missing, and doesn\'t look for updates when it\'s here', async (t) => {

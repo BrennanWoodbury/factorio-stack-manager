@@ -4,7 +4,7 @@ import { NotFoundError } from '../lib/errors.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
 import type { ManagerLogSettings } from '../services/managerLogSettings.js';
 import type { ManagerLogStore } from '../services/managerLogStore.js';
-import { msg, t } from '../lib/i18n.js';
+import { msg } from '../lib/i18n.js';
 
 type LogFiles = Pick<ManagerLogStore, 'error' | 'list' | 'setRetention' | 'follow' | 'openDownload'>;
 

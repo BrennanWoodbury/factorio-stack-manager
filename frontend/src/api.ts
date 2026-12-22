@@ -1,8 +1,10 @@
 import type {
+  Ban,
   DeleteSummary,
   PointRef,
   RestorePointsView,
   ServerEvent,
+  ServerPlayers,
   Notification,
   TemplateChange,
   Restarts,
@@ -31,7 +33,6 @@ import type {
   ManagerDebugChange,
   ManagerLogRetention,
   ManagerLogStatus,
-  MapGen,
   MapGenTemplate,
   MapGenTemplateDetail,
   ModEntry,
@@ -146,8 +147,6 @@ export const api = {
   // servers
   listServers: () => req<{ servers: Server[] }>('GET', '/servers'),
   getServer: (id: string) => req<{ server: Server }>('GET', `/servers/${id}`),
-  createServer: (input: Record<string, unknown>) =>
-    req<{ server: Server }>('POST', '/servers', input),
   updateServer: (id: string, input: Record<string, unknown>) =>
     req<{ server: Server }>('PATCH', `/servers/${id}`, input),
   deleteServer: (id: string) => req<void>('DELETE', `/servers/${id}`),
@@ -185,7 +184,6 @@ export const api = {
   stop: (id: string) => req<{ ok: boolean }>('POST', `/servers/${id}/stop`),
   restart: (id: string) => req<{ ok: boolean }>('POST', `/servers/${id}/restart`),
   status: (id: string) => req<ServerStatus>('GET', `/servers/${id}/status`),
-  logs: (id: string, tail = 200) => req<{ logs: string }>('GET', `/servers/${id}/logs?tail=${tail}`),
 
   downloadCheckpointUrl: (id: string, serial: number) => `/api/servers/${id}/history/${serial}/download`,
   // how dates and times are shown, for everyone
@@ -234,17 +232,12 @@ export const api = {
     `/api/servers/${id}/saves/${encodeURIComponent(name)}/download`,
 
   // map generation (new-save settings)
-  getMapGen: (id: string) => req<MapGen>('GET', `/servers/${id}/mapgen`),
   importExchangeString: (id: string, exchangeString: string) =>
     req<{ mapGen: Record<string, unknown>; mapSettings: Record<string, unknown> }>(
       'POST',
       `/servers/${id}/mapgen/import`,
       { exchangeString },
     ),
-  previewMap: (
-    id: string,
-    body: { mapGen?: Record<string, unknown>; planet?: string; seed?: number; size?: number },
-  ) => postForImage(`/api/servers/${id}/mapgen/preview`, body),
 
   // map-generation templates (shared presets)
   mapGenDefaults: () => req<{ settings: Record<string, unknown> }>('GET', '/mapgen-templates/defaults'),
@@ -260,8 +253,6 @@ export const api = {
     lockSeed?: boolean;
   }) =>
     req<MapGenTemplateDetail>('POST', '/mapgen-templates', input),
-  createMapGenTemplateFromServer: (serverId: string, name: string) =>
-    req<MapGenTemplateDetail>('POST', '/mapgen-templates/from-server', { serverId, name }),
   updateMapGenTemplate: (
     id: string,
     fields: {
@@ -307,17 +298,16 @@ export const api = {
   listModpacks: () => req<{ modpacks: Modpack[] }>('GET', '/modpacks'),
   getModpack: (id: string) => req<ModpackDetail>('GET', `/modpacks/${id}`),
   createModpack: (
-    input: Partial<Pick<Modpack, 'description' | 'baseGame' | 'factorioTag' | 'ignoreModUpdates'>> & { name: string; mods?: ModpackMod[] },
+    input: Partial<Pick<Modpack, 'description' | 'baseGame' | 'factorioTag' | 'ignoreModUpdates' | 'automatedUpdates'>> & { name: string; mods?: ModpackMod[] },
   ) =>
     req<ModpackDetail>('POST', '/modpacks', input),
-  createModpackFromServer: (serverId: string, name: string) =>
-    req<ModpackDetail>('POST', '/modpacks/from-server', { serverId, name }),
   importModpack: (manifest: unknown) => req<ModpackDetail>('POST', '/modpacks/import', { manifest }),
-  updateModpack: (id: string, fields: Partial<Pick<Modpack, 'name' | 'description' | 'baseGame' | 'factorioTag' | 'ignoreModUpdates' | 'defaultPresetId'>>) =>
+  updateModpack: (id: string, fields: Partial<Pick<Modpack, 'name' | 'description' | 'baseGame' | 'factorioTag' | 'ignoreModUpdates' | 'automatedUpdates' | 'defaultPresetId'>>) =>
     req<{ pack: Modpack }>('PATCH', `/modpacks/${id}`, fields),
   openDraft: (id: string) => req<ModpackDetail>('POST', `/modpacks/${id}/draft`),
   /** A new draft with the mod updates found for a live template, its note filled in. */
-  openModUpdateDraft: (id: string) => req<ModpackDetail>('POST', `/modpacks/${id}/mod-updates/draft`),
+  /** Put what is flagged on a template in a new draft, or what the open one lacks in that. */
+  openModUpdateDraft: (id: string, addToOpenDraft = false) => req<ModpackDetail>('POST', `/modpacks/${id}/mod-updates/draft`, { addToOpenDraft }),
   /** The Bookmarked Mods template: its last look at the account's bookmarks, and a look now. */
   bookmarksCheck: (id: string) => req<{ check: BookmarksCheck | null }>('GET', `/modpacks/${id}/bookmarks`),
   checkBookmarks: (id: string) => req<{ check: BookmarksCheck | null }>('POST', `/modpacks/${id}/bookmarks/check`),
@@ -403,11 +393,17 @@ export const api = {
   uploadedModUrl: (id: string, name: string) => `/api/modpacks/${id}/mods/${encodeURIComponent(name)}/file`,
   modsFromSave: (file: File, tag: string) => sendFile<SaveMods>(`/modpacks/save-mods?tag=${encodeURIComponent(tag)}`, file),
 
-  // whitelist
+  // players
+  players: (id: string) => req<ServerPlayers>('GET', `/servers/${id}/players`),
+  kickPlayer: (id: string, name: string, reason: string) => req<void>('POST', `/servers/${id}/players/kick`, { name, reason }),
+  banPlayer: (id: string, name: string, reason: string) => req<void>('POST', `/servers/${id}/players/ban`, { name, reason }),
+  unbanPlayer: (id: string, name: string) => req<void>('POST', `/servers/${id}/players/unban`, { name }),
+
+  // whitelist. `live`: a running server has the change already; null when it isn't running.
   getWhitelist: (id: string) =>
     req<{ whitelist: string[]; inherited?: string[] }>('GET', `/servers/${id}/whitelist`),
   setWhitelist: (id: string, whitelist: string[]) =>
-    req<{ whitelist: string[] }>('PUT', `/servers/${id}/whitelist`, { whitelist }),
+    req<{ whitelist: string[]; live: boolean | null }>('PUT', `/servers/${id}/whitelist`, { whitelist }),
   getGlobalWhitelist: () => req<{ whitelist: string[] }>('GET', '/global/whitelist'),
   setGlobalWhitelist: (whitelist: string[]) =>
     req<{ whitelist: string[] }>('PUT', '/global/whitelist', { whitelist }),
@@ -415,10 +411,17 @@ export const api = {
   // admin list (same shape as whitelist)
   getAdminlist: (id: string) => req<{ adminlist: string[]; inherited?: string[] }>('GET', `/servers/${id}/adminlist`),
   setAdminlist: (id: string, adminlist: string[]) =>
-    req<{ adminlist: string[] }>('PUT', `/servers/${id}/adminlist`, { adminlist }),
+    req<{ adminlist: string[]; live: boolean | null }>('PUT', `/servers/${id}/adminlist`, { adminlist }),
   getGlobalAdminlist: () => req<{ adminlist: string[] }>('GET', '/global/adminlist'),
   setGlobalAdminlist: (adminlist: string[]) =>
     req<{ adminlist: string[] }>('PUT', '/global/adminlist', { adminlist }),
+
+  // ban list. `was`: the list the change was made to, so a ban made in the game meanwhile stays.
+  getBanlist: (id: string) => req<{ banlist: Ban[]; inherited: Ban[] }>('GET', `/servers/${id}/banlist`),
+  setBanlist: (id: string, banlist: Ban[], was: Ban[]) => req<{ banlist: Ban[] }>('PUT', `/servers/${id}/banlist`, { banlist, was }),
+  getGlobalBanlist: () => req<{ banlist: Ban[] }>('GET', '/global/banlist'),
+  /** `waiting`: the names of servers that couldn't be told yet. */
+  setGlobalBanlist: (banlist: Ban[]) => req<{ banlist: Ban[]; waiting: string[] }>('PUT', '/global/banlist', { banlist }),
 
   // global server defaults (cascading, per-server overridable)
   getAdvanced: () => req<{ settings: AdvancedSettings; limits: AdvancedLimits; scheduleDefaults: Record<ScheduleKey, string>; telemetryLock?: TelemetryLock }>('GET', '/global/advanced'),

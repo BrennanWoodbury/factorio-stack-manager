@@ -10,6 +10,8 @@ const apiMocks = vi.hoisted(() => ({
   getWhitelist: vi.fn(),
   setWhitelist: vi.fn(),
   getAdminlist: vi.fn(),
+  getBanlist: vi.fn(),
+  setBanlist: vi.fn(),
   setAdminlist: vi.fn(),
   updateServer: vi.fn(),
   resetServerSetting: vi.fn(),
@@ -40,6 +42,7 @@ beforeEach(() => {
   });
   apiMocks.getWhitelist.mockResolvedValue({ whitelist: [], inherited: ['FromGlobal'] });
   apiMocks.getAdminlist.mockResolvedValue({ adminlist: ['Mine'], inherited: [] });
+  apiMocks.getBanlist.mockResolvedValue({ banlist: [], inherited: [] });
   for (const k of ['updateSettings', 'setWhitelist', 'setAdminlist', 'updateServer', 'resetServerSetting'] as const) apiMocks[k].mockResolvedValue({});
 });
 
@@ -135,4 +138,18 @@ test('a save that fails part-way shows what was kept, so Undo goes back to what 
   fireEvent.click(screen.getByRole('button', { name: 'Undo unsaved changes' }));
   expect((screen.getByLabelText('Max players (0 = unlimited)') as HTMLInputElement).value).toBe('27');
   expect(screen.getByDisplayValue('Mine')).toBeTruthy();
+});
+
+test("the server's own bans are here, with the inherited ones named, and one made in the game without a reason can stay so", async () => {
+  const quiet = { name: 'quiet', reason: null };
+  apiMocks.getBanlist.mockResolvedValue({ banlist: [quiet], inherited: [{ name: 'gus', reason: 'x' }] });
+  render(<ServerConfigTab server={server} onChanged={vi.fn()} />);
+  const bans = within(await screen.findByRole('region', { name: 'Ban list' }));
+  expect(bans.getByText(/Added to its template's and the global lists: gus/)).toBeTruthy();
+  fireEvent.click(bans.getByRole('button', { name: 'Ban a player' }));
+  fireEvent.change(bans.getAllByLabelText('Factorio username')[1], { target: { value: 'eve' } });
+  fireEvent.change(bans.getByLabelText('Reason for banning eve'), { target: { value: 'spam' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+  // With the list it started from, so a ban made in the game meanwhile isn't lost.
+  await waitFor(() => expect(apiMocks.setBanlist).toHaveBeenCalledWith('s1', [quiet, { name: 'eve', reason: 'spam' }], [quiet]));
 });

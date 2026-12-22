@@ -8,7 +8,7 @@ const { kvGet } = await import('../src/db/index.js');
 
 /** What FSM does with templates each time it starts. */
 function start(ctx: Ctx): void {
-  ensureBuiltins(ctx.modpacksRepo, ctx.mapGenTemplates, ctx.drafts);
+  ensureBuiltins(ctx.modpacksRepo);
   seedDefaultTemplate(ctx.db);
 }
 

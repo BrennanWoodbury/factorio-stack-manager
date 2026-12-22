@@ -114,7 +114,7 @@ test('an untouched draft runs the version its live template runs, so only a new 
 
 test('built-in templates keep their mods and name, can be cloned, and cannot be deleted', async (t) => {
   const { call, ctx } = await api(t);
-  ensureBuiltins(ctx.modpacksRepo, ctx.mapGenTemplates, ctx.drafts);
+  ensureBuiltins(ctx.modpacksRepo);
   const list = (await call('GET', '/modpacks')).body.modpacks as { id: string; name: string; builtin: boolean; followsBookmarks: boolean }[];
   const builtins = list.filter((p) => p.builtin).map((p) => p.name).sort();
   assert.deepEqual(builtins, ['Base Game (Experimental)', 'Base Game (Stable)', 'Bookmarked Mods', 'Space Age (Experimental)', 'Space Age (Stable)']);
@@ -141,7 +141,7 @@ test('built-in templates keep their mods and name, can be cloned, and cannot be 
 test('a built-in template whose default World Gen Preset was changed counts as customized, and Reset puts Default back', async (t) => {
   const { call, ctx } = await api(t);
   ctx.mapGenTemplates.ensureGlobals();
-  ensureBuiltins(ctx.modpacksRepo, ctx.mapGenTemplates, ctx.drafts);
+  ensureBuiltins(ctx.modpacksRepo);
   const base = ((await call('GET', '/modpacks')).body.modpacks as { id: string; name: string }[]).find((p) => p.name === 'Base Game (Stable)')!;
   const presets = (await call('GET', '/mapgen-templates')).body.templates as { id: string; name: string; builtin: boolean }[];
   const builtin = (name: string) => presets.find((p) => p.builtin && p.name === name)!.id;
@@ -244,11 +244,13 @@ test('mod updates make a draft only when there are some', async (t) => {
   assert.deepEqual(made.body.mods.map((m: { name: string; version: string }) => [m.name, m.version]), [['rail', '1.1.0']]);
   assert.equal(made.body.pack.draftOf, id);
   assert.equal((await call('POST', `/modpacks/${id}/mod-updates/draft`)).status, 409, 'one draft at a time');
+  const again = await call('POST', `/modpacks/${id}/mod-updates/draft`, { addToOpenDraft: true });
+  assert.deepEqual([again.status, again.body.pack.id], [201, made.body.pack.id], 'the open draft, when asked for');
 });
 
 test('the bookmarks check answers only on the Bookmarked Mods template, and says why it can\'t run', async (t) => {
   const { call, ctx } = await api(t);
-  ensureBuiltins(ctx.modpacksRepo, ctx.mapGenTemplates, ctx.drafts);
+  ensureBuiltins(ctx.modpacksRepo);
   const list = (await call('GET', '/modpacks')).body.modpacks as { id: string; name: string; followsBookmarks: boolean }[];
   const bookmarks = list.find((p) => p.followsBookmarks)!;
   const other = list.find((p) => !p.followsBookmarks)!;
@@ -263,6 +265,12 @@ test('the bookmarks check answers only on the Bookmarked Mods template, and says
   const offline = await call('POST', `/modpacks/${bookmarks.id}/bookmarks/check`);
   assert.match(offline.body.check.error, /Couldn't reach the Factorio mod portal/);
   assert.equal((await call('GET', `/modpacks/${bookmarks.id}`)).body.pack.draftId, null, 'a failed check makes no draft');
+
+  // Changed bookmarks go into a draft the way mod updates do.
+  ctx.modpacksRepo.setBookmarkChanges(bookmarks.id, JSON.stringify({ checkedAt: 'now', added: ['rail'], removed: [] }));
+  const draft = await call('POST', `/modpacks/${bookmarks.id}/mod-updates/draft`);
+  assert.equal(draft.status, 201);
+  assert.ok(draft.body.mods.some((m: { name: string }) => m.name === 'rail'));
 });
 
 test('an uploaded mod must be a real mod zip; a good one joins the draft', async (t) => {

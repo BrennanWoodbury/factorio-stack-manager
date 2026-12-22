@@ -2,14 +2,20 @@ import { useState } from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, test } from 'vitest';
 import type { MapGenSettings } from '../types';
-import { MapGenEditor } from './MapGenEditor';
+import { MapGenEditor, type Planet } from './MapGenEditor';
 
 afterEach(cleanup);
 
-function Harness({ initial, mode }: { initial: MapGenSettings; mode?: string }) {
+/** What a template reports: its planets, and the controls its mods define. */
+const PLANETS: Planet[] = [
+  { key: 'nauvis', label: 'Nauvis', controls: [{ key: 'iron-ore', label: 'Iron ore', richness: true }] },
+  { key: 'fulgora', label: 'Fulgora', controls: [{ key: 'scrap', label: 'Scrap', richness: true }] },
+];
+
+function Harness({ initial, planets = PLANETS }: { initial: MapGenSettings; planets?: Planet[] }) {
   const [value, setValue] = useState(initial);
   return <>
-    <MapGenEditor value={value} onChange={setValue} mode={mode} showTemplates={false} />
+    <MapGenEditor value={value} onChange={setValue} planets={planets} showTemplates={false} />
     <output data-testid="settings">{JSON.stringify(value)}</output>
   </>;
 }
@@ -53,9 +59,10 @@ test('cliff percentages round-trip through game settings and the toggle restores
   expect(saved().cliff_settings).toEqual({ richness: 1, cliff_elevation_interval: 40, cliff_elevation_0: 12 });
 });
 
-test('detected mod controls have the same group reset and preserve extra fields', () => {
-  render(<Harness mode="modded" initial={{ autoplace_controls: { crystal: { size: 2, mod_option: true } } }} />);
-  expect(section('Resources & terrain').open).toBe(true);
-  fireEvent.click(screen.getByText('Reset Resources & terrain'));
+test('controls from mods have the same group reset and preserve extra fields', () => {
+  const modded: Planet[] = [{ key: 'crystalia', label: 'Crystalia', controls: [{ key: 'crystal', label: 'Crystal' }] }];
+  render(<Harness planets={modded} initial={{ autoplace_controls: { crystal: { size: 2, mod_option: true } } }} />);
+  expect(section('Crystalia').open).toBe(true);
+  fireEvent.click(screen.getByText('Reset Crystalia'));
   expect(saved().autoplace_controls.crystal).toEqual({ size: 1, mod_option: true });
 });

@@ -6,7 +6,6 @@ import { EnemySettings } from './EnemySettings';
 import { PresetOptions } from './PresetOptions';
 import { toastError, run } from '../ui';
 import { Collapsible } from './Collapsible';
-import { ExperimentalNote } from './ExperimentalNote';
 import { Button } from './Button';
 import { Checkbox } from './Checkbox';
 import { t } from '../i18n';
@@ -121,104 +120,15 @@ const globalSettings: Setting[] = [
 type Ctrl = { key: string; label: string; richness?: boolean };
 export type Planet = { key: string; label: string; controls: Ctrl[] };
 
-// Curated Space Age control schema (from --dump-data): each planet's autoplace
-// controls, keyed by their globally-unique names. Vanilla shows only Nauvis.
-const PLANETS: Planet[] = [
-  {
-    key: 'nauvis',
-    get label() { return t('map_gen_editor.nauvis'); },
-    controls: [
-      { key: 'iron-ore', get label() { return t('map_gen_editor.iron_ore'); }, richness: true },
-      { key: 'copper-ore', get label() { return t('map_gen_editor.copper_ore'); }, richness: true },
-      { key: 'coal', get label() { return t('map_gen_editor.coal'); }, richness: true },
-      { key: 'stone', get label() { return t('map_gen_editor.stone'); }, richness: true },
-      { key: 'uranium-ore', get label() { return t('map_gen_editor.uranium_ore'); }, richness: true },
-      { key: 'crude-oil', get label() { return t('map_gen_editor.oil'); }, richness: true },
-      { key: 'water', get label() { return t('map_gen_editor.water'); } },
-      { key: 'trees', get label() { return t('map_gen_editor.trees'); } },
-      { key: 'enemy-base', get label() { return t('map_gen_editor.enemy_bases'); } },
-    ],
-  },
-  {
-    key: 'vulcanus',
-    get label() { return t('map_gen_editor.vulcanus'); },
-    controls: [
-      { key: 'tungsten_ore', get label() { return t('map_gen_editor.tungsten'); }, richness: true },
-      { key: 'calcite', get label() { return t('map_gen_editor.calcite'); }, richness: true },
-      { key: 'vulcanus_coal', get label() { return t('map_gen_editor.coal'); }, richness: true },
-      { key: 'sulfuric_acid_geyser', get label() { return t('map_gen_editor.sulfuric_acid'); }, richness: true },
-    ],
-  },
-  {
-    key: 'gleba',
-    get label() { return t('map_gen_editor.gleba'); },
-    controls: [
-      { key: 'gleba_stone', get label() { return t('map_gen_editor.stone'); }, richness: true },
-      { key: 'gleba_plants', get label() { return t('map_gen_editor.plants'); } },
-      { key: 'gleba_water', get label() { return t('map_gen_editor.water'); } },
-      { key: 'gleba_enemy_base', get label() { return t('map_gen_editor.enemy_bases'); } },
-    ],
-  },
-  {
-    key: 'fulgora',
-    get label() { return t('map_gen_editor.fulgora'); },
-    controls: [
-      { key: 'scrap', get label() { return t('map_gen_editor.scrap'); }, richness: true },
-      { key: 'fulgora_islands', get label() { return t('map_gen_editor.islands'); } },
-    ],
-  },
-  {
-    key: 'aquilo',
-    get label() { return t('map_gen_editor.aquilo'); },
-    controls: [
-      { key: 'aquilo_crude_oil', get label() { return t('map_gen_editor.oil'); }, richness: true },
-      { key: 'lithium_brine', get label() { return t('map_gen_editor.lithium_brine'); }, richness: true },
-      { key: 'fluorine_vent', get label() { return t('map_gen_editor.fluorine_vent'); }, richness: true },
-    ],
-  },
-];
-
-/** Any mode whose mod set — a modpack, or an uploaded save — owns the mod list. */
-export function isModdedMode(mode: string): boolean {
-  return mode.startsWith('modded');
-}
-
-function planetsForMode(mode: string): Planet[] {
-  if (mode === 'vanilla' || mode === 'modded_vanilla') {
-    return PLANETS.filter((p) => p.key === 'nauvis');
-  }
-  return PLANETS; // space_age (+ no-quality, + modded) — same planets
-}
-
-/**
- * Planets that can be previewed for a mode: Nauvis for vanilla, all Space Age planets
- * for SA and for mods sitting on top of it. A bare "Modded" is Nauvis-only, because
- * without a named base we can't know a pack's surfaces.
- */
-export function previewPlanetsForMode(mode: string): { key: string; label: string }[] {
-  if (mode === 'modded') return [{ key: 'nauvis', label: t('map_gen_editor.nauvis') }];
-  return planetsForMode(mode).map((p) => ({ key: p.key, label: p.label }));
-}
-
 /** Turn an autoplace-control name into a readable label (e.g. tungsten_ore → Tungsten ore). */
 export function prettify(key: string): string {
   const s = key.replace(/[-_]/g, ' ').trim();
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
-/** Modded: derive the control list dynamically from whatever's in the settings. */
-function dynamicControls(value: MapGenSettings): Ctrl[] {
-  const ac = (value.autoplace_controls as Record<string, any>) ?? {};
-  return Object.entries(ac).map(([key, v]) => ({
-    key,
-    label: prettify(key),
-    richness: !!v && typeof v === 'object' && 'richness' in v,
-  }));
-}
-
 /**
  * Controlled editor for a map-gen-settings object, presented as the in-game
- * map-generation sliders, grouped per planet according to the game mode. The parent
+ * map-generation sliders, grouped per planet. The parent
  * owns persistence — this only reads `value` and emits `onChange`.
  */
 /**
@@ -251,15 +161,14 @@ function canonical(v: unknown): string {
   return `{${entries.map(([k, val]) => `${JSON.stringify(k)}:${canonical(val)}`).join(',')}}`;
 }
 
-// The seed is deliberately absent here: it is not one of the sliders. <MapPreview> owns
-// the seed box for servers and <PackPreviews> the one for templates, which can lock it.
+// The seed is deliberately absent here: it is not one of the sliders. <PackPreviews> owns
+// the seed box, and can lock it.
 export function MapGenEditor({
   value,
   onChange,
   showTemplates = true,
   presetsOf,
-  mode = 'space_age',
-  planets: packPlanets,
+  planets,
   mapSettings,
   onMapSettings,
   editMapSettings = false,
@@ -269,9 +178,8 @@ export function MapGenEditor({
   showTemplates?: boolean;
   /** The template whose own presets are offered, with the global ones; every template's when left out. */
   presetsOf?: string;
-  mode?: string;
-  /** Planets and sliders reported by a modpack; replaces the built-in list. */
-  planets?: Planet[];
+  /** The planets and sliders the template's mods define. */
+  planets: Planet[];
   /** Enemy and research settings loaded along with a preset. */
   mapSettings?: MapGenSettings | null;
   onMapSettings?: (v: MapGenSettings | null) => void;
@@ -306,10 +214,6 @@ export function MapGenEditor({
     void loadTemplates();
   }, [loadTemplates]);
 
-  const modded = !packPlanets && mode === 'modded';
-  const planets = packPlanets ?? (modded
-    ? [{ key: 'mods', label: t('map_gen_editor.resources_terrain'), controls: dynamicControls(value) }]
-    : planetsForMode(mode));
   const groups = planets.map((planet) => {
     const settings = planet.controls.flatMap((c) =>
       (c.richness ? ['frequency', 'size', 'richness'] : ['frequency', 'size']).map((field) => ({
@@ -481,8 +385,6 @@ export function MapGenEditor({
         </Section>
         {groups.map((p) => (
           <Section key={p.key} title={p.label} customized={p.settings.some(changed)} onReset={() => reset(p.settings)}>
-            {modded && <ExperimentalNote>{t('map_gen_editor.detected_from_your_mods_controls_a')}</ExperimentalNote>}
-            {modded && !p.controls.length && <p className="small muted">{t('map_gen_editor.use_detect_resources_from_mods_or')}</p>}
             {p.controls.map(controlSliders)}
           </Section>
         ))}

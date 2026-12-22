@@ -20,10 +20,9 @@ import { getLogger } from '../lib/logger.js';
 import { serverEvents } from '../db/history.js';
 import { mountTestRoutes } from './testRoutes.js';
 import { importTemplateFromSave } from '../services/importFromSave.js';
-import { nameSchema, descriptionSchema, playerNameSchema, saveNameSchema, parse } from '../lib/schemas.js';
+import { nameSchema, descriptionSchema, onePlayerSchema, playerNameSchema, reasonSchema, saveNameSchema, parse } from '../lib/schemas.js';
 import { msg, t } from '../lib/i18n.js';
 
-const createLog = getLogger('create');
 const finalizeLog = getLogger('finalize');
 
 const modEntrySchema = z.object({ name: z.string().min(1), enabled: z.boolean() });
@@ -151,6 +150,14 @@ export function serversRouter(ctx: AppContext): Router {
     return playTimeFits(time, world) ? { seconds: time.seconds, at: time.at } : null;
   };
 
+  const playersJoined = (id: string) => {
+    try {
+      return ctx.players.joinedCount(id);
+    } catch {
+      return null;
+    }
+  };
+
   // Who can find and join it. One server's damaged config doesn't fail the list.
   const accessOf = (id: string) => {
     try {
@@ -171,6 +178,7 @@ export function serversRouter(ctx: AppContext): Router {
       playing: manager.playing(row.id),
       diskBytes: serverFiles.diskUsage(row.id),
       access: accessOf(row.id),
+      playersJoined: playersJoined(row.id),
     });
 
   // ---- CRUD ----
@@ -584,23 +592,41 @@ export function serversRouter(ctx: AppContext): Router {
     }),
   );
 
-  // Render a map preview PNG (current editor settings, or the server's saved ones).
+  // Previews are drawn with a template's mods now (POST /modpacks/:id/preview).
+  r.post('/:id/mapgen/preview', () => {
+    throw new AppError(t('worldgen.errors.server_preview_gone'), 410, 'GONE');
+  });
+
+  // ---- Players: who has joined, kicking and banning. Admins and the whitelist change through their own lists below. ----
+
+  const reasoned = z.object({ name: onePlayerSchema, reason: reasonSchema });
+
+  r.get('/:id/players', asyncHandler(async (req, res) => void res.json(await ctx.players.get(req.params.id))));
+
   r.post(
-    '/:id/mapgen/preview',
+    '/:id/players/kick',
     asyncHandler(async (req, res) => {
-      const body = parse(
-        z.object({
-          mapGen: z.record(z.string(), z.unknown()).optional(),
-          planet: z.string().max(40).optional(),
-          seed: z.number().int().optional(),
-          size: z.number().int().min(256).max(2048).optional(),
-        }),
-        req.body ?? {},
-      );
-      const png = await manager.previewMap(req.params.id, body);
-      res.setHeader('Content-Type', 'image/png');
-      res.setHeader('Cache-Control', 'no-store');
-      res.send(png);
+      const { name, reason } = parse(reasoned, req.body);
+      await ctx.players.kick(req.params.id, name, reason);
+      res.status(204).end();
+    }),
+  );
+
+  r.post(
+    '/:id/players/ban',
+    asyncHandler(async (req, res) => {
+      const { name, reason } = parse(reasoned, req.body);
+      await ctx.bans.ban(req.params.id, name, reason);
+      res.status(204).end();
+    }),
+  );
+
+  r.post(
+    '/:id/players/unban',
+    asyncHandler(async (req, res) => {
+      const { name } = parse(z.object({ name: playerNameSchema.min(1) }), req.body);
+      await ctx.bans.unban(req.params.id, name);
+      res.status(204).end();
     }),
   );
 
@@ -617,7 +643,8 @@ export function serversRouter(ctx: AppContext): Router {
     '/:id/whitelist',
     asyncHandler(async (req, res) => {
       const body = parse(z.object({ whitelist: z.array(playerNameSchema) }), req.body);
-      res.json({ whitelist: await manager.setServerWhitelist(req.params.id, body.whitelist) });
+      const { names, live } = await manager.setServerWhitelist(req.params.id, body.whitelist);
+      res.json({ whitelist: names, live });
     }),
   );
 
@@ -634,7 +661,32 @@ export function serversRouter(ctx: AppContext): Router {
     '/:id/adminlist',
     asyncHandler(async (req, res) => {
       const body = parse(z.object({ adminlist: z.array(playerNameSchema) }), req.body);
-      res.json({ adminlist: await manager.setServerAdminlist(req.params.id, body.adminlist) });
+      const { names, live } = await manager.setServerAdminlist(req.params.id, body.adminlist);
+      res.json({ adminlist: names, live });
+    }),
+  );
+
+  // ---- Per-server ban list: the bans made on this server, in FSM or in the game. ----
+
+  /** Bans made in the game can have no reason; `setOwn` asks for one on any new ban. */
+  const ownBans = z.array(z.object({ name: playerNameSchema.min(1), reason: reasonSchema.nullable() })).max(10_000);
+
+  r.get(
+    '/:id/banlist',
+    asyncHandler(async (req, res) => {
+      manager.get(req.params.id);
+      res.json({ banlist: ctx.bans.own(req.params.id), inherited: ctx.bans.inherited(req.params.id).map(({ name, reason }) => ({ name, reason })) });
+    }),
+  );
+
+  r.put(
+    '/:id/banlist',
+    asyncHandler(async (req, res) => {
+      const { banlist, was } = parse(z.object({ banlist: ownBans, was: ownBans.optional() }), req.body);
+      const before = new Set((was ?? ctx.bans.own(req.params.id)).map((b) => b.name.toLowerCase()));
+      // A new name has to be one Factorio's command takes.
+      for (const b of banlist) if (!before.has(b.name.toLowerCase())) parse(onePlayerSchema, b.name);
+      res.json({ banlist: await ctx.bans.setOwn(req.params.id, banlist, was) });
     }),
   );
 

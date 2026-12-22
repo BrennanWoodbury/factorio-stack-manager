@@ -105,7 +105,7 @@ test('resetting server autosave slots leaves unrelated nested overrides sparse',
   db.exec("INSERT INTO servers(id, name, subdomain, game_port, rcon_port, rcon_password, auto_restart) VALUES ('s', 'Server', 'server', 1, 2, 'test', 0)");
   const repo = new ServersRepo(db);
   const unused = undefined as never;
-  const manager = new ServerManager(db, repo, unused, unused, unused, unused, unused, unused, unused);
+  const manager = new ServerManager(db, repo, unused, unused, unused, unused, unused, unused);
   await manager.updateSettings('s', { autosave_slots: 7, visibility: { lan: false } });
   await manager.updateSettings('s', { autosave_interval: 15 }, ['autosave_slots', 'autosave_interval']);
   setGlobalAdvancedSettings(db, { autosave_slots: 9, visibility: { public: false } });

@@ -12,12 +12,12 @@ import { Trans } from 'react-i18next';
  * The Bookmarked Mods template: where its mods come from, how the last look at the
  * account's bookmarks went, and a button to look now.
  */
-export function BookmarksPanel({ id, paused = false, onDraft }: {
+export function BookmarksPanel({ id, paused = false, onChecked }: {
   id: string;
   /** The template ignores mod updates, which also stops the bookmarks check. */
   paused?: boolean;
-  /** A check made or changed the draft. */
-  onDraft: () => void;
+  /** A check finished, which may have flagged the template or cleared its flag. */
+  onChecked: () => void;
 }) {
   const { data, reload } = useLoad(() => api.bookmarksCheck(id), [id], { onError: 'silent' });
   const [checking, setChecking] = useState(false);
@@ -30,10 +30,9 @@ export function BookmarksPanel({ id, paused = false, onDraft }: {
       reload();
       if (!now) toastError(t('bookmarks_panel.bookmarks_arent_checked_while_the_template'));
       else if (now.error) toastError(now.error);
-      else if (now?.draft) {
-        toastSuccess(t('bookmarks_panel.your_bookmarks_changed_so_the_draft'));
-        onDraft();
-      } else toastSuccess(t('bookmarks_panel.the_template_already_has_every_bookmarked'));
+      else if (now.changes) toastSuccess(t('bookmarks_panel.your_bookmarks_differ'));
+      else toastSuccess(t('bookmarks_panel.the_template_already_has_every_bookmarked'));
+      onChecked();
     });
     setChecking(false);
   };
