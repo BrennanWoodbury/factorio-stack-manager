@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { kvGet, kvJson, kvSet, type DB } from '../db/index.js';
+import { kvJson, kvSet, type DB } from '../db/index.js';
 import { ValidationError } from '../lib/errors.js';
 import { t } from '../lib/i18n.js';
 

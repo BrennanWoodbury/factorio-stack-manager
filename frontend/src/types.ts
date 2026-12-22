@@ -70,10 +70,6 @@ export interface Server {
 
 /** Raw map-gen-settings.json object (mirrors Factorio's schema). */
 export type MapGenSettings = Record<string, unknown>;
-export interface MapGen {
-  mapGen: MapGenSettings;
-  mapSettings?: MapGenSettings | null;
-}
 
 /** New-server wizard flow. */
 export type DraftSource = 'generate' | 'import' | 'save';

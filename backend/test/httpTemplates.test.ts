@@ -114,7 +114,7 @@ test('an untouched draft runs the version its live template runs, so only a new 
 
 test('built-in templates keep their mods and name, can be cloned, and cannot be deleted', async (t) => {
   const { call, ctx } = await api(t);
-  ensureBuiltins(ctx.modpacksRepo, ctx.mapGenTemplates, ctx.drafts);
+  ensureBuiltins(ctx.modpacksRepo);
   const list = (await call('GET', '/modpacks')).body.modpacks as { id: string; name: string; builtin: boolean; followsBookmarks: boolean }[];
   const builtins = list.filter((p) => p.builtin).map((p) => p.name).sort();
   assert.deepEqual(builtins, ['Base Game (Experimental)', 'Base Game (Stable)', 'Bookmarked Mods', 'Space Age (Experimental)', 'Space Age (Stable)']);
@@ -141,7 +141,7 @@ test('built-in templates keep their mods and name, can be cloned, and cannot be 
 test('a built-in template whose default World Gen Preset was changed counts as customized, and Reset puts Default back', async (t) => {
   const { call, ctx } = await api(t);
   ctx.mapGenTemplates.ensureGlobals();
-  ensureBuiltins(ctx.modpacksRepo, ctx.mapGenTemplates, ctx.drafts);
+  ensureBuiltins(ctx.modpacksRepo);
   const base = ((await call('GET', '/modpacks')).body.modpacks as { id: string; name: string }[]).find((p) => p.name === 'Base Game (Stable)')!;
   const presets = (await call('GET', '/mapgen-templates')).body.templates as { id: string; name: string; builtin: boolean }[];
   const builtin = (name: string) => presets.find((p) => p.builtin && p.name === name)!.id;
@@ -248,7 +248,7 @@ test('mod updates make a draft only when there are some', async (t) => {
 
 test('the bookmarks check answers only on the Bookmarked Mods template, and says why it can\'t run', async (t) => {
   const { call, ctx } = await api(t);
-  ensureBuiltins(ctx.modpacksRepo, ctx.mapGenTemplates, ctx.drafts);
+  ensureBuiltins(ctx.modpacksRepo);
   const list = (await call('GET', '/modpacks')).body.modpacks as { id: string; name: string; followsBookmarks: boolean }[];
   const bookmarks = list.find((p) => p.followsBookmarks)!;
   const other = list.find((p) => !p.followsBookmarks)!;

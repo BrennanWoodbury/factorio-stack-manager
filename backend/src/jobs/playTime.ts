@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { advanced } from '../services/advancedSettings.js';
 import type { DB } from '../db/index.js';
-import { kvGet, kvJson, kvSet } from '../db/index.js';
+import { kvJson, kvSet } from '../db/index.js';
 import type { ServerRow } from '../db/models.js';
 import { Every } from '../lib/every.js';
 import { getLogger } from '../lib/logger.js';

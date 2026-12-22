@@ -31,7 +31,6 @@ import type {
   ManagerDebugChange,
   ManagerLogRetention,
   ManagerLogStatus,
-  MapGen,
   MapGenTemplate,
   MapGenTemplateDetail,
   ModEntry,
@@ -146,8 +145,6 @@ export const api = {
   // servers
   listServers: () => req<{ servers: Server[] }>('GET', '/servers'),
   getServer: (id: string) => req<{ server: Server }>('GET', `/servers/${id}`),
-  createServer: (input: Record<string, unknown>) =>
-    req<{ server: Server }>('POST', '/servers', input),
   updateServer: (id: string, input: Record<string, unknown>) =>
     req<{ server: Server }>('PATCH', `/servers/${id}`, input),
   deleteServer: (id: string) => req<void>('DELETE', `/servers/${id}`),
@@ -185,7 +182,6 @@ export const api = {
   stop: (id: string) => req<{ ok: boolean }>('POST', `/servers/${id}/stop`),
   restart: (id: string) => req<{ ok: boolean }>('POST', `/servers/${id}/restart`),
   status: (id: string) => req<ServerStatus>('GET', `/servers/${id}/status`),
-  logs: (id: string, tail = 200) => req<{ logs: string }>('GET', `/servers/${id}/logs?tail=${tail}`),
 
   downloadCheckpointUrl: (id: string, serial: number) => `/api/servers/${id}/history/${serial}/download`,
   // how dates and times are shown, for everyone
@@ -234,17 +230,12 @@ export const api = {
     `/api/servers/${id}/saves/${encodeURIComponent(name)}/download`,
 
   // map generation (new-save settings)
-  getMapGen: (id: string) => req<MapGen>('GET', `/servers/${id}/mapgen`),
   importExchangeString: (id: string, exchangeString: string) =>
     req<{ mapGen: Record<string, unknown>; mapSettings: Record<string, unknown> }>(
       'POST',
       `/servers/${id}/mapgen/import`,
       { exchangeString },
     ),
-  previewMap: (
-    id: string,
-    body: { mapGen?: Record<string, unknown>; planet?: string; seed?: number; size?: number },
-  ) => postForImage(`/api/servers/${id}/mapgen/preview`, body),
 
   // map-generation templates (shared presets)
   mapGenDefaults: () => req<{ settings: Record<string, unknown> }>('GET', '/mapgen-templates/defaults'),
@@ -260,8 +251,6 @@ export const api = {
     lockSeed?: boolean;
   }) =>
     req<MapGenTemplateDetail>('POST', '/mapgen-templates', input),
-  createMapGenTemplateFromServer: (serverId: string, name: string) =>
-    req<MapGenTemplateDetail>('POST', '/mapgen-templates/from-server', { serverId, name }),
   updateMapGenTemplate: (
     id: string,
     fields: {
@@ -310,8 +299,6 @@ export const api = {
     input: Partial<Pick<Modpack, 'description' | 'baseGame' | 'factorioTag' | 'ignoreModUpdates'>> & { name: string; mods?: ModpackMod[] },
   ) =>
     req<ModpackDetail>('POST', '/modpacks', input),
-  createModpackFromServer: (serverId: string, name: string) =>
-    req<ModpackDetail>('POST', '/modpacks/from-server', { serverId, name }),
   importModpack: (manifest: unknown) => req<ModpackDetail>('POST', '/modpacks/import', { manifest }),
   updateModpack: (id: string, fields: Partial<Pick<Modpack, 'name' | 'description' | 'baseGame' | 'factorioTag' | 'ignoreModUpdates' | 'defaultPresetId'>>) =>
     req<{ pack: Modpack }>('PATCH', `/modpacks/${id}`, fields),

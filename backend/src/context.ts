@@ -105,7 +105,7 @@ export function buildContext(config: AppConfig): AppContext {
   const modpacks = new ModpackService(modpacksRepo, repo, mods, mapGenTemplatesRepo, packMods);
   const mapGenTemplates = new MapGenTemplateService(mapGenTemplatesRepo, repo, modpacksRepo, (id) => packMods.describe(id));
   const packWorldGen = new PackWorldGenService(docker, mods, modpacksRepo, packMods, previews);
-  const manager = new ServerManager(db, repo, allocator, docker, dns, rcon, config, mods, imageProfiles);
+  const manager = new ServerManager(db, repo, allocator, docker, dns, rcon, mods, imageProfiles);
   const drafts = new TemplateDraftService(db, modpacksRepo, mapGenTemplatesRepo, repo, packMods);
   manager.packMods = packMods;
   manager.worldGen = (id) => packWorldGen.schema(id, { once: true });

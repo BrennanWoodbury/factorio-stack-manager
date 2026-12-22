@@ -1,8 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ModpackRow, ModpacksRepo } from '../db/modpacksRepo.js';
 import { KNOWN_BUNDLED_MODS } from './imageProfile.js';
-import type { MapGenTemplateService } from './mapGenTemplateService.js';
-import type { TemplateDraftService } from './templateDrafts.js';
 import { t } from '../lib/i18n.js';
 
 export const BUILTINS = [
@@ -22,7 +20,7 @@ export const BOOKMARKS = 'bookmarks';
 export const DEFAULT_BUILTIN: (typeof BUILTINS)[number]['key'] = 'space-age-stable';
 
 /** Make sure the built-in templates exist. The old plain packs become the Stable ones. */
-export function ensureBuiltins(packs: ModpacksRepo, _presets: MapGenTemplateService, drafts: TemplateDraftService): void {
+export function ensureBuiltins(packs: ModpacksRepo): void {
   for (const builtin of BUILTINS) {
     // Its name and description in FSM's language; a change of language takes effect at the next start.
     const b = { ...builtin, name: t(`templates.builtin.${builtin.key}.name`), description: t(`templates.builtin.${builtin.key}.description`) };

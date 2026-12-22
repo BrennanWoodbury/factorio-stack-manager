@@ -37,17 +37,6 @@ export function IconWorld(props: IconProps) {
   );
 }
 
-/** Terminal prompt ">_" — "import map string". */
-export function IconTerminal(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <rect x="3" y="4" width="18" height="16" rx="2" />
-      <path d="M7 9l3 3-3 3" />
-      <path d="M13 15h4" />
-    </Svg>
-  );
-}
-
 /** Upload tray — "load from save". */
 export function IconUpload(props: IconProps) {
   return (

@@ -364,7 +364,6 @@ export class ModpackService {
 
   private link(id: string, serverId: string): void {
     const pack = this.repo.getById(id)!;
-    const before = this.servers.getById(serverId);
     this.servers.setModpackLink(serverId, id);
     this.servers.update(serverId, {
       factorio_tag: runTag(pack),

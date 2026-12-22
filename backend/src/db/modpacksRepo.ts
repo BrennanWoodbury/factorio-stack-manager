@@ -131,13 +131,6 @@ export class ModpacksRepo {
       .all(modpackId);
   }
 
-  countMods(modpackId: string): number {
-    const row = this.db
-      .prepare<{ n: number }>('SELECT COUNT(*) AS n FROM modpack_mods WHERE modpack_id = ?')
-      .get(modpackId);
-    return row?.n ?? 0;
-  }
-
   /** Replace all mods in a pack atomically. */
   replaceMods(
     modpackId: string,

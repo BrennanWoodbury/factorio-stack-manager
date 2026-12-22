@@ -372,8 +372,8 @@ test('the four built-in templates take over the plain packs and leave changed on
   h.packs.insert({ id: 'bbbbbbbb', name: 'Vanilla', description: '', factorio_version: '', base_game: 'vanilla' });
   h.packs.insert({ id: 'cccccccc', name: 'Space Age', description: '', factorio_version: '' });
   h.packs.replaceMods('cccccccc', [{ name: 'foo', enabled: true }]);
-  ensureBuiltins(h.packs, svc, h.drafts);
-  ensureBuiltins(h.packs, svc, h.drafts);
+  ensureBuiltins(h.packs);
+  ensureBuiltins(h.packs);
   assert.equal(h.packs.getBuiltin('base-stable')!.id, 'bbbbbbbb');
   assert.equal(h.packs.getById('cccccccc')!.name, 'Space Age', 'a changed pack keeps the name its owner gave it');
   assert.equal(h.packs.list().filter((p) => p.builtin).length, 5);
@@ -386,7 +386,7 @@ test('the four built-in templates take over the plain packs and leave changed on
 test('built-in templates take their current names, with their drafts, and a template of yours with that name moves aside', async () => {
   const h = harness();
   const svc = new MapGenTemplateService(h.presets, h.servers, h.packs);
-  ensureBuiltins(h.packs, svc, h.drafts);
+  ensureBuiltins(h.packs);
   const id = h.packs.getBuiltin('space-age-stable')!.id;
   h.packs.update(id, { name: 'Space Age Stable', description: 'Old words.' });
   const draft = h.drafts.open(id);
@@ -394,7 +394,7 @@ test('built-in templates take their current names, with their drafts, and a temp
   const base = h.packs.getBuiltin('base-stable')!.id;
   h.packs.update(base, { name: 'Base Game Stable' });
   h.packs.insert({ id: 'mine0001', name: 'Base Game (Stable)', description: '', factorio_version: '', base_game: 'vanilla', factorio_tag: 'stable' });
-  ensureBuiltins(h.packs, svc, h.drafts);
+  ensureBuiltins(h.packs);
   assert.equal(h.packs.getById(id)!.name, 'Space Age (Stable)');
   assert.equal(h.packs.getById(draft.id)!.name, 'Space Age (Stable)');
   assert.equal(h.packs.getById('mine0001')!.name, 'Base Game (Stable) (yours)');
@@ -405,7 +405,7 @@ test('built-in templates take their current names, with their drafts, and a temp
 
 test('a built-in template can be reset: its draft, presets and config go, and servers hear of it', async () => {
   const h = harness();
-  ensureBuiltins(h.packs, new MapGenTemplateService(h.presets, h.servers, h.packs), h.drafts);
+  ensureBuiltins(h.packs);
   const id = h.packs.getBuiltin('base-stable')!.id;
   h.packs.update(id, { config_json: JSON.stringify({ maxPlayers: 8 }) });
   h.presets.insert({ id: 'own1', name: 'Mine', description: '', settings_json: '{}', modpack_id: id });
@@ -458,7 +458,7 @@ test('a new Factorio release is used only once the mods pass, and held updates s
 
 test('a template without mods moves to a new release without a test load, and its servers follow', async () => {
   const h = harness();
-  ensureBuiltins(h.packs, new MapGenTemplateService(h.presets, h.servers, h.packs), h.drafts);
+  ensureBuiltins(h.packs);
   const bookmarks = h.packs.getBuiltin('bookmarks')!.id;
   // The user's own, with only Factorio's mods on.
   h.packs.replaceMods(PACK, [{ name: 'base', enabled: true }, { name: 'quality', enabled: true }, { name: 'foo', enabled: false }]);
@@ -945,7 +945,7 @@ test('importing a save makes a published template, leaves out mods the portal la
   assert.equal(h.servers.getById('d1')!.applied_modpack_id, templateId);
 
   // A save newer than Stable can open goes on Experimental.
-  ensureBuiltins(h.packs, new MapGenTemplateService(h.presets, h.servers, h.packs), h.drafts);
+  ensureBuiltins(h.packs);
   h.packs.update(h.packs.getBuiltin('base-stable')!.id, { resolved_tag: '2.0.50' });
   h.addServer('d2', 'draft');
   const newer = await importTemplateFromSave(deps, 'd2', file, 'Newer');
@@ -979,7 +979,7 @@ test('the Bookmarked Mods template gets a draft with the bookmarks and what they
   const { AppError, ValidationError } = await import('../src/lib/errors.js');
   let portalDown = new Set<string>();
   const h = harness();
-  ensureBuiltins(h.packs, new MapGenTemplateService(h.presets, h.servers, h.packs), h.drafts);
+  ensureBuiltins(h.packs);
   const id = h.packs.getBuiltin('bookmarks')!.id;
   assert.equal(h.modpacks.get(id).pack.followsBookmarks, true);
   let answer: { ok: true; bookmarks: string[] } | { ok: false; error: string } = { ok: true, bookmarks: ['rail', 'belts', 'gone', 'old', 'space-age'] };
