@@ -150,14 +150,6 @@ export function serversRouter(ctx: AppContext): Router {
     return playTimeFits(time, world) ? { seconds: time.seconds, at: time.at } : null;
   };
 
-  const playersJoined = (id: string) => {
-    try {
-      return ctx.players.joinedCount(id);
-    } catch {
-      return null;
-    }
-  };
-
   // Who can find and join it. One server's damaged config doesn't fail the list.
   const accessOf = (id: string) => {
     try {
@@ -178,7 +170,6 @@ export function serversRouter(ctx: AppContext): Router {
       playing: manager.playing(row.id),
       diskBytes: serverFiles.diskUsage(row.id),
       access: accessOf(row.id),
-      playersJoined: playersJoined(row.id),
     });
 
   // ---- CRUD ----

@@ -111,7 +111,6 @@ test('a failed read keeps the last list and says why', async (t) => {
   assert.match(failed.error!, /connection refused/);
   assert.equal(failed.at, before.at);
   assert.deepEqual(failed.players.map((p) => [p.name, p.online]), [['ann', false]], 'nobody is said to be online without knowing');
-  assert.equal(a.ctx.players.joinedCount(id), 1);
 });
 
 test('the list follows the world: after a restore the old one no longer shows, but when they were last online is kept', async (t) => {
@@ -119,13 +118,11 @@ test('the list follows the world: after a restore the old one no longer shows, b
   game.players.set('ann', true);
   await get();
   stop();
-  const server = async () => (await a.call('GET', '/servers')).body.servers.find((s: { id: string }) => s.id === id);
-  assert.equal((await server()).playersJoined, 1);
+  assert.equal((await get()).players.length, 1);
   const later = new Date(Date.now() + 3_600_000);
   fs.utimesSync(world, later, later);
   const now = await get();
   assert.deepEqual([now.at, now.players], [null, []]);
-  assert.equal((await server()).playersJoined, null);
   await a.call('PUT', `/servers/${id}/adminlist`, { adminlist: ['ann'] });
   assert.ok((await get()).players[0].lastOnline);
 });
