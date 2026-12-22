@@ -512,6 +512,7 @@
       "no_answer_one": "No answer from the mod portal for {{count}} second.",
       "no_answer_other": "No answer from the mod portal for {{count}} seconds.",
       "no_connect": "Couldn't connect to the mod portal.",
+      "bad_redirect": "The mod portal sent the download to an address FSM can't use.",
       "no_resume": "The download couldn't be continued.",
       "portal_problem": "The mod portal had a problem (HTTP {{status}}).",
       "connection_lost": "The connection was lost.",
