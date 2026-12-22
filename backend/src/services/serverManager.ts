@@ -82,6 +82,8 @@ export interface TemplateChange {
   /** Players who could join or admin only because of the old template. */
   whitelistLost: string[];
   adminsLost: string[];
+  /** Players only the old template bans. */
+  bansLost: string[];
   /** Nobody is on the whitelist any more, so anyone could join. */
   opens: boolean;
 }
@@ -761,7 +763,7 @@ export class ServerManager {
     id: string,
     template: { id: string; name: string; config_json?: string | null; version: string },
     from: string | null,
-  ): Promise<TemplateChange> {
+  ): Promise<Omit<TemplateChange, 'bansLost'>> {
     const row = this.get(id);
     const world = this.worldFile(row);
     // An unreadable world says nothing about its version.
@@ -1041,6 +1043,9 @@ export class ServerManager {
 
   /** Something a running server only reads when it starts may have changed. Set at startup. */
   onRestartNeeded: (id: string) => void = () => {};
+
+  /** Put the bans a server inherits in its ban list before it starts (BansService). Set at startup. */
+  placeBans: (id: string) => Promise<void> = async () => {};
 
   /** Called each time a server's container has started, however it was; the game is still loading. */
   onStarted: (id: string) => void = () => {};
@@ -1472,6 +1477,11 @@ export class ServerManager {
     if (this.lifecycleBusy.has(id) || this.db.prepare('SELECT 1 FROM history_boot_intents WHERE server_id = ?').get(id)) {
       throw new AppError(t('servers.errors.busy'), 409, 'SERVER_BUSY');
     }
+  }
+
+  /** Starting, stopping, restoring or otherwise changing. */
+  isBusy(id: string): boolean {
+    return this.lifecycleBusy.has(id) || this.hasBootIntent(id);
   }
 
   private async withLifecycle<T>(id: string, action: () => Promise<T>): Promise<T> {
@@ -1956,6 +1966,7 @@ export class ServerManager {
     // Effective whitelist / admin list = global ∪ per-server. Written each start.
     serverFiles.writeWhitelist(id, this.effectiveWhitelist(id));
     serverFiles.writeAdminlist(id, this.effectiveAdminlist(id));
+    await this.placeBans(id);
     const follows = row.modpack_mounted === 1;
     this.starting.set(id, {
       at: new Date().toISOString(),

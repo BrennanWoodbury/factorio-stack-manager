@@ -7,7 +7,8 @@ import type { WorldPlayer } from '../lib/factorioReplies.js';
 import { msg, t } from '../lib/i18n.js';
 import { getLogger } from '../lib/logger.js';
 import type { RconService } from './rconService.js';
-import { serverFiles, type Ban } from './serverFiles.js';
+import type { BansService } from './bans.js';
+import { serverFiles } from './serverFiles.js';
 import type { ServerManager } from './serverManager.js';
 
 const log = getLogger('players');
@@ -21,7 +22,7 @@ interface PlayerList {
   seen: Record<string, string>;
 }
 
-/** Where a name on a server's whitelist or admin list comes from. Only the server's own can be removed on the server. */
+/** Where a name on a server's whitelist, admin list or ban list comes from. Only the server's own can be removed on the server. */
 export type NameSource = { from: 'server' | 'global' } | { from: 'template'; template: string };
 
 export interface PlayerEntry {
@@ -33,7 +34,8 @@ export interface PlayerEntry {
   lastOnline: string | null;
   admin: NameSource | null;
   whitelisted: NameSource | null;
-  banned: { reason: string | null } | null;
+  /** `waiting`: inherited, but the server hasn't been told yet. */
+  banned: { reason: string | null; source: NameSource; waiting: boolean } | null;
 }
 
 export interface ServerPlayers {
@@ -60,14 +62,15 @@ const key = (name: string) => name.toLowerCase();
  * the players in the save and gives names only, so FSM notes when it last saw each one online: at
  * every play time read (jobs/playTime) and whenever someone looks at the Players tab.
  *
- * The whitelist and admin list are changed through ServerManager, like in Config. Bans are
- * Factorio's own (`server-banlist.json`), per server.
+ * The whitelist and admin list are changed through ServerManager, and bans through BansService,
+ * like in Config.
  */
 export class PlayersService {
   constructor(
     private readonly db: DB,
     private readonly manager: Pick<ServerManager, 'get' | 'currentWorld' | 'namesBySource' | 'getServerWhitelist' | 'getServerAdminlist' | 'access' | 'event'>,
     private readonly rcon: Pick<RconService, 'allPlayers' | 'player'>,
+    private readonly bans: Pick<BansService, 'inherited' | 'sync'>,
     private readonly deps: {
       running: (id: string) => Promise<boolean>;
       templateName: (server: ServerRow) => string | null;
@@ -121,7 +124,7 @@ export class PlayersService {
     const seen = list?.seen ?? this.stored(id)?.seen ?? {};
     const admins = this.sources(row, 'adminlist');
     const whitelist = this.sources(row, 'whitelist');
-    const bans = new Map(serverFiles.readBans(id).map((b) => [key(b.name), b]));
+    const bans = this.banned(id);
     const joined = new Map((list?.players ?? []).map((p) => [key(p.name), p]));
 
     // The world's own spelling of a name first.
@@ -144,7 +147,7 @@ export class PlayersService {
         lastOnline: seen[k] ?? null,
         admin: admins.get(k)?.source ?? null,
         whitelisted: whitelist.get(k)?.source ?? null,
-        banned: bans.has(k) ? { reason: bans.get(k)!.reason } : null,
+        banned: bans.get(k)?.banned ?? null,
       })).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })),
       whitelistCount: access.whitelistCount,
       hasPassword: access.hasPassword,
@@ -165,6 +168,16 @@ export class PlayersService {
     return out;
   }
 
+  /** Everyone in the server's ban list or banned by what it inherits, which can't be lifted here. */
+  private banned(id: string): Map<string, { name: string; banned: NonNullable<PlayerEntry['banned']> }> {
+    const out = new Map(serverFiles.readBans(id).map((b) => [key(b.name), { name: b.name, banned: { reason: b.reason, source: { from: 'server' } as NameSource, waiting: false } }]));
+    for (const b of this.bans.inherited(id)) {
+      const here = out.get(key(b.name));
+      out.set(key(b.name), { name: b.name, banned: { reason: here ? here.banned.reason : b.reason, source: b.source, waiting: !here } });
+    }
+    return out;
+  }
+
   async kick(id: string, name: string, reason: string): Promise<void> {
     const row = this.manager.get(id);
     if (!(await this.deps.running(id))) throw new ConflictError(t('players.errors.not_running'));
@@ -174,30 +187,9 @@ export class PlayersService {
     this.manager.event(id, 'players', msg('history.kicked', { name: player.name, reason }));
   }
 
-  /** Ban someone, whether or not they ever joined. A stopped server's ban goes in its file, which its next start reads. */
-  async ban(id: string, name: string, reason: string): Promise<void> {
-    const row = this.manager.get(id);
-    if (this.banOf(id, name)) throw new ConflictError(t('players.errors.already_banned', { name }));
-    if (await this.deps.running(id)) await this.rcon.player(row, 'ban', name, reason);
-    else serverFiles.setBan(id, name, { name, reason });
-    this.manager.event(id, 'players', msg('history.banned', { name, reason }));
-  }
-
-  async unban(id: string, name: string): Promise<void> {
-    const row = this.manager.get(id);
-    const ban = this.banOf(id, name);
-    if (!ban) throw new ConflictError(t('players.errors.not_banned', { name }));
-    if (await this.deps.running(id)) await this.rcon.player(row, 'unban', ban.name);
-    else serverFiles.setBan(id, ban.name, null);
-    this.manager.event(id, 'players', msg('history.unbanned', { name: ban.name }));
-  }
-
-  private banOf(id: string, name: string): Ban | undefined {
-    return serverFiles.readBans(id).find((b) => key(b.name) === key(name));
-  }
-
-  /** For the play time job: read the players too, without failing it. */
+  /** For the play time job: read the players too, and see that the inherited bans are there, without failing it. */
   async readQuietly(server: ServerRow): Promise<void> {
     await this.read(server).catch((err) => log.debug(`could not read the players of ${server.id}`, { error: err }));
+    await this.bans.sync(server.id);
   }
 }

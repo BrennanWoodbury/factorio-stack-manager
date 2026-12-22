@@ -12,6 +12,8 @@ const apiMocks = vi.hoisted(() => ({
   getGlobalWhitelist: vi.fn(),
   setGlobalWhitelist: vi.fn(),
   getGlobalAdminlist: vi.fn(),
+  getGlobalBanlist: vi.fn(),
+  setGlobalBanlist: vi.fn(),
   setGlobalAdminlist: vi.fn(),
   listModpacks: vi.fn(),
   listMapGenTemplates: vi.fn(),
@@ -35,6 +37,8 @@ beforeEach(() => {
   apiMocks.getGlobalWhitelist.mockResolvedValue({ whitelist: ['WhitelistUser'] });
   apiMocks.setGlobalWhitelist.mockResolvedValue({ whitelist: [] });
   apiMocks.getGlobalAdminlist.mockResolvedValue({ adminlist: ['AdminUser'] });
+  apiMocks.getGlobalBanlist.mockResolvedValue({ banlist: [] });
+  apiMocks.setGlobalBanlist.mockResolvedValue({ banlist: [], waiting: [] });
   apiMocks.setGlobalAdminlist.mockResolvedValue({ adminlist: [] });
   apiMocks.listModpacks.mockResolvedValue({ modpacks: [] });
   apiMocks.listMapGenTemplates.mockResolvedValue({ templates: [] });
@@ -184,7 +188,7 @@ describe('Global Config sections', () => {
     at('/config');
     await screen.findByRole('region', { name: 'Players' });
     expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label')))
-      .toEqual(['Players', 'Gameplay', 'Autosaves', 'Player whitelist', 'Server admins', 'Restarts', 'Advanced']);
+      .toEqual(['Players', 'Gameplay', 'Autosaves', 'Player whitelist', 'Server admins', 'Ban list', 'Restarts', 'Advanced']);
     expect(screen.queryByRole('navigation')).toBeNull();
     expect(screen.getAllByRole('button', { name: 'Save changes' })).toHaveLength(1);
   });
@@ -202,7 +206,7 @@ describe('Global Config sections', () => {
     for (const path of ['/config#foo:bar', '/config#nope', '/config#a[b]"c', '/config#%20x']) {
       at(path);
       await screen.findByRole('region', { name: 'Players' });
-      expect(screen.getAllByRole('region'), path).toHaveLength(7);
+      expect(screen.getAllByRole('region'), path).toHaveLength(8);
       cleanup();
     }
   });

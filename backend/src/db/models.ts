@@ -50,6 +50,8 @@ export interface ServerRow {
   max_players_overridden?: number;
   /** Its template's settings as of its last start (TemplateConfig). */
   template_config_json?: string | null;
+  /** Bans FSM put in this server's ban list for Global Config or its template (Ban[]); any other there is its own. */
+  inherited_bans_json?: string | null;
   auto_restart_overridden: number;
   backup_keep_manual_overridden: number;
   /** New-map generation settings (map-gen-settings.json). Nullable => image

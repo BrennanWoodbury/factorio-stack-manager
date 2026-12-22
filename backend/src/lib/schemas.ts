@@ -30,6 +30,9 @@ export const reasonSchema = z.string().trim()
   .min(1).max(200)
   .refine((v) => !/[\p{Cc}\u2028\u2029]/u.test(v), () => ({ message: t('players.errors.one_line') }));
 
+/** Players banned in Global Config or a template, each with a reason. */
+export const banListSchema = z.array(z.object({ name: onePlayerSchema, reason: reasonSchema }).strict()).max(1000);
+
 /** A Factorio image's tag: stable, latest, or an exact version. */
 export const factorioTagSchema = z.string().refine((v) => /^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$/.test(v), () => ({ message: t('templates.errors.bad_version') }));
 

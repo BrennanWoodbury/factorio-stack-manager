@@ -16,12 +16,10 @@ import { Button, type ButtonVariant } from './Button';
 import { askConfirm, askText } from './ConfirmHost';
 import { ErrorLine, Loading } from './Loading';
 import { Modal } from './Modal';
+import { REASON_MAX, validName } from './NameRows';
 import { Panel, PanelSection } from './Panel';
 
-/** The longest reason the server takes, as `reasonSchema` on the backend. */
-const REASON_MAX = 200;
-
-type List = 'admin' | 'whitelist';
+type List = 'admin' | 'whitelist' | 'ban';
 type Action = 'kick' | 'ban' | 'unban' | 'admin' | 'unadmin' | 'whitelist' | 'unwhitelist';
 
 const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -30,15 +28,17 @@ const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const onlineFirst = (a: PlayerEntry, b: PlayerEntry) =>
   Number(b.online) - Number(a.online) || (a.online ? 0 : (b.lastOnline ?? '').localeCompare(a.lastOnline ?? ''));
 
-/** One word, as Factorio's commands need: `onePlayerSchema` on the backend. */
-export const validName = (name: string) => /^\S{1,100}$/.test(name);
-
 /** Where an inherited name comes from, why it can't be removed on this server, and where to change it. */
 function inheritedWhy(list: List, source: NameSource | null, name: string): string | null {
   if (!source || source.from === 'server') return null;
-  if (source.from === 'global') return t(list === 'admin' ? 'players.admin_from_global' : 'players.whitelist_from_global', { name });
-  return source.from === 'template' ? t(list === 'admin' ? 'players.admin_from_template' : 'players.whitelist_from_template', { name, template: source.template }) : null;
+  return source.from === 'global' ? t(`players.${list}_from_global`, { name }) : source.from === 'template' ? t(`players.${list}_from_template`, { name, template: source.template }) : null;
 }
+
+const banWhy = (p: PlayerEntry) => inheritedWhy('ban', p.banned?.source ?? null, p.name);
+
+/** Why someone is banned, and where the ban comes from when it isn't this server's own. */
+const banDetail = ({ reason, source }: NonNullable<PlayerEntry['banned']>) =>
+  source.from === 'server' ? (reason ?? t('players.no_reason')) : t('players.ban_from', { reason: reason ?? t('players.no_reason'), source: sourceName(source) });
 
 const sourceName = (source: NameSource) =>
   source.from === 'global' ? t('players.from_global') : source.from === 'template' ? t('players.from_template', { template: source.template }) : t('players.from_server');
@@ -113,7 +113,7 @@ export function PlayersPanel({ server, running, onChanged }: { server: Server; r
           (p) => sourceName(p.whitelisted!), (p) => inheritedWhy('whitelist', p.whitelisted, p.name))}
       </PanelSection>
       <PanelSection title={t('players.banned', { count: banned.length })} actions={addButton('ban')}>
-        {rows(t('players.banned', { count: banned.length }), banned, t('players.nobody_banned'), (p) => p.banned!.reason ?? t('players.no_reason'))}
+        {rows(t('players.banned', { count: banned.length }), banned, t('players.nobody_banned'), (p) => banDetail(p.banned!), (p) => banWhy(p))}
       </PanelSection>
 
       {player && <PlayerDialog player={player} data={data} onAct={(action) => void act(action, player)} onClose={() => setOpen(null)} />}
@@ -159,12 +159,14 @@ function PlayerRow({ player: p, extra, why, onOpen }: { player: PlayerEntry; ext
 function PlayerDialog({ player: p, data, onAct, onClose }: { player: PlayerEntry; data: ServerPlayers; onAct: (action: Action) => void; onClose: () => void }) {
   const adminWhy = inheritedWhy('admin', p.admin, p.name);
   const whitelistWhy = inheritedWhy('whitelist', p.whitelisted, p.name);
+  const unbanWhy = banWhy(p);
   const status = p.online || p.joined ? <LastOnline player={p} /> : data.at === null ? t('players.unknown') : t('players.never_joined');
   const facts: [string, ReactNode][] = [
     [t('players.status'), <span className="inline-icon"><Online online={p.online} /> {status}</span>],
     [t('players.admin'), p.admin ? t('players.yes_from', { source: sourceName(p.admin) }) : t('players.no')],
     [t('players.on_whitelist'), p.whitelisted ? t('players.yes_from', { source: sourceName(p.whitelisted) }) : t('players.no')],
-    ...(p.banned ? [[t('players.is_banned'), p.banned.reason ?? t('players.no_reason')] as [string, ReactNode]] : []),
+    ...(p.banned ? [[t('players.is_banned'), banDetail(p.banned)] as [string, ReactNode]] : []),
+    ...(p.banned?.waiting ? [['', t('players.ban_waiting')] as [string, ReactNode]] : []),
   ];
   return (
     <Modal title={p.name} size="medium" onClose={onClose} actions={
@@ -172,7 +174,7 @@ function PlayerDialog({ player: p, data, onAct, onClose }: { player: PlayerEntry
         <span className="row items-center gap-8 mr-auto">
           <ActionButton variant="danger-ghost" label={t('players.kick')} why={p.online ? null : t('players.kick_needs_online')} onClick={() => onAct('kick')} />
           {p.banned
-            ? <ActionButton label={t('players.unban')} onClick={() => onAct('unban')} />
+            ? <ActionButton label={t('players.unban')} why={unbanWhy} onClick={() => onAct('unban')} />
             : <ActionButton variant="danger-ghost" label={t('players.ban')} onClick={() => onAct('ban')} />}
         </span>
         {p.admin
@@ -217,7 +219,7 @@ async function perform(action: Action, p: Pick<PlayerEntry, 'name'> & Partial<Pl
       title: t(`players.${action}_title`, values),
       body: action === 'kick'
         ? <Lines lines={[t('players.kick_body', values)]} />
-        : <Lines lines={[t('players.ban_body', values), p.online && t('players.ban_online'), only]} />,
+        : <Lines lines={[t('players.ban_body', values), p.online && t('players.ban_online'), (p.admin || p.whitelisted) && t('players.ban_keeps_lists', { name }), only]} />,
       label: t('players.reason'),
       confirmLabel: t(`players.${action}`),
       danger: true,

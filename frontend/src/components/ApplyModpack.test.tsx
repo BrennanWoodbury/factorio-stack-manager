@@ -5,7 +5,7 @@ import { ApplyModpack, FollowTemplate } from './ApplyModpack';
 const api = vi.hoisted(() => ({ listModpacks: vi.fn(), templateChange: vi.fn(), applyModpack: vi.fn() }));
 vi.mock('../api', () => ({ api }));
 
-const same = { blocked: null, from: 'Old', to: 'New', missing: [], version: null, settings: [], whitelistLost: [], adminsLost: [], opens: false };
+const same = { blocked: null, from: 'Old', to: 'New', missing: [], version: null, settings: [], whitelistLost: [], adminsLost: [], bansLost: [], opens: false };
 const onApplied = vi.fn();
 
 beforeEach(() => {
@@ -29,9 +29,9 @@ const ask = async (change: object) => {
 };
 
 test('what would change is shown, and nothing happens until it is confirmed', async () => {
-  await ask({ missing: ['gone'], opens: true, whitelistLost: ['ann'], version: { from: '2.0.77', to: '2.1.0' }, settings: [{ what: 'Max players', from: '5', to: '0' }] });
+  await ask({ missing: ['gone'], opens: true, whitelistLost: ['ann'], bansLost: ['eve'], version: { from: '2.0.77', to: '2.1.0' }, settings: [{ what: 'Max players', from: '5', to: '0' }] });
   expect(await screen.findByText('Use New?')).toBeTruthy();
-  for (const text of [/Anyone could join/, /these mods added: gone/, /Off the whitelist: ann/, /2.0.77 → 2.1.0/, /Max players: 5 → 0/]) {
+  for (const text of [/Anyone could join/, /these mods added: gone/, /Off the whitelist: ann/, /No longer banned: eve/, /2.0.77 → 2.1.0/, /Max players: 5 → 0/]) {
     expect(screen.getByText(text)).toBeTruthy();
   }
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));

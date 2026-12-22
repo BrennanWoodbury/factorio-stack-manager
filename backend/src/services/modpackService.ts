@@ -158,7 +158,7 @@ export class ModpackService {
       baseGame: row.base_game,
       factorioTag: row.factorio_tag,
       templateCount: this.templates?.listByModpack(row.id).length ?? 0,
-      hasConfig: Object.keys(parseConfig(row.config_json)).length > 0,
+      hasConfig: Object.keys(parseConfig(row.config_json)).length > 0 || !!row.bans_json,
       customDefaultPreset: this.customDefaultPreset(row.default_preset_id),
       modCount: mods.filter((m) => !KNOWN_BUNDLED_MODS.has(m.name)).length,
       createdAt: row.created_at,
@@ -526,9 +526,8 @@ export class ModpackService {
   }
 }
 
-/** Player names stay here; everything else can go in a file. */
-/** What an exported template carries: not its players, admins or password. */
-function shareable({ whitelist: _w, adminlist: _a, ...config }: TemplateConfig): TemplateConfig {
+/** What an exported template carries: not its players, admins, bans or password. */
+function shareable({ whitelist: _w, adminlist: _a, banlist: _b, ...config }: TemplateConfig): TemplateConfig {
   if (!config.settings?.game_password) return config;
   const { game_password: _p, ...settings } = config.settings;
   return Object.keys(settings).length > 0 ? { ...config, settings } : (({ settings: _s, ...rest }) => rest)(config);

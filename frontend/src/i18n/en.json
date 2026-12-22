@@ -184,7 +184,8 @@
     "the_world_would_lose_what_these_2": "The world would lose what these mods added: {{value}}. It is backed up first.",
     "factorio_2": "Factorio: {{from}} → {{to}}",
     "off_the_whitelist_2": "Off the whitelist: {{value}}",
-    "no_longer_admins_2": "No longer admins: {{value}}"
+    "no_longer_admins_2": "No longer admins: {{value}}",
+    "no_longer_banned": "No longer banned: {{value}}"
   },
   "bookmarks_panel": {
     "bookmarks_arent_checked_while_the_template": "Bookmarks aren't checked while the template ignores mod updates.",
@@ -320,7 +321,18 @@
       "only_admins_can_pause": "When this is off, any player can pause the game for everyone."
     },
     "whitelist_note": "Only these players can join. If nobody is on it, anyone can.",
-    "adminlist_note": "These players can use admin commands in the game, such as kicking and banning."
+    "adminlist_note": "These players can use admin commands in the game, such as kicking and banning.",
+    "ban_list": "Ban list",
+    "add_ban": "Ban a player",
+    "bans_global": "These players can't join any of your servers.",
+    "bans_template": "These players can't join any server that uses this template, once it's published.",
+    "bans_server": "These players can't join this server. Bans made in the game are here too.",
+    "bans_note": "A ban works straight away: anyone who is online is disconnected. It doesn't take them off the whitelist or the admin list.",
+    "ban_one_name": "\"{{name}}\" in the ban list isn't one Factorio username. Names can't have spaces.",
+    "ban_needs_name": "Enter the name of the player to ban.",
+    "ban_needs_reason": "Enter a reason for banning {{name}}.",
+    "ban_reason_long": "The reason for banning {{name}} is longer than {{count}} characters.",
+    "ban_twice": "{{name}} is in the ban list twice."
   },
   "console": {
     "no_output": "(no output)",
@@ -784,6 +796,8 @@
     "mit_license": "MIT License"
   },
   "global_server_settings": {
+    "bans_waiting_one": "The ban list hasn't reached {{servers}} yet. FSM tries again every few minutes, and when it next starts.",
+    "bans_waiting_other": "The ban list hasn't reached {{count}} servers yet: {{servers}}. FSM tries again every few minutes, and when they next start.",
     "saved_servers_that_use_these_get": "Saved. Servers that use these get them at their next start."
   },
   "lifecycle_controls": {
@@ -1165,7 +1179,8 @@
   "name_rows": {
     "factorio_username": "Factorio username",
     "remove": "Remove",
-    "remove_value1": "Remove {{value1}}"
+    "remove_value1": "Remove {{value1}}",
+    "reason_for": "Reason for banning {{name}}"
   },
   "new_server_start": {
     "back_to_servers": "Back to Servers",
@@ -1735,6 +1750,11 @@
     "admin_from_template": "{{name}} is an admin through the template {{template}}. They can't be removed here, because other servers can use that template too. To change it, open the template's Config tab → Server admins.",
     "whitelist_from_global": "{{name}} is on the whitelist through Global Config. They can't be removed here, because your other servers use that list too. To change it, go to Global Config → Player whitelist.",
     "whitelist_from_template": "{{name}} is on the whitelist through the template {{template}}. They can't be removed here, because other servers can use that template too. To change it, open the template's Config tab → Player whitelist.",
+    "ban_from_global": "{{name}} is banned through Global Config. They can't be unbanned here, because your other servers use that list too. To change it, go to Global Config → Ban list.",
+    "ban_from_template": "{{name}} is banned through the template {{template}}. They can't be unbanned here, because other servers can use that template too. To change it, open the template's Config tab → Ban list.",
+    "ban_from": "{{reason}} ({{source}})",
+    "ban_waiting": "FSM couldn't add this ban to the running server yet. It tries again every few minutes, and when the server next starts.",
+    "ban_keeps_lists": "{{name}} stays on the admin list and the whitelist if they're on them, for when you unban them.",
     "online": "Online",
     "offline": "Offline",
     "is_admin": "Admin",

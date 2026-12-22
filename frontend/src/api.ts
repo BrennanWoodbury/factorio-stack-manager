@@ -1,4 +1,5 @@
 import type {
+  Ban,
   DeleteSummary,
   PointRef,
   RestorePointsView,
@@ -414,6 +415,13 @@ export const api = {
   getGlobalAdminlist: () => req<{ adminlist: string[] }>('GET', '/global/adminlist'),
   setGlobalAdminlist: (adminlist: string[]) =>
     req<{ adminlist: string[] }>('PUT', '/global/adminlist', { adminlist }),
+
+  // ban list. `was`: the list the change was made to, so a ban made in the game meanwhile stays.
+  getBanlist: (id: string) => req<{ banlist: Ban[]; inherited: Ban[] }>('GET', `/servers/${id}/banlist`),
+  setBanlist: (id: string, banlist: Ban[], was: Ban[]) => req<{ banlist: Ban[] }>('PUT', `/servers/${id}/banlist`, { banlist, was }),
+  getGlobalBanlist: () => req<{ banlist: Ban[] }>('GET', '/global/banlist'),
+  /** `waiting`: the names of servers that couldn't be told yet. */
+  setGlobalBanlist: (banlist: Ban[]) => req<{ banlist: Ban[]; waiting: string[] }>('PUT', '/global/banlist', { banlist }),
 
   // global server defaults (cascading, per-server overridable)
   getAdvanced: () => req<{ settings: AdvancedSettings; limits: AdvancedLimits; scheduleDefaults: Record<ScheduleKey, string>; telemetryLock?: TelemetryLock }>('GET', '/global/advanced'),

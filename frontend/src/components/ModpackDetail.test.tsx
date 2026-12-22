@@ -51,7 +51,7 @@ const dep = (name: string, via: string) => ({ name, title: name, summary: '', do
 
 const globals = {
   settings: { autosave_interval: 10, auto_pause: true, visibility: { public: false, lan: true } },
-  maxPlayers: 0, whitelist: ['gus'], adminlist: [],
+  maxPlayers: 0, whitelist: ['gus'], adminlist: [], banlist: [],
 };
 
 beforeEach(() => {

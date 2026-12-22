@@ -55,7 +55,7 @@ export function modpacksRouter(ctx: AppContext): Router {
       config: ctx.drafts.config(req.params.id),
       globals: {
         ...getGlobalDefaults(ctx.db), settings: getGlobalAdvancedSettings(ctx.db),
-        whitelist: ctx.manager.getGlobalWhitelist(), adminlist: ctx.manager.getGlobalAdminlist(),
+        whitelist: ctx.manager.getGlobalWhitelist(), adminlist: ctx.manager.getGlobalAdminlist(), banlist: ctx.bans.global(),
       },
     });
   });

@@ -829,6 +829,19 @@ const MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    version: 45,
+    backwardCompatible: true,
+    // Bans from Global Config and templates: a template's own, kept apart from config_json, whose
+    // unknown keys an older build refuses, and which bans FSM put on each server because of them.
+    // Every ban a server has already is its own.
+    up: (db) => {
+      for (const [table, column] of [['modpacks', 'bans_json'], ['servers', 'inherited_bans_json']]) {
+        const have = db.prepare<{ name: string }>(`PRAGMA table_info(${table})`).all();
+        if (have.length > 0 && !have.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT`);
+      }
+    },
+  },
 ];
 
 /** Highest migration this build knows how to apply. */

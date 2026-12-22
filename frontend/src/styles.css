@@ -556,6 +556,7 @@ input[type="checkbox"]:disabled, input[type="radio"]:disabled { filter: grayscal
 .setting-row .password-input input { width: 200px; }
 .password-input button { display: inline-flex; padding: 6px 8px; font-size: 18px; }
 .config-names { max-width: 480px; margin-top: 10px; }
+.config-names.with-reasons { max-width: 720px; }
 
 /* Why a server needs a restart, on its card between the name and the buttons. */
 .restart-status { flex: 0 1 300px; min-width: 0; margin: 0 16px; padding: 8px 12px; border-left: 3px solid var(--accent); border-radius: 4px; background: color-mix(in srgb, var(--accent) 8%, transparent); cursor: default; }

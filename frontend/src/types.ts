@@ -455,6 +455,8 @@ export interface TemplateChange {
   /** Players who could join or admin only because of the old template. */
   whitelistLost: string[];
   adminsLost: string[];
+  /** Players only the old template bans. */
+  bansLost: string[];
   /** Nobody is on the whitelist any more, so anyone could join. */
   opens: boolean;
 }
@@ -489,7 +491,7 @@ export interface ServerEvent {
   by: string;
 }
 
-/** Where a name on a server's whitelist or admin list comes from. Only the server's own can be removed on the server. */
+/** Where a name on a server's whitelist, admin list or ban list comes from. Only the server's own can be removed on the server. */
 export type NameSource = { from: 'server' | 'global' } | { from: 'template'; template: string };
 
 /** Someone who has joined a server's world, or is on one of its lists. */
@@ -501,7 +503,8 @@ export interface PlayerEntry {
   lastOnline: string | null;
   admin: NameSource | null;
   whitelisted: NameSource | null;
-  banned: { reason: string | null } | null;
+  /** `waiting`: inherited, but the server hasn't been told yet. */
+  banned: { reason: string | null; source: NameSource; waiting: boolean } | null;
 }
 
 export interface ServerPlayers {
@@ -530,12 +533,19 @@ export interface Restarts {
   events: RestartEvent[];
 }
 
+/** Someone banned, and why; null for a ban made in the game without a reason. */
+export interface Ban {
+  name: string;
+  reason: string | null;
+}
+
 /** Settings a template's servers inherit. Anything left out comes from the global defaults. */
 export interface TemplateConfig {
   settings?: Record<string, unknown>;
   maxPlayers?: number;
   whitelist?: string[];
   adminlist?: string[];
+  banlist?: Ban[];
   /** When its servers restart by themselves. */
   autoRestart?: boolean;
   autoRestartTemplates?: boolean;

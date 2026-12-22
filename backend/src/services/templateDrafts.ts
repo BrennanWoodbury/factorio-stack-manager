@@ -11,6 +11,7 @@ import { compareVersions } from './modCompat.js';
 import { flaggedChanges, isAutomatic, missingFrom, noChanges, withChanges, type FlaggedChanges } from './templateFlags.js';
 import { followsReleases, runTag } from './factorioVersions.js';
 import { refreshInherited } from './globalDefaults.js';
+import { banText, parseBans, storeBans } from './bans.js';
 import { parseConfig, storeConfig, type TemplateConfig } from './templateConfig.js';
 import { serverFiles } from './serverFiles.js';
 import { msg, t } from '../lib/i18n.js';
@@ -173,7 +174,7 @@ export class TemplateDraftService {
         if (p.id === defaultPreset) defaultPreset = copy;
       }
       this.packs.update(id, {
-        config_json: from.config_json ?? null, ignore_mod_updates: from.ignore_mod_updates ?? 0, default_preset_id: defaultPreset,
+        config_json: from.config_json ?? null, bans_json: from.bans_json ?? null, ignore_mod_updates: from.ignore_mod_updates ?? 0, default_preset_id: defaultPreset,
         // A draft runs the exact Factorio its live version runs, so an unchanged one needs no test.
         // With a newer release on hold, the draft is where its mods get fixed, so it runs that one.
         // An automatic one never changes the Factorio version; the update check does that.
@@ -186,13 +187,15 @@ export class TemplateDraftService {
   }
 
   config(id: string): TemplateConfig {
-    return parseConfig(this.row(id).config_json);
+    const row = this.row(id);
+    const bans = parseBans(row.bans_json).flatMap((b) => (b.reason ? { name: b.name, reason: b.reason } : []));
+    return { ...parseConfig(row.config_json), ...(bans.length > 0 ? { banlist: bans } : {}) };
   }
 
   /** Settings aren't mods, so a passed mod test still counts. */
   setConfig(id: string, config: TemplateConfig): TemplateConfig {
     this.requireEditable(id);
-    this.packs.update(id, { config_json: storeConfig(config) });
+    this.packs.update(id, { config_json: storeConfig(config), bans_json: storeBans(config.banlist ?? []) });
     return this.config(id);
   }
 
@@ -230,7 +233,10 @@ export class TemplateDraftService {
     }
     const config = (row: ModpackRow | null) => {
       const { settings, ...rest } = parseConfig(row?.config_json);
-      return new Map(Object.entries({ ...rest, ...settings }).map(([k, v]) => [k, JSON.stringify(v)]));
+      const out = new Map(Object.entries({ ...rest, ...settings }).map(([k, v]) => [k, JSON.stringify(v)]));
+      const bans = parseBans(row?.bans_json);
+      if (bans.length > 0) out.set('banlist', bans.map(banText).join(t('common.list_separator')));
+      return out;
     };
     const [was, now] = [config(live), config(draft)];
     for (const k of new Set([...was.keys(), ...now.keys()])) diff(t('templates.changes.config', { key: k }), was.get(k) ?? null, now.get(k) ?? null);
@@ -352,7 +358,7 @@ export class TemplateDraftService {
       }
       this.packs.update(liveId, {
         name: draft.name, description: draft.description, base_game: draft.base_game,
-        factorio_tag: draft.factorio_tag, ignore_mod_updates: draft.ignore_mod_updates ?? 0, default_preset_id: defaultPreset, folder: newFolder, published: 1, resolved_tag: resolved, config_json: draft.config_json ?? null, held_json: needsTest ? null : (live.held_json ?? null), test_json: null,
+        factorio_tag: draft.factorio_tag, ignore_mod_updates: draft.ignore_mod_updates ?? 0, default_preset_id: defaultPreset, folder: newFolder, published: 1, resolved_tag: resolved, config_json: draft.config_json ?? null, bans_json: draft.bans_json ?? null, held_json: needsTest ? null : (live.held_json ?? null), test_json: null,
         // The update job looks at the published mods again straight after.
         mod_updates_json: null,
         automated_updates: draft.automated_updates ?? 0, auto_failed_json: null, auto_draft: 0,
@@ -377,7 +383,7 @@ export class TemplateDraftService {
     if (this.packs.draftOf(id)) this.discard(id);
     this.db.transaction(() => {
       this.presets.deleteByModpack(id);
-      this.packs.update(id, { config_json: null, default_preset_id: null });
+      this.packs.update(id, { config_json: null, bans_json: null, default_preset_id: null });
       this.events.add(id, t('templates.reset_note'), 'reset');
     })();
     this.onPublished(id);

@@ -616,7 +616,7 @@ export function serversRouter(ctx: AppContext): Router {
     '/:id/players/ban',
     asyncHandler(async (req, res) => {
       const { name, reason } = parse(reasoned, req.body);
-      await ctx.players.ban(req.params.id, name, reason);
+      await ctx.bans.ban(req.params.id, name, reason);
       res.status(204).end();
     }),
   );
@@ -625,7 +625,7 @@ export function serversRouter(ctx: AppContext): Router {
     '/:id/players/unban',
     asyncHandler(async (req, res) => {
       const { name } = parse(z.object({ name: playerNameSchema.min(1) }), req.body);
-      await ctx.players.unban(req.params.id, name);
+      await ctx.bans.unban(req.params.id, name);
       res.status(204).end();
     }),
   );
@@ -663,6 +663,30 @@ export function serversRouter(ctx: AppContext): Router {
       const body = parse(z.object({ adminlist: z.array(playerNameSchema) }), req.body);
       const { names, live } = await manager.setServerAdminlist(req.params.id, body.adminlist);
       res.json({ adminlist: names, live });
+    }),
+  );
+
+  // ---- Per-server ban list: the bans made on this server, in FSM or in the game. ----
+
+  /** Bans made in the game can have no reason; `setOwn` asks for one on any new ban. */
+  const ownBans = z.array(z.object({ name: playerNameSchema.min(1), reason: reasonSchema.nullable() })).max(10_000);
+
+  r.get(
+    '/:id/banlist',
+    asyncHandler(async (req, res) => {
+      manager.get(req.params.id);
+      res.json({ banlist: ctx.bans.own(req.params.id), inherited: ctx.bans.inherited(req.params.id).map(({ name, reason }) => ({ name, reason })) });
+    }),
+  );
+
+  r.put(
+    '/:id/banlist',
+    asyncHandler(async (req, res) => {
+      const { banlist, was } = parse(z.object({ banlist: ownBans, was: ownBans.optional() }), req.body);
+      const before = new Set((was ?? ctx.bans.own(req.params.id)).map((b) => b.name.toLowerCase()));
+      // A new name has to be one Factorio's command takes.
+      for (const b of banlist) if (!before.has(b.name.toLowerCase())) parse(onePlayerSchema, b.name);
+      res.json({ banlist: await ctx.bans.setOwn(req.params.id, banlist, was) });
     }),
   );
 

@@ -663,11 +663,16 @@ end)
     }
   }
 
+  /** Whether the list can be read; a missing one is an empty list. */
+  bansReadable(serverId: string): boolean {
+    return this.banEntries(serverId) !== null;
+  }
+
   readBans(serverId: string): Ban[] {
     return (this.banEntries(serverId) ?? []).flatMap((entry) => banOf(entry) ?? []);
   }
 
-  /** Ban or unban someone on a stopped server: the next start reads the file. Other entries stay as they are. */
+  /** Ban or unban someone on a stopped server (BansService decides which): the next start reads the file. Other entries stay as they are. */
   setBan(serverId: string, name: string, ban: Ban | null): void {
     const entries = this.banEntries(serverId);
     if (!entries) throw new ValidationError(t('players.errors.bans_damaged'));

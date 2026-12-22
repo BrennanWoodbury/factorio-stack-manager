@@ -59,6 +59,7 @@ const apiMocks = vi.hoisted(() => ({
   getGlobalAdvancedSettings: async () => ({ settings: {} }),
   getGlobalWhitelist: async () => ({ whitelist: [] }),
   getGlobalAdminlist: async () => ({ adminlist: [] }),
+  getGlobalBanlist: async () => ({ banlist: [] }),
   getDns: async () => ({
     dns: { enabled: false, baseDomain: '', cloudflareZoneId: '', cloudflareZoneName: '', ipCheckUrl: '' },
   }),

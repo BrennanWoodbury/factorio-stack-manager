@@ -12,6 +12,7 @@ vi.mock('../api', () => ({ api }));
 
 const server = { id: 's1', name: 'Nauvis' } as Server;
 const own = { from: 'server' } as const;
+const bannedHere = { source: own, waiting: false };
 const player = (name: string, more: Partial<PlayerEntry> = {}): PlayerEntry =>
   ({ name, joined: true, online: false, lastOnline: null, admin: null, whitelisted: null, banned: null, ...more });
 
@@ -65,7 +66,7 @@ test('one list has everyone who joined: online first, then whoever was online la
 });
 
 test('someone banned leaves the player list, but stays an admin and on the whitelist', async () => {
-  show([player('ann'), player('eve', { admin: own, whitelisted: own, banned: { reason: 'griefing' } })]);
+  show([player('ann'), player('eve', { admin: own, whitelisted: own, banned: { ...bannedHere, reason: 'griefing' } })]);
   expect(names(await section(PLAYERS))).toEqual(['ann']);
   expect(names(await section(/Admins \(1\)/))).toEqual(['eve']);
   expect(names(await section(/Whitelist \(1\)/))).toEqual(['eve']);
@@ -175,7 +176,7 @@ test.each([
 });
 
 test('someone who never joined can be banned by name, with the same confirmation', async () => {
-  show([player('eve', { joined: false, banned: { reason: null } })]);
+  show([player('eve', { joined: false, banned: { ...bannedHere, reason: null } })]);
   fireEvent.click(await screen.findByRole('button', { name: 'Ban a player' }));
   const type = dialog('Ban a player');
   const next = type.getByRole('button', { name: 'Continue' }) as HTMLButtonElement;
@@ -193,10 +194,34 @@ test('someone who never joined can be banned by name, with the same confirmation
 });
 
 test('unbanning says when the whitelist still keeps them out', async () => {
-  show([player('eve', { joined: false, banned: { reason: 'x' } }), player('ann', { whitelisted: own })]);
+  show([player('eve', { joined: false, banned: { ...bannedHere, reason: 'x' } }), player('ann', { whitelisted: own })]);
   fireEvent.click((await openPlayer(/Banned/, 'eve')).getByRole('button', { name: 'Unban' }));
   const ask = dialog('Unban eve?');
   expect(ask.getByText(/they aren't on the whitelist/)).toBeTruthy();
   fireEvent.click(ask.getByRole('button', { name: 'Unban' }));
   await waitFor(() => expect(api.unbanPlayer).toHaveBeenCalledWith('s1', 'eve'));
+});
+
+test.each([
+  [{ from: 'global' } as const, 'Global Config', /banned through Global Config\. They can't be unbanned here, because your other servers use that list too\. To change it, go to Global Config → Ban list/],
+  [{ from: 'template', template: 'Trains' } as const, 'Template Trains', /banned through the template Trains\. .* open the template's Config tab → Ban list/],
+])('a ban from %o is under Banned with its reason, and cannot be lifted here', async (source, name, why) => {
+  show([player('gus', { banned: { reason: 'griefing', source, waiting: false } }), player('ann')]);
+  expect(names(await section(PLAYERS)), 'not with the players').toEqual(['ann']);
+  const mark = (await section(/^Banned/)).getByText(`griefing (${name})`);
+  expect(mark.title).toMatch(why);
+  const unban = (await openPlayer(/^Banned/, 'gus')).getByRole('button', { name: 'Unban' }) as HTMLButtonElement;
+  expect(unban.disabled).toBe(true);
+  expect(unban.parentElement!.title).toMatch(why);
+});
+
+test('a ban the running server has not been told about yet says so', async () => {
+  show([player('gus', { banned: { reason: 'x', source: { from: 'global' }, waiting: true } })]);
+  expect((await openPlayer(/^Banned/, 'gus')).getByText(/couldn't add this ban to the running server yet/)).toBeTruthy();
+});
+
+test('banning an admin says they stay on the admin list', async () => {
+  show([player('gus', { admin: own })]);
+  fireEvent.click((await openPlayer(/^Admins/, 'gus')).getByRole('button', { name: 'Ban' }));
+  expect((await screen.findByRole('dialog', { name: 'Ban gus?' })).textContent).toMatch(/gus stays on the admin list and the whitelist/);
 });

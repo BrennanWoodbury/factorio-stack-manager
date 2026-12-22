@@ -541,3 +541,25 @@ test('v44 adds automated updates, off for every template there is', t => {
     db.close();
   }
 });
+
+test('v45 adds inherited bans: every ban a server has already is its own, and templates ban nobody', t => {
+  const dir = tmpDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'manager.db');
+  const old = openDb(file);
+  old.exec(`
+    ALTER TABLE modpacks DROP COLUMN bans_json;
+    ALTER TABLE servers DROP COLUMN inherited_bans_json;
+    INSERT INTO modpacks (id, name, config_json) VALUES ('p1', 'Mine', '{"whitelist":["ann"]}');
+    PRAGMA user_version = 44;
+  `);
+  old.close();
+  const db = openDb(file);
+  try {
+    const row = db.prepare<Record<string, unknown>>('SELECT config_json, bans_json FROM modpacks').get();
+    assert.deepEqual({ ...row }, { config_json: '{"whitelist":["ann"]}', bans_json: null });
+    assert.ok(db.prepare<{ name: string; dflt_value: unknown }>('PRAGMA table_info(servers)').all().some((c) => c.name === 'inherited_bans_json' && c.dflt_value === null));
+  } finally {
+    db.close();
+  }
+});
