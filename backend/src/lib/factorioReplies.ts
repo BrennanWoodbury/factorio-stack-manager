@@ -35,3 +35,25 @@ export function parsePlayers(text: string): { declared: number | null; names: st
   }
   return { declared, names };
 }
+
+/** Someone who has joined a world, and whether they are in it now. */
+export interface WorldPlayer {
+  name: string;
+  online: boolean;
+}
+
+/**
+ * The reply to `/players`, everyone who has ever joined the world being played, kept in its save:
+ *   "Players (2):\n  alice (online)\n  bob"
+ * Null when it isn't that list, or holds fewer or more names than it says.
+ */
+export function parseAllPlayers(text: string): WorldPlayer[] | null {
+  const [header, ...lines] = text.trim().split(/\r?\n/);
+  const declared = /^Players \((\d+)\):?$/i.exec(header.trim());
+  if (!declared) return null;
+  const players = lines
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => ({ name: line.replace(/\s*\(online\)$/i, ''), online: /\(online\)$/i.test(line) }));
+  return players.length === Number(declared[1]) ? players : null;
+}

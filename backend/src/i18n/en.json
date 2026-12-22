@@ -544,6 +544,7 @@
     "connect": "connect to {{host}}:{{port}} failed: {{error}}",
     "command": "command failed: {{error}}",
     "player_count": "Could not confirm the online player count",
+    "player_list": "Could not read the list of players",
     "announce": "Could not announce maintenance: {{reply}}"
   },
   "logs": {
