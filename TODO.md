@@ -18,6 +18,7 @@ Small jobs left for a later session.
 - **FSM-wide offsite backups**, with their own tab in FSM Settings. Still to decide: where the
   backups go. Probably some sort of cloud storage, but without building and keeping up a separate
   integration for every provider.
+- **Live map generator from save file module.**
 
 ## From manual regression testing
 
