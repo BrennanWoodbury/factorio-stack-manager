@@ -218,7 +218,7 @@ function TopBar({ version, onLoggedOut }: { version?: string; onLoggedOut: () =>
   const navigate = useNavigate();
   const location = useLocation();
   const system = useSystemStatus();
-  const updates = system?.templateUpdatesWaiting;
+  const updates = system?.templatesWaiting;
 
   return (
     <header className="app-header">

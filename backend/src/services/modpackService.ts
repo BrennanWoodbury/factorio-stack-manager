@@ -54,8 +54,8 @@ export interface ModpackDto {
   bookmarkChanges: BookmarkChanges | null;
   /** Mods flagged by either whose change its open draft doesn't have yet. */
   draftLacks: string[];
-  /** It has updates that wait for you (see `updatesWaiting`), so the counters count it. */
-  updatesWaiting: boolean;
+  /** It has a draft or something flagged (see `isWaiting`), so the counters count it. */
+  waiting: boolean;
   published: boolean;
   /** Set on a draft: the live template it belongs to. */
   draftOf: string | null;
@@ -137,7 +137,7 @@ export class ModpackService {
       modUpdates: modUpdatesOf(row),
       bookmarkChanges: bookmarkChangesOf(row, mods),
       draftLacks: this.draftLacks(row, mods, draft),
-      updatesWaiting: this.updatesWaiting(row),
+      waiting: this.isWaiting(row),
       published: row.published === 1,
       draftOf: row.draft_of,
       draftId: draft?.id ?? null,
@@ -156,14 +156,14 @@ export class ModpackService {
   }
 
   /**
-   * Whether a template has updates that wait for you: newer versions of its mods or changed
-   * bookmarks, unless it ignores them, or a Factorio update on hold. The one rule behind every
-   * counter. Drafts and unpublished templates never do, and neither does a Factorio update FSM
-   * installs by itself.
+   * Whether a template waits for you: it has a draft, or something is flagged on it (newer versions
+   * of its mods or changed bookmarks, unless it ignores them, or a Factorio update on hold). The one
+   * rule behind every counter, so a template with both counts once. A new template is a draft until
+   * it is first published. A Factorio update FSM installs by itself never counts.
    */
-  private updatesWaiting(row: ModpackRow): boolean {
-    if (row.draft_of || !row.published) return false;
-    return !!row.held_json || !noChanges(flaggedChanges(row, this.repo.listMods(row.id)));
+  private isWaiting(row: ModpackRow): boolean {
+    if (row.draft_of) return false; // its live template counts
+    return !row.published || !!row.held_json || !!this.repo.draftOf(row.id) || !noChanges(flaggedChanges(row, this.repo.listMods(row.id)));
   }
 
   /** The flagged mods whose change its open draft doesn't have. */
@@ -193,9 +193,9 @@ export class ModpackService {
     return this.repo.list().map((r) => this.toDto(r));
   }
 
-  /** How many templates have updates that wait for you. */
-  updatesWaitingCount(): number {
-    return this.repo.list().filter((r) => this.updatesWaiting(r)).length;
+  /** How many templates have a draft or something flagged. */
+  waitingCount(): number {
+    return this.repo.list().filter((r) => this.isWaiting(r)).length;
   }
 
   get(id: string): {

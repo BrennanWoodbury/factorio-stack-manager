@@ -65,7 +65,7 @@ export function ModpacksView({
   const lists = { custom: packs.filter((p) => !p.builtin), builtin: packs.filter((p) => p.builtin) };
   // Your own first, once there are any.
   const active = tab ?? (lists.custom.length > 0 ? 'custom' : 'builtin');
-  const waiting = (list: Modpack[]) => list.filter((p) => p.updatesWaiting).length;
+  const waiting = (list: Modpack[]) => list.filter((p) => p.waiting).length;
   const tabs = (
     <TabBar
       label={t('modpacks_view.server_template_sections')}

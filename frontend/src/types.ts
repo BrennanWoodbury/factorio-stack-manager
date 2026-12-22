@@ -343,8 +343,8 @@ export interface Modpack {
   bookmarkChanges?: { checkedAt: string; added: string[]; removed: string[] } | null;
   /** Mods flagged by either whose change its open draft doesn't have yet. */
   draftLacks?: string[];
-  /** It has updates that wait for you, by the backend's rule. The counters count these. */
-  updatesWaiting?: boolean;
+  /** It has a draft or something flagged, by the backend's rule. The counters count these. */
+  waiting?: boolean;
   /** Set on a draft: the live template it belongs to. */
   draftOf?: string | null;
   draftId?: string | null;
@@ -676,8 +676,8 @@ export interface SystemStatus {
     /** The computer's own addresses, one per LAN; empty when FSM can't see them. */
     addresses?: string[];
   };
-  /** How many templates have updates that wait for you. */
-  templateUpdatesWaiting?: number;
+  /** How many templates have a draft or something flagged. */
+  templatesWaiting?: number;
 }
 
 export type DebugDurationUnit = 'minutes' | 'hours' | 'days';
