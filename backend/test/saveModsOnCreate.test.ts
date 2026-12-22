@@ -46,7 +46,6 @@ function harness() {
     { hostPortsInUse: async () => [] } as never,
     { createServerSrv: async () => {}, updateServerSrv: async () => {} } as never,
     undefined as never,
-    undefined as never,
     { installedMods: () => [] } as never,
     { forServer: async () => profile } as never,
   );

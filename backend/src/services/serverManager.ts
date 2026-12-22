@@ -4,14 +4,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { createHash, randomUUID, randomBytes } from 'node:crypto';
-import type { AppConfig } from '../config.js';
 import { kvGet, kvJson, kvSet, setKvJson, type DB } from '../db/index.js';
 import { fileStamp, forgetPoint, notePoint, POINT_KINDS, recordPoint, renamePoint, savePoints, type Point, type PointKind } from './savePoints.js';
 import { describeSave, unpackBundle, type Manifest } from './timelineBundle.js';
 import type { WorldWarning, ServerRow, DraftState } from '../db/models.js';
 import { ServersRepo } from '../db/serversRepo.js';
 import { PortAllocator } from './portAllocator.js';
-import { DockerService, containerStatusLabel, conflictingHostPorts, type ContainerStatus } from './dockerService.js';
+import { DockerService, containerStatusLabel, conflictingHostPorts } from './dockerService.js';
 import { DnsService } from './dnsService.js';
 import { hasSubdomain, noSubdomain, serverDnsEnabled } from './dnsSettings.js';
 import { RconService } from './rconService.js';
@@ -20,7 +19,7 @@ import { advanced, imageRepo } from './advancedSettings.js';
 import { SaveHistory } from './saveHistory.js';
 import { getFactorioAccount } from './factorioAccount.js';
 import { newestFitting, savedIn, tooNew, type SaveOption } from './worldVersion.js';
-import { portalModsFor, bundledModsFor, gameModeForSave } from './saveInspect.js';
+import { portalModsFor, gameModeForSave } from './saveInspect.js';
 import { openSave, openSaveBuffer, requireHeader, requireSave } from './saveFile.js';
 import { keepKnownControls, type PackWorldGen } from './packWorldGen.js';
 import {
@@ -341,7 +340,6 @@ export class ServerManager {
     private readonly docker: DockerService,
     private readonly dns: DnsService,
     private readonly rcon: RconService,
-    private readonly config: AppConfig,
     private readonly mods: ModService,
     imageProfiles: ImageProfileService,
   ) {
@@ -2670,46 +2668,6 @@ export class ServerManager {
       prune: (({ autosaveSerials: _a, offPath: _o, ...rest }) => rest)(this.pruneSummary(id) ?? { autosaveSerials: [], offPath: [], runs: 0, autosaves: 0, points: [], bytes: 0, merges: 0, plan: '' }),
       diskBytes: serverFiles.diskUsage(id),
     };
-  }
-
-  /**
-   * Render a map preview PNG for the given settings (or the server's saved ones) via
-   * a throwaway one-shot. Runs the binary with `--generate-map-preview`, mounting the
-   * server's data dir (so its mods resolve), and returns the PNG bytes. Preview-only:
-   * writes to a scratch dir, never touches the real save/config.
-   */
-  async previewMap(
-    id: string,
-    opts: { mapGen?: Record<string, unknown>; planet?: string; seed?: number; size?: number } = {},
-  ): Promise<Buffer> {
-    const row = this.get(id);
-    serverFiles.ensureDirs(id);
-    const settings = opts.mapGen ?? serverFiles.getMapGenSettings(row);
-    const settingsPath = serverFiles.writePreviewSettings(id, settings);
-    const size = Math.min(2048, Math.max(256, Math.floor(opts.size ?? 1024)));
-    const args = [
-      '--generate-map-preview',
-      serverFiles.previewOutContainerPath(),
-      '--map-preview-size',
-      String(size),
-      '--map-gen-settings',
-      settingsPath,
-    ];
-    // Non-Nauvis planets (Vulcanus, Fulgora, …) only exist with Space Age loaded, so
-    // enable it per game mode and mount the mod dir. Nauvis previews keep the original
-    // bundled-defaults path untouched (no regression).
-    const planet = opts.planet;
-    if (planet && planet !== 'nauvis') {
-      await this.applyGameModeMods(row);
-      args.push('--mod-directory', '/factorio/mods');
-    }
-    if (planet) args.push('--map-preview-planet', planet);
-    if (opts.seed !== undefined && Number.isFinite(opts.seed)) args.push('--map-gen-seed', String(Math.floor(opts.seed)));
-    const { exitCode, logs } = await this.docker.runOneShot(row, serverFiles.hostDir(id), args, 90_000, { what: t('containers.map_preview'), why: row.name });
-    if (exitCode !== 0) {
-      throw new DockerError(t('templates.errors.preview_failed', { code: exitCode, logs: logs.slice(-500) }));
-    }
-    return serverFiles.readPreview(id);
   }
 
   /**

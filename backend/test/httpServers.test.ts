@@ -340,6 +340,15 @@ test('the old Test & Create stream answers 410 and points to the test routes', a
   assert.match(r.body.error.message, /\/servers\/draft\/:id\/test/);
 });
 
+test("a server's old map preview answers 410 and points to its template's, which has its mods", async (t) => {
+  const a = await api(t);
+  const id = await newServer(a, 'Pictured');
+  const r = await a.call('POST', `/servers/${id}/mapgen/preview`, { planet: 'nauvis' });
+  assert.equal(r.status, 410, JSON.stringify(r.body));
+  assert.equal(r.body.error.code, 'GONE');
+  assert.match(r.body.error.message, /\/modpacks\/:id\/preview/);
+});
+
 test('the old per-server image update routes answer 410 and say servers update through their template', async (t) => {
   const a = await api(t);
   const id = await newServer(a, 'Steady');
@@ -385,7 +394,7 @@ test('the Saves tab reads trees and points, keeps notes, and refuses deleting th
 
 test('a server made through the API without a template uses the default, Space Age (Stable) until another is chosen', async (t) => {
   const a = await api(t);
-  ensureBuiltins(a.ctx.modpacksRepo, a.ctx.mapGenTemplates, a.ctx.drafts);
+  ensureBuiltins(a.ctx.modpacksRepo);
   const made = await a.call('POST', '/servers', { name: 'Aquilo' });
   assert.equal(made.status, 201, JSON.stringify(made.body));
   assert.equal(made.body.server.templateName, 'Space Age (Stable)');

@@ -95,7 +95,6 @@ function harness() {
         return name ? `Saving map to ${name}` : '';
       },
     } as never,
-    {} as never,
     { installedMods: () => [], downloadMissing: async () => [] } as never,
     { forServer: async () => profile, peekImage: async () => profile } as never,
   );

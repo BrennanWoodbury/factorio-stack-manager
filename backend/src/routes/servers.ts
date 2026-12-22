@@ -23,7 +23,6 @@ import { importTemplateFromSave } from '../services/importFromSave.js';
 import { nameSchema, descriptionSchema, playerNameSchema, saveNameSchema, parse } from '../lib/schemas.js';
 import { msg, t } from '../lib/i18n.js';
 
-const createLog = getLogger('create');
 const finalizeLog = getLogger('finalize');
 
 const modEntrySchema = z.object({ name: z.string().min(1), enabled: z.boolean() });
@@ -584,25 +583,10 @@ export function serversRouter(ctx: AppContext): Router {
     }),
   );
 
-  // Render a map preview PNG (current editor settings, or the server's saved ones).
-  r.post(
-    '/:id/mapgen/preview',
-    asyncHandler(async (req, res) => {
-      const body = parse(
-        z.object({
-          mapGen: z.record(z.string(), z.unknown()).optional(),
-          planet: z.string().max(40).optional(),
-          seed: z.number().int().optional(),
-          size: z.number().int().min(256).max(2048).optional(),
-        }),
-        req.body ?? {},
-      );
-      const png = await manager.previewMap(req.params.id, body);
-      res.setHeader('Content-Type', 'image/png');
-      res.setHeader('Cache-Control', 'no-store');
-      res.send(png);
-    }),
-  );
+  // Previews are drawn with a template's mods now (POST /modpacks/:id/preview).
+  r.post('/:id/mapgen/preview', () => {
+    throw new AppError(t('worldgen.errors.server_preview_gone'), 410, 'GONE');
+  });
 
   // ---- Per-server player whitelist ----
 

@@ -126,7 +126,7 @@ async function main() {
       kvSet(ctx.db, 'vanilla_modpack_seeded', '1');
     }
     ctx.mapGenTemplates.adoptOrphans();
-    ensureBuiltins(ctx.modpacksRepo, ctx.mapGenTemplates, ctx.drafts);
+    ensureBuiltins(ctx.modpacksRepo);
     seedDefaultTemplate(ctx.db);
     // A default may have changed with this version: servers that inherit it follow.
     refreshInherited(ctx.db);

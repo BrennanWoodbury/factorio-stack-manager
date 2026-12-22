@@ -64,7 +64,6 @@ function harness(worldGen?: (packId: string) => Promise<ReturnType<typeof nauvis
     } as never,
     { createServerSrv: async () => {} } as never,
     {} as never,
-    {} as never,
     { installedMods: () => [], downloadMissing: async () => [] } as never,
     { forServer: async () => profile, peekImage: async () => profile } as never,
   );

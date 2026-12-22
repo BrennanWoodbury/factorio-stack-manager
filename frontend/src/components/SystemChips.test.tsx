@@ -16,35 +16,31 @@ const status = {
   docker: { ok: true },
   dns: { enabled: true, baseDomain: 'games.example.com', hostRecord: 'fsm.games.example.com' },
   ddns: { enabled: true, running: true, lastIp: '203.0.113.42', lastCheck: '2026-12-05T06:00:00Z', intervalSeconds: 300 },
-  ports: { game: { used: 0, external: 0, total: 1 }, rcon: { used: 0, external: 0, total: 1 } },
+  ports: { game: { range: [34197, 34197] as [number, number], used: 0, external: 0, free: 1, total: 1 }, rcon: { range: [27015, 27015] as [number, number], used: 0, external: 0, free: 1, total: 1 } },
 };
 
 test('the top bar shows Docker and the public IP', async () => {
-  api.systemStatus.mockResolvedValue(status);
-  render(<SystemChips />);
+  render(<SystemChips system={status} />);
   expect((await screen.findByText(/^Docker$/)).closest('span')?.className).toMatch(/is-running/);
   expect(screen.getByText('203.0.113.42')).toBeTruthy();
 });
 
 test('Docker down is red with the reason, and a failed IP check says so', async () => {
-  api.systemStatus.mockResolvedValue({ ...status, docker: { ok: false, error: 'socket not found' }, ddns: { ...status.ddns, lastError: 'timed out' } });
-  render(<SystemChips />);
+  render(<SystemChips system={{ ...status, docker: { ok: false, error: 'socket not found' }, ddns: { ...status.ddns, lastError: 'timed out' } }} />);
   const docker = (await screen.findByText(/Docker down/)).closest('span')!;
   expect(docker.title).toMatch(/socket not found/);
   expect(screen.getByText('203.0.113.42').title).toMatch(/check failed: timed out/);
 });
 
 test('the public IP shows without DNS, and says when it was checked', async () => {
-  api.systemStatus.mockResolvedValue({ ...status, dns: { enabled: false, baseDomain: null, hostRecord: null }, ddns: { ...status.ddns, enabled: false } });
-  render(<SystemChips />);
+  render(<SystemChips system={{ ...status, dns: { enabled: false, baseDomain: null, hostRecord: null }, ddns: { ...status.ddns, enabled: false } }} />);
   const chip = await screen.findByText('203.0.113.42');
   expect(chip.title).toMatch(/^Public IP, checked /);
   expect(chip.className).not.toMatch(/is-crashed/);
 });
 
 test('no public IP is shown until FSM knows it', async () => {
-  api.systemStatus.mockResolvedValue({ ...status, ddns: { enabled: false, running: true, intervalSeconds: 300 } });
-  render(<SystemChips />);
+  render(<SystemChips system={{ ...status, ddns: { enabled: false, running: true, intervalSeconds: 300 } }} />);
   await screen.findByText(/^Docker$/);
   expect(screen.queryByText('203.0.113.42')).toBeNull();
 });

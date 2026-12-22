@@ -705,10 +705,6 @@
     "needed_for_each_attack": "Needed for each attack",
     "time_between_new_bases": "Time between new bases"
   },
-  "experimental_note": {
-    "experimental": "Experimental",
-    "not_guaranteed_to_work_with_every": "Not guaranteed to work with every mod set."
-  },
   "factorio_account_panel": {
     "factorio_com_accepted_the_credentials": "Factorio.com accepted the credentials.",
     "couldnt_complete_the_credential_test_try": "Couldn't complete the credential test. Try again.",
@@ -853,9 +849,6 @@
     "reset_label": "Reset {{label}}",
     "reset": "Reset",
     "customized": "Customized",
-    "nauvis": "Nauvis",
-    "resources_terrain": "Resources & terrain",
-    "enemy_bases": "Enemy bases",
     "frequency": "Frequency",
     "coverage": "Coverage",
     "size": "Size",
@@ -875,28 +868,6 @@
     "all_resources": "All resources",
     "set_values_for_every_resource_at": "Set values for every resource at once",
     "turning_this_on_copies_the_first": "Turning this on copies the first resource's frequency, size, and richness to every resource. Turning it off lets you edit them individually again.",
-    "detected_from_your_mods_controls_a": "Detected from your mods — controls a mod adds at runtime may be missing.",
-    "use_detect_resources_from_mods_or": "Use Detect resources from mods or import an exchange string to load controls.",
-    "iron_ore": "Iron ore",
-    "copper_ore": "Copper ore",
-    "coal": "Coal",
-    "stone": "Stone",
-    "uranium_ore": "Uranium ore",
-    "oil": "Oil",
-    "water": "Water",
-    "trees": "Trees",
-    "vulcanus": "Vulcanus",
-    "tungsten": "Tungsten",
-    "calcite": "Calcite",
-    "sulfuric_acid": "Sulfuric acid",
-    "gleba": "Gleba",
-    "plants": "Plants",
-    "fulgora": "Fulgora",
-    "scrap": "Scrap",
-    "islands": "Islands",
-    "aquilo": "Aquilo",
-    "lithium_brine": "Lithium brine",
-    "fluorine_vent": "Fluorine vent",
     "none": "None",
     "very_low": "Very low",
     "low": "Low",
@@ -904,26 +875,6 @@
     "high": "High",
     "very_high": "Very high",
     "reset_2": "Reset {{title}}"
-  },
-  "map_preview": {
-    "copied_seed_to_clipboard": "Copied seed to clipboard",
-    "couldnt_copy_the_seed_you_can": "Couldn't copy the seed. You can select and copy it manually.",
-    "map_seed_blank_random": "Map seed (blank = random)",
-    "copy_seed": "Copy seed",
-    "reroll_seed": "🎲 Reroll seed",
-    "rendering": "Rendering…",
-    "refresh_preview": "Refresh preview",
-    "preview_map": "Preview map",
-    "previews_render_with_the_templates_mods": "Previews render with the template's mods loaded",
-    "previews_render_with_this_servers_mods": "Previews render with this server's mods loaded",
-    "map_preview": "Map preview",
-    "click_to_expand": "Click to expand",
-    "enlarged_map_preview": "Enlarged map preview",
-    "map_preview_expanded": "Map preview (expanded)",
-    "nauvis": "Nauvis",
-    "renders_your_current_unsaved_settings_2": "{{activeLabel}} · renders your current (unsaved) settings",
-    "some_mod_sets_wont_render_2": "{{value}} — some mod sets won't render.",
-    "seed_placeholder": "random"
   },
   "mod_dependency_dialog": {
     "add_title": "Add {{title}}",
@@ -1723,6 +1674,9 @@
   "notice": {
     "got_it": "Got it"
   },
+  "update_banner": {
+    "available": "FSM <c1>{{latest}}</c1> is available, and you're running {{running}}. See the <c2>release notes</c2> and <c3>how to upgrade</c3>."
+  },
   "port_forwarding": {
     "title": "Let players outside your network join",
     "forward_to_address": "On your router, forward UDP ports <c1>{{ports}}</c1> to <c2>{{address}}</c2>, the computer running FSM. You only need to do this once, for all your servers. Players on your own network can join without it. <c3>More about connecting</c3>.",
@@ -1910,5 +1864,9 @@
   "lists": {
     "builtin_count": "Built-in ({{count}})",
     "custom_count": "Custom ({{count}})"
+  },
+  "update_count": {
+    "waiting_one": "{{count}} template has updates that need you",
+    "waiting_other": "{{count}} templates have updates that need you"
   }
 }

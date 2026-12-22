@@ -26,6 +26,7 @@ export const DOCS = {
   serverSettings: '/features/server-settings/',
   serverTemplates: '/features/server-templates/',
   templateHistory: '/features/server-templates/#version-history',
+  upgrading: '/reference/upgrading/',
   usageStatistics: '/reference/usage-statistics/',
   worldGenPresets: '/features/maps/#world-gen-presets',
 } as const;

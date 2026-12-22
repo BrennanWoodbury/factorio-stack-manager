@@ -70,10 +70,6 @@ export interface Server {
 
 /** Raw map-gen-settings.json object (mirrors Factorio's schema). */
 export type MapGenSettings = Record<string, unknown>;
-export interface MapGen {
-  mapGen: MapGenSettings;
-  mapSettings?: MapGenSettings | null;
-}
 
 /** New-server wizard flow. */
 export type DraftSource = 'generate' | 'import' | 'save';
@@ -343,6 +339,8 @@ export interface Modpack {
   defaultPresetId?: string | null;
   /** Newer releases of its mods the update job found; only on a live template. */
   modUpdates?: { checkedAt: string; updates: { name: string; from: string; to: string }[] } | null;
+  /** It has updates that wait for you, by the backend's rule. The counters count these. */
+  updatesWaiting?: boolean;
   /** Set on a draft: the live template it belongs to. */
   draftOf?: string | null;
   draftId?: string | null;
@@ -674,6 +672,8 @@ export interface SystemStatus {
     /** The computer's own addresses, one per LAN; empty when FSM can't see them. */
     addresses?: string[];
   };
+  /** How many templates have updates that wait for you. */
+  templateUpdatesWaiting?: number;
 }
 
 export type DebugDurationUnit = 'minutes' | 'hours' | 'days';

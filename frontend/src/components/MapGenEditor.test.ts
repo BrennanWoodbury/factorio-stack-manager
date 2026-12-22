@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { getPath, setPath, levelLabel, previewPlanetsForMode, sameSettings } from './MapGenEditor';
+import { getPath, setPath, levelLabel, sameSettings } from './MapGenEditor';
 
 /**
  * These back every slider in the map-gen editor: each one writes through a path
@@ -67,18 +67,6 @@ describe('levelLabel', () => {
     expect(levelLabel(1.06)).toBe('High');
     expect(levelLabel(2.5)).toBe('High');
     expect(levelLabel(2.51)).toBe('Very high');
-  });
-});
-
-describe('previewPlanetsForMode', () => {
-  test('vanilla previews Nauvis only', () => {
-    expect(previewPlanetsForMode('vanilla').map((p) => p.key)).toEqual(['nauvis']);
-  });
-
-  test('both Space Age modes offer the same planets', () => {
-    const sa = previewPlanetsForMode('space_age').map((p) => p.key);
-    expect(sa).toContain('vulcanus');
-    expect(previewPlanetsForMode('space_age_no_quality').map((p) => p.key)).toEqual(sa);
   });
 });
 

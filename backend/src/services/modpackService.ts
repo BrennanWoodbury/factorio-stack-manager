@@ -48,6 +48,8 @@ export interface ModpackDto {
   defaultPresetId: string | null;
   /** Newer releases of its mods the update job found; only on a live template. */
   modUpdates: ModUpdatesFound | null;
+  /** It has updates that wait for you (see `updatesWaiting`), so the counters count it. */
+  updatesWaiting: boolean;
   published: boolean;
   /** Set on a draft: the live template it belongs to. */
   draftOf: string | null;
@@ -91,6 +93,21 @@ export interface ModpackInput {
   defaultPresetId?: string | null;
 }
 
+/**
+ * Whether a template has updates that wait for you: newer versions of its mods, unless it ignores
+ * them, or a Factorio update on hold. The one rule behind every counter. Drafts and unpublished
+ * templates never do, and neither does a Factorio update FSM installs by itself.
+ */
+function updatesWaiting(row: ModpackRow): boolean {
+  if (row.draft_of || !row.published) return false;
+  return !!row.held_json || (modUpdatesOf(row)?.updates.length ?? 0) > 0;
+}
+
+/** The newer mod versions found for a template, unless it ignores them. */
+function modUpdatesOf(row: ModpackRow): ModUpdatesFound | null {
+  return row.mod_updates_json && !row.ignore_mod_updates ? (JSON.parse(row.mod_updates_json) as ModUpdatesFound) : null;
+}
+
 /** Apply/download result for one server. */
 export interface ApplyResult {
   serverId: string;
@@ -123,7 +140,8 @@ export class ModpackService {
       held: row.held_json ? (JSON.parse(row.held_json) as { version: string; reason: string }) : null,
       ignoreModUpdates: !!row.ignore_mod_updates,
       defaultPresetId: row.default_preset_id ?? null,
-      modUpdates: row.mod_updates_json && !row.ignore_mod_updates ? (JSON.parse(row.mod_updates_json) as ModUpdatesFound) : null,
+      modUpdates: modUpdatesOf(row),
+      updatesWaiting: updatesWaiting(row),
       published: row.published === 1,
       draftOf: row.draft_of,
       draftId: this.repo.draftOf(row.id)?.id ?? null,
@@ -158,6 +176,11 @@ export class ModpackService {
 
   list(): ModpackDto[] {
     return this.repo.list().map((r) => this.toDto(r));
+  }
+
+  /** How many templates have updates that wait for you. One query, as the top bar asks every few seconds. */
+  updatesWaitingCount(): number {
+    return this.repo.list().filter(updatesWaiting).length;
   }
 
   get(id: string): {
@@ -341,7 +364,6 @@ export class ModpackService {
 
   private link(id: string, serverId: string): void {
     const pack = this.repo.getById(id)!;
-    const before = this.servers.getById(serverId);
     this.servers.setModpackLink(serverId, id);
     this.servers.update(serverId, {
       factorio_tag: runTag(pack),

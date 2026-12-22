@@ -55,7 +55,6 @@
     "uploaded_mod": "Uploaded mod",
     "temp_container": "Temporary container",
     "portal_mod": "Mod on the mod portal",
-    "map_preview": "Map preview",
     "manager_log": "Manager log",
     "draft": "Draft",
     "container": "Current server container",
@@ -85,7 +84,6 @@
   "containers": {
     "making_save": "Creating a new save",
     "making_save_loses": "The unfinished save will be lost.",
-    "map_preview": "Drawing a map preview",
     "read_map_string": "Reading a map string",
     "read_save_map_string": "Reading a save's map string",
     "read_map_settings": "Reading map settings",
@@ -365,6 +363,7 @@
   },
   "worldgen": {
     "errors": {
+      "server_preview_gone": "A server's own map preview is gone. Draw one with its template's mods: POST /modpacks/:id/preview.",
       "not_exchange_string": "That isn't a Factorio map exchange string: it should start with >>> and end with <<<.",
       "decode_failed": "Factorio couldn't read the map exchange string: {{logs}}",
       "decode_empty": "Factorio read the map exchange string but gave back no map settings.",

@@ -1,4 +1,5 @@
 import { useSystemStatus } from '../useSystemStatus';
+import type { SystemStatus } from '../types';
 import { formatTime } from '../format';
 import { t } from '../i18n';
 import { Trans } from 'react-i18next';
@@ -7,8 +8,7 @@ import { Trans } from 'react-i18next';
  * Docker's state and the public IP, as small chips in the top bar. Docker shows red with
  * the error on hover when FSM can't reach it; the IP shows only when FSM knows it.
  */
-export function SystemChips() {
-  const system = useSystemStatus();
+export function SystemChips({ system }: { system: SystemStatus | null }) {
   if (!system) return null;
   const { docker, ddns } = system;
   const ipProblem = ddns?.lastError;
