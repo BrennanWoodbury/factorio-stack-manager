@@ -20,6 +20,11 @@ Small jobs left for a later session.
   integration for every provider.
 - **Live map generator from save file module.**
 
+## Servers
+
+- **Players tab on a server's page,** with a link to it on the server's card. It shows the players
+  online now, and those who have joined the game before (from the save).
+
 ## From manual regression testing
 
 Reproduced on a fresh install of `:scratch` (`3630392`) on 2026-12-18.
