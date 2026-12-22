@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import AdminPanelSettings from '@mui/icons-material/AdminPanelSettings';
 import Block from '@mui/icons-material/Block';
 import Circle from '@mui/icons-material/Circle';
@@ -18,6 +18,11 @@ import { ErrorLine, Loading } from './Loading';
 import { Modal } from './Modal';
 import { REASON_MAX, validName } from './NameRows';
 import { Panel, PanelSection } from './Panel';
+
+/** A long list starts with this many names. */
+const FIRST = 10;
+/** Fewer than this aren't worth a button: the list shows them. */
+const WORTH_HIDING = 3;
 
 type List = 'admin' | 'whitelist' | 'ban';
 type Action = 'kick' | 'ban' | 'unban' | 'admin' | 'unadmin' | 'whitelist' | 'unwhitelist';
@@ -91,9 +96,7 @@ export function PlayersPanel({ server, running, onChanged }: { server: Server; r
   );
   const rows = (label: string, list: PlayerEntry[], empty: string, extra: (p: PlayerEntry) => ReactNode, why?: (p: PlayerEntry) => string | null) =>
     list.length === 0 ? <div className="small muted mt-8">{empty}</div> : (
-      <ul className="save-list mt-8" aria-label={label}>
-        {list.map((p) => <PlayerRow key={p.name} player={p} extra={extra(p)} why={why?.(p) ?? null} onOpen={() => setOpen(p.name)} />)}
-      </ul>
+      <PlayerList label={label} list={list} row={(p) => <PlayerRow key={p.name} player={p} extra={extra(p)} why={why?.(p) ?? null} onOpen={() => setOpen(p.name)} />} />
     );
   const unknown = data.at === null;
 
@@ -118,6 +121,24 @@ export function PlayersPanel({ server, running, onChanged }: { server: Server; r
 
       {player && <PlayerDialog player={player} data={data} onAct={(action) => void act(action, player)} onClose={() => setOpen(null)} />}
     </Panel>
+  );
+}
+
+/** A list's first names and everyone online, with a button under it for the rest. */
+function PlayerList({ label, list, row }: { label: string; list: PlayerEntry[]; row: (p: PlayerEntry) => ReactNode }) {
+  const id = useId();
+  const [all, setAll] = useState(false);
+  const first = list.filter((p, i) => i < FIRST || p.online);
+  const long = list.length - first.length >= WORTH_HIDING;
+  return (
+    <>
+      <ul id={id} className="save-list mt-8" aria-label={label}>{(long && !all ? first : list).map(row)}</ul>
+      {long && (
+        <Button size="small" variant="ghost" className="mt-8" aria-expanded={all} aria-controls={id} onClick={() => setAll(!all)}>
+          {all ? t('players.show_fewer') : t('players.show_all', { count: list.length })}
+        </Button>
+      )}
+    </>
   );
 }
 

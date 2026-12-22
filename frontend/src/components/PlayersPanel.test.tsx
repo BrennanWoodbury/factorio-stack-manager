@@ -225,3 +225,52 @@ test('banning an admin says they stay on the admin list', async () => {
   fireEvent.click((await openPlayer(/^Admins/, 'gus')).getByRole('button', { name: 'Ban' }));
   expect((await screen.findByRole('dialog', { name: 'Ban gus?' })).textContent).toMatch(/gus stays on the admin list and the whitelist/);
 });
+
+const many = (count: number, more: Partial<PlayerEntry> = {}) => Array.from({ length: count }, (_, i) => player(`p${String(i).padStart(2, '0')}`, more));
+const toggle = (s: ReturnType<typeof within>) => s.queryByRole('button', { name: /^Show (all|fewer)/ });
+
+test('a list only just longer than 10 shows everyone, with no button for one or two names', async () => {
+  show(many(12));
+  const all = await section(PLAYERS);
+  expect([names(all).length, toggle(all)]).toEqual([12, null]);
+});
+
+test('every long list shows its first 10 and its full count, then everyone and back', async () => {
+  show([...many(13, { admin: own, whitelisted: own }), ...many(13).map((p) => ({ ...p, name: `b${p.name}`, banned: { ...bannedHere, reason: 'x' } }))]);
+  for (const list of [/^Players \(13\)/, /^Admins \(13\)/, /^Whitelist \(13\)/, /^Banned \(13\)/]) {
+    const s = await section(list);
+    expect(names(s)).toHaveLength(10);
+    const button = toggle(s)!;
+    expect([button.textContent, button.getAttribute('aria-expanded')]).toEqual(['Show all 13', 'false']);
+    button.focus();
+    fireEvent.click(button);
+    expect(names(s)).toHaveLength(13);
+    expect([toggle(s)!.textContent, toggle(s)!.getAttribute('aria-expanded')]).toEqual(['Show fewer', 'true']);
+    expect(document.activeElement, 'the keyboard stays on the button').toBe(toggle(s));
+    fireEvent.click(toggle(s)!);
+    expect(names(s)).toHaveLength(10);
+  }
+});
+
+test('everyone online shows, however many there are and wherever they are in a list', async () => {
+  show([...many(20, { online: true, whitelisted: own }).map((p, i) => ({ ...p, online: i !== 3 && i < 14 })), player('zed', { online: true, whitelisted: own })]);
+  const players = await section(PLAYERS);
+  expect(names(players)).toHaveLength(14);
+  expect(players.getAllByRole('img', { name: 'Online' })).toHaveLength(14);
+  expect(toggle(players)!.textContent).toBe('Show all 21');
+  expect(names(await section(/^Whitelist/)), 'last by name, but online').toContain('zed');
+});
+
+test('an opened list stays open when the tab reloads by itself', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    show(many(15));
+    const s = await section(PLAYERS);
+    fireEvent.click(toggle(s)!);
+    api.players.mockResolvedValue({ ...(await api.players()), players: many(16) });
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(names(await section(/^Players \(16\)/))).toHaveLength(16);
+  } finally {
+    vi.useRealTimers();
+  }
+});
