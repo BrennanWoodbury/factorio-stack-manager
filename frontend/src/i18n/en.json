@@ -1576,9 +1576,6 @@
     "subdomain_placeholder": "none"
   },
   "server_summary": {
-    "joined": "{{count}} joined",
-    "joined_hint_one": "{{count}} player has joined this world. Click for the list.",
-    "joined_hint_other": "{{count}} players have joined this world. Click for the list.",
     "players_online": "Players online",
     "public": "Public",
     "public_hint": "Public: anyone can find it in Factorio's server list.",

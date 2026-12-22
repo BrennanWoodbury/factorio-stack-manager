@@ -103,11 +103,6 @@ export class PlayersService {
     return list && playTimeFits(list, this.manager.currentWorld(id)) ? list : null;
   }
 
-  /** How many have joined the world, as last read; null when FSM doesn't know. */
-  joinedCount(id: string): number | null {
-    return this.last(id)?.players.length ?? null;
-  }
-
   async get(id: string): Promise<ServerPlayers> {
     const row = this.manager.get(id);
     const running = await this.deps.running(id).catch(() => false);
