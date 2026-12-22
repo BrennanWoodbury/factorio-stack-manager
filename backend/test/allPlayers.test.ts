@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseAllPlayers } from '../src/lib/factorioReplies.js';
-import { RconService } from '../src/services/rconService.js';
 import type { AppConfig } from '../src/config.js';
 import type { ServerRow } from '../src/db/models.js';
+
+process.env.ADMIN_PASSWORD ??= 'test-only';
+const { RconService } = await import('../src/services/rconService.js');
 
 test('everyone who has joined the world is listed, with who is online now', () => {
   assert.deepEqual(parseAllPlayers('Players (3):\n  alice (online)\n  bob\n  some-one_2.0'), [
