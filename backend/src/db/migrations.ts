@@ -806,6 +806,17 @@ const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 43,
+    backwardCompatible: true,
+    // How the account's bookmarks differ from the Bookmarked Mods template.
+    up: (db) => {
+      const have = db.prepare<{ name: string }>('PRAGMA table_info(modpacks)').all();
+      if (have.length > 0 && !have.some((c) => c.name === 'bookmark_changes_json')) {
+        db.exec('ALTER TABLE modpacks ADD COLUMN bookmark_changes_json TEXT');
+      }
+    },
+  },
 ];
 
 /** Highest migration this build knows how to apply. */

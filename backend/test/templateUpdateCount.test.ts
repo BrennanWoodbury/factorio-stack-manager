@@ -144,3 +144,12 @@ test('the number drops once the update is published, not while it is still a dra
   await job.run();
   assert.deepEqual(await counted(), ['Not yet'], 'the next check finds nothing newer for it');
 });
+
+test('changed bookmarks count until the template ignores updates', async (t) => {
+  const { live, counted, ctx } = await setup(t);
+  const id = await live('Bookmarks');
+  ctx.modpacksRepo.setBookmarkChanges(id, JSON.stringify({ checkedAt: '', added: ['belts'], removed: [] }));
+  assert.deepEqual(await counted(), ['Bookmarks']);
+  ctx.modpacksRepo.update(id, { ignore_mod_updates: 1 });
+  assert.deepEqual(await counted(), []);
+});

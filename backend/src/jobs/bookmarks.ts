@@ -6,6 +6,7 @@ import { Scheduled } from '../lib/schedule.js';
 import { advanced } from '../services/advancedSettings.js';
 import { BOOKMARKS } from '../services/builtinTemplates.js';
 import { KNOWN_BUNDLED_MODS } from '../services/imageProfile.js';
+import { bookmarkChangesOf } from '../services/templateFlags.js';
 import { NotFoundError, ValidationError } from '../lib/errors.js';
 import { t } from '../lib/i18n.js';
 
@@ -24,8 +25,15 @@ export interface BookmarksCheck {
   unchecked: string[];
   /** Why the check didn't finish. */
   error: string | null;
-  /** The note of the draft it made or updated, if it did. */
-  draft: string | null;
+  /** How the bookmarks differ from the template, if they do. */
+  changes: Pick<BookmarkChanges, 'added' | 'removed'> | null;
+}
+
+/** Mods to add to the Bookmarked Mods template, with what they need, and mods to take out, to match the bookmarks. */
+export interface BookmarkChanges {
+  checkedAt: string;
+  added: string[];
+  removed: string[];
 }
 
 export function lastBookmarksCheck(db: DB): BookmarksCheck | null {
@@ -34,6 +42,7 @@ export function lastBookmarksCheck(db: DB): BookmarksCheck | null {
   if (check) {
     check.skipped = (check.skipped ?? []).map((s) => (typeof s === 'string' ? { name: s, reason: t('bookmarks.not_on_portal') } : s));
     check.unchecked ??= [];
+    check.changes ??= null;
   }
   return check;
 }
@@ -54,16 +63,13 @@ interface Deps {
    * Factorio); anything else is the portal not answering.
    */
   needs(name: string, have: string[], factorioTag: string): Promise<string[]>;
-  /** The template's draft, made from its live version when there is none. */
-  openDraft(id: string): { id: string };
-  /** The draft's mods changed: its test no longer counts, and its files are fetched. */
-  modsChanged(draftId: string): void;
 }
 
 /**
  * On its schedule (Advanced settings), reads the mods bookmarked on the Factorio.com account
- * and, when they differ from the Bookmarked Mods template, puts them in its draft with the
- * mods they need. Nothing goes live until someone tests and publishes the draft.
+ * and, when they differ from the Bookmarked Mods template, flags it with what to add, with the
+ * mods they need, and what to take out. It never makes or changes a draft: someone starts one
+ * from the flag.
  */
 export class BookmarksJob {
   private readonly every = new Scheduled('bookmarks check', () => advanced().bookmarksSchedule, () => this.run(), {
@@ -95,7 +101,7 @@ export class BookmarksJob {
     this.running ??= this.check()
       .catch((err: Error): BookmarksCheck => {
         log.warn('bookmarks check failed', { error: err });
-        return { checkedAt: new Date().toISOString(), bookmarks: null, skipped: [], unchecked: [], error: t('bookmarks.check_failed', { error: err.message }), draft: null };
+        return { checkedAt: new Date().toISOString(), bookmarks: null, skipped: [], unchecked: [], error: t('bookmarks.check_failed', { error: err.message }), changes: null };
       })
       .then((result) => {
         if (result) setKvJson(this.db, KV, result);
@@ -108,9 +114,13 @@ export class BookmarksJob {
   private async check(): Promise<BookmarksCheck | null> {
     const live = this.packs.getBuiltin(BOOKMARKS);
     // Ignore mod updates also stops new bookmarks coming in; the last check stays as it was.
-    if (!live || live.ignore_mod_updates) return null;
+    if (!live) return null;
+    if (live.ignore_mod_updates) {
+      if (live.bookmark_changes_json) this.packs.setBookmarkChanges(live.id, null);
+      return null;
+    }
     const checkedAt = new Date().toISOString();
-    const failed = (error: string): BookmarksCheck => ({ checkedAt, bookmarks: null, skipped: [], unchecked: [], error, draft: null });
+    const failed = (error: string): BookmarksCheck => ({ checkedAt, bookmarks: null, skipped: [], unchecked: [], error, changes: null });
     const found = await this.deps.bookmarks();
     if (!found.ok) return failed(found.error);
     const bookmarked = [...new Set(found.bookmarks)].filter((n) => !KNOWN_BUNDLED_MODS.has(n)).sort();
@@ -135,36 +145,22 @@ export class BookmarksJob {
       return { ...failed(t('bookmarks.no_answer')), unchecked };
     }
 
-    const result: BookmarksCheck = { checkedAt, bookmarks: bookmarked.length, skipped, unchecked, error: null, draft: null };
-    // Compared with the draft when there is one, so an unchanged draft is left alone.
-    const current = this.packs.draftOf(live.id) ?? live;
-    const theirs = (id: string) => this.packs.listMods(id).filter((m) => !KNOWN_BUNDLED_MODS.has(m.name));
-    const have = new Set(theirs(current.id).map((m) => m.name));
-    // A mod the portal didn't answer for may still be wanted, with what it needs: this run
-    // only adds, and the next one removes what has really gone.
-    if (unchecked.length > 0) for (const n of have) wanted.add(n);
-    if (have.size === wanted.size && [...wanted].every((n) => have.has(n))) return result;
-
-    const draft = this.deps.openDraft(live.id);
-    const before = this.packs.listMods(draft.id);
-    const mods = [
-      // The official expansions and any mod staying keep how they were set.
-      ...before.filter((m) => KNOWN_BUNDLED_MODS.has(m.name) || wanted.has(m.name)).map((m) => ({ ...m, enabled: m.enabled === 1 })),
-      ...[...wanted].filter((n) => !before.some((m) => m.name === n)).map((name) => ({ name, enabled: true, version: null })),
-    ];
-    this.packs.replaceMods(draft.id, mods);
-    // The note says what changed from the live version.
-    const published = new Set(theirs(live.id).map((m) => m.name));
-    const added = [...wanted].filter((n) => !published.has(n)).sort();
-    const removed = [...published].filter((n) => !wanted.has(n)).sort();
-    const note = ['Bookmarks changed', added.length > 0 && `added ${added.join(', ')}`, removed.length > 0 && `removed ${removed.join(', ')}`]
-      .filter(Boolean)
-      .join('; ')
-      .replace('changed; ', 'changed: ')
-      .slice(0, 1000);
-    this.packs.update(draft.id, { draft_note: note });
-    this.deps.modsChanged(draft.id);
-    log.info(`Bookmarked Mods: ${note}`);
-    return { ...result, draft: note };
+    const result: BookmarksCheck = { checkedAt, bookmarks: bookmarked.length, skipped, unchecked, error: null, changes: null };
+    const mods = this.packs.listMods(live.id).map((m) => m.name).filter((n) => !KNOWN_BUNDLED_MODS.has(n));
+    let added = [...wanted].filter((n) => !mods.includes(n));
+    let removed = mods.filter((n) => !wanted.has(n));
+    // A mod the portal didn't answer for may still be wanted, with what it needs: this run finds
+    // nothing new to remove and keeps what was flagged, and the next one settles it.
+    if (unchecked.length > 0) {
+      const before = bookmarkChangesOf(live, this.packs.listMods(live.id));
+      added = [...new Set([...added, ...(before?.added ?? [])])];
+      removed = (before?.removed ?? []).filter((n) => !wanted.has(n) && !unchecked.includes(n));
+    }
+    const changes = added.length + removed.length > 0 ? { added: added.sort(), removed: removed.sort() } : null;
+    // Told to ignore updates while this was checking.
+    if (this.packs.getById(live.id)?.ignore_mod_updates) return null;
+    this.packs.setBookmarkChanges(live.id, changes && JSON.stringify({ checkedAt, ...changes } satisfies BookmarkChanges));
+    if (changes) log.info(`Bookmarked Mods differs from the bookmarks: ${added.length} to add, ${removed.length} to remove`);
+    return { ...result, changes };
   }
 }

@@ -31,6 +31,8 @@ export interface ModpackRow {
   ignore_mod_updates?: number;
   /** Newer mod releases the update job found (ModUpdatesFound). */
   mod_updates_json?: string | null;
+  /** How the account's bookmarks differ from its mods, as the bookmarks check found them (BookmarkChanges). */
+  bookmark_changes_json?: string | null;
   /** A draft's publish note, filled in when it was made for it. */
   draft_note?: string | null;
   /** The World Gen Preset its new servers start with: one of its own or a built-in. Null: the built-in Default. */
@@ -109,6 +111,11 @@ export class ModpacksRepo {
   /** What the update job found, without counting as a change to the template. */
   setModUpdates(id: string, json: string | null): void {
     this.db.prepare('UPDATE modpacks SET mod_updates_json = ? WHERE id = ?').run(json, id);
+  }
+
+  /** What the bookmarks check found, without counting as a change to the template. */
+  setBookmarkChanges(id: string, json: string | null): void {
+    this.db.prepare('UPDATE modpacks SET bookmark_changes_json = ? WHERE id = ?').run(json, id);
   }
 
   getBuiltin(key: string): ModpackRow | undefined {

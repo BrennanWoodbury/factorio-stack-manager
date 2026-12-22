@@ -339,6 +339,10 @@ export interface Modpack {
   defaultPresetId?: string | null;
   /** Newer releases of its mods the update job found; only on a live template. */
   modUpdates?: { checkedAt: string; updates: { name: string; from: string; to: string }[] } | null;
+  /** How the account's bookmarks differ from its mods; only on the live Bookmarked Mods template. */
+  bookmarkChanges?: { checkedAt: string; added: string[]; removed: string[] } | null;
+  /** Mods flagged by either whose change its open draft doesn't have yet. */
+  draftLacks?: string[];
   /** It has updates that wait for you, by the backend's rule. The counters count these. */
   updatesWaiting?: boolean;
   /** Set on a draft: the live template it belongs to. */
@@ -712,8 +716,8 @@ export interface BookmarksCheck {
   /** Bookmarked mods the mod portal didn't answer for; nothing was removed because of them. */
   unchecked: string[];
   error: string | null;
-  /** The note of the draft it made or updated. */
-  draft: string | null;
+  /** How the bookmarks differ from the template, if they do. */
+  changes: { added: string[]; removed: string[] } | null;
 }
 
 /** What the Saves tab shows about one save file. */

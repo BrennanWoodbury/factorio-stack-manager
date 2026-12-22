@@ -495,3 +495,23 @@ test('v42 adds FSM\'s own History, empty, without touching server History', t =>
     db.close();
   }
 });
+
+test('v43 adds a place for changed bookmarks and leaves templates as they are', t => {
+  const dir = tmpDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'manager.db');
+  const old = openDb(file);
+  old.exec(`
+    ALTER TABLE modpacks DROP COLUMN bookmark_changes_json;
+    INSERT INTO modpacks (id, name, mod_updates_json) VALUES ('p1', 'Mine', '{"updates":[]}');
+    PRAGMA user_version = 42;
+  `);
+  old.close();
+  const db = openDb(file);
+  try {
+    const row = db.prepare<Record<string, unknown>>('SELECT name, mod_updates_json, bookmark_changes_json FROM modpacks').get();
+    assert.deepEqual({ ...row }, { name: 'Mine', mod_updates_json: '{"updates":[]}', bookmark_changes_json: null });
+  } finally {
+    db.close();
+  }
+});

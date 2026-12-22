@@ -304,7 +304,8 @@ export const api = {
     req<{ pack: Modpack }>('PATCH', `/modpacks/${id}`, fields),
   openDraft: (id: string) => req<ModpackDetail>('POST', `/modpacks/${id}/draft`),
   /** A new draft with the mod updates found for a live template, its note filled in. */
-  openModUpdateDraft: (id: string) => req<ModpackDetail>('POST', `/modpacks/${id}/mod-updates/draft`),
+  /** Put what is flagged on a template in a new draft, or what the open one lacks in that. */
+  openModUpdateDraft: (id: string, addToOpenDraft = false) => req<ModpackDetail>('POST', `/modpacks/${id}/mod-updates/draft`, { addToOpenDraft }),
   /** The Bookmarked Mods template: its last look at the account's bookmarks, and a look now. */
   bookmarksCheck: (id: string) => req<{ check: BookmarksCheck | null }>('GET', `/modpacks/${id}/bookmarks`),
   checkBookmarks: (id: string) => req<{ check: BookmarksCheck | null }>('POST', `/modpacks/${id}/bookmarks/check`),

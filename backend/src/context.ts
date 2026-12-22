@@ -182,11 +182,6 @@ export function buildContext(config: AppConfig): AppContext {
       if (series) await mods.latestRelease(name, series);
       return (await mods.resolveDependencies(name, have)).required.map((d) => d.name);
     },
-    openDraft: (id) => drafts.open(id),
-    modsChanged: (id) => {
-      draftTests.clear(id);
-      void packMods.sync(id).catch(() => {});
-    },
   });
   const updateCheck = new UpdateCheckJob(config);
   const telemetry = new TelemetryJob(config, db, repo, {

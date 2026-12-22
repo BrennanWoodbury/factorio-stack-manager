@@ -101,13 +101,13 @@ export function modpacksRouter(ctx: AppContext): Router {
 
   r.get('/:id/mod-updates', asyncHandler(async (req, res) => res.json(await packMods.modUpdates(req.params.id))));
 
-  // A draft with the mod updates found for this template, ready to test and publish.
+  // A draft with what is flagged on this template (newer mods, changed bookmarks), ready to test
+  // and publish. `addToOpenDraft` adds what an open draft lacks; otherwise there can't be one yet.
   r.post('/:id/mod-updates/draft', (req, res) => {
-    const found = modpacks.get(req.params.id).pack.modUpdates;
-    if (!found || found.updates.length === 0) throw new ValidationError(t('templates.errors.no_updates'));
-    const draft = ctx.drafts.openForModUpdates(req.params.id);
-    const to = new Map(found.updates.map((u) => [u.name, u.to]));
-    modpacks.setMods(draft.id, modpacks.get(draft.id).mods.map((m) => ({ ...m, version: to.get(m.name) ?? m.version ?? null })));
+    const { addToOpenDraft } = parse(z.object({ addToOpenDraft: z.boolean().optional() }), req.body ?? {});
+    const { draftLacks } = modpacks.get(req.params.id).pack;
+    const draft = ctx.drafts.takeFlagged(req.params.id, addToOpenDraft);
+    if (draftLacks.length > 0) ctx.draftTests.clear(draft.id);
     download(draft.id);
     res.status(201).json(withPresets(draft.id));
   });

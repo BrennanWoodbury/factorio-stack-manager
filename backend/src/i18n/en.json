@@ -304,7 +304,7 @@
       "in_use_other": "{{servers}} run on this template. Move them to another template first.",
       "mods_download_one": "Couldn't download {{count}} mod for this Server Template:",
       "mods_download_other": "Couldn't download {{count}} mods for this Server Template:",
-      "no_updates": "No mod updates were found for this template.",
+      "no_updates": "No mod updates or bookmark changes were found for this template.",
       "bad_version": "Invalid Factorio version",
       "mods_load_slow": "Factorio took too long to load these mods.",
       "factorio_exit": "Factorio stopped with code {{code}}."
@@ -354,12 +354,16 @@
       },
       "bookmarks": {
         "name": "Bookmarked Mods",
-        "description": "Every mod you bookmarked on the mod portal (mods.factorio.com), and the mods they need. When your bookmarks change, a draft is made for you to test and publish. Players need the Space Age DLC. Follows the stable release."
+        "description": "Every mod you bookmarked on the mod portal (mods.factorio.com), and the mods they need. When your bookmarks change, this template says so, and you can start a draft with the changes. Players need the Space Age DLC. Follows the stable release."
       }
     },
     "plain_pack": "Factorio {{name}} with no extra mods.",
     "space_age_pack": "Factorio Space Age expansion. Enables the official space-age, quality and elevated-rails mods. Requires the Space Age DLC in the server's game data — these mods ship with the game and are not downloaded from the mod portal.",
-    "updating_mods": "Updating mods"
+    "updating_mods": "Updating mods",
+    "bookmarks_changed": "Bookmarks changed: {{changes}}",
+    "note_added": "added {{names}}",
+    "note_removed": "removed {{names}}",
+    "note_updated": "updated {{names}}"
   },
   "worldgen": {
     "errors": {

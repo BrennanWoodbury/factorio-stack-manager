@@ -8,6 +8,7 @@ import { ConflictError, DuplicateModpackError, NotFoundError, ValidationError } 
 import { KNOWN_BUNDLED_MODS } from './imageProfile.js';
 import type { PackModsService } from './packMods.js';
 import { compareVersions } from './modCompat.js';
+import { flaggedChanges, missingFrom, noChanges, withChanges, type FlaggedChanges } from './templateFlags.js';
 import { followsReleases, runTag } from './factorioVersions.js';
 import { refreshInherited } from './globalDefaults.js';
 import { parseConfig, storeConfig, type TemplateConfig } from './templateConfig.js';
@@ -95,14 +96,37 @@ export class TemplateDraftService {
     return this.packs.draftOf(id) ?? this.copy(live, { draft_of: live.id, published: 0, name: live.name });
   }
 
-  /** A new draft made to take the mod updates found for a live template, with its note filled in. */
-  openForModUpdates(id: string): ModpackRow {
+  /**
+   * Put what is flagged on a live template (newer mods, changed bookmarks) in a draft: a new one,
+   * with its note filled in, or the open one when `addToOpen` says so. An open draft only gets
+   * what it doesn't have yet.
+   */
+  takeFlagged(id: string, addToOpen = false): ModpackRow {
     const live = this.row(id);
     if (live.draft_of || !live.published) throw new ConflictError(t('templates.errors.updates_published_only'));
-    if (this.packs.draftOf(id)) throw new ConflictError(t('templates.errors.has_draft'));
-    const draft = this.open(id);
-    this.packs.update(draft.id, { draft_note: t('templates.updating_mods') });
+    const flagged = flaggedChanges(live, this.packs.listMods(id));
+    if (noChanges(flagged)) throw new ValidationError(t('templates.errors.no_updates'));
+    const open = this.packs.draftOf(id);
+    if (open && !addToOpen) throw new ConflictError(t('templates.errors.has_draft'));
+    const draft = open ?? this.open(id);
+    const mods = this.packs.listMods(draft.id);
+    const changes = open ? missingFrom(mods, flagged, () => this.packMods.installed(draft.id)) : flagged;
+    if (!noChanges(changes)) this.packs.replaceMods(draft.id, withChanges(mods, changes));
+    // Someone's own draft keeps an empty note; it isn't only about these.
+    if (!open || open.draft_note) this.packs.update(draft.id, { draft_note: this.flaggedNote(flagged) });
     return this.row(draft.id);
+  }
+
+  /** A publish note for the flagged changes. The versions of plain updates are added in `summary`. */
+  private flaggedNote({ updates, added, removed }: FlaggedChanges): string {
+    if (added.length + removed.length === 0) return t('templates.updating_mods');
+    const names = (list: string[]) => list.join(t('common.list_separator'));
+    const parts = [
+      added.length > 0 && t('templates.note_added', { names: names(added) }),
+      removed.length > 0 && t('templates.note_removed', { names: names(removed) }),
+      updates.length > 0 && t('templates.note_updated', { names: names(updates.map((u) => u.name)) }),
+    ].filter((p) => p !== false);
+    return t('templates.bookmarks_changed', { changes: parts.join('; ') }).slice(0, MAX_NOTE);
   }
 
   /** An independent, unpublished copy. No server uses it. */
@@ -233,7 +257,7 @@ export class TemplateDraftService {
       this.row(draftId).draft_of && changes.every(update)
         ? changes.map((c) => t('templates.update_item', { name: c.kind === 'mod' ? c.name : 'Factorio', from: c.from, to: c.to })).join(t('common.list_separator'))
         : '';
-    // A draft made for mod updates starts its note with why.
+    // A draft made from what was flagged starts its note with why.
     const lead = this.row(draftId).draft_note ?? '';
     const suggestedNote = lead && listed ? t('templates.note_with_updates', { lead, listed }) : lead || listed;
     return { changed: changes.length > 0, suggestedNote: suggestedNote.slice(0, MAX_NOTE), warning: this.downgrade(draftId), needsTest: this.needsTest(draftId) };
@@ -299,6 +323,7 @@ export class TemplateDraftService {
         factorio_tag: draft.factorio_tag, ignore_mod_updates: draft.ignore_mod_updates ?? 0, default_preset_id: defaultPreset, folder: newFolder, published: 1, resolved_tag: resolved, config_json: draft.config_json ?? null, held_json: needsTest ? null : (live.held_json ?? null), test_json: null,
         // The update job looks at the published mods again straight after.
         mod_updates_json: null,
+        ...(draft.ignore_mod_updates ? { bookmark_changes_json: null } : {}),
       });
       this.events.add(liveId, note);
     })();

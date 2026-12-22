@@ -81,7 +81,7 @@
     "read_in_game_time": "Read in-game time",
     "asks_each_running_server_for_its": "Asks each running server for its in-game time, which shows on its card. Each read is one quick console command.",
     "check_your_bookmarked_mods": "Check your bookmarked mods",
-    "reads_the_mods_bookmarked_on_your": "Reads the mods bookmarked on your Factorio.com account. When they change, the Bookmarked Mods template gets a draft with them, to test and publish.",
+    "reads_the_mods_bookmarked_on_your": "Reads the mods bookmarked on your Factorio.com account. When they change, the Bookmarked Mods template says so, and you can start a draft with the changes.",
     "public_ip": "Public IP",
     "public_ip_note": "FSM shows it in the top bar and in server addresses. With DNS on, your DNS records follow it.",
     "check_your_public_ip": "Check your public IP",
@@ -188,12 +188,12 @@
   },
   "bookmarks_panel": {
     "bookmarks_arent_checked_while_the_template": "Bookmarks aren't checked while the template ignores mod updates.",
-    "your_bookmarks_changed_so_the_draft": "Your bookmarks changed, so the draft has them now. Test it, then publish.",
+    "your_bookmarks_differ": "Your bookmarks differ from the published template. The notice on it shows what changed.",
     "the_template_already_has_every_bookmarked": "The template already has every bookmarked mod.",
     "bookmarked_mods": "Bookmarked mods",
     "its_mods_are_the_ones_you": "Its mods are the ones you bookmarked on the",
     "factorio_mod_portal": "Factorio mod portal",
-    "and_the_mods_they_need_when": ", and the mods they need. When your bookmarks change, they go into a draft for you to test and publish. The check runs on the schedule in FSM Settings, Advanced. To choose mods yourself, clone it.",
+    "and_the_mods_they_need_when": ", and the mods they need. When your bookmarks change, a notice here says what changed, and you can start a draft with the changes. The check runs on the schedule in FSM Settings, Advanced. To choose mods yourself, clone it.",
     "ignore_mod_updates_is_on": "Ignore mod updates is on",
     "checking": "Checking…",
     "check_bookmarks_now": "Check bookmarks now",
@@ -1061,7 +1061,14 @@
     "the_template_is_not_created": "The template is not created.",
     "leave": "Leave",
     "mod_updates": "Mod updates",
-    "a_current_draft_already_exists": "A current draft already exists",
+    "your_bookmarks_changed": "Your bookmarks changed",
+    "bookmarks_to_add": "To add: {{names}}",
+    "bookmarks_to_remove": "To remove: {{names}}",
+    "the_draft_lacks": "The open draft doesn't have the changes for: {{names}}",
+    "the_draft_has_all_of_it": "The open draft has these changes. Test it, then publish.",
+    "open_the_draft": "Open the draft",
+    "adding_to_the_draft": "Adding…",
+    "added_to_the_draft": "Added to the draft. Test it, then publish.",
     "making_the_draft": "Making the draft…",
     "make_an_update_draft": "Make an update draft",
     "ignore_mod_updates": "Ignore mod updates",
@@ -1086,7 +1093,8 @@
     "used_by_they_load_published_changes": "Used by {{value}}. They load published changes at their next start.",
     "needs_2": "<c1>{{mod}}</c1> needs {{value}}",
     "couldnt_check_what_these_need_2": "Couldn't check what these need: {{value}}.",
-    "mod_update_available": "{{length}} mod update{{value}} available"
+    "mod_updates_available_one": "{{count}} mod update available",
+    "mod_updates_available_other": "{{count}} mod updates available"
   },
   "modpacks_view": {
     "starts_a_draft": "Starts a draft. Servers keep the published version until you publish it.",
@@ -1121,6 +1129,7 @@
     "its_downloads_stop_and_all_of": "Its downloads stop and all of its changes are deleted. The live version stays as it is.",
     "discard_draft": "Discard draft",
     "draft_discarded": "Draft discarded",
+    "bookmarks_changed": "Bookmarks changed",
     "mod_update_2": "{{length}} mod update{{value}}"
   },
   "mods_panel": {

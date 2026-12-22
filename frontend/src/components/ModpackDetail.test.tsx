@@ -887,16 +887,41 @@ test('a live template flags mod updates and makes a draft with them', async () =
   expect(flag.getByText(/alpha 1\.0\.0 → 1\.1\.0/)).toBeTruthy();
   fireEvent.click(flag.getByRole('button', { name: 'Make an update draft' }));
   await waitFor(() => expect(go).toHaveBeenCalledWith('d'));
-  expect(api.openModUpdateDraft).toHaveBeenCalledWith('p');
+  expect(api.openModUpdateDraft).toHaveBeenCalledWith('p', false);
   expect(screen.getByText(/Stops newer mod releases from being flagged/)).toBeTruthy();
 });
 
-test('the update draft button is greyed out while a draft exists', async () => {
+test('with a draft open that has every update, the flag only offers to open it', async () => {
   api.getModpack.mockResolvedValue(liveWithUpdates('d'));
-  render(<ModpackDetail tab="mods" id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
-  const button = (await screen.findByRole('button', { name: 'Make an update draft' })) as HTMLButtonElement;
-  expect(button.disabled).toBe(true);
-  expect(button.parentElement!.getAttribute('title')).toBe('A current draft already exists');
+  api.openModUpdateDraft.mockClear();
+  const go = vi.fn();
+  render(<ModpackDetail tab="mods" id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} onOpenTemplatePage={go} />);
+  const flag = within(await screen.findByRole('region', { name: 'Mod updates' }));
+  expect(flag.getByText(/The open draft has these changes/)).toBeTruthy();
+  expect(flag.getAllByRole('button').map((b) => b.textContent)).toEqual(['Open the draft']);
+  fireEvent.click(flag.getByRole('button', { name: 'Open the draft' }));
+  expect(go).toHaveBeenCalledWith('d');
+  expect(api.openModUpdateDraft).not.toHaveBeenCalled();
+});
+
+test('changed bookmarks use the same flag, which says what the open draft lacks and adds it on a click', async () => {
+  const d = liveWithUpdates('d');
+  const changed = { ...d.pack, modUpdates: null, builtin: true, followsBookmarks: true, bookmarkChanges: { checkedAt: 'now', added: ['belts', 'lib'], removed: ['old'] }, draftLacks: ['lib'] };
+  api.getModpack.mockResolvedValue({ ...d, pack: changed });
+  api.bookmarksCheck.mockResolvedValue({ check: null });
+  api.openModUpdateDraft.mockResolvedValue({ pack: { id: 'd' } });
+  const go = vi.fn();
+  render(<ModpackDetail tab="mods" id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} onOpenTemplatePage={go} />);
+  const flag = within(await screen.findByRole('region', { name: 'Mod updates' }));
+  expect(flag.getByText('Your bookmarks changed')).toBeTruthy();
+  expect(flag.getByText('To add: belts, lib')).toBeTruthy();
+  expect(flag.getByText('To remove: old')).toBeTruthy();
+  expect(flag.queryByText(/mod updates? available/)).toBeNull();
+  expect(flag.getByText("The open draft doesn't have the changes for: lib")).toBeTruthy();
+  expect(flag.getByRole('button', { name: 'Open the draft' })).toBeTruthy();
+  fireEvent.click(flag.getByRole('button', { name: 'Add to the draft' }));
+  await waitFor(() => expect(api.openModUpdateDraft).toHaveBeenCalledWith('p', true));
+  await waitFor(() => expect(go).toHaveBeenCalledWith('d'));
 });
 
 test('Ignore mod updates is part of the template: locked while live, saved with a draft', async () => {
@@ -918,8 +943,8 @@ test('the Bookmarked Mods template lists its mods, says where they come from, an
   const bookmarksPack = { ...pack, published: true, builtin: true, followsBookmarks: true, templateCount: 0, draftId: null };
   api.getModpack.mockResolvedValue({ pack: bookmarksPack, mods: [{ name: 'rail', enabled: true, version: '1.0.0' }], usedBy: [], templates: [] });
   api.packDownloads.mockResolvedValue(ready);
-  api.bookmarksCheck.mockResolvedValue({ check: { checkedAt: '2026-12-05T07:00:00Z', bookmarks: 1, skipped: [{ name: 'gone', reason: 'not on the mod portal' }], unchecked: ['slow'], error: null, draft: null } });
-  api.checkBookmarks.mockResolvedValue({ check: { checkedAt: '2026-12-05T08:00:00Z', bookmarks: 2, skipped: [], unchecked: [], error: null, draft: 'Bookmarks changed: added belts' } });
+  api.bookmarksCheck.mockResolvedValue({ check: { checkedAt: '2026-12-05T07:00:00Z', bookmarks: 1, skipped: [{ name: 'gone', reason: 'not on the mod portal' }], unchecked: ['slow'], error: null, changes: null } });
+  api.checkBookmarks.mockResolvedValue({ check: { checkedAt: '2026-12-05T08:00:00Z', bookmarks: 2, skipped: [], unchecked: [], error: null, changes: { added: ['belts'], removed: [] } } });
   render(<ModpackDetail tab="mods" id="p" onBack={() => {}} onCreated={() => {}} onOpenTemplate={() => {}} />);
   const panel = within(await screen.findByRole('region', { name: 'Bookmarked mods' }));
   expect(await panel.findByText(/1 bookmarked mod\./)).toBeTruthy();

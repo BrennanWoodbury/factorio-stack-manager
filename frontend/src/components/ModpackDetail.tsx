@@ -179,7 +179,7 @@ export function ModpackDetail({
   const live = isLive(detail?.pack);
   // Built-in templates keep their name, mods and version.
   const builtin = !!detail?.pack.builtin;
-  // Its mods come from the account's bookmarks, through drafts the bookmarks check makes.
+  // Its mods come from the account's bookmarks, through drafts made from its flag.
   const bookmarks = !!detail?.pack.followsBookmarks;
   // Without a tab in the address, or with one this template doesn't have, the first one opens.
   const tabs: TemplateTab[] = ['general', 'mods', ...(id ? ['templates', 'config'] as const : []), ...(id && !detail?.pack.draftOf ? ['history'] as const : [])];
@@ -439,7 +439,7 @@ export function ModpackDetail({
           }}
         />
       )}
-      {id && bookmarks && <BookmarksPanel id={id} paused={live && !!detail?.pack.ignoreModUpdates} onDraft={() => void load()} />}
+      {id && bookmarks && <BookmarksPanel id={id} paused={live && !!detail?.pack.ignoreModUpdates} onChecked={() => { if (live) void load(); }} />}
       {detail?.pack.held && (
         <Banner
           kind="warning"
@@ -455,15 +455,16 @@ export function ModpackDetail({
           <div><Trans i18nKey="modpack_detail.you_can_change_its_presets_and_2" values={{ value: live ? t('modpack_detail.in_a_draft') : '' }} /></div>
         </Banner>
       )}
-      {live && (!builtin || bookmarks) && detail?.pack.modUpdates && detail.pack.modUpdates.updates.length > 0 && (
-        <ModUpdatesFlag
-          updates={detail.pack.modUpdates.updates}
-          draftExists={!!detail.pack.draftId}
+      {live && (!builtin || bookmarks) && detail && (
+        <UpdatesFlag
+          pack={detail.pack}
+          onOpen={() => detail.pack.draftId && onOpenTemplatePage?.(detail.pack.draftId)}
           onMake={async () => {
             if (!id) return;
             await run(async () => {
-              const draft = await api.openModUpdateDraft(id);
-              toastSuccess(t('modpack_detail.update_draft_made_test_it_then'));
+              const adding = !!detail.pack.draftId;
+              const draft = await api.openModUpdateDraft(id, adding);
+              toastSuccess(adding ? t('modpack_detail.added_to_the_draft') : t('modpack_detail.update_draft_made_test_it_then'));
               onOpenTemplatePage?.(draft.pack.id);
             });
           }}
@@ -734,35 +735,57 @@ function sameConfig(config: TemplateConfig): string {
   return JSON.stringify(sorted({ ...c, settings: sorted((c.settings ?? {}) as Record<string, unknown>) }));
 }
 
-/** Newer mod releases the update job found, and a button to take them in a draft. */
-function ModUpdatesFlag({ updates, draftExists, onMake }: {
-  updates: { name: string; from: string; to: string }[];
-  draftExists: boolean;
+/** What the checks found for a live template (newer mods, changed bookmarks), and a button to take it in a draft. */
+function UpdatesFlag({ pack, onMake, onOpen }: {
+  pack: Modpack;
+  /** Start a draft with the changes, or add what the open one lacks. */
   onMake: () => Promise<void>;
+  onOpen: () => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const updates = pack.modUpdates?.updates ?? [];
+  const { added = [], removed = [] } = pack.bookmarkChanges ?? {};
+  if (updates.length + added.length + removed.length === 0) return null;
+  const lacks = pack.draftLacks ?? [];
+  const list = (names: string[]) => names.join(', ');
+  const make = async () => {
+    setBusy(true);
+    await onMake();
+    setBusy(false);
+  };
   return (
     <div className="panel mod-updates-flag" role="region" aria-label={t('modpack_detail.mod_updates')}>
       <div className="spread">
         <div>
-          <strong><Trans i18nKey="modpack_detail.mod_update_available" values={{ length: updates.length, value: updates.length === 1 ? '' : 's' }} /></strong>
-          <div className="small muted">
-            {updates.map((u) => `${u.name} ${u.from} → ${u.to}`).join(', ')}
-          </div>
+          {added.length + removed.length > 0 && (
+            <div>
+              <strong>{t('modpack_detail.your_bookmarks_changed')}</strong>
+              {added.length > 0 && <div className="small muted">{t('modpack_detail.bookmarks_to_add', { names: list(added) })}</div>}
+              {removed.length > 0 && <div className="small muted">{t('modpack_detail.bookmarks_to_remove', { names: list(removed) })}</div>}
+            </div>
+          )}
+          {updates.length > 0 && (
+            <div>
+              <strong>{t('modpack_detail.mod_updates_available', { count: updates.length })}</strong>
+              <div className="small muted">{list(updates.map((u) => `${u.name} ${u.from} → ${u.to}`))}</div>
+            </div>
+          )}
+          {pack.draftId && (
+            <div className="small mt-4">
+              {lacks.length > 0 ? t('modpack_detail.the_draft_lacks', { names: list(lacks) }) : t('modpack_detail.the_draft_has_all_of_it')}
+            </div>
+          )}
         </div>
-        <span title={draftExists ? t('modpack_detail.a_current_draft_already_exists') : undefined}>
-          <Button
-            variant="primary"
-            disabled={draftExists || busy}
-            onClick={async () => {
-              setBusy(true);
-              await onMake();
-              setBusy(false);
-            }}
-          >
-            {busy ? t('modpack_detail.making_the_draft') : t('modpack_detail.make_an_update_draft')}
-          </Button>
-        </span>
+        <div className="row">
+          {pack.draftId && <Button variant={lacks.length > 0 ? 'default' : 'primary'} onClick={onOpen}>{t('modpack_detail.open_the_draft')}</Button>}
+          {(!pack.draftId || lacks.length > 0) && (
+            <Button variant="primary" disabled={busy} onClick={() => void make()}>
+              {pack.draftId
+                ? busy ? t('modpack_detail.adding_to_the_draft') : t('mod_updates.add_to_the_draft')
+                : busy ? t('modpack_detail.making_the_draft') : t('modpack_detail.make_an_update_draft')}
+            </Button>
+          )}
+        </div>
       </div>
     </div>
   );
