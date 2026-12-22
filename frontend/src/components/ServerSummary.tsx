@@ -58,14 +58,12 @@ export function ServerSummary({ server: s, status: st, system, page = false, inT
       }
     : {};
 
-  // Who is online, or how many have joined a stopped server's world. Either opens its Players tab.
-  const count = running
-    ? st?.players && { text: `${st.players.count}${s.maxPlayers > 0 ? ` / ${s.maxPlayers}` : ''}`, title: t('server_summary.players_online') }
-    : s.playersJoined ? { text: t('server_summary.joined', { count: s.playersJoined }), title: t('server_summary.joined_hint', { count: s.playersJoined }) } : null;
-  const playerCount = count && (
-    <Button variant="ghost" size="small" icon={<Group fontSize="inherit" aria-hidden />} title={count.title} aria-label={`${count.title}: ${count.text}`}
+  // Who is online; it opens the Players tab. A stopped server has no count.
+  const online = running && st?.players ? `${st.players.count}${s.maxPlayers > 0 ? ` / ${s.maxPlayers}` : ''}` : null;
+  const playerCount = online && (
+    <Button variant="ghost" size="small" icon={<Group fontSize="inherit" aria-hidden />} title={t('server_summary.players_online')} aria-label={`${t('server_summary.players_online')}: ${online}`}
       onClick={(e) => { e.stopPropagation(); onPlayers?.(); }}>
-      {count.text}
+      {online}
     </Button>
   );
 
@@ -75,7 +73,6 @@ export function ServerSummary({ server: s, status: st, system, page = false, inT
       <div className="server-card server-row server-collapsed" {...openProps}>
         <span className="server-name"><strong title={s.name}>{s.name}</strong><ServerAccessIcons server={s} /></span>
         <span className="row items-center gap-12">
-          {playerCount}
           <StatusBadge status={status} />
           <LifecycleControls id={s.id} running={false} onChanged={onChanged} small />
         </span>

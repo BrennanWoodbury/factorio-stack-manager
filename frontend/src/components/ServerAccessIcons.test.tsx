@@ -109,7 +109,7 @@ test("the server's page shows a long name whole, as its title", () => {
   expect(container.querySelector('.server-name > h1.page-title')!.textContent).toBe(name);
 });
 
-test('the player count opens the Players tab, not the card: who is online, or how many joined a stopped server', () => {
+test('the count of players online opens the Players tab, not the card, and a stopped server has none', () => {
   const [onOpen, onPlayers] = [vi.fn(), vi.fn()];
   const draw = (s: Partial<Server>, status: Partial<ServerStatus>) => render(
     <ServerSummary server={{ ...server, ...s }} status={{ id: 'server-1', ...status } as ServerStatus} system={null} onOpen={onOpen} onPlayers={onPlayers} onChanged={vi.fn()} />,
@@ -117,10 +117,8 @@ test('the player count opens the Players tab, not the card: who is online, or ho
   draw({ maxPlayers: 8 }, { status: 'running', running: true, players: { count: 2, names: ['a', 'b'] } });
   fireEvent.click(screen.getByRole('button', { name: 'Players online: 2 / 8' }));
   cleanup();
-  draw({ playersJoined: 7 }, { status: 'stopped', running: false });
-  fireEvent.click(screen.getByRole('button', { name: /7 joined/ }));
-  expect([onPlayers.mock.calls.length, onOpen.mock.calls.length]).toEqual([2, 0]);
+  expect([onPlayers.mock.calls.length, onOpen.mock.calls.length]).toEqual([1, 0]);
   cleanup();
-  draw({ playersJoined: null }, { status: 'stopped', running: false });
-  expect(screen.queryByRole('button', { name: /joined/ })).toBeNull();
+  draw({ maxPlayers: 8 }, { status: 'stopped', running: false, players: { count: 0, names: [] } });
+  expect(screen.queryByRole('button', { name: /Players online/ })).toBeNull();
 });

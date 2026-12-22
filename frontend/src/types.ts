@@ -28,8 +28,6 @@ export interface Server {
   folder?: string;
   /** In-game time as last read (every 10 minutes while running), and when. */
   playTime?: { seconds: number; at: string } | null;
-  /** How many have joined its world, as last read; null when FSM doesn't know. */
-  playersJoined?: number | null;
   /** Runs on the modpack's shared mods folder. */
   modpackMounted?: boolean;
   factorioTag: string;
