@@ -18,11 +18,6 @@ Reproduced on a fresh install of `:scratch` (`3630392`) on 2026-12-18.
 
 - **Review all labels in the system for integration into the translation system.**
 
-### Server Templates
-
-- **Notification counter on the Server Templates button** (in copper) when updates are pending,
-  such as mod updates.
-
 ## From the scratch-pad regression audit
 
 Brennan's audit of `:scratch` (`3630392`, 2026-12-19). All its findings are fixed on local-dev
