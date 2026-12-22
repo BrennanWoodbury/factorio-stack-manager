@@ -23,6 +23,8 @@ function show(players: PlayerEntry[], more: Partial<ServerPlayers> = {}) {
   render(<><PlayersPanel server={server} running={more.running ?? true} onChanged={onChanged} /><ConfirmHost /></>);
   return onChanged;
 }
+/** The list of players, not the panel around it. */
+const PLAYERS = /^Players \(/;
 const section = async (name: RegExp) => within(await screen.findByRole('region', { name }));
 const names = (s: ReturnType<typeof within>) => s.queryAllByRole('listitem').map((li: HTMLElement) => li.querySelector('strong')!.textContent);
 const openPlayer = async (list: RegExp, name: string) => {
@@ -43,27 +45,33 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
-test('players are in the lists they belong to, with counts, and online or offline is an icon', async () => {
+test('one list has everyone who joined: online first, then whoever was online last, shown with an icon', async () => {
   show([
-    player('ann', { online: true, lastOnline: '2026-12-22T10:00:00Z', admin: own }),
-    player('bob', { lastOnline: '2026-12-20T10:00:00Z', whitelisted: own }),
-    player('cat'),
-    player('eve', { joined: false, banned: { reason: 'griefing' } }),
+    player('ann'),
+    player('bob', { lastOnline: '2026-12-18T10:00:00Z', whitelisted: own }),
+    player('cat', { lastOnline: '2026-12-20T10:00:00Z' }),
+    player('dan', { online: true, lastOnline: '2026-12-22T10:00:00Z', admin: own }),
   ]);
-  const online = await section(/Online Now \(1\)/);
-  expect(names(online)).toEqual(['ann']);
-  expect(online.getByRole('img', { name: 'Online' }).title).toBe('Online');
-  const before = await section(/Joined Before \(2\)/);
-  expect(names(before)).toEqual(['bob', 'cat']);
-  expect(before.getAllByRole('img', { name: 'Offline' })).toHaveLength(2);
-  expect(before.getByText(/^Last online /)).toBeTruthy();
-  expect(before.getByText('Not seen online yet')).toBeTruthy();
-  expect(names(await section(/Admins \(1\)/))).toEqual(['ann']);
+  const all = await section(PLAYERS);
+  expect(names(all)).toEqual(['dan', 'cat', 'bob', 'ann']);
+  expect(all.getByRole('img', { name: 'Online' }).title).toBe('Online');
+  expect(all.getAllByRole('img', { name: 'Offline' })).toHaveLength(3);
+  expect(all.getAllByText(/^Last online /)).toHaveLength(2);
+  expect(all.getByText('Not seen online yet')).toBeTruthy();
+  expect(screen.getByRole('region', { name: 'Players (4)' })).toBeTruthy();
+  expect(names(await section(/Admins \(1\)/))).toEqual(['dan']);
   expect(names(await section(/Whitelist \(1\)/))).toEqual(['bob']);
+  expect(document.body.textContent).not.toContain('(online)');
+});
+
+test('someone banned leaves the player list, but stays an admin and on the whitelist', async () => {
+  show([player('ann'), player('eve', { admin: own, whitelisted: own, banned: { reason: 'griefing' } })]);
+  expect(names(await section(PLAYERS))).toEqual(['ann']);
+  expect(names(await section(/Admins \(1\)/))).toEqual(['eve']);
+  expect(names(await section(/Whitelist \(1\)/))).toEqual(['eve']);
   const banned = await section(/Banned \(1\)/);
   expect(names(banned)).toEqual(['eve']);
   expect(banned.getByText('griefing')).toBeTruthy();
-  expect(document.body.textContent).not.toContain('(online)');
 });
 
 test('a stopped server shows its last list and when it is from; an unknown world says so', async () => {
@@ -84,7 +92,7 @@ test('an empty whitelist says who can join, with or without a password', async (
 
 test.each([['Kick', 'kickPlayer'], ['Ban', 'banPlayer']] as const)('%s asks for a reason and does nothing without one', async (label, call) => {
   show([player('ann', { online: true })]);
-  fireEvent.click((await openPlayer(/Online Now/, 'ann')).getByRole('button', { name: label }));
+  fireEvent.click((await openPlayer(PLAYERS, 'ann')).getByRole('button', { name: label }));
   const ask = dialog(`${label} ann?`);
   const confirm = ask.getByRole('button', { name: label }) as HTMLButtonElement;
   expect(confirm.disabled).toBe(true);
@@ -97,7 +105,7 @@ test.each([['Kick', 'kickPlayer'], ['Ban', 'banPlayer']] as const)('%s asks for 
 
 test('cancelling goes back to the player and changes nothing', async () => {
   show([player('ann', { online: true })]);
-  fireEvent.click((await openPlayer(/Online Now/, 'ann')).getByRole('button', { name: 'Ban' }));
+  fireEvent.click((await openPlayer(PLAYERS, 'ann')).getByRole('button', { name: 'Ban' }));
   fireEvent.click(dialog('Ban ann?').getByRole('button', { name: 'Cancel' }));
   expect(await screen.findByRole('dialog', { name: 'ann' })).toBeTruthy();
   expect(api.banPlayer).not.toHaveBeenCalled();
@@ -105,7 +113,7 @@ test('cancelling goes back to the player and changes nothing', async () => {
 
 test('someone offline cannot be kicked, and the tooltip says why', async () => {
   show([player('bob')]);
-  const d = await openPlayer(/Joined Before/, 'bob');
+  const d = await openPlayer(PLAYERS, 'bob');
   const kick = d.getByRole('button', { name: 'Kick' }) as HTMLButtonElement;
   expect([kick.disabled, kick.title]).toEqual([true, 'Only a player who is online can be kicked.']);
 });
@@ -113,7 +121,7 @@ test('someone offline cannot be kicked, and the tooltip says why', async () => {
 test('making an admin is confirmed for this server only and adds to its own list', async () => {
   api.getAdminlist.mockResolvedValue({ adminlist: ['zoe'], inherited: ['gus'] });
   const onChanged = show([player('ann')]);
-  fireEvent.click((await openPlayer(/Joined Before/, 'ann')).getByRole('button', { name: 'Make Admin' }));
+  fireEvent.click((await openPlayer(PLAYERS, 'ann')).getByRole('button', { name: 'Make Admin' }));
   const ask = dialog('Make ann an admin?');
   expect(ask.getByText('This applies to Nauvis only, not your other servers.')).toBeTruthy();
   fireEvent.click(ask.getByRole('button', { name: 'Make Admin' }));
@@ -123,14 +131,14 @@ test('making an admin is confirmed for this server only and adds to its own list
 
 test('the first one on the whitelist is told it closes the server, and who that shuts out', async () => {
   show([player('ann'), player('bob'), player('cat')]);
-  fireEvent.click((await openPlayer(/Joined Before/, 'ann')).getByRole('button', { name: 'Whitelist' }));
+  fireEvent.click((await openPlayer(PLAYERS, 'ann')).getByRole('button', { name: 'Whitelist' }));
   const ask = dialog('Add ann to the whitelist?');
   expect(ask.getByText(/Adding ann turns it on: from then on, only players on the whitelist can join/)).toBeTruthy();
   expect(ask.getByText("2 other players who have joined before can't join again until you add them too.")).toBeTruthy();
   expect(ask.getByText('This applies to Nauvis only, not your other servers.')).toBeTruthy();
   cleanup();
   show([player('ann'), player('bob', { whitelisted: own })]);
-  fireEvent.click((await openPlayer(/Joined Before/, 'ann')).getByRole('button', { name: 'Whitelist' }));
+  fireEvent.click((await openPlayer(PLAYERS, 'ann')).getByRole('button', { name: 'Whitelist' }));
   expect(dialog('Add ann to the whitelist?').queryByText(/turns it on/)).toBeNull();
 });
 

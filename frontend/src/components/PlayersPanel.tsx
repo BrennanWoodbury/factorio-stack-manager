@@ -27,6 +27,10 @@ type Action = 'kick' | 'ban' | 'unban' | 'admin' | 'unadmin' | 'whitelist' | 'un
 
 const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
+/** Online first, then whoever was online last; the rest stay in name order. */
+const onlineFirst = (a: PlayerEntry, b: PlayerEntry) =>
+  Number(b.online) - Number(a.online) || (a.online ? 0 : (b.lastOnline ?? '').localeCompare(a.lastOnline ?? ''));
+
 /** One word, as Factorio's commands need: `onePlayerSchema` on the backend. */
 export const validName = (name: string) => /^\S{1,100}$/.test(name);
 
@@ -41,8 +45,9 @@ const sourceName = (source: NameSource) =>
   source.from === 'global' ? t('players.from_global') : source.from === 'template' ? t('players.from_template', { template: source.template }) : t('players.from_server');
 
 /**
- * A server's Players tab: who is online, who has joined its world before, and its admins,
- * whitelist and bans. A row in any of them opens the same dialog, with what can be done to that
+ * A server's Players tab: everyone who has joined its world, with who is online first, and its
+ * admins, whitelist and bans. Someone banned is under Banned instead of with the players, and
+ * stays on the admin list and whitelist. A row in any of them opens the same dialog, with what can be done to that
  * player. Admins and the whitelist are the same lists Config edits.
  */
 export function PlayersPanel({ server, running, onChanged }: { server: Server; running: boolean; onChanged: () => void }) {
@@ -78,8 +83,7 @@ export function PlayersPanel({ server, running, onChanged }: { server: Server; r
     await act(action, players.find((p) => sameName(p.name, name.trim())) ?? { name: name.trim() });
   };
 
-  const online = players.filter((p) => p.online);
-  const before = players.filter((p) => p.joined && !p.online);
+  const here = players.filter((p) => p.joined && !p.banned).sort(onlineFirst);
   const admins = players.filter((p) => p.admin);
   const whitelist = players.filter((p) => p.whitelisted);
   const banned = players.filter((p) => p.banned);
@@ -99,11 +103,8 @@ export function PlayersPanel({ server, running, onChanged }: { server: Server; r
       {data.error && <Banner kind="warning">{t('players.read_failed', { error: data.error })}</Banner>}
       {!data.running && data.at && <div className="small muted mb-12">{t('players.stopped_list', { when: formatTime(data.at) })}</div>}
 
-      <PanelSection title={t('players.online_now', { count: online.length })}>
-        {rows(t('players.online_now', { count: online.length }), online, data.running ? t('players.nobody_online') : t('players.not_running'), () => null)}
-      </PanelSection>
-      <PanelSection title={unknown ? t('players.joined_before_unknown') : t('players.joined_before', { count: before.length })} note={t('players.joined_note')}>
-        {rows(t('players.joined_before_unknown'), before, unknown ? t('players.unknown') : t('players.nobody_joined'), (p) => <LastOnline player={p} />)}
+      <PanelSection title={unknown ? t('players.title') : t('players.joined', { count: here.length })} note={t('players.joined_note')}>
+        {rows(t('players.title'), here, unknown ? t('players.unknown') : t('players.nobody_joined'), (p) => <LastOnline player={p} />)}
       </PanelSection>
       <PanelSection title={t('players.admins', { count: admins.length })} actions={addButton('admin')}>
         {rows(t('players.admins', { count: admins.length }), admins, t('players.no_admins'), (p) => sourceName(p.admin!), (p) => inheritedWhy('admin', p.admin, p.name))}
