@@ -1723,6 +1723,9 @@
   "notice": {
     "got_it": "Got it"
   },
+  "update_banner": {
+    "available": "FSM <c1>{{latest}}</c1> is available, and you're running {{running}}. See the <c2>release notes</c2> and <c3>how to upgrade</c3>."
+  },
   "port_forwarding": {
     "title": "Let players outside your network join",
     "forward_to_address": "On your router, forward UDP ports <c1>{{ports}}</c1> to <c2>{{address}}</c2>, the computer running FSM. You only need to do this once, for all your servers. Players on your own network can join without it. <c3>More about connecting</c3>.",
