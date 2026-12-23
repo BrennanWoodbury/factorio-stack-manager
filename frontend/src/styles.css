@@ -801,3 +801,20 @@ button.player-row { flex: 1; min-width: 0; grid-template-columns: minmax(0, 1fr)
 /* A Factorio version being downloaded (components/FactorioDownload.tsx). */
 .factorio-download { margin-bottom: 14px; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2); color: var(--text); }
 .factorio-download progress { display: block; width: 100%; margin: 8px 0 4px; accent-color: var(--accent); }
+
+/* A server's World page: the planets, and the map to drag and zoom. */
+.planet-slider { display: flex; gap: 4px; width: fit-content; max-width: 100%; padding: 4px; overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+.planet-slider > button { flex: none; border-color: transparent; }
+.planet-slider > button.active { background: color-mix(in srgb, var(--accent) 15%, transparent); border-color: var(--accent); color: var(--accent); }
+.world-map { position: relative; height: max(360px, calc(100vh - 290px)); overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--bg); cursor: grab; touch-action: none; user-select: none; }
+.world-map:active { cursor: grabbing; }
+.world-map:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.world-map:fullscreen { height: 100vh; border: 0; border-radius: 0; }
+.world-map > img { position: absolute; max-width: none; pointer-events: none; }
+.world-map-controls { position: absolute; top: 12px; right: 12px; display: flex; flex-direction: column; gap: 6px; cursor: default; }
+.world-map-at { position: absolute; left: 12px; bottom: 12px; padding: 3px 8px; border-radius: 6px; background: var(--backdrop-strong); color: var(--text); pointer-events: none; }
+.world-map-control { position: relative; display: flex; }
+.world-map-tip { position: absolute; right: calc(100% + 8px); top: 50%; transform: translateY(-50%); padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--panel-2); color: var(--text); white-space: nowrap; pointer-events: none; visibility: hidden; }
+.world-map-control > button:hover + .world-map-tip, .world-map-control > button:focus-visible + .world-map-tip { visibility: visible; }
