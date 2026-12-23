@@ -15,6 +15,7 @@ import { openSave, requireHeader } from './saveFile.js';
 import { serverFiles, type ModEntry } from './serverFiles.js';
 import { KNOWN_BUNDLED_MODS } from './imageProfile.js';
 import { ConflictError, DuplicateModpackError, NotFoundError, ValidationError } from '../lib/errors.js';
+import { parseSettings, settingValuesSchema, storeSettings, type SettingValues } from './modSettings.js';
 import { parseConfig, storeConfig, templateConfigSchema, withoutRemoved, type TemplateConfig } from './templateConfig.js';
 import { msg, t } from '../lib/i18n.js';
 
@@ -85,6 +86,8 @@ export interface ModpackDto {
 export interface ModpackManifest {
   /** Settings its servers inherit. */
   config?: TemplateConfig;
+  /** Its mods' startup settings that aren't at their default. */
+  modSettings?: SettingValues;
   name: string;
   description?: string;
   factorioVersion?: string;
@@ -158,7 +161,7 @@ export class ModpackService {
       baseGame: row.base_game,
       factorioTag: row.factorio_tag,
       templateCount: this.templates?.listByModpack(row.id).length ?? 0,
-      hasConfig: Object.keys(parseConfig(row.config_json)).length > 0 || !!row.bans_json,
+      hasConfig: Object.keys(parseConfig(row.config_json)).length > 0 || !!row.bans_json || Object.keys(parseSettings(row.mod_settings_json) ?? {}).length > 0,
       customDefaultPreset: this.customDefaultPreset(row.default_preset_id),
       modCount: mods.filter((m) => !KNOWN_BUNDLED_MODS.has(m.name)).length,
       createdAt: row.created_at,
@@ -444,8 +447,9 @@ export class ModpackService {
   /** An unpublished template with the mods a save uses, at their newest fitting versions. */
   createFromSave(savePath: string, name: string, factorioTag = 'stable'): ModpackRow {
     let header: SaveHeader;
+    const save = openSave(savePath);
     try {
-      header = requireHeader(openSave(savePath));
+      header = requireHeader(save);
     } catch (err) {
       throw new ValidationError(t('saves.errors.not_a_save', { reason: (err as Error).message }));
     }
@@ -455,6 +459,9 @@ export class ModpackService {
     // Space Age brings its own expansions; a plain game may still use one, such as quality.
     const own = [...names].filter((n) => n !== 'base' && !(spaceAge && KNOWN_BUNDLED_MODS.has(n)));
     this.repo.replaceMods(pack.id, own.map((n) => ({ name: n, enabled: true })));
+    // The world was made with these; other ones can take things out of it.
+    const settings = save.startupSettings ?? {};
+    if (Object.keys(settings).length > 0) this.repo.update(pack.id, { mod_settings_json: storeSettings(settings) });
     return this.repo.getById(pack.id)!;
   }
 
@@ -471,6 +478,7 @@ export class ModpackService {
   exportManifest(id: string): ModpackManifest {
     const row = this.repo.getById(id);
     if (!row) throw new NotFoundError(msg('things.template'));
+    const modSettings = parseSettings(row.mod_settings_json) ?? {};
     return {
       name: row.name,
       description: row.description,
@@ -480,6 +488,7 @@ export class ModpackService {
       ...(row.ignore_mod_updates ? { ignoreModUpdates: true } : {}),
       mods: this.modsDto(id),
       config: shareable(parseConfig(row.config_json)),
+      ...(Object.keys(modSettings).length > 0 ? { modSettings } : {}),
     };
   }
 
@@ -522,6 +531,8 @@ export class ModpackService {
     );
     const config = templateConfigSchema.safeParse(withoutRemoved(manifest.config ?? {}));
     if (config.success) this.repo.update(pack.id, { config_json: storeConfig(shareable(config.data)) });
+    const modSettings = settingValuesSchema.safeParse(manifest.modSettings ?? {}).data ?? {};
+    if (Object.keys(modSettings).length > 0) this.repo.update(pack.id, { mod_settings_json: storeSettings(modSettings) });
     return this.toDto(this.repo.getById(pack.id)!);
   }
 }

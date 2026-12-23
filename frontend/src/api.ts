@@ -54,6 +54,8 @@ import type {
   ServerStatus,
   SystemStatus,
   WorldMapView,
+  SettingValues,
+  TemplateModSettings,
 } from './types';
 import type { DisplayPrefs } from './format';
 
@@ -393,6 +395,9 @@ export const api = {
   templateConfig: (id: string) => req<TemplateConfigResult>('GET', `/modpacks/${id}/config`),
   setTemplateConfig: (id: string, config: TemplateConfig) =>
     req<{ config: TemplateConfig }>('PUT', `/modpacks/${id}/config`, { config }),
+  modSettings: (id: string) => req<TemplateModSettings>('GET', `/modpacks/${id}/mod-settings`),
+  /** Every value that isn't at its default. */
+  setModSettings: (id: string, values: SettingValues) => req<TemplateModSettings>('PUT', `/modpacks/${id}/mod-settings`, { values }),
   uploadTemplateMod: (id: string, file: File, replace?: string) =>
     sendFile<{ name: string; version: string }>(`/modpacks/${id}/mods/upload${replace ? `?replace=${encodeURIComponent(replace)}` : ''}`, file),
   uploadedModUrl: (id: string, name: string) => `/api/modpacks/${id}/mods/${encodeURIComponent(name)}/file`,

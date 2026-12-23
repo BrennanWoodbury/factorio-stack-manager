@@ -18,6 +18,7 @@ import { PreviewPool } from './services/previewPool.js';
 import { serverFiles } from './services/serverFiles.js';
 import { KNOWN_BUNDLED_MODS } from './services/imageProfile.js';
 import { WorldMapService } from './services/worldMap.js';
+import { TemplateModSettingsService } from './services/templateModSettings.js';
 import { PackWorldGenService } from './services/packWorldGen.js';
 import { DockerService } from './services/dockerService.js';
 import { DnsService } from './services/dnsService.js';
@@ -63,6 +64,7 @@ export interface AppContext {
   previews: PreviewPool;
   packWorldGen: PackWorldGenService;
   worldMaps: WorldMapService;
+  modSettings: TemplateModSettingsService;
   manager: ServerManager;
   ddns: DdnsJob;
   playTime: PlayTimeJob;
@@ -116,6 +118,7 @@ export function buildContext(config: AppConfig): AppContext {
   const manager = new ServerManager(db, repo, allocator, docker, dns, rcon, mods, imageProfiles);
   const worldMaps = new WorldMapService(manager, docker);
   const drafts = new TemplateDraftService(db, modpacksRepo, mapGenTemplatesRepo, repo, packMods);
+  const modSettings = new TemplateModSettingsService(modpacksRepo, packMods, drafts, packWorldGen);
   manager.packMods = packMods;
   manager.worldGen = (id) => packWorldGen.schema(id, { once: true });
   manager.templates = drafts;
@@ -237,5 +240,5 @@ export function buildContext(config: AppConfig): AppContext {
     lanVisible: (id) => serverFiles.startedLanVisible(id),
     gamePorts: config.gamePortRange,
   });
-  return { config, db, repo, allocator, docker, dns, rcon, mods, modpacks, modpacksRepo, templateUpdates, images, draftTests, newServerTests, drafts, mapGenTemplates, packMods, previews, packWorldGen, worldMaps, manager, ddns, playTime, players, bans, restarts, templateChange, updateCheck, telemetry, bookmarks, autoUpdates, lanAnnouncer };
+  return { config, db, repo, allocator, docker, dns, rcon, mods, modpacks, modpacksRepo, templateUpdates, images, draftTests, newServerTests, drafts, mapGenTemplates, packMods, previews, packWorldGen, worldMaps, modSettings, manager, ddns, playTime, players, bans, restarts, templateChange, updateCheck, telemetry, bookmarks, autoUpdates, lanAnnouncer };
 }

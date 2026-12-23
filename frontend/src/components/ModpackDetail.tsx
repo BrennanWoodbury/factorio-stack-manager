@@ -25,6 +25,7 @@ import { usePackDownloads } from '../usePackDownloads';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Button, ButtonLink, BackButton } from './Button';
 import { Banner } from './Banner';
+import Tune from '@mui/icons-material/Tune';
 import { TabBar } from './PageHeader';
 import { useLoad } from '../useLoad';
 import { usePoll } from '../usePoll';
@@ -48,6 +49,7 @@ export function ModpackDetail({
   onCreated,
   onOpenTemplate,
   onOpenPreset,
+  onOpenModSettings,
   onDirty,
   onOpenTemplatePage,
   startOnTemplates = false,
@@ -61,6 +63,8 @@ export function ModpackDetail({
   onOpenTemplate: (templateId: string) => void;
   /** Open a preset of another template, such as this one's draft. */
   onOpenPreset?: (packId: string | null, presetId: string) => void;
+  /** Open the page with its mods' startup settings. */
+  onOpenModSettings?: () => void;
   /** Told when the pack has unsaved changes. */
   onDirty?: (dirty: boolean) => void;
   /** Go to another template's page, such as this one's draft. */
@@ -332,9 +336,10 @@ export function ModpackDetail({
     && (downloads.error || downloads.mods.some((m) => m.state === 'failed' || m.state === 'missing')) && (
     <Button variant="primary" onClick={() => void download()}>{t('mod_list_builder.retry_downloads')}</Button>
   );
+  const settingsButton = <Button icon={<Tune fontSize="inherit" />} onClick={onOpenModSettings}>{t('mod_settings.button')}</Button>;
   const modActions = id && detail ? (
     builtin ? (
-      <div className="mod-header-buttons">{retry}{history}</div>
+      <div className="mod-header-buttons">{retry}{bookmarks && settingsButton}{history}</div>
     ) : (
       <ModUpdates
         id={id}
@@ -350,6 +355,7 @@ export function ModpackDetail({
         before={retry}
       >
         {saveMods}
+        {settingsButton}
         {history}
       </ModUpdates>
     )

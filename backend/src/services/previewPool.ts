@@ -182,6 +182,10 @@ export class PreviewPool {
       prepare: (dir: string, containerDir: string) => string[];
       collect: (r: { exitCode: number; logs: string }, dir: string) => T;
       signal?: AbortSignal;
+      /** Load the mods with their default startup settings instead of the pack's. */
+      defaultSettings?: boolean;
+      /** A file Factorio writes to its script-output folder, copied to the job's folder. */
+      output?: string;
       /** A background job: run it in its own container, removed when it ends. */
       once?: boolean;
     },
@@ -206,11 +210,14 @@ export class PreviewPool {
         w.containerId,
         `d=/tmp/${job}; mkdir -p $d/mods $d/data; ` +
           `${LINK_MODS}; ` +
+          (opts.defaultSettings ? 'rm -f $d/mods/mod-settings.dat; ' : '') +
           // A scenario, when the job has one, is read from Factorio's own data folder.
           `[ -d /work/${job}/scenarios ] && cp -r /work/${job}/scenarios $d/data/; ` +
           "printf '[path]\\nread-data=/opt/factorio/data\\nwrite-data=%s\\n' $d/data > $d/config.ini; " +
           `timeout ${JOB_TIMEOUT_SECONDS} /opt/factorio/bin/x64/factorio -c $d/config.ini --mod-directory $d/mods ${args} & ` +
-          'echo $! > $d/pid; wait $!; code=$?; rm -rf $d; exit $code',
+          'echo $! > $d/pid; wait $!; code=$?; ' +
+          (opts.output ? `cp $d/data/script-output/${opts.output} /work/${job}/ 2>/dev/null; ` : '') +
+          'rm -rf $d; exit $code',
       );
       if (w.temp.stopped) throw new StoppedByUserError();
       if (opts.signal?.aborted) throw new CancelledError();

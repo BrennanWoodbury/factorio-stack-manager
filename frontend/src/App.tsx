@@ -5,6 +5,7 @@ import {
   Route,
   Routes,
   useLocation,
+  useMatch,
   useNavigate,
   useParams,
   useSearchParams,
@@ -22,6 +23,7 @@ import { WorldPage } from './components/WorldPage';
 import { ServerDetail } from './components/ServerDetail';
 import { TemplateDetail } from './components/TemplateDetail';
 import { ModpacksView } from './components/ModpacksView';
+import { ModSettingsPage } from './components/ModSettingsPage';
 import { ModpackDetail } from './components/ModpackDetail';
 import { GlobalConfigView, SettingsView } from './components/SettingsView';
 import { TempContainersFlag } from './components/TempContainersFlag';
@@ -175,32 +177,44 @@ function PresetRoute() {
 /** A pack stays loaded behind its open template, so unsaved pack changes survive. */
 function ModpackRoute() {
   const { id, templateId } = useParams();
+  const settingsOpen = !!useMatch('/modpacks/:id/mod-settings');
+  const covered = !!templateId || settingsOpen;
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [dirty, setDirty] = useState(false);
   if (!id) return <Navigate to="/modpacks" replace />;
-  if (id === 'new' && templateId) return <Navigate to="/modpacks/new" replace />;
+  if (id === 'new' && covered) return <Navigate to="/modpacks/new" replace />;
   // Going between a template and its draft stays on the open tab.
   const open = searchParams.get('tab');
   const sameTab = open ? `?tab=${encodeURIComponent(open)}` : '';
   return (
     <>
-      <div hidden={!!templateId}>
+      <div hidden={covered}>
         <ModpackDetail
           key={id}
           id={id === 'new' ? undefined : id}
           startOnTemplates={!!templateId}
-          tab={searchParams.get('tab')}
+          tab={settingsOpen ? 'mods' : searchParams.get('tab')}
           onTab={(next) => setSearchParams(next === 'general' ? {} : { tab: next })}
-          refreshKey={templateId ? 'template' : 'list'}
+          refreshKey={covered ? 'template' : 'list'}
           onDirty={setDirty}
           onOpenTemplatePage={(next) => navigate(`/modpacks/${next}${sameTab}`)}
           onBack={() => navigate('/modpacks')}
           onCreated={(made) => navigate(`/modpacks/${made}${sameTab}`, { replace: true })}
           onOpenPreset={(pack, preset) => navigate(pack ? `/modpacks/${pack}/templates/${preset}` : `/presets/${preset}`)}
           onOpenTemplate={(next) => navigate(`/modpacks/${id}/templates/${next}`)}
+          onOpenModSettings={() => navigate(`/modpacks/${id}/mod-settings`)}
         />
       </div>
+      {settingsOpen && (
+        <ModSettingsPage
+          key={id}
+          id={id}
+          unsavedMods={dirty}
+          onBack={() => navigate(`/modpacks/${id}?tab=mods`)}
+          onOpenDraft={(draft) => navigate(`/modpacks/${draft}/mod-settings`)}
+        />
+      )}
       {templateId && (
         <TemplateDetail
           key={`${id}/${templateId}`}
@@ -294,6 +308,7 @@ function Shell({ version, onLoggedOut }: { version?: string; onLoggedOut: () => 
             <Route path="/modpacks" element={<ModpacksRoute />} />
             <Route path="/modpacks/:id" element={<ModpackRoute />}>
               <Route path="templates/:templateId" />
+              <Route path="mod-settings" />
             </Route>
             <Route path="/templates" element={<Navigate to="/modpacks" replace />} />
             <Route path="/presets" element={<Navigate to="/modpacks" replace />} />

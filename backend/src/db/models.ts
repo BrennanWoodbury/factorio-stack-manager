@@ -50,6 +50,8 @@ export interface ServerRow {
   max_players_overridden?: number;
   /** Its template's settings as of its last start (TemplateConfig). */
   template_config_json?: string | null;
+  /** Its template's mod startup settings as of its last start (SettingValues). */
+  template_mod_settings_json?: string | null;
   /** Bans FSM put in this server's ban list for Global Config or its template (Ban[]); any other there is its own. */
   inherited_bans_json?: string | null;
   auto_restart_overridden: number;

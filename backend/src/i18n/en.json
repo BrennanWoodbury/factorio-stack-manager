@@ -83,6 +83,7 @@
     "internal": "Internal server error"
   },
   "containers": {
+    "reading_mod_settings": "Reading the mods' settings",
     "world_map": "Drawing a server's world map",
     "making_save": "Creating a new save",
     "making_save_loses": "The unfinished save will be lost.",
@@ -287,6 +288,7 @@
       "map_string_not_decoded": "Decode the map string before creating the server.",
       "world_newer_than_template": "The world was last used in Factorio {{newest}}. {{template}} runs {{version}}, and Factorio can't open worlds from a newer version.",
       "missing_mods_no_backup": "Its world uses mods its template doesn't have ({{mods}}), and it couldn't be backed up first, so the server wasn't started: {{error}}",
+      "mod_settings_no_backup": "This server wasn't started, because its template's mod settings changed and its world couldn't be copied first: {{error}}",
       "update_no_backup": "The world couldn't be backed up before moving from Factorio {{from}} to {{to}}, so the server wasn't started: {{error}}",
       "no_older_world": "Factorio {{runs}} can't open this server's world, which was saved in Factorio {{saved}}, and the server has no save from {{runs}} or older. Upload or restore one, make a new world on the Saves tab, or move its Server Template back to Factorio {{saved}}.",
       "mods_download_one": "Couldn't download {{count}} mod this server needs:",
@@ -350,6 +352,9 @@
       "newest": "newest",
       "off": "{{version}} (off)",
       "mod": "Mod {{name}}",
+      "mod_setting": "Mod setting {{name}}",
+      "mod_settings": "Mod startup settings",
+      "default": "default",
       "preset": "Preset {{name}}",
       "added": "added",
       "before": "before",
@@ -606,6 +611,23 @@
       "domain_zone": "Server domain must belong to Cloudflare zone {{zone}}",
       "host_zone": "Host record must belong to Cloudflare zone {{zone}}",
       "cname": "Generated host record {{name}} conflicts with an existing CNAME. Remove or rename that CNAME, then test again."
+    }
+  },
+  "mod_settings": {
+    "errors": {
+      "allowed": "must be one of: {{values}}",
+      "bool": "must be on or off",
+      "color": "isn't a color",
+      "empty": "can't be empty",
+      "line": "{{mod}}: {{name}} {{problem}}.",
+      "line_unknown": "{{name}} {{problem}}.",
+      "max": "can be at most {{max}}",
+      "min": "must be at least {{min}}",
+      "number": "must be a number",
+      "text": "must be text",
+      "unknown": "isn't a setting of this template's mods",
+      "unreadable": "Factorio couldn't load these mods: {{logs}}",
+      "whole": "must be a whole number"
     }
   },
   "world_map": {

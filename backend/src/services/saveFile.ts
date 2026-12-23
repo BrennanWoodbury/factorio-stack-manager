@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { ValidationError } from '../lib/errors.js';
+import { readTree, settingsIn, TreeTruncatedError, type SettingValues } from './modSettings.js';
 import type { SaveHeader, SaveMod } from './saveInspect.js';
 import { t } from '../lib/i18n.js';
 
@@ -299,8 +300,26 @@ function parseHeader(dat: Buffer): { header: SaveHeader; modsEnd: number } {
 }
 
 /**
- * The map tick a save was made at, or null. After the mod list come the scenario's victory and
- * defeat messages, then the tick three times over as u64s (verified on Factorio 2.1.25
+ * The mods' startup settings a save was made with: a property tree after the mod list and a u32
+ * checksum. `end` is where it stops. Null when it isn't one; throws TreeTruncatedError when more is needed.
+ */
+function startupSettingsAt(dat: Buffer, modsEnd: number): { values: SettingValues; end: number } | null {
+  // Tried without the checksum too, in case a release drops it.
+  for (const at of [modsEnd + 4, modsEnd]) {
+    if (dat[at] !== 5) continue; // not a dictionary
+    try {
+      const { node, end } = readTree(dat, at);
+      return { values: settingsIn(node), end };
+    } catch (err) {
+      if (err instanceof TreeTruncatedError) throw err;
+    }
+  }
+  return null;
+}
+
+/**
+ * The map tick a save was made at, or null. After the mod list and its startup settings come the
+ * scenario's victory and defeat messages, then the tick three times over as u64s (verified on Factorio 2.1.25
  * freeplay saves made 60 s, 120 s and 139 s in: 3601, 7201, 8350). The messages' layout is the
  * scenario's, so rather than parse them this looks for an image path (`….png`) followed by
  * three equal u64s, within a few kB of the mod list. Anything else is unknown.
@@ -332,6 +351,8 @@ export interface SaveFile {
   readonly header: SaveHeader | null;
   readonly mods: SaveMod[] | null;
   readonly scenario: string | null;
+  /** Every startup setting of its mods, as the world was last loaded with, or null when they can't be read. */
+  readonly startupSettings: SettingValues | null;
   /** The map tick it was saved at (60 a second of play), or null when it can't be found. */
   readonly ticks: number | null;
 }
@@ -348,7 +369,7 @@ type Opener = <T>(read: (src: Source) => T) => T;
 
 class Save implements SaveFile {
   private dir?: Directory | null;
-  private headerRead?: { header: SaveHeader | null; version: string | null; ticks: number | null };
+  private headerRead?: { header: SaveHeader | null; version: string | null; ticks: number | null; settings: SettingValues | null };
 
   constructor(private readonly open: Opener) {}
 
@@ -380,13 +401,13 @@ class Save implements SaveFile {
    * save is played with now. `level-init.dat` is the snapshot from when the map was made and
    * is never rewritten, so it's only the fallback when `level.dat0` can't be read.
    */
-  private read(): { header: SaveHeader | null; version: string | null; ticks: number | null } {
+  private read(): { header: SaveHeader | null; version: string | null; ticks: number | null; settings: SettingValues | null } {
     if (this.headerRead) return this.headerRead;
     this.headerRead = this.open((src) => this.readHeader(src));
     return this.headerRead;
   }
 
-  private readHeader(src: Source): { header: SaveHeader | null; version: string | null; ticks: number | null } {
+  private readHeader(src: Source): { header: SaveHeader | null; version: string | null; ticks: number | null; settings: SettingValues | null } {
     const attempt = (entry: Entry | undefined, zlibWrapped: boolean) => {
       if (!entry) return null;
       let version: string | null = null;
@@ -397,20 +418,26 @@ class Save implements SaveFile {
           // level.dat0 holds a zlib stream inside the zip entry.
           if (dat && zlibWrapped) dat = zlib.inflateSync(dat, { finishFlush: zlib.constants.Z_SYNC_FLUSH, maxOutputLength: MAX_INFLATED });
         } catch {
-          return version === null ? null : { header: null, version, ticks: null };
+          return version === null ? null : { header: null, version, ticks: null, settings: null };
         }
         if (!dat) return null;
         version ??= headerVersion(dat);
         try {
           const { header, modsEnd } = parseHeader(dat);
-          return { header, version, ticks: zlibWrapped ? findTicks(dat, modsEnd) : null };
+          let settings: ReturnType<typeof startupSettingsAt> = null;
+          try {
+            settings = startupSettingsAt(dat, modsEnd);
+          } catch {
+            if (want < entry.compressedSize && want !== HEADER_READS.at(-1)) continue; // they go on past what was read
+          }
+          return { header, version, ticks: zlibWrapped ? findTicks(dat, settings?.end ?? modsEnd) : null, settings: settings?.values ?? null };
         } catch {
           if (want >= entry.compressedSize) break; // nothing more to read
         }
       }
-      return version === null ? null : { header: null, version, ticks: null };
+      return version === null ? null : { header: null, version, ticks: null, settings: null };
     };
-    let result: { header: SaveHeader | null; version: string | null; ticks: number | null } = { header: null, version: null, ticks: null };
+    let result: { header: SaveHeader | null; version: string | null; ticks: number | null; settings: SettingValues | null } = { header: null, version: null, ticks: null, settings: null };
     try {
       const current = attempt(this.find('level.dat0'), true);
       const init = current?.header ? null : attempt(this.find('level-init.dat'), false);
@@ -418,6 +445,7 @@ class Save implements SaveFile {
         header: current?.header ?? init?.header ?? null,
         version: current?.version ?? init?.version ?? null,
         ticks: current?.ticks ?? null,
+        settings: (current?.header ? current : init)?.settings ?? null,
       };
     } catch {
       /* unreadable: everything stays null */
@@ -435,6 +463,10 @@ class Save implements SaveFile {
 
   get mods(): SaveMod[] | null {
     return this.header?.mods ?? null;
+  }
+
+  get startupSettings(): SettingValues | null {
+    return this.read().settings;
   }
 
   get scenario(): string | null {

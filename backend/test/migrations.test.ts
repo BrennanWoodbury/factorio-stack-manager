@@ -563,3 +563,24 @@ test('v45 adds inherited bans: every ban a server has already is its own, and te
     db.close();
   }
 });
+
+test('v46 adds mod settings: templates and servers have none saved, so files made by hand still decide', t => {
+  const dir = tmpDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'manager.db');
+  const old = openDb(file);
+  old.exec(`
+    ALTER TABLE modpacks DROP COLUMN mod_settings_json;
+    ALTER TABLE servers DROP COLUMN template_mod_settings_json;
+    INSERT INTO modpacks (id, name) VALUES ('p1', 'Mine');
+    PRAGMA user_version = 45;
+  `);
+  old.close();
+  const db = openDb(file);
+  try {
+    assert.deepEqual({ ...db.prepare<Record<string, unknown>>('SELECT name, mod_settings_json FROM modpacks').get() }, { name: 'Mine', mod_settings_json: null });
+    assert.ok(db.prepare<{ name: string }>('PRAGMA table_info(servers)').all().some((c) => c.name === 'template_mod_settings_json'));
+  } finally {
+    db.close();
+  }
+});
