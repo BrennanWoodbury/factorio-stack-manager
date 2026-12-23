@@ -13,6 +13,8 @@ import { followsReleases, runTag } from './factorioVersions.js';
 import { refreshInherited } from './globalDefaults.js';
 import { banText, parseBans, storeBans } from './bans.js';
 import { parseConfig, storeConfig, type TemplateConfig } from './templateConfig.js';
+import { parseSettings, valueText } from './modSettings.js';
+import { templateSettings } from './templateModSettings.js';
 import { serverFiles } from './serverFiles.js';
 import { msg, t } from '../lib/i18n.js';
 
@@ -174,7 +176,7 @@ export class TemplateDraftService {
         if (p.id === defaultPreset) defaultPreset = copy;
       }
       this.packs.update(id, {
-        config_json: from.config_json ?? null, bans_json: from.bans_json ?? null, ignore_mod_updates: from.ignore_mod_updates ?? 0, default_preset_id: defaultPreset,
+        config_json: from.config_json ?? null, bans_json: from.bans_json ?? null, mod_settings_json: from.mod_settings_json ?? null, ignore_mod_updates: from.ignore_mod_updates ?? 0, default_preset_id: defaultPreset,
         // A draft runs the exact Factorio its live version runs, so an unchanged one needs no test.
         // With a newer release on hold, the draft is where its mods get fixed, so it runs that one.
         // An automatic one never changes the Factorio version; the update check does that.
@@ -254,6 +256,7 @@ export class TemplateDraftService {
     };
     const [before, after] = [mods(live), mods(draft)];
     for (const n of new Set([...before.keys(), ...after.keys()])) diff(t('templates.changes.mod', { name: n }), before.get(n) ?? null, after.get(n) ?? null, { kind: 'mod', name: n });
+    out.push(...this.settingChanges(live, draft));
     const old = new Map((live ? this.presets.listByModpack(live.id) : []).map((p) => [p.id, p]));
     for (const p of this.presets.listByModpack(draft.id)) {
       const was = p.origin_id ? old.get(p.origin_id) : undefined;
@@ -265,6 +268,20 @@ export class TemplateDraftService {
     }
     for (const p of old.values()) diff(t('templates.changes.preset', { name: p.name }), t('templates.changes.present'), null);
     return out;
+  }
+
+  private settingChanges(live: ModpackRow | null, draft: ModpackRow): TemplateChange[] {
+    const now = parseSettings(draft.mod_settings_json);
+    if (!now || (live && live.mod_settings_json === draft.mod_settings_json)) return [];
+    const was = live ? templateSettings(live) : {};
+    // The live file may list every default too, so what it has and the draft doesn't isn't always a change.
+    const names = new Set([...(live?.mod_settings_json != null ? Object.keys(was) : []), ...Object.keys(now)]);
+    const text = (v: ReturnType<typeof valueText>) => v ?? t('templates.changes.default');
+    const out = [...names].sort()
+      .map((name) => ({ what: t('templates.changes.mod_setting', { name }), from: text(valueText(was[name])), to: text(valueText(now[name])) }))
+      .filter((c) => c.from !== c.to);
+    if (out.length > 0 || !live) return out;
+    return [{ what: t('templates.changes.mod_settings'), from: t('templates.changes.before'), to: t('templates.changes.changed') }];
   }
 
   /** Whether there is anything to publish, and a note when it is only mod or game updates. */
@@ -358,7 +375,7 @@ export class TemplateDraftService {
       }
       this.packs.update(liveId, {
         name: draft.name, description: draft.description, base_game: draft.base_game,
-        factorio_tag: draft.factorio_tag, ignore_mod_updates: draft.ignore_mod_updates ?? 0, default_preset_id: defaultPreset, folder: newFolder, published: 1, resolved_tag: resolved, config_json: draft.config_json ?? null, bans_json: draft.bans_json ?? null, held_json: needsTest ? null : (live.held_json ?? null), test_json: null,
+        factorio_tag: draft.factorio_tag, ignore_mod_updates: draft.ignore_mod_updates ?? 0, default_preset_id: defaultPreset, folder: newFolder, published: 1, resolved_tag: resolved, config_json: draft.config_json ?? null, bans_json: draft.bans_json ?? null, mod_settings_json: draft.mod_settings_json ?? null, held_json: needsTest ? null : (live.held_json ?? null), test_json: null,
         // The update job looks at the published mods again straight after.
         mod_updates_json: null,
         automated_updates: draft.automated_updates ?? 0, auto_failed_json: null, auto_draft: 0,
@@ -383,9 +400,11 @@ export class TemplateDraftService {
     if (this.packs.draftOf(id)) this.discard(id);
     this.db.transaction(() => {
       this.presets.deleteByModpack(id);
-      this.packs.update(id, { config_json: null, bans_json: null, default_preset_id: null });
+      // Empty rather than null, which would leave the settings in its file.
+      this.packs.update(id, { config_json: null, bans_json: null, default_preset_id: null, ...(live.mod_settings_json != null ? { mod_settings_json: '{}' } : {}) });
       this.events.add(id, t('templates.reset_note'), 'reset');
     })();
+    this.packMods.writeSettings(id);
     this.onPublished(id);
   }
 
@@ -414,6 +433,13 @@ export class TemplateDraftService {
     return tag && /^\d+\.\d+\.\d+$/.test(tag) ? tag : null;
   }
 
+  /** The mod startup settings a server's next start uses, when its template has any saved. */
+  nextModSettings(serverId: string): string | null {
+    const server = this.servers.getById(serverId);
+    if (server?.modpack_mounted !== 1 || !server.applied_modpack_id) return null;
+    return this.packs.getById(server.applied_modpack_id)?.mod_settings_json ?? null;
+  }
+
   /** What a server's next start takes from its template. */
   nextStart(serverId: string) {
     const server = this.servers.getById(serverId);
@@ -439,6 +465,7 @@ export class TemplateDraftService {
     this.servers.update(serverId, {
       mods_folder: folder,
       template_config_json: live.config_json ?? null,
+      template_mod_settings_json: live.mod_settings_json ?? null,
       factorio_tag: runTag(live),
       game_mode: live.base_game === 'vanilla' ? 'modded_vanilla' : 'modded_space_age',
     } as never);

@@ -11,6 +11,7 @@ import { BackButton, Button } from './Button';
 import { Banner } from './Banner';
 import { ErrorLine, Loading } from './Loading';
 import { prettify } from './MapGenEditor';
+import { DocsLink } from './DocsLink';
 import { PageHeader } from './PageHeader';
 import { WorldMap } from './WorldMap';
 
@@ -60,9 +61,12 @@ export function WorldPage({ id, onLeave }: { id: string; onLeave: (to: 'dashboar
         title={name ? t('world.title', { name }) : t('world.world')}
         description={map && t('world.as_of', { time: formatTime(map.at) })}
         actions={
-          <Button icon={<Refresh fontSize="inherit" />} disabled={drawing || !world.data || noWorld} onClick={() => void refresh()} title={t('world.refresh_hint')}>
-            {drawing ? t('world.drawing') : t('world.refresh')}
-          </Button>
+          <>
+            <Button icon={<Refresh fontSize="inherit" />} disabled={drawing || !world.data || noWorld} onClick={() => void refresh()} title={t('world.refresh_hint')}>
+              {drawing ? t('world.drawing') : t('world.refresh')}
+            </Button>
+            <DocsLink page="worldMap" />
+          </>
         }
       />
       {error && <Banner kind="warning" className="mb-12" title={t(map ? 'world.not_updated' : 'world.no_map')}>{error}</Banner>}

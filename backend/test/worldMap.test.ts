@@ -36,17 +36,22 @@ interface World {
   exit: number;
   hold: Promise<void> | null;
   removed: number;
+  /** The most copies there were at once. */
+  most: number;
   autosave: (at: number) => void;
 }
 
 /** A server with a world, and a Docker whose throwaway containers answer like Factorio does. */
 async function world(t: test.TestContext, { save = true, running = false } = {}): Promise<World> {
-  const w: World = { api: null as never, sent: [], mounts: [], given: [], running, planets: [nauvis()], exit: 0, hold: null, removed: 0, autosave: () => {} };
+  const w: World = { api: null as never, sent: [], mounts: [], given: [], running, planets: [nauvis()], exit: 0, hold: null, removed: 0, most: 0, autosave: () => {} };
   w.api = await startApi((ctx) => {
+    // Whatever this machine has free, or a busy one draws nothing.
+    (ctx.worldMaps as unknown as { freeMemory: () => number }).freeMemory = () => 8 * 1024 ** 3;
     ctx.docker.status = async () => ({ exists: true, running: w.running }) as never;
     ctx.docker.modsMount = () => '/host/mods';
     ctx.docker.startIdle = async (_image, binds) => {
       w.mounts.push(binds);
+      w.most = Math.max(w.most, w.mounts.length - w.removed);
       return { id: 'copy', remove: async () => void w.removed++ };
     };
     ctx.docker.execIn = async (id) => {
@@ -196,12 +201,14 @@ test('only one map is drawn at a time, and asking twice draws it once', async (t
   t.after(() => fs.rmSync(serverFiles.localDir('abcd9999'), { recursive: true, force: true }));
   serverFiles.writeSave('abcd9999', 'world', SAVE);
   assert.equal((await w.api.call('GET', '/servers/abcd9999/world')).body.drawing, true);
+  while (w.given.length === 0) await new Promise((r) => setTimeout(r, 5));
+  // Time for a second copy to start, if anything let it.
   await new Promise((r) => setTimeout(r, 50));
   assert.equal(w.mounts.length, 1);
   go();
   await w.api.ctx.worldMaps.settled(ID);
   await w.api.ctx.worldMaps.settled('abcd9999');
-  assert.equal(w.mounts.length, 2);
+  assert.deepEqual([w.mounts.length, w.most], [2, 1]);
 });
 
 test('a server without a world says so, and names that are not pictures are refused', async (t) => {

@@ -115,9 +115,12 @@ try {
   log('A', A);
   check((await call('POST', `/servers/${A}/start`)).status === 200, 'A starts');
   await waitRunning(A, 'A');
+  // What the template runs now, so a new Factorio release doesn't fail the checks below.
+  const version = (await call('GET', `/servers/${A}/status`)).body.factorioVersion;
+  check(/^\d+\.\d+\.\d+$/.test(version ?? ''), 'the status says which Factorio A runs', version);
   let v = await waitAutosaves(A, 1, 'A');
   const first = v.autosaves.filter((a) => a.available).sort((a, b) => a.serial - b.serial)[0];
-  check(first.version === '2.1.25' && first.ticks > 0, 'a real autosave is read: version and ticks', first);
+  check(first.version === version && first.ticks > 0, 'a real autosave is read: version and ticks', first);
   const cap = await call('POST', `/servers/${A}/saves/capture`, { name: 'rt-saved' });
   check(cap.status === 201, 'Save now on a running server', cap.body);
   v = await waitAutosaves(A, 2, 'A');
@@ -149,7 +152,7 @@ try {
   const mr = JSON.parse(zr.getEntry('timeline.json').getData().toString());
   check(!mr.saves.some((s) => s.kind === 'before-restore' && s.note === '' && s.name === v.world.name), 'running: the world isn\'t in it');
   check(zr.getEntries().every((e) => e.header.method === 0), 'every entry is stored, not compressed');
-  check(mr.autosaves.every((a) => !a.file || a.factorio === '2.1.25'), 'each autosave has its Factorio version');
+  check(mr.autosaves.every((a) => !a.file || a.factorio === version), 'each autosave has its Factorio version');
   check(mr.saves.find((s) => s.name === 'rt-saved')?.mods?.some((m) => m.name === 'space-age'), 'each save lists its mods');
 
   // Stop, export again: the world comes along as Left off here.
@@ -179,7 +182,7 @@ try {
   const iautos = bv.autosaves.filter((a) => iruns.some((r) => r.id === a.runId));
   check(iautos.filter((a) => a.available).length === treeAutos.filter((a) => a.available).length, 'every kept autosave comes along', [iautos.length, treeAutos.length]);
   check(iautos.filter((a) => a.pinned).length === 1, 'the pin comes along');
-  check(iautos.filter((a) => a.available).every((a) => a.version === '2.1.25' && a.ticks > 0), 'imported autosaves read as real saves');
+  check(iautos.filter((a) => a.available).every((a) => a.version === version && a.ticks > 0), 'imported autosaves read as real saves');
   const ipoints = bv.points.filter((p) => p.tree === it);
   check(ipoints.some((p) => p.name === 'rt-saved' && p.note === 'before the boss'), 'saves come along with notes', ipoints.map((p) => p.name));
   const branched = iruns.filter((r) => r.sourceSerial !== null);
@@ -195,9 +198,14 @@ try {
   const p2 = await call('POST', `/servers/${B}/restore`, { point: { serial: autoPick.serial }, reason: 'play an imported autosave', expected: { tree: pv.currentTree, run: pv.currentRun } });
   check(p2.status === 200, 'restore an imported autosave', p2.body);
   check(await waitRunning(B, 'B on the imported autosave'), 'real Factorio loads the imported autosave');
-  await sleep(70000);
-  const after = await view(B);
-  check(after.autosaves.some((a) => a.available && a.runId === after.currentRun), 'B autosaves into the imported timeline');
+  // It autosaves every minute; a busy machine may take longer.
+  let after = await view(B);
+  const autosaved = () => after.autosaves.some((a) => a.available && a.runId === after.currentRun);
+  for (let i = 0; i < 24 && !autosaved(); i++) {
+    await sleep(5000);
+    after = await view(B);
+  }
+  check(autosaved(), 'B autosaves into the imported timeline');
 
   // Import again: names get a number; deleting that copy removes its files.
   const again = await upload(`/servers/${B}/trees/import`, stopped.bytes, 'again.zip');

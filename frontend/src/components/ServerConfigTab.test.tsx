@@ -101,7 +101,8 @@ test('a new server saves as you go, without a save bar', async () => {
   render(<ServerConfigTab server={server} autoSave onChanged={vi.fn()} />);
   fireEvent.click(await screen.findByLabelText('Non-blocking saving'));
   expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
-  await waitFor(() => expect(apiMocks.updateSettings).toHaveBeenCalledWith('s1', { autosave_interval: 5, non_blocking_saving: true }, ['non_blocking_saving']));
+  await waitFor(() => expect(apiMocks.updateSettings).toHaveBeenCalledWith('s1', { autosave_interval: 5, non_blocking_saving: true }, ['non_blocking_saving']),
+    { timeout: 4000 }); // it saves a moment after the last change
 });
 
 test('a link to a section opens at it', async () => {

@@ -25,6 +25,7 @@ import { usePackDownloads } from '../usePackDownloads';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Button, ButtonLink, BackButton } from './Button';
 import { Banner } from './Banner';
+import Tune from '@mui/icons-material/Tune';
 import { TabBar } from './PageHeader';
 import { useLoad } from '../useLoad';
 import { usePoll } from '../usePoll';
@@ -48,12 +49,14 @@ export function ModpackDetail({
   onCreated,
   onOpenTemplate,
   onOpenPreset,
+  onOpenModSettings,
   onDirty,
   onOpenTemplatePage,
   startOnTemplates = false,
   tab: askedTab,
   onTab,
   refreshKey,
+  modsKey,
 }: {
   id?: string;
   onBack: () => void;
@@ -61,6 +64,8 @@ export function ModpackDetail({
   onOpenTemplate: (templateId: string) => void;
   /** Open a preset of another template, such as this one's draft. */
   onOpenPreset?: (packId: string | null, presetId: string) => void;
+  /** Open the page with its mods' startup settings. */
+  onOpenModSettings?: () => void;
   /** Told when the pack has unsaved changes. */
   onDirty?: (dirty: boolean) => void;
   /** Go to another template's page, such as this one's draft. */
@@ -71,6 +76,8 @@ export function ModpackDetail({
   onTab?: (tab: TemplateTab) => void;
   /** Changing this reloads the template list, keeping unsaved changes. */
   refreshKey?: string;
+  /** Changing this reloads the mods, which were saved from elsewhere and are downloading. */
+  modsKey?: number;
 }) {
   const [ownTab, setOwnTab] = useState<string | null | undefined>(startOnTemplates ? 'templates' : askedTab);
   const requestedTab = onTab ? (startOnTemplates ? 'templates' : askedTab) : ownTab;
@@ -160,6 +167,19 @@ export function ModpackDetail({
     firstKey.current = refreshKey;
     void reloadTemplates();
   }, [refreshKey, reloadTemplates]);
+
+  const firstMods = useRef(modsKey);
+  useEffect(() => {
+    if (!id || firstMods.current === modsKey) return;
+    firstMods.current = modsKey;
+    void run(async () => {
+      const d = await api.getModpack(id);
+      setDetail(d);
+      setMods(d.mods);
+      setModTab('pack');
+      refresh();
+    });
+  }, [id, modsKey, refresh]);
 
   const configDirty = !!config && !!savedConfig && sameConfig(config) !== sameConfig(savedConfig.config);
   const dirty =
@@ -332,9 +352,10 @@ export function ModpackDetail({
     && (downloads.error || downloads.mods.some((m) => m.state === 'failed' || m.state === 'missing')) && (
     <Button variant="primary" onClick={() => void download()}>{t('mod_list_builder.retry_downloads')}</Button>
   );
+  const settingsButton = <Button icon={<Tune fontSize="inherit" />} onClick={onOpenModSettings}>{t('mod_settings.button')}</Button>;
   const modActions = id && detail ? (
     builtin ? (
-      <div className="mod-header-buttons">{retry}{history}</div>
+      <div className="mod-header-buttons">{retry}{bookmarks && settingsButton}{history}</div>
     ) : (
       <ModUpdates
         id={id}
@@ -350,6 +371,7 @@ export function ModpackDetail({
         before={retry}
       >
         {saveMods}
+        {settingsButton}
         {history}
       </ModUpdates>
     )

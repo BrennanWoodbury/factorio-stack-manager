@@ -842,6 +842,18 @@ const MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    version: 46,
+    backwardCompatible: true,
+    // Mods' startup settings: a template's own, null while its mod-settings.dat decides as before,
+    // and the ones each server last started with, to keep its world before they change.
+    up: (db) => {
+      for (const [table, column] of [['modpacks', 'mod_settings_json'], ['servers', 'template_mod_settings_json']]) {
+        const have = db.prepare<{ name: string }>(`PRAGMA table_info(${table})`).all();
+        if (have.length > 0 && !have.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT`);
+      }
+    },
+  },
 ];
 
 /** Highest migration this build knows how to apply. */
