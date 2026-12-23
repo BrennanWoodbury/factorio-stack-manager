@@ -915,8 +915,11 @@ export class DockerService {
     };
   }
 
-  /** Start a container that just waits, for running several commands in. */
-  async startIdle(image: string, binds: string[]): Promise<{ id: string; remove: () => Promise<void> }> {
+  /**
+   * Start a container that just waits, for running several commands in. `memory` is the most it may
+   * use, in bytes; `background` lets game servers have the processor first.
+   */
+  async startIdle(image: string, binds: string[], { memory, background = false }: { memory?: number; background?: boolean } = {}): Promise<{ id: string; remove: () => Promise<void> }> {
     await this.ensureImage(image);
     let container: Docker.Container | undefined;
     try {
@@ -926,7 +929,11 @@ export class DockerService {
         Entrypoint: ['/bin/sh', '-c'],
         Cmd: ['trap "exit 0" TERM; while :; do sleep 3600 & wait $!; done'],
         Labels: this.tempLabel(),
-        HostConfig: { Binds: binds, AutoRemove: false, NetworkMode: 'none', Init: true },
+        HostConfig: {
+          Binds: binds, AutoRemove: false, NetworkMode: 'none', Init: true,
+          ...(memory ? { Memory: memory, MemorySwap: memory } : {}),
+          ...(background ? { CpuShares: 128 } : {}),
+        },
       });
       await container.start();
     } catch (err) {

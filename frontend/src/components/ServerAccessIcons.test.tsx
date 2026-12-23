@@ -3,9 +3,10 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { Server, ServerStatus } from '../types';
 import { ServerSummary } from './ServerSummary';
 
+const navigate = vi.hoisted(() => vi.fn());
 vi.mock('../api', () => ({ api: { restarts: vi.fn().mockResolvedValue({ pending: {}, events: [] }) } }));
 vi.mock('react-router-dom', () => ({
-  useNavigate: () => vi.fn(),
+  useNavigate: () => navigate,
   Link: ({ to, children }: { to: string; children: React.ReactNode }) => <a href={to}>{children}</a>,
 }));
 
@@ -121,4 +122,13 @@ test('the count of players online opens the Players tab, not the card, and a sto
   cleanup();
   draw({ maxPlayers: 8 }, { status: 'stopped', running: false, players: { count: 0, names: [] } });
   expect(screen.queryByRole('button', { name: /Players online/ })).toBeNull();
+});
+
+test.each(places)('$place has a World button, which does not open the server too', ({ page, status }) => {
+  const onOpen = vi.fn();
+  show({}, { page, status }, onOpen);
+  fireEvent.click(screen.getByRole('button', { name: 'World' }));
+  expect(navigate).toHaveBeenCalledWith('/servers/server-1/world', { state: { fromDashboard: !page } });
+  expect(onOpen).not.toHaveBeenCalled();
+  navigate.mockClear();
 });

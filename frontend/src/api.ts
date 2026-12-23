@@ -53,6 +53,7 @@ import type {
   Server,
   ServerStatus,
   SystemStatus,
+  WorldMapView,
 } from './types';
 import type { DisplayPrefs } from './format';
 
@@ -147,6 +148,10 @@ export const api = {
   // servers
   listServers: () => req<{ servers: Server[] }>('GET', '/servers'),
   getServer: (id: string) => req<{ server: Server }>('GET', `/servers/${id}`),
+  /** The world's maps. While it's asked for, FSM draws them again after each save. */
+  world: (id: string) => req<WorldMapView>('GET', `/servers/${id}/world`),
+  refreshWorld: (id: string) => req<WorldMapView>('POST', `/servers/${id}/world/refresh`),
+  worldPictureUrl: (id: string, file: string) => `/api/servers/${id}/world/tiles/${file}`,
   updateServer: (id: string, input: Record<string, unknown>) =>
     req<{ server: Server }>('PATCH', `/servers/${id}`, input),
   deleteServer: (id: string) => req<void>('DELETE', `/servers/${id}`),

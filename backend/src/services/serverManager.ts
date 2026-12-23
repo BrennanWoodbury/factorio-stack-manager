@@ -2894,6 +2894,17 @@ export class ServerManager {
     return str.trim();
   }
 
+  /** The world as last saved, without asking a running server for anything. Null before it has one. */
+  savedWorld(id: string): { file: string } | null {
+    const row = this.get(id);
+    return this.newestSave(row) ?? this.worldFile(row);
+  }
+
+  /** Read the world as it is now: a running server saves a copy first, which is deleted after. */
+  withWorldAsItIs<T>(id: string, read: (file: string) => T): Promise<T> {
+    return this.withCurrentWorld(id, read);
+  }
+
   // ---- Save now ----
 
   private async withCurrentWorld<T>(id: string, consume: (file: string, source: string) => T, liveOnly = false): Promise<T> {
@@ -2909,6 +2920,15 @@ export class ServerManager {
       throw new AppError(t('saves.errors.stopped_meanwhile'), 409, 'SERVER_STOPPED');
     }
 
+    const saved = this.newestSave(row);
+    if (saved) return consume(saved.file, saved.checkpoint ?? label);
+    throw new ValidationError(t('saves.errors.no_copy_of_world'));
+  }
+
+  /** The newest save of the world being played. `checkpoint` names an autosave; without it, it's the world file. */
+  private newestSave(row: ServerRow): { file: string; checkpoint?: string } | null {
+    const { id } = row;
+    const active = this.activeSaveName(row);
     // Only the actual boot file can contain the save Factorio made on shutdown.
     // Compare it with checkpoints from the same run.
     const latest = this.saveHistory.latestInCurrentRun(id, this.historyKeep(id));
@@ -2918,11 +2938,10 @@ export class ServerManager {
       const file = serverFiles.savePath(id, active);
       const stat = fs.lstatSync(file, { throwIfNoEntry: false });
       if (stat?.isFile() && stat.size > 0 && (!latest || Math.floor(stat.mtimeMs) > latest.at)) {
-        return consume(file, label);
+        return { file };
       }
     }
-    if (latest?.file) return consume(latest.file, latest.name);
-    throw new ValidationError(t('saves.errors.no_copy_of_world'));
+    return latest?.file ? { file: latest.file, checkpoint: latest.name } : null;
   }
 
   async captureSave(id: string, requested: string): Promise<{ name: string }> {

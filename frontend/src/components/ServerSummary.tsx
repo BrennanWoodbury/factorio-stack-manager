@@ -1,4 +1,6 @@
 import Group from '@mui/icons-material/Group';
+import Public from '@mui/icons-material/Public';
+import { useNavigate } from 'react-router-dom';
 import type { KeyboardEvent } from 'react';
 import type { Server, ServerStatus, SystemStatus } from '../types';
 import { formatBytes, formatTime, playTime, uptime } from '../format';
@@ -38,6 +40,7 @@ export function ServerSummary({ server: s, status: st, system, page = false, inT
   onPlayers?: () => void;
   onChanged: () => void;
 }) {
+  const navigate = useNavigate();
   const restart = useRestarts()[s.id]?.state;
   const status = st?.status ?? s.status;
   const running = st?.running ?? s.status === 'running';
@@ -67,12 +70,18 @@ export function ServerSummary({ server: s, status: st, system, page = false, inT
     </Button>
   );
 
+  const world = (
+    <Button variant="ghost" size="small" icon={<Public fontSize="inherit" aria-hidden />} iconOnly aria-label={t('server_summary.world')} title={t('server_summary.world_hint')}
+      onClick={(e) => { e.stopPropagation(); navigate(`/servers/${s.id}/world`, { state: { fromDashboard: !page } }); }} />
+  );
+
   // On the dashboard a stopped server is one line: its name and Start. One that needs looking at keeps its card.
   if (!page && status === 'stopped' && !running && !s.worldWarning) {
     return (
       <div className="server-card server-row server-collapsed" {...openProps}>
         <span className="server-name"><strong title={s.name}>{s.name}</strong><ServerAccessIcons server={s} /></span>
         <span className="row items-center gap-12">
+          {world}
           <StatusBadge status={status} />
           <LifecycleControls id={s.id} running={false} onChanged={onChanged} small />
         </span>
@@ -88,6 +97,7 @@ export function ServerSummary({ server: s, status: st, system, page = false, inT
           <ServerAccessIcons server={s} />
         </span>
         <span className="row items-center gap-12">
+          {world}
           {playerCount}
           <StatusBadge status={status} />
         </span>

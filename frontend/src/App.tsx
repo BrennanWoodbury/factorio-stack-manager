@@ -18,6 +18,7 @@ import { CreateServerForm } from './components/CreateServerForm';
 import { NewServerStart } from './components/NewServerStart';
 import { ServerCounts } from './components/ServerCounts';
 import { SystemChips } from './components/SystemChips';
+import { WorldPage } from './components/WorldPage';
 import { ServerDetail } from './components/ServerDetail';
 import { TemplateDetail } from './components/TemplateDetail';
 import { ModpacksView } from './components/ModpacksView';
@@ -100,6 +101,13 @@ function ServerDetailRoute() {
   if (!id) return <Navigate to="/servers" replace />;
   // Another server is another page: nothing from the last one stays, or arrives late.
   return <ServerDetail key={id} id={id} onBack={() => navigate('/servers')} />;
+}
+
+function WorldRoute() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  if (!id) return <Navigate to="/servers" replace />;
+  return <WorldPage key={id} id={id} onLeave={(to) => navigate(to === 'dashboard' ? '/servers' : `/servers/${id}`)} />;
 }
 
 function NewServerRoute() {
@@ -282,6 +290,7 @@ function Shell({ version, onLoggedOut }: { version?: string; onLoggedOut: () => 
             <Route path="/servers/new" element={<NewServerRoute />} />
             <Route path="/servers/new/:draftId" element={<CreateServerRoute />} />
             <Route path="/servers/:id" element={<ServerDetailRoute />} />
+            <Route path="/servers/:id/world" element={<WorldRoute />} />
             <Route path="/modpacks" element={<ModpacksRoute />} />
             <Route path="/modpacks/:id" element={<ModpackRoute />}>
               <Route path="templates/:templateId" />
