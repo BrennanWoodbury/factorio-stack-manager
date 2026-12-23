@@ -6,6 +6,8 @@ export class AppError extends Error {
     message: string,
     readonly status: number,
     readonly code: string,
+    /** More for the page to act on, sent with the message. */
+    readonly details?: Record<string, unknown>,
   ) {
     super(message);
     this.name = new.target.name;
@@ -50,8 +52,8 @@ export class NotFoundError extends AppError {
 }
 
 export class ValidationError extends AppError {
-  constructor(message: string) {
-    super(message, 400, 'VALIDATION');
+  constructor(message: string, details?: Record<string, unknown>) {
+    super(message, 400, 'VALIDATION', details);
   }
 }
 

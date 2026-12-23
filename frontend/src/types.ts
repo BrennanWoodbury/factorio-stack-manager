@@ -864,3 +864,30 @@ export interface WorldMapView {
   error: string | null;
   noWorld: boolean;
 }
+
+export interface SettingColor { r: number; g: number; b: number; a: number }
+export type SettingValue = boolean | number | string | SettingColor;
+export type SettingValues = Record<string, SettingValue>;
+
+/** A mod's startup setting, as Factorio reports it with the mods loaded. */
+export interface ModSetting {
+  name: string;
+  mod: string;
+  type: 'bool' | 'int' | 'double' | 'string' | 'color';
+  default: SettingValue;
+  min?: number;
+  max?: number;
+  allowed?: (string | number)[];
+  /** Text that may be left empty. */
+  blank?: boolean;
+  label: string;
+  description: string;
+}
+
+export interface TemplateModSettings {
+  settings: ModSetting[];
+  /** The ones that aren't at their default. */
+  values: SettingValues;
+  /** Values of settings none of the template's mods has now. */
+  unused: SettingValues;
+}

@@ -15,6 +15,7 @@ import { runTag } from './factorioVersions.js';
 import type { ModService } from './modService.js';
 import { bundledModsFor, portalModsFor, type SaveHeader } from './saveInspect.js';
 import { openSave, requireHeader } from './saveFile.js';
+import { parseSettings, writeStartupSettings } from './modSettings.js';
 import { serverFiles, type ModEntry } from './serverFiles.js';
 import { msg, t } from '../lib/i18n.js';
 
@@ -169,8 +170,11 @@ export class PackModsService {
     };
   }
 
-  /** A fingerprint of everything that decides what Factorio loads for this pack. */
-  revision(packId: string): string {
+  /**
+   * A fingerprint of everything that decides what Factorio loads for this pack. Without
+   * `settings`, of its mods alone: which settings they have doesn't depend on the values.
+   */
+  revision(packId: string, { settings = true } = {}): string {
     const pack = this.pack(packId);
     const id = this.storageId(packId);
     return createHash('sha1')
@@ -180,7 +184,7 @@ export class PackModsService {
           pack.base_game,
           this.entries(packId),
           this.mods.installedMods(id).map((m) => `${m.name}@${m.version}`).sort(),
-          this.modSettingsHash(id),
+          ...(settings ? [this.modSettingsHash(pack)] : []),
           this.gameVersions.get(runTag(pack)),
         ]),
       )
@@ -202,11 +206,14 @@ export class PackModsService {
       factorioVersion: this.gameVersions.get(runTag(pack)) ?? pack.factorio_tag,
       baseGame: pack.base_game as string,
       mods,
-      modSettings: this.modSettingsHash(id),
+      modSettings: this.modSettingsHash(pack),
     };
   }
 
-  private modSettingsHash(id: string): string | null {
+  /** Of what was set in FSM, if it was: Factorio adds the defaults to the file by itself. */
+  private modSettingsHash(pack: ModpackRow): string | null {
+    if (pack.mod_settings_json != null) return createHash('sha1').update(pack.mod_settings_json).digest('hex');
+    const id = this.storageId(pack.id);
     const file = path.join(serverFiles.modsDir(id), 'mod-settings.dat');
     return fs.existsSync(file) ? createHash('sha1').update(fs.readFileSync(file)).digest('hex') : null;
   }
@@ -505,6 +512,16 @@ export class PackModsService {
     }
   }
 
+  /** Put the startup settings saved for this template in its file, if any were. */
+  writeSettings(packId: string): void {
+    const pack = this.pack(packId);
+    const values = parseSettings(pack.mod_settings_json);
+    if (!values) return;
+    const dir = serverFiles.modsDir(this.storageId(packId));
+    fs.mkdirSync(dir, { recursive: true });
+    writeStartupSettings(dir, values, gameSeries(this.gameVersions.get(runTag(pack)) ?? runTag(pack)) || '2.0');
+  }
+
   /** The base game decides the official expansions, unless the pack lists one itself. */
   private writeList(packId: string, profile: ImageProfile): void {
     const entries = this.entries(packId);
@@ -516,6 +533,7 @@ export class PackModsService {
     const needed = dependencyClosure(on, profile);
     for (const e of entries) if (needed.has(e.name)) e.enabled = true;
     serverFiles.writeModList(this.storageId(packId), entries.map(({ uploaded: _, ...e }) => e));
+    this.writeSettings(packId);
   }
 
   /** The mods that come with a Factorio version, and which of them each base game turns on. */

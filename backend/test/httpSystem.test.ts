@@ -51,9 +51,9 @@ test('the next run of a schedule is worked out on the server\'s clock, and a bad
   assert.equal(daily.status, 200, JSON.stringify(daily.body));
   assert.equal(daily.body.problem, null);
   const next = new Date(daily.body.next);
-  // 19:47 on the server's own clock, within the next day.
+  // 19:47 on the server's own clock, within the next day, which has 25 hours when summer time ends.
   assert.deepEqual([next.getHours(), next.getMinutes()], [19, 47]);
-  assert.ok(next.getTime() > Date.now() && next.getTime() <= Date.now() + 24 * 3600_000);
+  assert.ok(next.getTime() > Date.now() && next.getTime() <= Date.now() + 25 * 3600_000);
 
   const bad = await api.call('GET', `/system/next-run?cron=${encodeURIComponent('every day')}`);
   assert.equal(bad.body.next, null);

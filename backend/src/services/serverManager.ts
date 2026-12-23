@@ -20,6 +20,7 @@ import { SaveHistory } from './saveHistory.js';
 import { getFactorioAccount } from './factorioAccount.js';
 import { newestFitting, savedIn, tooNew, type SaveOption } from './worldVersion.js';
 import { portalModsFor, gameModeForSave } from './saveInspect.js';
+import { parseSettings, sameValue } from './modSettings.js';
 import { openSave, openSaveBuffer, requireHeader, requireSave } from './saveFile.js';
 import { keepKnownControls, type PackWorldGen } from './packWorldGen.js';
 import {
@@ -333,7 +334,7 @@ export class ServerManager {
   templates?: {
     nextStart(serverId: string): NextStart | null;
     publishNote(templateId: string | null, since: string): string;
-    useNewest(serverId: string): void; nextVersion(serverId: string): string | null; releaseFolder(folder?: string | null): void };
+    useNewest(serverId: string): void; nextVersion(serverId: string): string | null; nextModSettings?(serverId: string): string | null; releaseFolder(folder?: string | null): void };
 
   constructor(
     private readonly db: DB,
@@ -742,13 +743,8 @@ export class ServerManager {
     await this.packMods?.ensure(next.template);
     const missing = this.missingMods(world.file, next.template);
     if (missing.length === 0) return null;
-    const keep = (file: string) => this.keepWorldAs(id, file, 'missing-mods');
     try {
-      const running = (await this.docker.status(id)).running;
-      const backup = running
-        ? await this.withCurrentWorld(id, keep)
-        // Never started, or stopped: the file is the world.
-        : await this.withCurrentWorld(id, keep).catch(() => keep(world.file));
+      const backup = await this.keepWorld(id, world.file, 'missing-mods');
       return { at: new Date().toISOString(), missing, backup };
     } catch (err) {
       throw new AppError(
@@ -756,6 +752,13 @@ export class ServerManager {
         409, 'BACKUP_FAILED',
       );
     }
+  }
+
+  /** Copy the world being played, or the file a start would load when the server never played it. */
+  private async keepWorld(id: string, file: string, kind: 'before-update' | 'missing-mods'): Promise<string> {
+    const keep = (from: string) => this.keepWorldAs(id, from, kind);
+    if ((await this.docker.status(id)).running) return this.withCurrentWorld(id, keep);
+    return this.withCurrentWorld(id, keep).catch(() => keep(file));
   }
 
   /** What a server would get from another template. `version` is the Factorio it runs. */
@@ -1779,27 +1782,45 @@ export class ServerManager {
     throw new AppError(t('saves.errors.still_loading'), 409, 'RESTORE_PENDING');
   }
 
-  /** Keep a copy of the world before a template moves this server to another Factorio version. */
-  /** Keep the world before a running server moves to another Factorio. Gives the copy's name. */
-  private async backupBeforeGameUpdate(id: string): Promise<string | null> {
+  /**
+   * Keep the world before its template moves it to another Factorio version or to other mod startup
+   * settings, which can take things out of it for good. Gives the copy's name.
+   */
+  private async backupBeforeUpdate(id: string): Promise<string | null> {
+    const world = this.worldFile(this.get(id));
+    if (!world) return null;
     const next = this.templates?.nextVersion(id);
-    if (!next) return null;
-    const ran = (await this.docker.status(id)).factorioVersion;
-    if (!ran || ran === next || !serverFiles.latestSaveName(id)) return null;
+    const ran = next ? (await this.docker.status(id)).factorioVersion : null;
+    const otherVersion = !!next && !!ran && ran !== next;
+    if (!otherVersion && !this.modSettingsChange(id, world.file)) return null;
     try {
-      return await this.withCurrentWorld(id, (file) => this.keepWorldAs(id, file, 'before-update'));
+      return await this.keepWorld(id, world.file, 'before-update');
     } catch (err) {
       throw new AppError(
-        t('servers.errors.update_no_backup', { from: ran, to: next, error: (err as Error).message }),
+        otherVersion ? t('servers.errors.update_no_backup', { from: ran, to: next, error: (err as Error).message })
+          : t('servers.errors.mod_settings_no_backup', { error: (err as Error).message }),
         409, 'BACKUP_FAILED',
       );
     }
   }
 
+  /** Whether the next start loads the world with other mod startup settings than the last one did. */
+  private modSettingsChange(id: string, world: string): boolean {
+    const was = this.get(id).template_mod_settings_json ?? null;
+    const next = this.templates?.nextModSettings?.(id) ?? null;
+    if (was === next || next === null) return false;
+    const [before, after] = [parseSettings(was) ?? {}, parseSettings(next) ?? {}];
+    const names = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((n) => !sameValue(before[n], after[n]));
+    if (names.length === 0) return false;
+    // The save says what the world has now, such as one brought with its settings.
+    const has = openSave(world).startupSettings ?? {};
+    return names.some((n) => after[n] === undefined || !sameValue(has[n], after[n]));
+  }
+
   private async startServer(id: string): Promise<void> {
     await this.recordVersion?.(id).catch((err) => managerLog.warn(`could not record the Factorio version for ${id}`, { error: err }));
     await this.resumeAfterCrash(id);
-    const kept = await this.backupBeforeGameUpdate(id);
+    const kept = await this.backupBeforeUpdate(id);
     const older = await this.startFromOlderWorld(id, kept);
     let warning = await this.backupBeforeMissingMods(id);
     if (older) warning = { at: new Date().toISOString(), missing: warning?.missing ?? [], backup: warning?.backup ?? null, olderWorld: older };

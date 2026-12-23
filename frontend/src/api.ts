@@ -54,6 +54,8 @@ import type {
   ServerStatus,
   SystemStatus,
   WorldMapView,
+  SettingValues,
+  TemplateModSettings,
 } from './types';
 import type { DisplayPrefs } from './format';
 
@@ -71,6 +73,8 @@ export class ApiError extends Error {
     message: string,
     readonly code: string,
     readonly status: number,
+    /** More to act on, such as the names of missing mods. */
+    readonly details?: Record<string, unknown>,
   ) {
     super(message);
   }
@@ -86,8 +90,8 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
   if (res.status === 204) return undefined as T;
   const json = await res.json().catch(() => null);
   if (!res.ok) {
-    const err = (json as { error?: { code: string; message: string } })?.error;
-    throw new ApiError(err?.message ?? `HTTP ${res.status}`, err?.code ?? 'ERROR', res.status);
+    const err = (json as { error?: { code: string; message: string; details?: Record<string, unknown> } })?.error;
+    throw new ApiError(err?.message ?? `HTTP ${res.status}`, err?.code ?? 'ERROR', res.status, err?.details);
   }
   return json as T;
 }
@@ -393,6 +397,9 @@ export const api = {
   templateConfig: (id: string) => req<TemplateConfigResult>('GET', `/modpacks/${id}/config`),
   setTemplateConfig: (id: string, config: TemplateConfig) =>
     req<{ config: TemplateConfig }>('PUT', `/modpacks/${id}/config`, { config }),
+  modSettings: (id: string) => req<TemplateModSettings>('GET', `/modpacks/${id}/mod-settings`),
+  /** Every value that isn't at its default. */
+  setModSettings: (id: string, values: SettingValues) => req<TemplateModSettings>('PUT', `/modpacks/${id}/mod-settings`, { values }),
   uploadTemplateMod: (id: string, file: File, replace?: string) =>
     sendFile<{ name: string; version: string }>(`/modpacks/${id}/mods/upload${replace ? `?replace=${encodeURIComponent(replace)}` : ''}`, file),
   uploadedModUrl: (id: string, name: string) => `/api/modpacks/${id}/mods/${encodeURIComponent(name)}/file`,

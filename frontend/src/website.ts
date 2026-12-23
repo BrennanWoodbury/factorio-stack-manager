@@ -16,6 +16,7 @@ export const DOCS = {
   languageAndDates: '/features/managing-fsm/#language-and-dates',
   maps: '/features/maps/',
   mods: '/features/mods/',
+  modSettings: '/features/mods/#mod-settings',
   nameFailsAtHome: '/reference/troubleshooting/#a-name-works-for-friends-but-not-for-you',
   notifications: '/features/managing-fsm/#notifications',
   saves: '/features/saves/',
@@ -29,6 +30,7 @@ export const DOCS = {
   upgrading: '/reference/upgrading/',
   usageStatistics: '/reference/usage-statistics/',
   worldGenPresets: '/features/maps/#world-gen-presets',
+  worldMap: '/features/world/',
 } as const;
 
 export type DocsPage = keyof typeof DOCS;

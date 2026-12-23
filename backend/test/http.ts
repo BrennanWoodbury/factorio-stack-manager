@@ -11,8 +11,11 @@ import path from 'node:path';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 
-process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'fsm-http-'));
-process.env.HOST_SERVERS_DIR = path.join(process.env.DATA_DIR, 'servers');
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fsm-http-'));
+// Every API in this process shares it, so it goes when the process does.
+process.on('exit', () => fs.rmSync(dataDir, { recursive: true, force: true }));
+process.env.DATA_DIR = dataDir;
+process.env.HOST_SERVERS_DIR = path.join(dataDir, 'servers');
 process.env.ADMIN_PASSWORD = 'http-test';
 delete process.env.DB_PATH;
 
@@ -123,6 +126,7 @@ export async function startApi(setup?: (ctx: Ctx) => void): Promise<Api> {
       server.closeAllConnections();
       server.close();
       ctx.db.close();
+      fs.rmSync(logDir, { recursive: true, force: true });
     },
   };
 }
