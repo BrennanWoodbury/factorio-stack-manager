@@ -584,3 +584,18 @@ test('v46 adds mod settings: templates and servers have none saved, so files mad
     db.close();
   }
 });
+
+test('v47 adds the lists a server does not inherit: every server still inherits them all', t => {
+  const dir = tmpDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'manager.db');
+  const old = openDb(file);
+  old.exec('ALTER TABLE servers DROP COLUMN not_inherited_json; PRAGMA user_version = 46;');
+  old.close();
+  const db = openDb(file);
+  try {
+    assert.ok(db.prepare<{ name: string; dflt_value: unknown }>('PRAGMA table_info(servers)').all().some((c) => c.name === 'not_inherited_json' && c.dflt_value === null));
+  } finally {
+    db.close();
+  }
+});

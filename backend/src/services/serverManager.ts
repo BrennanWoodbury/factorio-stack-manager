@@ -7,7 +7,7 @@ import { createHash, randomUUID, randomBytes } from 'node:crypto';
 import { kvGet, kvJson, kvSet, setKvJson, type DB } from '../db/index.js';
 import { fileStamp, forgetPoint, notePoint, POINT_KINDS, recordPoint, renamePoint, savePoints, type Point, type PointKind } from './savePoints.js';
 import { describeSave, unpackBundle, type Manifest } from './timelineBundle.js';
-import type { WorldWarning, ServerRow, DraftState } from '../db/models.js';
+import { inheritsList, type WorldWarning, type ServerRow, type DraftState } from '../db/models.js';
 import { ServersRepo } from '../db/serversRepo.js';
 import { PortAllocator } from './portAllocator.js';
 import { DockerService, containerStatusLabel, conflictingHostPorts } from './dockerService.js';
@@ -798,9 +798,8 @@ export class ServerManager {
       compare(hasKey(`servers.setting.${key}`) ? t(`servers.setting.${key}`) : key, game[0][key], game[1][key]);
     }
     const names = (list: 'whitelist' | 'adminlist', r: ServerRow) => {
-      const [global, own] = list === 'whitelist'
-        ? [this.getGlobalWhitelist(), this.getServerWhitelist(id)] : [this.getGlobalAdminlist(), this.getServerAdminlist(id)];
-      return this.sanitizeNames([...global, ...(serverConfig(r)[list] ?? []), ...own]);
+      const own = list === 'whitelist' ? this.getServerWhitelist(id) : this.getServerAdminlist(id);
+      return this.sanitizeNames([...(inheritsList(r, list) ? this.offeredNames(r, list) : []), ...own]);
     };
     const lost = (list: 'whitelist' | 'adminlist') => {
       const after = new Set(names(list, next));
@@ -1079,9 +1078,8 @@ export class ServerManager {
     const limit = CASCADE.find((d) => d.key === 'maxPlayers')!;
     if (row.max_players_overridden !== 1) at.max_players = inheritedValue(this.db, limit, at).value;
     const names = (list: 'whitelist' | 'adminlist') => {
-      const global = list === 'whitelist' ? this.getGlobalWhitelist() : this.getGlobalAdminlist();
       const own = list === 'whitelist' ? this.getServerWhitelist(row.id) : this.getServerAdminlist(row.id);
-      return this.sanitizeNames([...global, ...(serverConfig(at)[list] ?? []), ...own]).sort();
+      return this.sanitizeNames([...(inheritsList(at, list) ? this.offeredNames(at, list) : []), ...own]).sort();
     };
     return {
       settings: hash(serverFiles.effectiveSettings(at, inheritedSettings(this.db, at))),
@@ -1296,15 +1294,16 @@ export class ServerManager {
     }
   }
 
-  async setServerWhitelist(id: string, names: string[]): Promise<ListChange> {
-    return this.setOwnNames(id, 'whitelist', names);
+  /** `inherit`: whether it also gets the names from Global Config and its template. What is left out stays. */
+  async setServerWhitelist(id: string, names?: string[], inherit?: boolean): Promise<ListChange> {
+    return this.setOwnNames(id, 'whitelist', names, inherit);
   }
 
   /** One change to a server's lists at a time, so a second one starts from the first's result. */
   private readonly listChanges = new Map<string, Promise<unknown>>();
 
-  private setOwnNames(id: string, list: 'whitelist' | 'adminlist', names: string[]): Promise<ListChange> {
-    const change = (this.listChanges.get(id) ?? Promise.resolve()).catch(() => {}).then(() => this.changeOwnNames(id, list, names));
+  private setOwnNames(id: string, list: 'whitelist' | 'adminlist', names?: string[], inherit?: boolean): Promise<ListChange> {
+    const change = (this.listChanges.get(id) ?? Promise.resolve()).catch(() => {}).then(() => this.changeOwnNames(id, list, names, inherit));
     this.listChanges.set(id, change);
     return change.finally(() => {
       if (this.listChanges.get(id) === change) this.listChanges.delete(id);
@@ -1317,15 +1316,16 @@ export class ServerManager {
    * restart check looks every second and would see a change in between. When the server can't be
    * told, its next start brings the list in, and it shows a pending restart as for any setting.
    */
-  private async changeOwnNames(id: string, list: 'whitelist' | 'adminlist', names: string[]): Promise<ListChange> {
+  private async changeOwnNames(id: string, list: 'whitelist' | 'adminlist', names?: string[], inherit?: boolean): Promise<ListChange> {
     const row = this.get(id); // 404 if unknown
     const part = list === 'whitelist' ? 'whitelist' : 'admins';
-    const clean = this.sanitizeNames(names);
+    const clean = this.sanitizeNames(names ?? (list === 'whitelist' ? this.getServerWhitelist(id) : this.getServerAdminlist(id)));
+    const inherits = inherit ?? inheritsList(row, list);
     let live: boolean | null = null;
     if (row.status === 'running') {
       const before = list === 'whitelist' ? this.effectiveWhitelist(id) : this.effectiveAdminlist(id);
       try {
-        await this.tellNames(row, list, before, this.sanitizeNames([...this.inheritedNames(id, list), ...clean]));
+        await this.tellNames(row, list, before, this.sanitizeNames([...(inherits ? this.offeredNames(this.withTemplateSettings(id), list) : []), ...clean]));
         live = true;
       } catch (err) {
         live = false;
@@ -1345,11 +1345,14 @@ export class ServerManager {
       const own = list === 'whitelist' ? this.getServerWhitelist(id) : this.getServerAdminlist(id);
       if (list === 'whitelist') this.repo.setWhitelistJson(id, JSON.stringify(clean));
       else this.repo.setAdminlistJson(id, JSON.stringify(clean));
+      const switched = inherits !== inheritsList(row, list);
+      if (switched) this.repo.setInheritsList(id, list, inherits);
       if (upToDate) {
         was.parts[part] = hash();
         this.repo.update(id, { applied_json: JSON.stringify(was) } as never);
       }
-      this.event(id, 'players', listChange(list, own, clean));
+      if (switched) this.event(id, 'players', msg(`history.${list}_${inherits ? 'inherits' : 'not_inherited'}`));
+      if (!switched || JSON.stringify(own) !== JSON.stringify(clean)) this.event(id, 'players', listChange(list, own, clean));
     })();
     await this.maybeAutoRestart(id, true);
     return { names: clean, live };
@@ -1403,6 +1406,20 @@ export class ServerManager {
     return next ? { ...row, template_config_json: next.config } : row;
   }
 
+  /** The names Global Config and a server's template have for it, whether or not it inherits them. */
+  private offeredNames(row: ServerRow, list: 'whitelist' | 'adminlist'): string[] {
+    const global = list === 'whitelist' ? this.getGlobalWhitelist() : this.getGlobalAdminlist();
+    return this.sanitizeNames([...global, ...(serverConfig(row)[list] ?? [])]);
+  }
+
+  /** Whether a server inherits a list, the names it gets that way, and the ones it doesn't take. */
+  listInheritance(id: string, list: 'whitelist' | 'adminlist'): { inherit: boolean; inherited: string[]; ignored: string[] } {
+    const row = this.withTemplateSettings(id);
+    const inherit = inheritsList(row, list);
+    const names = this.offeredNames(row, list);
+    return { inherit, inherited: inherit ? names : [], ignored: inherit ? [] : names };
+  }
+
   /** Names a server gets from the global list and its template. */
   inheritedNames(id: string, list: 'whitelist' | 'adminlist'): string[] {
     const { global, template } = this.namesBySource(id, list);
@@ -1411,9 +1428,11 @@ export class ServerManager {
 
   /** The names a server gets from Global Config and from its template, apart. */
   namesBySource(id: string, list: 'whitelist' | 'adminlist'): { global: string[]; template: string[] } {
+    const row = this.withTemplateSettings(id);
+    if (!inheritsList(row, list)) return { global: [], template: [] };
     return {
       global: list === 'whitelist' ? this.getGlobalWhitelist() : this.getGlobalAdminlist(),
-      template: serverConfig(this.withTemplateSettings(id))[list] ?? [],
+      template: serverConfig(row)[list] ?? [],
     };
   }
 
@@ -1445,8 +1464,8 @@ export class ServerManager {
     }
   }
 
-  async setServerAdminlist(id: string, names: string[]): Promise<ListChange> {
-    return this.setOwnNames(id, 'adminlist', names);
+  async setServerAdminlist(id: string, names?: string[], inherit?: boolean): Promise<ListChange> {
+    return this.setOwnNames(id, 'adminlist', names, inherit);
   }
 
   getGlobalAdminlist(): string[] {
