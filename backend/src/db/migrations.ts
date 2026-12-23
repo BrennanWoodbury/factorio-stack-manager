@@ -854,6 +854,15 @@ const MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    version: 47,
+    backwardCompatible: true,
+    // The player lists (whitelist, adminlist, banlist) a server doesn't inherit; null inherits all.
+    up: (db) => {
+      const have = db.prepare<{ name: string }>('PRAGMA table_info(servers)').all();
+      if (have.length > 0 && !have.some((c) => c.name === 'not_inherited_json')) db.exec('ALTER TABLE servers ADD COLUMN not_inherited_json TEXT');
+    },
+  },
 ];
 
 /** Highest migration this build knows how to apply. */

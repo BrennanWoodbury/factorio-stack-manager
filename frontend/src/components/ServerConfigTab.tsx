@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
-import type { CascadeKey, Server, ServerConfig } from '../types';
+import type { CascadeKey, PlayerListKey, Server, ServerConfig } from '../types';
 import { toastSuccess, run } from '../ui';
 import { changedFields, ConfigEditor, configKey, configProblem, SaveButtons, tidyConfig, type ConfigBase } from './ConfigEditor';
 import { t } from '../i18n';
@@ -30,6 +30,7 @@ export async function loadServerConfig(id: string): Promise<Loaded> {
   if (wl.whitelist.length > 0) own.whitelist = wl.whitelist;
   if (al.adminlist.length > 0) own.adminlist = al.adminlist;
   if (bl.banlist.length > 0) own.banlist = bl.banlist;
+  own.inherit = { ...(!wl.inherit && { whitelist: false }), ...(!al.inherit && { adminlist: false }), ...(!bl.inherit && { banlist: false }) };
   baseConfig.settings = settings.globalDefaults;
   const fromTemplate = new Set(settings.fromTemplate ?? []);
   return {
@@ -41,7 +42,7 @@ export async function loadServerConfig(id: string): Promise<Loaded> {
         if (scalar) return scalar.from;
         return fromTemplate.has(key) ? 'template' : 'global';
       },
-      names: { whitelist: wl.inherited ?? [], adminlist: al.inherited ?? [], banlist: bl.inherited },
+      names: { whitelist: [...wl.inherited, ...wl.ignored], adminlist: [...al.inherited, ...al.ignored], banlist: [...bl.inherited, ...bl.ignored] },
     },
   };
 }
@@ -62,9 +63,15 @@ export async function saveServerConfig(id: string, was: ServerConfig, now: Serve
   // Only the fields changed here, so a save from another tab isn't undone.
   const fields = changedFields(before.settings, after.settings);
   if (fields.length > 0) await api.updateSettings(id, after.settings ?? {}, fields);
-  if (JSON.stringify(after.whitelist ?? []) !== JSON.stringify(before.whitelist ?? [])) await api.setWhitelist(id, after.whitelist ?? []);
-  if (JSON.stringify(after.adminlist ?? []) !== JSON.stringify(before.adminlist ?? [])) await api.setAdminlist(id, after.adminlist ?? []);
-  if (JSON.stringify(after.banlist ?? []) !== JSON.stringify(before.banlist ?? [])) await api.setBanlist(id, after.banlist ?? [], before.banlist ?? []);
+  // A list's names and its Inherit switch go together, so nobody is let in or shut out in between.
+  const names = (key: PlayerListKey) => JSON.stringify(after[key] ?? []) !== JSON.stringify(before[key] ?? []);
+  const inherit = (key: PlayerListKey) => (after.inherit?.[key] !== before.inherit?.[key] ? { inherit: after.inherit?.[key] !== false } : null);
+  const whitelist = { ...(names('whitelist') && { whitelist: after.whitelist ?? [] }), ...inherit('whitelist') };
+  if (Object.keys(whitelist).length > 0) await api.setWhitelist(id, whitelist);
+  const adminlist = { ...(names('adminlist') && { adminlist: after.adminlist ?? [] }), ...inherit('adminlist') };
+  if (Object.keys(adminlist).length > 0) await api.setAdminlist(id, adminlist);
+  const banlist = { ...(names('banlist') && { banlist: after.banlist ?? [], was: before.banlist ?? [] }), ...inherit('banlist') };
+  if (Object.keys(banlist).length > 0) await api.setBanlist(id, banlist);
 }
 
 /**

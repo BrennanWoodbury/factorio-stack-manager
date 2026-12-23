@@ -40,9 +40,9 @@ beforeEach(() => {
       autoRestartUpdates: inherited(0, 'global'), backupKeepManual: inherited(20, 'global'),
     },
   });
-  apiMocks.getWhitelist.mockResolvedValue({ whitelist: [], inherited: ['FromGlobal'] });
-  apiMocks.getAdminlist.mockResolvedValue({ adminlist: ['Mine'], inherited: [] });
-  apiMocks.getBanlist.mockResolvedValue({ banlist: [], inherited: [] });
+  apiMocks.getWhitelist.mockResolvedValue({ whitelist: [], inherit: true, inherited: ['FromGlobal'], ignored: [] });
+  apiMocks.getAdminlist.mockResolvedValue({ adminlist: ['Mine'], inherit: true, inherited: [], ignored: [] });
+  apiMocks.getBanlist.mockResolvedValue({ banlist: [], inherit: true, inherited: [], ignored: [] });
   for (const k of ['updateSettings', 'setWhitelist', 'setAdminlist', 'updateServer', 'resetServerSetting'] as const) apiMocks[k].mockResolvedValue({});
 });
 
@@ -143,7 +143,7 @@ test('a save that fails part-way shows what was kept, so Undo goes back to what 
 
 test("the server's own bans are here, with the inherited ones named, and one made in the game without a reason can stay so", async () => {
   const quiet = { name: 'quiet', reason: null };
-  apiMocks.getBanlist.mockResolvedValue({ banlist: [quiet], inherited: [{ name: 'gus', reason: 'x' }] });
+  apiMocks.getBanlist.mockResolvedValue({ banlist: [quiet], inherit: true, inherited: [{ name: 'gus', reason: 'x' }], ignored: [] });
   render(<ServerConfigTab server={server} onChanged={vi.fn()} />);
   const bans = within(await screen.findByRole('region', { name: 'Ban list' }));
   expect(bans.getByText(/Added to its template's and the global lists: gus/)).toBeTruthy();
@@ -152,5 +152,35 @@ test("the server's own bans are here, with the inherited ones named, and one mad
   fireEvent.change(bans.getByLabelText('Reason for banning eve'), { target: { value: 'spam' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
   // With the list it started from, so a ban made in the game meanwhile isn't lost.
-  await waitFor(() => expect(apiMocks.setBanlist).toHaveBeenCalledWith('s1', [quiet, { name: 'eve', reason: 'spam' }], [quiet]));
+  await waitFor(() => expect(apiMocks.setBanlist).toHaveBeenCalledWith('s1', { banlist: [quiet, { name: 'eve', reason: 'spam' }], was: [quiet] }));
+});
+
+test('each player list has an Inherit switch, on by default, that says who is left out and saves with the names', async () => {
+  render(<ServerConfigTab server={server} onChanged={vi.fn()} />);
+  const whitelist = within(await screen.findByRole('region', { name: 'Player whitelist' }));
+  const inherit = whitelist.getByRole('switch', { name: 'Inherit' }) as HTMLInputElement;
+  expect(inherit.checked).toBe(true);
+  expect(screen.getAllByRole('switch', { name: 'Inherit' })).toHaveLength(3);
+  fireEvent.click(inherit);
+  expect(whitelist.getByText(/Not used: FromGlobal/)).toBeTruthy();
+  expect(whitelist.getByText(/anyone can join/)).toBeTruthy();
+  // Back on is no change.
+  fireEvent.click(inherit);
+  expect((screen.getByRole('button', { name: 'Save changes' }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(inherit);
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+  await waitFor(() => expect(apiMocks.setWhitelist).toHaveBeenCalledWith('s1', { inherit: false }));
+  expect(apiMocks.setAdminlist).not.toHaveBeenCalled();
+  expect(apiMocks.setBanlist).not.toHaveBeenCalled();
+});
+
+test('a list that is saved as not inheriting shows it, and can inherit again', async () => {
+  apiMocks.getAdminlist.mockResolvedValue({ adminlist: ['Mine'], inherit: false, inherited: [], ignored: ['Gus'] });
+  render(<ServerConfigTab server={server} onChanged={vi.fn()} />);
+  const admins = within(await screen.findByRole('region', { name: 'Server admins' }));
+  expect(admins.getByText(/Not used: Gus/)).toBeTruthy();
+  fireEvent.click(admins.getByRole('switch', { name: 'Inherit' }));
+  expect(admins.getByText(/Added to its template's and the global lists: Gus/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+  await waitFor(() => expect(apiMocks.setAdminlist).toHaveBeenCalledWith('s1', { inherit: true }));
 });
