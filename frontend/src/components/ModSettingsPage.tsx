@@ -13,8 +13,10 @@ import { BackButton, Button } from './Button';
 import { SaveButtons } from './ConfigEditor';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ErrorLine, Loading } from './Loading';
+import { DocsLink } from './DocsLink';
 import { downloadNotice } from './PackDownloads';
 import { Panel, SettingRow } from './Panel';
+import { PageHeader } from './PageHeader';
 import { PreviewStarting } from './PreviewStarting';
 import { isLive, TemplateState } from './TemplateState';
 import { t } from '../i18n';
@@ -138,8 +140,7 @@ export function ModSettingsPage({ id, unsavedMods = false, onBack, onModsAdded, 
         )}
       </div>
 
-      <h1 className="page-title">{t('mod_settings.title', { name: pack.name })}</h1>
-      <div className="small muted info-note">{t('mod_settings.about')}</div>
+      <PageHeader title={t('mod_settings.title', { name: pack.name })} description={t('mod_settings.about')} actions={<DocsLink page="modSettings" />} />
 
       {unsavedMods && <Banner kind="warning">{t('mod_settings.unsaved_mods')}</Banner>}
       {notice && (

@@ -47,6 +47,8 @@ test('each mod has its own panel with the right control for each setting, and a 
   expect(within(trains).getByText('1 to 10')).toBeTruthy();
   expect(within(within(trains).getByLabelText('Size')).getAllByRole('option').map((o) => o.textContent)).toEqual(['small', 'large']);
 
+  expect(screen.getByRole('link', { name: 'Docs' }).getAttribute('href')).toMatch(/\/features\/mods\/#mod-settings$/);
+
   const list = screen.getByRole('navigation', { name: 'Mods with settings' });
   expect(within(list).getAllByRole('link').map((l) => l.textContent)).toEqual(['lamps', 'trains']);
   fireEvent.click(within(list).getByRole('link', { name: 'trains' }));
