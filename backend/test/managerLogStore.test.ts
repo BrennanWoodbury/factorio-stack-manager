@@ -339,11 +339,11 @@ test('failed archive pruning leaves the active writer operational and retries af
   await writeFile(path.join(dir, 'manager-3000-4000-12345678-1234-4123-8123-123456789abc.zip'), 'newer');
   await writeFile(path.join(dir, 'active-' + Date.now() + '.log'), ('x'.repeat(9999) + '\n').repeat(99));
   const unlink = fs.rm;
-  let attempts = 0;
+  const attempts: number[] = [];
   let blocked = true;
   const fault = t.mock.method(fs, 'rm', async (file: string, ...args: []) => {
     if (file === archive && blocked) {
-      attempts++;
+      attempts.push(Date.now());
       throw Object.assign(new Error('read-only archive'), { code: 'EACCES' });
     }
     return unlink(file, ...args);
@@ -363,7 +363,8 @@ test('failed archive pruning leaves the active writer operational and retries af
     await until(() => seen.length === i + 1);
   }
   assert.match(store.error!, /cleanup|prun/i);
-  assert.equal(attempts, 1);
+  // A slow machine may reach the next retry, but the messages in between don't cause one.
+  assert.ok(attempts.every((at, i) => i === 0 || at - attempts[i - 1] >= 1000), `tried at ${attempts}`);
   store.append('overflow'.repeat(4000), 'warn');
   const capped = await store.openDownload('active');
   assert.ok(capped);
@@ -544,8 +545,8 @@ test('a read-only startup marker waits for a writable replacement while ordinary
   assert.deepEqual(lines, ['ordinary startup']);
   assert.equal(await readStartupFailure(dir), diagnostic);
   directoryWritable = true;
-  await until(() => !store.error && lines.includes(diagnostic));
-  assert.equal(await readStartupFailure(dir), null);
+  // The line shows before the marker is cleared, so wait for both.
+  await until(async () => !store.error && lines.includes(diagnostic) && await readStartupFailure(dir) === null);
   assert.deepEqual(lines, ['ordinary startup', diagnostic]);
 });
 

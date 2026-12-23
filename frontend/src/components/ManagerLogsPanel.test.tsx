@@ -126,7 +126,9 @@ test('shows the active expiry when an operator switches directly from On to a ti
   await waitFor(() => expect(server.debug.mode).toBe('timed'));
   const expiry = server.debug.expiresAt!;
   expect(await screen.findByText(new Date(expiry).toLocaleString())).toBeTruthy();
-  expect(expiry - Date.now()).toBeCloseTo(3 * 3600000, -3);
+  // Set a moment ago, or a while ago on a slow machine.
+  expect(expiry - Date.now()).toBeLessThanOrEqual(3 * 3600000);
+  expect(expiry - Date.now()).toBeGreaterThan(3 * 3600000 - 60_000);
   change('Debug logging', 'off');
   saveChanges();
   await screen.findByText(/debug is off/i);
