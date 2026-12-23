@@ -54,6 +54,8 @@ export interface ServerRow {
   template_mod_settings_json?: string | null;
   /** Bans FSM put in this server's ban list for Global Config or its template (Ban[]); any other there is its own. */
   inherited_bans_json?: string | null;
+  /** Its player lists that ignore Global Config and its template (PlayerListKey[]); null inherits them all. */
+  not_inherited_json?: string | null;
   auto_restart_overridden: number;
   backup_keep_manual_overridden: number;
   /** New-map generation settings (map-gen-settings.json). Nullable => image
@@ -71,6 +73,13 @@ export interface ServerRow {
   expires_at: string | null;
   /** Wizard resume state (see DraftState) as JSON; null for active. Migration v14. */
   draft_state_json: string | null;
+}
+
+export type PlayerListKey = 'whitelist' | 'adminlist' | 'banlist';
+
+/** Whether a server adds the names from Global Config and its template to one of its player lists. */
+export function inheritsList(row: Pick<ServerRow, 'not_inherited_json'>, list: PlayerListKey): boolean {
+  return !(row.not_inherited_json ? (JSON.parse(row.not_inherited_json) as string[]) : []).includes(list);
 }
 
 /** A world was started without mods it used; the backup is from before that. */

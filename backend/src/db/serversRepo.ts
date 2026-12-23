@@ -1,5 +1,5 @@
 import type { DB, SqlValue } from './index.js';
-import type { ServerRow } from './models.js';
+import { inheritsList, type PlayerListKey, type ServerRow } from './models.js';
 
 type NamedParams = Record<string, SqlValue>;
 
@@ -149,6 +149,15 @@ export class ServersRepo {
     this.db
       .prepare("UPDATE servers SET adminlist_json = ?, updated_at = datetime('now') WHERE id = ?")
       .run(json, id);
+  }
+
+  setInheritsList(id: string, list: PlayerListKey, inherit: boolean): void {
+    const row = this.getById(id);
+    if (!row) return;
+    const off = (['whitelist', 'adminlist', 'banlist'] as const).filter((l) => (l === list ? !inherit : !inheritsList(row, l)));
+    this.db
+      .prepare("UPDATE servers SET not_inherited_json = ?, updated_at = datetime('now') WHERE id = ?")
+      .run(off.length > 0 ? JSON.stringify(off) : null, id);
   }
 
   /** Not a change to the server, so `updated_at` stays. */

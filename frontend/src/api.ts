@@ -125,6 +125,13 @@ async function sendFile<T>(path: string, file: File, fields: Record<string, stri
   return json as T;
 }
 
+/** `inherited`: what a server's list gets from Global Config and its template. `ignored`: the same when it doesn't inherit. */
+interface ListInheritance<T> {
+  inherit: boolean;
+  inherited: T[];
+  ignored: T[];
+}
+
 export const api = {
   // auth
   me: () => req<{ authenticated: boolean; version?: string }>('GET', '/auth/me'),
@@ -413,24 +420,24 @@ export const api = {
 
   // whitelist. `live`: a running server has the change already; null when it isn't running.
   getWhitelist: (id: string) =>
-    req<{ whitelist: string[]; inherited?: string[] }>('GET', `/servers/${id}/whitelist`),
-  setWhitelist: (id: string, whitelist: string[]) =>
-    req<{ whitelist: string[]; live: boolean | null }>('PUT', `/servers/${id}/whitelist`, { whitelist }),
+    req<{ whitelist: string[] } & ListInheritance<string>>('GET', `/servers/${id}/whitelist`),
+  setWhitelist: (id: string, change: { whitelist?: string[]; inherit?: boolean }) =>
+    req<{ whitelist: string[]; live: boolean | null }>('PUT', `/servers/${id}/whitelist`, change),
   getGlobalWhitelist: () => req<{ whitelist: string[] }>('GET', '/global/whitelist'),
   setGlobalWhitelist: (whitelist: string[]) =>
     req<{ whitelist: string[] }>('PUT', '/global/whitelist', { whitelist }),
 
   // admin list (same shape as whitelist)
-  getAdminlist: (id: string) => req<{ adminlist: string[]; inherited?: string[] }>('GET', `/servers/${id}/adminlist`),
-  setAdminlist: (id: string, adminlist: string[]) =>
-    req<{ adminlist: string[]; live: boolean | null }>('PUT', `/servers/${id}/adminlist`, { adminlist }),
+  getAdminlist: (id: string) => req<{ adminlist: string[] } & ListInheritance<string>>('GET', `/servers/${id}/adminlist`),
+  setAdminlist: (id: string, change: { adminlist?: string[]; inherit?: boolean }) =>
+    req<{ adminlist: string[]; live: boolean | null }>('PUT', `/servers/${id}/adminlist`, change),
   getGlobalAdminlist: () => req<{ adminlist: string[] }>('GET', '/global/adminlist'),
   setGlobalAdminlist: (adminlist: string[]) =>
     req<{ adminlist: string[] }>('PUT', '/global/adminlist', { adminlist }),
 
   // ban list. `was`: the list the change was made to, so a ban made in the game meanwhile stays.
-  getBanlist: (id: string) => req<{ banlist: Ban[]; inherited: Ban[] }>('GET', `/servers/${id}/banlist`),
-  setBanlist: (id: string, banlist: Ban[], was: Ban[]) => req<{ banlist: Ban[] }>('PUT', `/servers/${id}/banlist`, { banlist, was }),
+  getBanlist: (id: string) => req<{ banlist: Ban[] } & ListInheritance<Ban>>('GET', `/servers/${id}/banlist`),
+  setBanlist: (id: string, change: { banlist?: Ban[]; was?: Ban[]; inherit?: boolean }) => req<{ banlist: Ban[] }>('PUT', `/servers/${id}/banlist`, change),
   getGlobalBanlist: () => req<{ banlist: Ban[] }>('GET', '/global/banlist'),
   /** `waiting`: the names of servers that couldn't be told yet. */
   setGlobalBanlist: (banlist: Ban[]) => req<{ banlist: Ban[]; waiting: string[] }>('PUT', '/global/banlist', { banlist }),

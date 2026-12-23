@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Visibility from '@mui/icons-material/Visibility';
 import VisibilityOff from '@mui/icons-material/VisibilityOff';
-import type { Ban, ServerConfig } from '../types';
+import type { Ban, PlayerListKey, ServerConfig } from '../types';
 import { NameRows, PLAYER_NAME_MAX, REASON_MAX, validName, type NameRow } from './NameRows';
 import { Button } from './Button';
 import { Loading } from './Loading';
 import { PanelHead, PanelSection, SettingRow } from './Panel';
 import { Checkbox } from './Checkbox';
+import { HelpTip } from './FieldHelp';
+import { Switch } from './Switch';
 import { t } from '../i18n';
 import { api } from '../api';
 import { useLoad } from '../useLoad';
@@ -149,6 +151,9 @@ export function tidyConfig<C extends ServerConfig>(config: C): C {
   const bans = tidyBans(out.banlist);
   if (bans.length > 0) out.banlist = bans;
   else delete out.banlist;
+  const off = (['whitelist', 'adminlist', 'banlist'] as const).filter((key) => out.inherit?.[key] === false);
+  if (off.length > 0) out.inherit = Object.fromEntries(off.map((key) => [key, false]));
+  else delete out.inherit;
   return out;
 }
 
@@ -286,9 +291,33 @@ export function ConfigEditor({ scope, config, base, readOnly = false, raw = fals
       ));
 
   /** The whitelist, the admins or the bans: names that add to the ones the page inherits. */
-  const nameList = (l: { key: string; title: string; note: string; add: string }, rows: NameRow[], added: string[] = [], change: (rows: NameRow[]) => Partial<ServerConfig>, reasons = false) => (
-    <PanelSection key={l.key} id={`config-group-${l.key}`} title={l.title} note={l.note}>
-      {base && (
+  const nameList = (l: { key: PlayerListKey; title: string; note: string; add: string }, rows: NameRow[], added: string[] = [], change: (rows: NameRow[]) => Partial<ServerConfig>, reasons = false) => {
+    const inherits = config.inherit?.[l.key] !== false;
+    return (
+    <PanelSection
+      key={l.key}
+      id={`config-group-${l.key}`}
+      title={l.title}
+      note={l.note}
+      actions={scope === 'server' ? (
+        <div className="row gap-8 items-center">
+          <Switch
+            label={t('config_editor.inherit')}
+            checked={inherits}
+            disabled={readOnly}
+            onChange={(on) => onChange({ ...config, inherit: { ...config.inherit, [l.key]: on ? undefined : false } })}
+          />
+          <HelpTip name={t('config_editor.inherit')} text={t(`config_editor.inherit_${l.key}`)} />
+        </div>
+      ) : undefined}
+    >
+      {base && !inherits && (
+        <div className="small muted info-note">
+          {added.length > 0 ? t('config_editor.not_inherited_names', { names: added.join(', ') }) : t('config_editor.not_inherited')}
+          {l.key === 'whitelist' && !rows.some((r) => r.name.trim()) && <> <strong className="text-warn">{t('config_editor.whitelist_open')}</strong></>}
+        </div>
+      )}
+      {base && inherits && (
         <div className="small muted info-note">
           {scope === 'template' ? t('config_editor.added_to_the_global_list') : t('config_editor.added_to_its_templates_and_the')}
           {added.length > 0 ? `: ${added.join(', ')}` : t('config_editor.which_are_empty')}.
@@ -305,7 +334,8 @@ export function ConfigEditor({ scope, config, base, readOnly = false, raw = fals
         />
       </div>
     </PanelSection>
-  );
+    );
+  };
 
   return (
     <div ref={root}>

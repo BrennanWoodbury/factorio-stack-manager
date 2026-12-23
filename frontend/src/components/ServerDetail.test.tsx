@@ -14,9 +14,9 @@ const apiMocks = vi.hoisted(() => ({
   startRestartCountdown: vi.fn().mockResolvedValue(undefined),
   updateSettings: vi.fn(),
   getSettings: vi.fn().mockResolvedValue({ settings: null }),
-  getAdminlist: vi.fn().mockResolvedValue({ adminlist: [] }),
-  getBanlist: vi.fn().mockResolvedValue({ banlist: [], inherited: [] }),
-  getWhitelist: vi.fn().mockResolvedValue({ whitelist: [] }),
+  getAdminlist: vi.fn().mockResolvedValue({ adminlist: [], inherit: true, inherited: [], ignored: [] }),
+  getBanlist: vi.fn().mockResolvedValue({ banlist: [], inherit: true, inherited: [], ignored: [] }),
+  getWhitelist: vi.fn().mockResolvedValue({ whitelist: [], inherit: true, inherited: [], ignored: [] }),
   listModpacks: vi.fn().mockResolvedValue({ modpacks: [
     { id: 't1', name: 'Trains', published: true, modCount: 3 }, { id: 't2', name: 'Vanilla', published: true, modCount: 0 },
   ] }),

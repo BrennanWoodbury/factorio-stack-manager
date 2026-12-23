@@ -551,7 +551,12 @@ export interface TemplateConfig {
 }
 
 /** What a page of config sets: the same for a template, a server and the global defaults. */
-export type ServerConfig = TemplateConfig;
+export interface ServerConfig extends TemplateConfig {
+  /** A server's player lists that don't add the names from Global Config and its template. */
+  inherit?: Partial<Record<PlayerListKey, false>>;
+}
+
+export type PlayerListKey = 'whitelist' | 'adminlist' | 'banlist';
 
 export interface TemplateConfigResult {
   config: TemplateConfig;
