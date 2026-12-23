@@ -44,6 +44,7 @@
     "earlier_branches_other": "{{count}} earlier branches"
   },
   "things": {
+    "map_picture": "Map picture",
     "resource": "Resource",
     "server": "Server",
     "template": "Server Template",
@@ -82,6 +83,7 @@
     "internal": "Internal server error"
   },
   "containers": {
+    "world_map": "Drawing a server's world map",
     "making_save": "Creating a new save",
     "making_save_loses": "The unfinished save will be lost.",
     "read_map_string": "Reading a map string",
@@ -604,6 +606,17 @@
       "domain_zone": "Server domain must belong to Cloudflare zone {{zone}}",
       "host_zone": "Host record must belong to Cloudflare zone {{zone}}",
       "cname": "Generated host record {{name}} conflicts with an existing CNAME. Remove or rename that CNAME, then test again."
+    }
+  },
+  "world_map": {
+    "errors": {
+      "failed": "Couldn't draw the map. FSM's log says why.",
+      "factorio": "Factorio couldn't open a copy of the world: {{logs}}",
+      "memory": "There isn't enough free memory to open a copy of this world.",
+      "save_unreadable": "The save was still being written. Try again.",
+      "too_old": "The map needs Factorio 2.0 or newer.",
+      "too_slow_one": "Opening a copy of this world took more than {{count}} minute, so FSM stopped.",
+      "too_slow_other": "Opening a copy of this world took more than {{count}} minutes, so FSM stopped."
     }
   },
   "bookmarks": {

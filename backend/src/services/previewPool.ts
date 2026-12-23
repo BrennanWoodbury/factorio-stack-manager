@@ -24,6 +24,11 @@ interface Warm {
   timer?: NodeJS.Timeout;
 }
 
+/** Shell: give `$d/mods` the read-only mods in /packmods, as links, because Factorio writes into its mods folder. */
+export const LINK_MODS =
+  'for f in /packmods/*.zip; do [ -e "$f" ] && ln -s "$f" $d/mods/; done; ' +
+  'cp /packmods/mod-list.json /packmods/mod-settings.dat $d/mods/ 2>/dev/null';
+
 export class CancelledError extends AppError {
   constructor() {
     super('Replaced by a newer preview', 409, 'CANCELLED');
@@ -31,7 +36,7 @@ export class CancelledError extends AppError {
 }
 
 /** Run at most `size` jobs at once, in order; a cancelled job gives up its place. */
-class Slots {
+export class Slots {
   private busy = 0;
   private readonly queue: (() => void)[] = [];
   /** How many at once; read each time, so a change applies to the next one. */
@@ -200,8 +205,7 @@ export class PreviewPool {
       const result = await this.docker.execIn(
         w.containerId,
         `d=/tmp/${job}; mkdir -p $d/mods $d/data; ` +
-          'for f in /packmods/*.zip; do [ -e "$f" ] && ln -s "$f" $d/mods/; done; ' +
-          'cp /packmods/mod-list.json /packmods/mod-settings.dat $d/mods/ 2>/dev/null; ' +
+          `${LINK_MODS}; ` +
           // A scenario, when the job has one, is read from Factorio's own data folder.
           `[ -d /work/${job}/scenarios ] && cp -r /work/${job}/scenarios $d/data/; ` +
           "printf '[path]\\nread-data=/opt/factorio/data\\nwrite-data=%s\\n' $d/data > $d/config.ini; " +

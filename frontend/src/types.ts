@@ -847,3 +847,20 @@ export interface DeleteSummary {
   points: string[];
   bytes: number;
 }
+
+/** One planet's map on a server's World page. */
+export interface PlanetMap {
+  name: string;
+  spawn: { x: number; y: number };
+  /** The revealed land's edges, in game tiles. */
+  bounds: { left: number; top: number; right: number; bottom: number };
+  /** Each picture's column, row and file. Column 0, row 0 starts at the world's 0, 0. */
+  tiles: [number, number, string][];
+}
+export interface WorldMapView {
+  map: { at: string; planets: PlanetMap[] } | null;
+  drawing: boolean;
+  /** Why the last try didn't work; the map from before stays. */
+  error: string | null;
+  noWorld: boolean;
+}

@@ -592,6 +592,17 @@ export function serversRouter(ctx: AppContext): Router {
 
   const reasoned = z.object({ name: onePlayerSchema, reason: reasonSchema });
 
+  // ---- World page ----
+
+  r.get('/:id/world', asyncHandler(async (req, res) => void res.json(ctx.worldMaps.view(req.params.id))));
+  r.post('/:id/world/refresh', asyncHandler(async (req, res) => void res.json(ctx.worldMaps.refresh(req.params.id))));
+  r.get('/:id/world/tiles/:name', asyncHandler(async (req, res) => {
+    const file = ctx.worldMaps.tilePath(req.params.id, req.params.name);
+    if (!file) throw new NotFoundError(msg('things.map_picture'));
+    // Named by what it shows, so it never changes.
+    res.set('Cache-Control', 'private, max-age=31536000, immutable').type('png').sendFile(file, { dotfiles: 'allow' });
+  }));
+
   r.get('/:id/players', asyncHandler(async (req, res) => void res.json(await ctx.players.get(req.params.id))));
 
   r.post(
