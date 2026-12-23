@@ -252,3 +252,22 @@ test("a world is copied before its first start with other mod settings, and not 
 test('stored settings are written the same whatever order they were set in', () => {
   assert.equal(storeSettings({ b: 1, a: { a: 1, b: 0, g: 0, r: 1 } }), storeSettings({ a: { r: 1, g: 0, b: 0, a: 1 }, b: 1 }));
 });
+
+test('a mod that needs others says which are missing, so the page can add them', async (t) => {
+  const a = await startApi((ctx) => {
+    ctx.packMods.sync = async () => {};
+    ctx.packMods.ensure = async () => {};
+    ctx.packMods.profile = async () => ({ gameVersion: '2.1.25', mods: new Map([['base', { name: 'base', version: '2.1.25', requires: [] }]]) }) as never;
+  });
+  t.after(() => a.close());
+  const id = (await a.call('POST', '/modpacks', { name: 'Rails', mods: [{ name: 'trains', enabled: true }] })).body.pack.id;
+  const zip = new AdmZip();
+  zip.addFile('trains_1.0.0/info.json', Buffer.from(JSON.stringify({ name: 'trains', version: '1.0.0', factorio_version: '2.1', dependencies: ['base', 'rails >= 1.0', '? lamps'] })));
+  const dir = serverFiles.modsDir(`pack-${id}`);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'trains_1.0.0.zip'), zip.toBuffer());
+  serverFiles.writeModList(`pack-${id}`, [{ name: 'trains', enabled: true }]);
+  const { status, body } = await a.call('GET', `/modpacks/${id}/mod-settings`);
+  assert.equal(status, 400);
+  assert.deepEqual(body.error.details, { missingMods: ['rails'] });
+});

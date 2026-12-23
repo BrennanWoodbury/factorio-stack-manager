@@ -278,7 +278,10 @@ export class PackWorldGenService {
       this.mods.installedMods(id),
       await this.packMods.profile(row),
     );
-    if (problems.length > 0) throw new ValidationError(describeProblems(problems));
+    if (problems.length > 0) {
+      const missingMods = [...new Set(problems.flatMap((p) => p.missing ?? []))];
+      throw new ValidationError(describeProblems(problems), missingMods.length > 0 ? { missingMods } : undefined);
+    }
     return {
       pack: { id: packId, name: row.name, image: this.docker.imageFor({ factorio_tag: runTag(row) }) },
       revision: this.packMods.revision(packId),

@@ -4,7 +4,7 @@ import type { ModSetting, TemplateModSettings } from '../types';
 import { ModSettingsPage } from './ModSettingsPage';
 
 const api = vi.hoisted(() => ({
-  getModpack: vi.fn(), packDownloads: vi.fn(), startPackDownloads: vi.fn(), modSettings: vi.fn(), setModSettings: vi.fn(), openDraft: vi.fn(), modDetails: vi.fn(),
+  getModpack: vi.fn(), packDownloads: vi.fn(), startPackDownloads: vi.fn(), modSettings: vi.fn(), setModSettings: vi.fn(), openDraft: vi.fn(), modDetails: vi.fn(), resolveModDependencies: vi.fn(), setModpackMods: vi.fn(),
 }));
 vi.mock('../api', () => ({ api }));
 
@@ -20,7 +20,8 @@ const answer = (over: Partial<TemplateModSettings> = {}): TemplateModSettings =>
 const pack = (over = {}) => ({ pack: { id: 'p1', name: 'Rails', factorioTag: 'stable', published: false, ...over }, mods: [], usedBy: [], templates: [] });
 const onBack = vi.fn();
 const onOpenDraft = vi.fn();
-const open = (props = {}) => render(<ModSettingsPage id="p1" onBack={onBack} onOpenDraft={onOpenDraft} {...props} />);
+const onModsAdded = vi.fn();
+const open = (props = {}) => render(<ModSettingsPage id="p1" onBack={onBack} onModsAdded={onModsAdded} onOpenDraft={onOpenDraft} {...props} />);
 const save = () => screen.getByRole('button', { name: 'Save changes' }) as HTMLButtonElement;
 
 beforeEach(() => {
@@ -141,20 +142,21 @@ test('leaving asks first when something is not saved', async () => {
   expect(onBack).toHaveBeenCalledTimes(2);
 });
 
-test('mods that do not load show why, with a way to try again; mods still downloading are waited for', async () => {
+test('mods that do not load show why, and other errors can be tried again; downloading mods are waited for', async () => {
   api.modSettings.mockRejectedValueOnce(Object.assign(new Error('lamps broke'), { code: 'VALIDATION' }));
   open();
   expect(await screen.findByText('lamps broke')).toBeTruthy();
   expect(screen.getByText('These mods failed to load')).toBeTruthy();
   expect(screen.queryByRole('navigation', { name: 'Mods with settings' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-  expect(await screen.findByLabelText('Cars')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   cleanup();
   api.modSettings.mockRejectedValueOnce(new Error('Docker went away'));
   open();
   expect(await screen.findByText("Couldn't read the mods' settings")).toBeTruthy();
   expect(screen.queryByText('These mods failed to load'), 'not the mods\' fault').toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByLabelText('Cars')).toBeTruthy();
   cleanup();
   api.modSettings.mockClear();
   api.packDownloads.mockResolvedValue({ ready: false, working: true, mods: [], done: 1, total: 2, revision: 'r' });
@@ -162,4 +164,35 @@ test('mods that do not load show why, with a way to try again; mods still downlo
   expect(await screen.findByText('Waiting for mods to download…')).toBeTruthy();
   expect(screen.getByText(/mod changes that aren't saved yet/)).toBeTruthy();
   expect(api.modSettings).not.toHaveBeenCalled();
+});
+
+const lacking = () => Object.assign(new Error('Missing rails'), { code: 'VALIDATION', details: { missingMods: ['rails', 'signals'] } });
+
+test('missing mods are added with what they need, one turned off is turned on, and the Mods tab opens to show them download', async () => {
+  api.modSettings.mockRejectedValue(lacking());
+  api.getModpack.mockResolvedValue({ ...pack(), mods: [{ name: 'trains', enabled: true, version: '1.0.0' }, { name: 'signals', enabled: false, version: '2.0.0' }] });
+  api.resolveModDependencies.mockImplementation(async (name: string) => {
+    if (name === 'signals') throw new Error('the portal is down');
+    return { required: [{ name: 'steel' }] };
+  });
+  api.setModpackMods.mockResolvedValue({});
+  open();
+  fireEvent.click(await screen.findByRole('button', { name: 'Add 2 missing mods' }));
+  await waitFor(() => expect(onModsAdded).toHaveBeenCalledOnce());
+  expect(api.setModpackMods).toHaveBeenCalledWith('p1', [
+    { name: 'trains', enabled: true, version: '1.0.0' }, { name: 'signals', enabled: true, version: '2.0.0' },
+    { name: 'rails', enabled: true, version: null }, { name: 'steel', enabled: true, version: null },
+  ]);
+});
+
+test('missing mods are not added over unsaved mod changes, or on the live version', async () => {
+  api.modSettings.mockRejectedValue(lacking());
+  open({ unsavedMods: true });
+  expect(await screen.findByText('These mods failed to load')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /missing mod/ })).toBeNull();
+  cleanup();
+  api.getModpack.mockResolvedValue(pack({ published: true }));
+  open();
+  expect(await screen.findByText('These mods failed to load')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /missing mod/ })).toBeNull();
 });

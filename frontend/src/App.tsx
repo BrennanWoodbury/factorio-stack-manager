@@ -182,6 +182,7 @@ function ModpackRoute() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [dirty, setDirty] = useState(false);
+  const [modsAdded, setModsAdded] = useState(0);
   if (!id) return <Navigate to="/modpacks" replace />;
   if (id === 'new' && covered) return <Navigate to="/modpacks/new" replace />;
   // Going between a template and its draft stays on the open tab.
@@ -197,6 +198,7 @@ function ModpackRoute() {
           tab={settingsOpen ? 'mods' : searchParams.get('tab')}
           onTab={(next) => setSearchParams(next === 'general' ? {} : { tab: next })}
           refreshKey={covered ? 'template' : 'list'}
+          modsKey={modsAdded}
           onDirty={setDirty}
           onOpenTemplatePage={(next) => navigate(`/modpacks/${next}${sameTab}`)}
           onBack={() => navigate('/modpacks')}
@@ -212,6 +214,10 @@ function ModpackRoute() {
           id={id}
           unsavedMods={dirty}
           onBack={() => navigate(`/modpacks/${id}?tab=mods`)}
+          onModsAdded={() => {
+            setModsAdded((n) => n + 1);
+            navigate(`/modpacks/${id}?tab=mods`);
+          }}
           onOpenDraft={(draft) => navigate(`/modpacks/${draft}/mod-settings`)}
         />
       )}

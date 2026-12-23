@@ -1005,6 +1005,9 @@
   },
   "mod_settings": {
     "about": "Startup settings decide how the game loads with these mods. A server uses them from its next start after the template is published. Settings that can be changed in game aren't here.",
+    "add_missing_one": "Add {{count}} missing mod",
+    "add_missing_other": "Add {{count}} missing mods",
+    "adding": "Adding…",
     "at_least": "Must be at least {{min}}.",
     "at_most": "Can be at most {{max}}.",
     "back_to": "Back to {{name}}",

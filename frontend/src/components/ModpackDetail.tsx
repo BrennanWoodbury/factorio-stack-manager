@@ -56,6 +56,7 @@ export function ModpackDetail({
   tab: askedTab,
   onTab,
   refreshKey,
+  modsKey,
 }: {
   id?: string;
   onBack: () => void;
@@ -75,6 +76,8 @@ export function ModpackDetail({
   onTab?: (tab: TemplateTab) => void;
   /** Changing this reloads the template list, keeping unsaved changes. */
   refreshKey?: string;
+  /** Changing this reloads the mods, which were saved from elsewhere and are downloading. */
+  modsKey?: number;
 }) {
   const [ownTab, setOwnTab] = useState<string | null | undefined>(startOnTemplates ? 'templates' : askedTab);
   const requestedTab = onTab ? (startOnTemplates ? 'templates' : askedTab) : ownTab;
@@ -164,6 +167,19 @@ export function ModpackDetail({
     firstKey.current = refreshKey;
     void reloadTemplates();
   }, [refreshKey, reloadTemplates]);
+
+  const firstMods = useRef(modsKey);
+  useEffect(() => {
+    if (!id || firstMods.current === modsKey) return;
+    firstMods.current = modsKey;
+    void run(async () => {
+      const d = await api.getModpack(id);
+      setDetail(d);
+      setMods(d.mods);
+      setModTab('pack');
+      refresh();
+    });
+  }, [id, modsKey, refresh]);
 
   const configDirty = !!config && !!savedConfig && sameConfig(config) !== sameConfig(savedConfig.config);
   const dirty =

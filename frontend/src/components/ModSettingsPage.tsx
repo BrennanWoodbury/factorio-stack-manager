@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import ErrorOutline from '@mui/icons-material/ErrorOutlineOutlined';
 import Extension from '@mui/icons-material/Extension';
-import { api } from '../api';
+import { api, type ApiError } from '../api';
 import { fromHex, rangeText, sameValue, sameValues, toHex, valueProblem, valueText } from '../modSettings';
 import type { ModSetting, SettingValue, SettingValues, TemplateModSettings } from '../types';
 import { run } from '../ui';
@@ -26,11 +26,13 @@ const sectionId = (mod: string) => `mod-settings-${mod}`;
  * of the mods beside them that goes to each. The mods say which settings they have, so FSM shows
  * the right control, default and limits for each. Changed in a draft, like the rest of a template.
  */
-export function ModSettingsPage({ id, unsavedMods = false, onBack, onOpenDraft }: {
+export function ModSettingsPage({ id, unsavedMods = false, onBack, onModsAdded, onOpenDraft }: {
   id: string;
   /** The template's page has mod changes that aren't saved, so their settings aren't here yet. */
   unsavedMods?: boolean;
   onBack: () => void;
+  /** Missing mods were added and are downloading: go to the template's mods, which show it. */
+  onModsAdded: () => void;
   /** Go to this page in the template's draft. */
   onOpenDraft: (id: string) => void;
 }) {
@@ -41,7 +43,8 @@ export function ModSettingsPage({ id, unsavedMods = false, onBack, onOpenDraft }
   const [saved, setSaved] = useState<TemplateModSettings | null>(null);
   const [values, setValues] = useState<SettingValues>({});
   const [unused, setUnused] = useState<SettingValues>({});
-  const [error, setError] = useState<{ message: string; mods: boolean } | null>(null);
+  const [error, setError] = useState<{ message: string; mods: boolean; missing: string[] } | null>(null);
+  const [adding, setAdding] = useState(false);
   const [saving, setSaving] = useState(false);
   const [leaving, setLeaving] = useState(false);
 
@@ -60,7 +63,10 @@ export function ModSettingsPage({ id, unsavedMods = false, onBack, onOpenDraft }
       const next = await api.modSettings(id);
       if (mine === latest.current) show(next);
     } catch (err) {
-      if (mine === latest.current) setError({ message: (err as Error).message, mods: (err as { code?: string }).code === 'VALIDATION' });
+      if (mine === latest.current) {
+        const { message, code, details } = err as Partial<ApiError> & Error;
+        setError({ message, mods: code === 'VALIDATION', missing: (details?.missingMods as string[] | undefined) ?? [] });
+      }
     }
   }, [id, show]);
   useEffect(() => {
@@ -88,6 +94,27 @@ export function ModSettingsPage({ id, unsavedMods = false, onBack, onOpenDraft }
     setSaving(false);
   };
   const editInDraft = () => run(async () => onOpenDraft((await api.openDraft(id)).pack.id));
+  // Unsaved mod changes may have them already, and the mods of a live or built-in template aren't changed here.
+  const missing = locked || pack.builtin || unsavedMods ? [] : error?.missing ?? [];
+  const addMissing = async () => {
+    setAdding(true);
+    await run(async () => {
+      const { mods: have } = await api.getModpack(id);
+      const names = new Set(missing);
+      // What they need comes too. If that can't be looked up now, this page names it next time.
+      for (const name of missing) {
+        const { required } = await api.resolveModDependencies(name, [...have.map((m) => m.name), ...names]).catch(() => ({ required: [] }));
+        for (const d of required) names.add(d.name);
+      }
+      const listed = new Set(have.map((m) => m.name));
+      await api.setModpackMods(id, [
+        ...have.map((m) => (names.has(m.name) ? { ...m, enabled: true } : m)),
+        ...[...names].filter((n) => !listed.has(n)).map((name) => ({ name, enabled: true, version: null })),
+      ]);
+      onModsAdded();
+    });
+    setAdding(false);
+  };
   const notice = downloadNotice(downloads);
 
   return (
@@ -122,7 +149,17 @@ export function ModSettingsPage({ id, unsavedMods = false, onBack, onOpenDraft }
       )}
 
       {error && (
-        <Banner kind="error" title={error.mods ? t('mod_settings.mods_failed') : t('mod_settings.couldnt_read')} actions={<Button size="small" onClick={() => void load()}>{t('template_detail.try_again')}</Button>}>
+        <Banner
+          kind="error"
+          title={error.mods ? t('mod_settings.mods_failed') : t('mod_settings.couldnt_read')}
+          // Trying again can't help until the mods change, and coming back here does that anyway.
+          actions={!error.mods ? <Button size="small" onClick={() => void load()}>{t('template_detail.try_again')}</Button>
+            : missing.length > 0 && (
+              <Button size="small" variant="primary" disabled={adding} onClick={() => void addMissing()}>
+                {adding ? t('mod_settings.adding') : t('mod_settings.add_missing', { count: missing.length })}
+              </Button>
+            )}
+        >
           {error.mods && <div>{t('mod_settings.fix_mods')}</div>}
           <div className="pre-wrap">{error.message}</div>
         </Banner>
