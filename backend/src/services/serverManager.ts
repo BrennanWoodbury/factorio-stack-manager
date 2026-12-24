@@ -7,7 +7,7 @@ import { createHash, randomUUID, randomBytes } from 'node:crypto';
 import { kvGet, kvJson, kvSet, setKvJson, type DB } from '../db/index.js';
 import { fileStamp, forgetPoint, notePoint, POINT_KINDS, recordPoint, renamePoint, savePoints, type Point, type PointKind } from './savePoints.js';
 import { describeSave, unpackBundle, type Manifest } from './timelineBundle.js';
-import type { WorldWarning, ServerRow, DraftState } from '../db/models.js';
+import { inheritsList, type WorldWarning, type ServerRow, type DraftState } from '../db/models.js';
 import { ServersRepo } from '../db/serversRepo.js';
 import { PortAllocator } from './portAllocator.js';
 import { DockerService, containerStatusLabel, conflictingHostPorts } from './dockerService.js';
@@ -20,6 +20,7 @@ import { SaveHistory } from './saveHistory.js';
 import { getFactorioAccount } from './factorioAccount.js';
 import { newestFitting, savedIn, tooNew, type SaveOption } from './worldVersion.js';
 import { portalModsFor, gameModeForSave } from './saveInspect.js';
+import { parseSettings, sameValue } from './modSettings.js';
 import { openSave, openSaveBuffer, requireHeader, requireSave } from './saveFile.js';
 import { keepKnownControls, type PackWorldGen } from './packWorldGen.js';
 import {
@@ -333,7 +334,7 @@ export class ServerManager {
   templates?: {
     nextStart(serverId: string): NextStart | null;
     publishNote(templateId: string | null, since: string): string;
-    useNewest(serverId: string): void; nextVersion(serverId: string): string | null; releaseFolder(folder?: string | null): void };
+    useNewest(serverId: string): void; nextVersion(serverId: string): string | null; nextModSettings?(serverId: string): string | null; releaseFolder(folder?: string | null): void };
 
   constructor(
     private readonly db: DB,
@@ -742,13 +743,8 @@ export class ServerManager {
     await this.packMods?.ensure(next.template);
     const missing = this.missingMods(world.file, next.template);
     if (missing.length === 0) return null;
-    const keep = (file: string) => this.keepWorldAs(id, file, 'missing-mods');
     try {
-      const running = (await this.docker.status(id)).running;
-      const backup = running
-        ? await this.withCurrentWorld(id, keep)
-        // Never started, or stopped: the file is the world.
-        : await this.withCurrentWorld(id, keep).catch(() => keep(world.file));
+      const backup = await this.keepWorld(id, world.file, 'missing-mods');
       return { at: new Date().toISOString(), missing, backup };
     } catch (err) {
       throw new AppError(
@@ -756,6 +752,13 @@ export class ServerManager {
         409, 'BACKUP_FAILED',
       );
     }
+  }
+
+  /** Copy the world being played, or the file a start would load when the server never played it. */
+  private async keepWorld(id: string, file: string, kind: 'before-update' | 'missing-mods'): Promise<string> {
+    const keep = (from: string) => this.keepWorldAs(id, from, kind);
+    if ((await this.docker.status(id)).running) return this.withCurrentWorld(id, keep);
+    return this.withCurrentWorld(id, keep).catch(() => keep(file));
   }
 
   /** What a server would get from another template. `version` is the Factorio it runs. */
@@ -795,9 +798,8 @@ export class ServerManager {
       compare(hasKey(`servers.setting.${key}`) ? t(`servers.setting.${key}`) : key, game[0][key], game[1][key]);
     }
     const names = (list: 'whitelist' | 'adminlist', r: ServerRow) => {
-      const [global, own] = list === 'whitelist'
-        ? [this.getGlobalWhitelist(), this.getServerWhitelist(id)] : [this.getGlobalAdminlist(), this.getServerAdminlist(id)];
-      return this.sanitizeNames([...global, ...(serverConfig(r)[list] ?? []), ...own]);
+      const own = list === 'whitelist' ? this.getServerWhitelist(id) : this.getServerAdminlist(id);
+      return this.sanitizeNames([...(inheritsList(r, list) ? this.offeredNames(r, list) : []), ...own]);
     };
     const lost = (list: 'whitelist' | 'adminlist') => {
       const after = new Set(names(list, next));
@@ -1076,9 +1078,8 @@ export class ServerManager {
     const limit = CASCADE.find((d) => d.key === 'maxPlayers')!;
     if (row.max_players_overridden !== 1) at.max_players = inheritedValue(this.db, limit, at).value;
     const names = (list: 'whitelist' | 'adminlist') => {
-      const global = list === 'whitelist' ? this.getGlobalWhitelist() : this.getGlobalAdminlist();
       const own = list === 'whitelist' ? this.getServerWhitelist(row.id) : this.getServerAdminlist(row.id);
-      return this.sanitizeNames([...global, ...(serverConfig(at)[list] ?? []), ...own]).sort();
+      return this.sanitizeNames([...(inheritsList(at, list) ? this.offeredNames(at, list) : []), ...own]).sort();
     };
     return {
       settings: hash(serverFiles.effectiveSettings(at, inheritedSettings(this.db, at))),
@@ -1293,15 +1294,16 @@ export class ServerManager {
     }
   }
 
-  async setServerWhitelist(id: string, names: string[]): Promise<ListChange> {
-    return this.setOwnNames(id, 'whitelist', names);
+  /** `inherit`: whether it also gets the names from Global Config and its template. What is left out stays. */
+  async setServerWhitelist(id: string, names?: string[], inherit?: boolean): Promise<ListChange> {
+    return this.setOwnNames(id, 'whitelist', names, inherit);
   }
 
   /** One change to a server's lists at a time, so a second one starts from the first's result. */
   private readonly listChanges = new Map<string, Promise<unknown>>();
 
-  private setOwnNames(id: string, list: 'whitelist' | 'adminlist', names: string[]): Promise<ListChange> {
-    const change = (this.listChanges.get(id) ?? Promise.resolve()).catch(() => {}).then(() => this.changeOwnNames(id, list, names));
+  private setOwnNames(id: string, list: 'whitelist' | 'adminlist', names?: string[], inherit?: boolean): Promise<ListChange> {
+    const change = (this.listChanges.get(id) ?? Promise.resolve()).catch(() => {}).then(() => this.changeOwnNames(id, list, names, inherit));
     this.listChanges.set(id, change);
     return change.finally(() => {
       if (this.listChanges.get(id) === change) this.listChanges.delete(id);
@@ -1314,15 +1316,16 @@ export class ServerManager {
    * restart check looks every second and would see a change in between. When the server can't be
    * told, its next start brings the list in, and it shows a pending restart as for any setting.
    */
-  private async changeOwnNames(id: string, list: 'whitelist' | 'adminlist', names: string[]): Promise<ListChange> {
+  private async changeOwnNames(id: string, list: 'whitelist' | 'adminlist', names?: string[], inherit?: boolean): Promise<ListChange> {
     const row = this.get(id); // 404 if unknown
     const part = list === 'whitelist' ? 'whitelist' : 'admins';
-    const clean = this.sanitizeNames(names);
+    const clean = this.sanitizeNames(names ?? (list === 'whitelist' ? this.getServerWhitelist(id) : this.getServerAdminlist(id)));
+    const inherits = inherit ?? inheritsList(row, list);
     let live: boolean | null = null;
     if (row.status === 'running') {
       const before = list === 'whitelist' ? this.effectiveWhitelist(id) : this.effectiveAdminlist(id);
       try {
-        await this.tellNames(row, list, before, this.sanitizeNames([...this.inheritedNames(id, list), ...clean]));
+        await this.tellNames(row, list, before, this.sanitizeNames([...(inherits ? this.offeredNames(this.withTemplateSettings(id), list) : []), ...clean]));
         live = true;
       } catch (err) {
         live = false;
@@ -1342,11 +1345,14 @@ export class ServerManager {
       const own = list === 'whitelist' ? this.getServerWhitelist(id) : this.getServerAdminlist(id);
       if (list === 'whitelist') this.repo.setWhitelistJson(id, JSON.stringify(clean));
       else this.repo.setAdminlistJson(id, JSON.stringify(clean));
+      const switched = inherits !== inheritsList(row, list);
+      if (switched) this.repo.setInheritsList(id, list, inherits);
       if (upToDate) {
         was.parts[part] = hash();
         this.repo.update(id, { applied_json: JSON.stringify(was) } as never);
       }
-      this.event(id, 'players', listChange(list, own, clean));
+      if (switched) this.event(id, 'players', msg(`history.${list}_${inherits ? 'inherits' : 'not_inherited'}`));
+      if (!switched || JSON.stringify(own) !== JSON.stringify(clean)) this.event(id, 'players', listChange(list, own, clean));
     })();
     await this.maybeAutoRestart(id, true);
     return { names: clean, live };
@@ -1400,6 +1406,20 @@ export class ServerManager {
     return next ? { ...row, template_config_json: next.config } : row;
   }
 
+  /** The names Global Config and a server's template have for it, whether or not it inherits them. */
+  private offeredNames(row: ServerRow, list: 'whitelist' | 'adminlist'): string[] {
+    const global = list === 'whitelist' ? this.getGlobalWhitelist() : this.getGlobalAdminlist();
+    return this.sanitizeNames([...global, ...(serverConfig(row)[list] ?? [])]);
+  }
+
+  /** Whether a server inherits a list, the names it gets that way, and the ones it doesn't take. */
+  listInheritance(id: string, list: 'whitelist' | 'adminlist'): { inherit: boolean; inherited: string[]; ignored: string[] } {
+    const row = this.withTemplateSettings(id);
+    const inherit = inheritsList(row, list);
+    const names = this.offeredNames(row, list);
+    return { inherit, inherited: inherit ? names : [], ignored: inherit ? [] : names };
+  }
+
   /** Names a server gets from the global list and its template. */
   inheritedNames(id: string, list: 'whitelist' | 'adminlist'): string[] {
     const { global, template } = this.namesBySource(id, list);
@@ -1408,9 +1428,11 @@ export class ServerManager {
 
   /** The names a server gets from Global Config and from its template, apart. */
   namesBySource(id: string, list: 'whitelist' | 'adminlist'): { global: string[]; template: string[] } {
+    const row = this.withTemplateSettings(id);
+    if (!inheritsList(row, list)) return { global: [], template: [] };
     return {
       global: list === 'whitelist' ? this.getGlobalWhitelist() : this.getGlobalAdminlist(),
-      template: serverConfig(this.withTemplateSettings(id))[list] ?? [],
+      template: serverConfig(row)[list] ?? [],
     };
   }
 
@@ -1442,8 +1464,8 @@ export class ServerManager {
     }
   }
 
-  async setServerAdminlist(id: string, names: string[]): Promise<ListChange> {
-    return this.setOwnNames(id, 'adminlist', names);
+  async setServerAdminlist(id: string, names?: string[], inherit?: boolean): Promise<ListChange> {
+    return this.setOwnNames(id, 'adminlist', names, inherit);
   }
 
   getGlobalAdminlist(): string[] {
@@ -1779,27 +1801,45 @@ export class ServerManager {
     throw new AppError(t('saves.errors.still_loading'), 409, 'RESTORE_PENDING');
   }
 
-  /** Keep a copy of the world before a template moves this server to another Factorio version. */
-  /** Keep the world before a running server moves to another Factorio. Gives the copy's name. */
-  private async backupBeforeGameUpdate(id: string): Promise<string | null> {
+  /**
+   * Keep the world before its template moves it to another Factorio version or to other mod startup
+   * settings, which can take things out of it for good. Gives the copy's name.
+   */
+  private async backupBeforeUpdate(id: string): Promise<string | null> {
+    const world = this.worldFile(this.get(id));
+    if (!world) return null;
     const next = this.templates?.nextVersion(id);
-    if (!next) return null;
-    const ran = (await this.docker.status(id)).factorioVersion;
-    if (!ran || ran === next || !serverFiles.latestSaveName(id)) return null;
+    const ran = next ? (await this.docker.status(id)).factorioVersion : null;
+    const otherVersion = !!next && !!ran && ran !== next;
+    if (!otherVersion && !this.modSettingsChange(id, world.file)) return null;
     try {
-      return await this.withCurrentWorld(id, (file) => this.keepWorldAs(id, file, 'before-update'));
+      return await this.keepWorld(id, world.file, 'before-update');
     } catch (err) {
       throw new AppError(
-        t('servers.errors.update_no_backup', { from: ran, to: next, error: (err as Error).message }),
+        otherVersion ? t('servers.errors.update_no_backup', { from: ran, to: next, error: (err as Error).message })
+          : t('servers.errors.mod_settings_no_backup', { error: (err as Error).message }),
         409, 'BACKUP_FAILED',
       );
     }
   }
 
+  /** Whether the next start loads the world with other mod startup settings than the last one did. */
+  private modSettingsChange(id: string, world: string): boolean {
+    const was = this.get(id).template_mod_settings_json ?? null;
+    const next = this.templates?.nextModSettings?.(id) ?? null;
+    if (was === next || next === null) return false;
+    const [before, after] = [parseSettings(was) ?? {}, parseSettings(next) ?? {}];
+    const names = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((n) => !sameValue(before[n], after[n]));
+    if (names.length === 0) return false;
+    // The save says what the world has now, such as one brought with its settings.
+    const has = openSave(world).startupSettings ?? {};
+    return names.some((n) => after[n] === undefined || !sameValue(has[n], after[n]));
+  }
+
   private async startServer(id: string): Promise<void> {
     await this.recordVersion?.(id).catch((err) => managerLog.warn(`could not record the Factorio version for ${id}`, { error: err }));
     await this.resumeAfterCrash(id);
-    const kept = await this.backupBeforeGameUpdate(id);
+    const kept = await this.backupBeforeUpdate(id);
     const older = await this.startFromOlderWorld(id, kept);
     let warning = await this.backupBeforeMissingMods(id);
     if (older) warning = { at: new Date().toISOString(), missing: warning?.missing ?? [], backup: warning?.backup ?? null, olderWorld: older };
@@ -2894,6 +2934,17 @@ export class ServerManager {
     return str.trim();
   }
 
+  /** The world as last saved, without asking a running server for anything. Null before it has one. */
+  savedWorld(id: string): { file: string } | null {
+    const row = this.get(id);
+    return this.newestSave(row) ?? this.worldFile(row);
+  }
+
+  /** Read the world as it is now: a running server saves a copy first, which is deleted after. */
+  withWorldAsItIs<T>(id: string, read: (file: string) => T): Promise<T> {
+    return this.withCurrentWorld(id, read);
+  }
+
   // ---- Save now ----
 
   private async withCurrentWorld<T>(id: string, consume: (file: string, source: string) => T, liveOnly = false): Promise<T> {
@@ -2909,6 +2960,15 @@ export class ServerManager {
       throw new AppError(t('saves.errors.stopped_meanwhile'), 409, 'SERVER_STOPPED');
     }
 
+    const saved = this.newestSave(row);
+    if (saved) return consume(saved.file, saved.checkpoint ?? label);
+    throw new ValidationError(t('saves.errors.no_copy_of_world'));
+  }
+
+  /** The newest save of the world being played. `checkpoint` names an autosave; without it, it's the world file. */
+  private newestSave(row: ServerRow): { file: string; checkpoint?: string } | null {
+    const { id } = row;
+    const active = this.activeSaveName(row);
     // Only the actual boot file can contain the save Factorio made on shutdown.
     // Compare it with checkpoints from the same run.
     const latest = this.saveHistory.latestInCurrentRun(id, this.historyKeep(id));
@@ -2918,11 +2978,10 @@ export class ServerManager {
       const file = serverFiles.savePath(id, active);
       const stat = fs.lstatSync(file, { throwIfNoEntry: false });
       if (stat?.isFile() && stat.size > 0 && (!latest || Math.floor(stat.mtimeMs) > latest.at)) {
-        return consume(file, label);
+        return { file };
       }
     }
-    if (latest?.file) return consume(latest.file, latest.name);
-    throw new ValidationError(t('saves.errors.no_copy_of_world'));
+    return latest?.file ? { file: latest.file, checkpoint: latest.name } : null;
   }
 
   async captureSave(id: string, requested: string): Promise<{ name: string }> {

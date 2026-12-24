@@ -337,8 +337,8 @@ async function perform(action: Action, p: PlayerEntry, server: Server, data: Ser
   const next = (names: string[]) => [...names.filter((n) => !sameName(n, name)), ...(on ? [name] : [])];
   const ok = await run(async () => {
     live = action === 'admin' || action === 'unadmin'
-      ? (await api.setAdminlist(server.id, next((await api.getAdminlist(server.id)).adminlist))).live
-      : (await api.setWhitelist(server.id, next((await api.getWhitelist(server.id)).whitelist))).live;
+      ? (await api.setAdminlist(server.id, { adminlist: next((await api.getAdminlist(server.id)).adminlist) })).live
+      : (await api.setWhitelist(server.id, { whitelist: next((await api.getWhitelist(server.id)).whitelist) })).live;
   });
   if (!ok) return false;
   if (live === false) toast(t('players.saved_for_restart'), 'info');

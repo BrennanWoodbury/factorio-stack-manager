@@ -28,8 +28,6 @@ export interface Server {
   folder?: string;
   /** In-game time as last read (every 10 minutes while running), and when. */
   playTime?: { seconds: number; at: string } | null;
-  /** How many have joined its world, as last read; null when FSM doesn't know. */
-  playersJoined?: number | null;
   /** Runs on the modpack's shared mods folder. */
   modpackMounted?: boolean;
   factorioTag: string;
@@ -553,7 +551,12 @@ export interface TemplateConfig {
 }
 
 /** What a page of config sets: the same for a template, a server and the global defaults. */
-export type ServerConfig = TemplateConfig;
+export interface ServerConfig extends TemplateConfig {
+  /** A server's player lists that don't add the names from Global Config and its template. */
+  inherit?: Partial<Record<PlayerListKey, false>>;
+}
+
+export type PlayerListKey = 'whitelist' | 'adminlist' | 'banlist';
 
 export interface TemplateConfigResult {
   config: TemplateConfig;
@@ -848,4 +851,48 @@ export interface DeleteSummary {
   autosaves: number;
   points: string[];
   bytes: number;
+}
+
+/** One planet's map on a server's World page. */
+export interface PlanetMap {
+  name: string;
+  spawn: { x: number; y: number };
+  /** The revealed land's edges, in game tiles. */
+  bounds: { left: number; top: number; right: number; bottom: number };
+  /** Each picture's column, row and file. Column 0, row 0 starts at the world's 0, 0. */
+  tiles: [number, number, string][];
+}
+export interface WorldMapView {
+  map: { at: string; planets: PlanetMap[] } | null;
+  drawing: boolean;
+  /** Why the last try didn't work; the map from before stays. */
+  error: string | null;
+  noWorld: boolean;
+}
+
+export interface SettingColor { r: number; g: number; b: number; a: number }
+export type SettingValue = boolean | number | string | SettingColor;
+export type SettingValues = Record<string, SettingValue>;
+
+/** A mod's startup setting, as Factorio reports it with the mods loaded. */
+export interface ModSetting {
+  name: string;
+  mod: string;
+  type: 'bool' | 'int' | 'double' | 'string' | 'color';
+  default: SettingValue;
+  min?: number;
+  max?: number;
+  allowed?: (string | number)[];
+  /** Text that may be left empty. */
+  blank?: boolean;
+  label: string;
+  description: string;
+}
+
+export interface TemplateModSettings {
+  settings: ModSetting[];
+  /** The ones that aren't at their default. */
+  values: SettingValues;
+  /** Values of settings none of the template's mods has now. */
+  unused: SettingValues;
 }

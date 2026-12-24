@@ -27,6 +27,8 @@ export interface ModpackRow {
   config_json?: string | null;
   /** Players its servers ban (Ban[]). Part of its config, but stored apart: an older FSM refuses a config with a key it doesn't know. */
   bans_json?: string | null;
+  /** Its mods' startup settings that differ from the defaults (SettingValues); null while its mod-settings.dat decides. */
+  mod_settings_json?: string | null;
   /** The last test of this draft's mods (DraftTest). */
   test_json?: string | null;
   /** Don't look for newer releases of its mods. */

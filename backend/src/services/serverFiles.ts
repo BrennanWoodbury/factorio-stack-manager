@@ -551,6 +551,27 @@ end)
     this.writeServerSettingsIn(jobDir);
   }
 
+  /** A scenario that reports every setting the loaded mods have, in Factorio's order, and stops. */
+  writeModSettingsScenario(jobDir: string): void {
+    const dir = path.join(jobDir, 'scenarios', 'ftm-modsettings');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'control.lua'), `script.on_init(function()
+  local out = {}
+  for name, s in pairs(prototypes.mod_setting) do
+    if s.setting_type == "startup" then
+      out[#out + 1] = {
+        name = name, mod = s.mod, type = s.type, order = s.order, hidden = s.hidden, default = s.default_value,
+        min = s.minimum_value, max = s.maximum_value, allowed = s.allowed_values, blank = s.allow_blank,
+      }
+    end
+  end
+  log("FTM_BEGIN" .. helpers.table_to_json(out) .. "FTM_END")
+  error("FTM_STOP")
+end)
+`);
+    this.writeServerSettingsIn(jobDir);
+  }
+
   /** Write the map-gen settings to encode; returns the in-container path. */
   writeEncodeSettings(serverId: string, mapGen: Record<string, unknown>): string {
     const dir = this.importScratchDir(serverId);

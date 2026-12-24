@@ -53,6 +53,9 @@ import type {
   Server,
   ServerStatus,
   SystemStatus,
+  WorldMapView,
+  SettingValues,
+  TemplateModSettings,
 } from './types';
 import type { DisplayPrefs } from './format';
 
@@ -70,6 +73,8 @@ export class ApiError extends Error {
     message: string,
     readonly code: string,
     readonly status: number,
+    /** More to act on, such as the names of missing mods. */
+    readonly details?: Record<string, unknown>,
   ) {
     super(message);
   }
@@ -85,8 +90,8 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
   if (res.status === 204) return undefined as T;
   const json = await res.json().catch(() => null);
   if (!res.ok) {
-    const err = (json as { error?: { code: string; message: string } })?.error;
-    throw new ApiError(err?.message ?? `HTTP ${res.status}`, err?.code ?? 'ERROR', res.status);
+    const err = (json as { error?: { code: string; message: string; details?: Record<string, unknown> } })?.error;
+    throw new ApiError(err?.message ?? `HTTP ${res.status}`, err?.code ?? 'ERROR', res.status, err?.details);
   }
   return json as T;
 }
@@ -120,6 +125,13 @@ async function sendFile<T>(path: string, file: File, fields: Record<string, stri
   return json as T;
 }
 
+/** `inherited`: what a server's list gets from Global Config and its template. `ignored`: the same when it doesn't inherit. */
+interface ListInheritance<T> {
+  inherit: boolean;
+  inherited: T[];
+  ignored: T[];
+}
+
 export const api = {
   // auth
   me: () => req<{ authenticated: boolean; version?: string }>('GET', '/auth/me'),
@@ -147,6 +159,10 @@ export const api = {
   // servers
   listServers: () => req<{ servers: Server[] }>('GET', '/servers'),
   getServer: (id: string) => req<{ server: Server }>('GET', `/servers/${id}`),
+  /** The world's maps. While it's asked for, FSM draws them again after each save. */
+  world: (id: string) => req<WorldMapView>('GET', `/servers/${id}/world`),
+  refreshWorld: (id: string) => req<WorldMapView>('POST', `/servers/${id}/world/refresh`),
+  worldPictureUrl: (id: string, file: string) => `/api/servers/${id}/world/tiles/${file}`,
   updateServer: (id: string, input: Record<string, unknown>) =>
     req<{ server: Server }>('PATCH', `/servers/${id}`, input),
   deleteServer: (id: string) => req<void>('DELETE', `/servers/${id}`),
@@ -388,6 +404,9 @@ export const api = {
   templateConfig: (id: string) => req<TemplateConfigResult>('GET', `/modpacks/${id}/config`),
   setTemplateConfig: (id: string, config: TemplateConfig) =>
     req<{ config: TemplateConfig }>('PUT', `/modpacks/${id}/config`, { config }),
+  modSettings: (id: string) => req<TemplateModSettings>('GET', `/modpacks/${id}/mod-settings`),
+  /** Every value that isn't at its default. */
+  setModSettings: (id: string, values: SettingValues) => req<TemplateModSettings>('PUT', `/modpacks/${id}/mod-settings`, { values }),
   uploadTemplateMod: (id: string, file: File, replace?: string) =>
     sendFile<{ name: string; version: string }>(`/modpacks/${id}/mods/upload${replace ? `?replace=${encodeURIComponent(replace)}` : ''}`, file),
   uploadedModUrl: (id: string, name: string) => `/api/modpacks/${id}/mods/${encodeURIComponent(name)}/file`,
@@ -401,24 +420,24 @@ export const api = {
 
   // whitelist. `live`: a running server has the change already; null when it isn't running.
   getWhitelist: (id: string) =>
-    req<{ whitelist: string[]; inherited?: string[] }>('GET', `/servers/${id}/whitelist`),
-  setWhitelist: (id: string, whitelist: string[]) =>
-    req<{ whitelist: string[]; live: boolean | null }>('PUT', `/servers/${id}/whitelist`, { whitelist }),
+    req<{ whitelist: string[] } & ListInheritance<string>>('GET', `/servers/${id}/whitelist`),
+  setWhitelist: (id: string, change: { whitelist?: string[]; inherit?: boolean }) =>
+    req<{ whitelist: string[]; live: boolean | null }>('PUT', `/servers/${id}/whitelist`, change),
   getGlobalWhitelist: () => req<{ whitelist: string[] }>('GET', '/global/whitelist'),
   setGlobalWhitelist: (whitelist: string[]) =>
     req<{ whitelist: string[] }>('PUT', '/global/whitelist', { whitelist }),
 
   // admin list (same shape as whitelist)
-  getAdminlist: (id: string) => req<{ adminlist: string[]; inherited?: string[] }>('GET', `/servers/${id}/adminlist`),
-  setAdminlist: (id: string, adminlist: string[]) =>
-    req<{ adminlist: string[]; live: boolean | null }>('PUT', `/servers/${id}/adminlist`, { adminlist }),
+  getAdminlist: (id: string) => req<{ adminlist: string[] } & ListInheritance<string>>('GET', `/servers/${id}/adminlist`),
+  setAdminlist: (id: string, change: { adminlist?: string[]; inherit?: boolean }) =>
+    req<{ adminlist: string[]; live: boolean | null }>('PUT', `/servers/${id}/adminlist`, change),
   getGlobalAdminlist: () => req<{ adminlist: string[] }>('GET', '/global/adminlist'),
   setGlobalAdminlist: (adminlist: string[]) =>
     req<{ adminlist: string[] }>('PUT', '/global/adminlist', { adminlist }),
 
   // ban list. `was`: the list the change was made to, so a ban made in the game meanwhile stays.
-  getBanlist: (id: string) => req<{ banlist: Ban[]; inherited: Ban[] }>('GET', `/servers/${id}/banlist`),
-  setBanlist: (id: string, banlist: Ban[], was: Ban[]) => req<{ banlist: Ban[] }>('PUT', `/servers/${id}/banlist`, { banlist, was }),
+  getBanlist: (id: string) => req<{ banlist: Ban[] } & ListInheritance<Ban>>('GET', `/servers/${id}/banlist`),
+  setBanlist: (id: string, change: { banlist?: Ban[]; was?: Ban[]; inherit?: boolean }) => req<{ banlist: Ban[] }>('PUT', `/servers/${id}/banlist`, change),
   getGlobalBanlist: () => req<{ banlist: Ban[] }>('GET', '/global/banlist'),
   /** `waiting`: the names of servers that couldn't be told yet. */
   setGlobalBanlist: (banlist: Ban[]) => req<{ banlist: Ban[]; waiting: string[] }>('PUT', '/global/banlist', { banlist }),

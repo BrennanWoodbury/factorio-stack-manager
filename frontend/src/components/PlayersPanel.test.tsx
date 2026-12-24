@@ -151,7 +151,7 @@ test('making an admin is confirmed for this server only and adds to its own list
   const ask = dialog('Make ann an admin?');
   expect(ask.getByText('This applies to Nauvis only, not your other servers.')).toBeTruthy();
   fireEvent.click(ask.getByRole('button', { name: 'Make Admin' }));
-  await waitFor(() => expect(api.setAdminlist).toHaveBeenCalledWith('s1', ['zoe', 'ann']));
+  await waitFor(() => expect(api.setAdminlist).toHaveBeenCalledWith('s1', { adminlist: ['zoe', 'ann'] }));
   await waitFor(() => expect(onChanged).toHaveBeenCalled());
 });
 
@@ -175,7 +175,7 @@ test('taking the last one off the whitelist says it opens the server', async () 
   const ask = dialog('Remove ann from the whitelist?');
   expect(ask.getByText(/from then on, anyone with the address and the password can join/)).toBeTruthy();
   fireEvent.click(ask.getByRole('button', { name: 'Remove' }));
-  await waitFor(() => expect(api.setWhitelist).toHaveBeenCalledWith('s1', []));
+  await waitFor(() => expect(api.setWhitelist).toHaveBeenCalledWith('s1', { whitelist: [] }));
 });
 
 test.each([
@@ -226,7 +226,7 @@ test.each([
   pick(choice);
   fireEvent.click(next());
   fireEvent.click(within(await screen.findByRole('dialog', { name: title })).getByRole('button', { name: confirm }));
-  await waitFor(() => expect(api[call]).toHaveBeenCalledWith('s1', ['mal']));
+  await waitFor(() => expect(api[call]).toHaveBeenCalledWith('s1', { [call === 'setAdminlist' ? 'adminlist' : 'whitelist']: ['mal'] }));
 });
 
 test('banning from Add Player asks for the reason, and cancelling goes back to what was typed', async () => {

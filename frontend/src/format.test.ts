@@ -17,7 +17,8 @@ test('play time rounds to the nearest 15 minutes', () => {
   expect(playTime(8 * 60)).toBe('15m');
   expect(playTime(2 * 3600 + 22 * 60)).toBe('2h 15m');
   expect(playTime(2 * 3600 + 23 * 60)).toBe('2h 30m');
-  expect(playTime(26 * 3600 + 52 * 60 + 30)).toBe('1d 3h 0m');
+  expect(playTime(26 * 3600 + 52 * 60 + 30)).toBe('27h 0m');
+  expect(playTime(312 * 3600 + 30 * 60)).toBe('312h 30m');
 });
 
 describe('dates and times follow FSM Settings', () => {

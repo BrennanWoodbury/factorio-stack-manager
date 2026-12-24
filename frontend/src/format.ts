@@ -145,12 +145,11 @@ export function uptime(startedAt: string | undefined | null, now = Date.now()): 
   return `${m}m`;
 }
 
-/** In-game time to the nearest 15 minutes, such as "2d 3h 15m", "4h 30m" or "under 15m". */
+/** In-game time to the nearest 15 minutes, such as "51h 15m", "4h 30m" or "under 15m". Hours keep counting up, as in the game. */
 export function playTime(seconds: number): string {
   const quarters = Math.round(seconds / 900);
   if (quarters === 0) return t('format.under_15m');
   const m = quarters * 15;
-  const d = Math.floor(m / 1440);
-  const h = Math.floor((m % 1440) / 60);
-  return [d > 0 && `${d}d`, (d > 0 || h > 0) && `${h}h`, `${m % 60}m`].filter(Boolean).join(' ');
+  const h = Math.floor(m / 60);
+  return h > 0 ? `${h}h ${m % 60}m` : `${m}m`;
 }

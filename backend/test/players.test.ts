@@ -111,7 +111,6 @@ test('a failed read keeps the last list and says why', async (t) => {
   assert.match(failed.error!, /connection refused/);
   assert.equal(failed.at, before.at);
   assert.deepEqual(failed.players.map((p) => [p.name, p.online]), [['ann', false]], 'nobody is said to be online without knowing');
-  assert.equal(a.ctx.players.joinedCount(id), 1);
 });
 
 test('the list follows the world: after a restore the old one no longer shows, but when they were last online is kept', async (t) => {
@@ -119,13 +118,11 @@ test('the list follows the world: after a restore the old one no longer shows, b
   game.players.set('ann', true);
   await get();
   stop();
-  const server = async () => (await a.call('GET', '/servers')).body.servers.find((s: { id: string }) => s.id === id);
-  assert.equal((await server()).playersJoined, 1);
+  assert.equal((await get()).players.length, 1);
   const later = new Date(Date.now() + 3_600_000);
   fs.utimesSync(world, later, later);
   const now = await get();
   assert.deepEqual([now.at, now.players], [null, []]);
-  assert.equal((await server()).playersJoined, null);
   await a.call('PUT', `/servers/${id}/adminlist`, { adminlist: ['ann'] });
   assert.ok((await get()).players[0].lastOnline);
 });
@@ -141,6 +138,41 @@ test('names from Global Config and the template say where they come from, whoeve
   assert.deepEqual((await who('tess'))!.admin, { from: 'template', template: 'Trains' });
   // Adding here adds to the inherited names.
   assert.deepEqual(a.ctx.manager.effectiveWhitelist(id).map((n) => n.toLowerCase()).sort(), ['gus', 'own', 'tess']);
+});
+
+test('a list that does not inherit has only the names set on the server, and gets the others back when it inherits again', async (t) => {
+  const { a, id, game, template, who, get, history } = await setup(t);
+  a.ctx.modpacksRepo.update(template, { config_json: JSON.stringify({ adminlist: ['tess'], whitelist: ['tess'] }) });
+  a.ctx.repo.update(id, { template_config_json: JSON.stringify({ adminlist: ['tess'], whitelist: ['tess'] }) } as never);
+  await a.call('PUT', '/global/whitelist', { whitelist: ['gus'] });
+  await a.call('PUT', '/global/adminlist', { adminlist: ['gus'] });
+  started(a, id);
+  const manager = a.ctx.manager;
+  const list = async (name: string) => (await a.call('GET', `/servers/${id}/${name}`)).body;
+  assert.deepEqual(await list('whitelist'), { whitelist: [], inherit: true, inherited: ['gus', 'tess'], ignored: [] }, 'on to begin with');
+
+  // Switched off together with a name of its own: ann is on before the others go.
+  assert.equal((await a.call('PUT', `/servers/${id}/whitelist`, { whitelist: ['ann'], inherit: false })).body.live, true);
+  assert.deepEqual(game.sent, ['/whitelist add ann', '/whitelist remove gus', '/whitelist remove tess']);
+  assert.deepEqual(await list('whitelist'), { whitelist: ['ann'], inherit: false, inherited: [], ignored: ['gus', 'tess'] });
+  assert.deepEqual([manager.effectiveWhitelist(id), manager.effectiveAdminlist(id)], [['ann'], ['gus', 'tess']], 'each list has its own switch');
+  assert.deepEqual([(await get()).whitelistCount, (await who('gus'))!.whitelisted, (await who('gus'))!.admin], [1, null, { from: 'global' }]);
+  assert.ok((await history()).some((e) => e.message === 'The whitelist no longer inherits from Global Config or the template.'));
+
+  // A change to the names alone keeps the switch, and one to the switch alone keeps the names.
+  await a.call('PUT', `/servers/${id}/whitelist`, { whitelist: ['ann', 'bob'] });
+  assert.equal((await list('whitelist')).inherit, false);
+  await a.call('PUT', '/global/whitelist', { whitelist: ['gus', 'new'] });
+  assert.deepEqual(manager.restartReasons(id), [], 'a change to a list it ignores needs no restart');
+  await a.call('PUT', `/servers/${id}/whitelist`, { inherit: true });
+  assert.deepEqual(manager.effectiveWhitelist(id), ['gus', 'new', 'tess', 'ann', 'bob']);
+
+  // The last name going opens the server first.
+  game.sent = [];
+  await a.call('PUT', `/servers/${id}/whitelist`, { whitelist: [], inherit: false });
+  assert.equal(game.sent[0], '/whitelist disable');
+  assert.deepEqual(manager.restartReasons(id), []);
+  assert.equal((await a.call('PUT', `/servers/${id}/whitelist`, {})).status, 400);
 });
 
 test('a running server gets whitelist and admin changes at once, with no restart waiting', async (t) => {
@@ -445,6 +477,29 @@ test('taking someone off here whom Global Config bans too leaves them banned', a
   assert.deepEqual(listed(id), { eve: 'theirs' });
 });
 
+test('a server that does not inherit bans has only its own, running or stopped, and gets the others back when it inherits again', async (t) => {
+  for (const running of [true, false]) {
+    const { a, id, global, own, setOwn, history } = await banSetup(t, { running });
+    await setOwn([{ name: 'mal', reason: 'ours' }]);
+    await global([{ name: 'eve', reason: 'griefing' }, { name: 'zed', reason: 'spam' }]);
+    const put = (body: object) => a.call('PUT', `/servers/${id}/banlist`, body);
+    // Keeping one of them as the server's own, with the same reason.
+    assert.equal((await put({ banlist: [{ name: 'mal', reason: 'ours' }, { name: 'zed', reason: 'spam' }], inherit: false })).status, 200);
+    assert.deepEqual(listed(id), { mal: 'ours', zed: 'spam' });
+    assert.deepEqual((await own()).inherited, []);
+    const lines = (await history()).map((e) => e.message);
+    assert.ok(lines.includes('The ban list no longer inherits from Global Config or the template.'));
+    assert.ok(!lines.some((l) => l.startsWith('Unbanned')), 'nobody was unbanned in Global Config');
+    await global([{ name: 'eve', reason: 'griefing' }, { name: 'gus', reason: 'x' }]);
+    await a.ctx.bans.sync(id);
+    assert.deepEqual(listed(id), { mal: 'ours', zed: 'spam' }, 'a new global ban stays away');
+    await put({ inherit: true });
+    assert.deepEqual(listed(id), { mal: 'ours', zed: 'spam', eve: 'griefing', gus: 'x' });
+    assert.equal((await put({ banlist: [{ name: 'bad', reason: null }], inherit: false })).status, 400);
+    assert.equal(a.ctx.bans.inherits(id), true, 'a refused change switches nothing');
+  }
+});
+
 test('a ban list that cannot be read is left alone, and nothing FSM noted about it is forgotten', async (t) => {
   const { id, a, global, stop } = await banSetup(t);
   stop();
@@ -468,19 +523,21 @@ test('whatever order bans come and go in, only bans made on the server outlive t
   const mine = new Map<string, string>();
   let wanted = new Set<string>();
   let [g, m]: Bans[] = [[], []];
+  let inherit = true;
   for (let i = 0; i < 150; i++) {
     const name = names[pick(3)];
-    const step = pick(6);
+    const step = pick(7);
     game.down = step === 4;
     if (step === 0) await global((g = some(`g${pick(2)}`)));
     else if (step === 1) await templateBans((m = some('m')));
     else if (step === 2 && !(name in listed(id))) { game.reply(`/ban ${name} own${i}`); mine.set(name, `own${i}`); }
     else if (step === 3) { game.reply(`/unban ${name}`); mine.delete(name); }
     else if (step === 4) await global((g = some('late')));
+    else if (step === 5) await a.ctx.bans.setOwn(id, undefined, undefined, (inherit = !inherit));
     else await restart();
     game.down = false;
     await a.ctx.bans.sync(id);
-    wanted = new Set([...g, ...m].map((b) => b.name));
+    wanted = new Set((inherit ? [...g, ...m] : []).map((b) => b.name));
     assert.deepEqual(Object.keys(listed(id)).sort(), names.filter((n) => wanted.has(n) || mine.has(n)), `step ${i}`);
     for (const [n, reason] of mine) assert.equal(listed(id)[n], reason, `step ${i}: ${n} was banned here`);
   }

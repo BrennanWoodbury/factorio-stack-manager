@@ -24,6 +24,11 @@ interface Warm {
   timer?: NodeJS.Timeout;
 }
 
+/** Shell: give `$d/mods` the read-only mods in /packmods, as links, because Factorio writes into its mods folder. */
+export const LINK_MODS =
+  'for f in /packmods/*.zip; do [ -e "$f" ] && ln -s "$f" $d/mods/; done; ' +
+  'cp /packmods/mod-list.json /packmods/mod-settings.dat $d/mods/ 2>/dev/null';
+
 export class CancelledError extends AppError {
   constructor() {
     super('Replaced by a newer preview', 409, 'CANCELLED');
@@ -31,7 +36,7 @@ export class CancelledError extends AppError {
 }
 
 /** Run at most `size` jobs at once, in order; a cancelled job gives up its place. */
-class Slots {
+export class Slots {
   private busy = 0;
   private readonly queue: (() => void)[] = [];
   /** How many at once; read each time, so a change applies to the next one. */
@@ -177,6 +182,10 @@ export class PreviewPool {
       prepare: (dir: string, containerDir: string) => string[];
       collect: (r: { exitCode: number; logs: string }, dir: string) => T;
       signal?: AbortSignal;
+      /** Load the mods with their default startup settings instead of the pack's. */
+      defaultSettings?: boolean;
+      /** A file Factorio writes to its script-output folder, copied to the job's folder. */
+      output?: string;
       /** A background job: run it in its own container, removed when it ends. */
       once?: boolean;
     },
@@ -200,13 +209,15 @@ export class PreviewPool {
       const result = await this.docker.execIn(
         w.containerId,
         `d=/tmp/${job}; mkdir -p $d/mods $d/data; ` +
-          'for f in /packmods/*.zip; do [ -e "$f" ] && ln -s "$f" $d/mods/; done; ' +
-          'cp /packmods/mod-list.json /packmods/mod-settings.dat $d/mods/ 2>/dev/null; ' +
+          `${LINK_MODS}; ` +
+          (opts.defaultSettings ? 'rm -f $d/mods/mod-settings.dat; ' : '') +
           // A scenario, when the job has one, is read from Factorio's own data folder.
           `[ -d /work/${job}/scenarios ] && cp -r /work/${job}/scenarios $d/data/; ` +
           "printf '[path]\\nread-data=/opt/factorio/data\\nwrite-data=%s\\n' $d/data > $d/config.ini; " +
           `timeout ${JOB_TIMEOUT_SECONDS} /opt/factorio/bin/x64/factorio -c $d/config.ini --mod-directory $d/mods ${args} & ` +
-          'echo $! > $d/pid; wait $!; code=$?; rm -rf $d; exit $code',
+          'echo $! > $d/pid; wait $!; code=$?; ' +
+          (opts.output ? `cp $d/data/script-output/${opts.output} /work/${job}/ 2>/dev/null; ` : '') +
+          'rm -rf $d; exit $code',
       );
       if (w.temp.stopped) throw new StoppedByUserError();
       if (opts.signal?.aborted) throw new CancelledError();

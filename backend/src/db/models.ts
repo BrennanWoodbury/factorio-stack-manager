@@ -50,8 +50,12 @@ export interface ServerRow {
   max_players_overridden?: number;
   /** Its template's settings as of its last start (TemplateConfig). */
   template_config_json?: string | null;
+  /** Its template's mod startup settings as of its last start (SettingValues). */
+  template_mod_settings_json?: string | null;
   /** Bans FSM put in this server's ban list for Global Config or its template (Ban[]); any other there is its own. */
   inherited_bans_json?: string | null;
+  /** Its player lists that ignore Global Config and its template (PlayerListKey[]); null inherits them all. */
+  not_inherited_json?: string | null;
   auto_restart_overridden: number;
   backup_keep_manual_overridden: number;
   /** New-map generation settings (map-gen-settings.json). Nullable => image
@@ -69,6 +73,13 @@ export interface ServerRow {
   expires_at: string | null;
   /** Wizard resume state (see DraftState) as JSON; null for active. Migration v14. */
   draft_state_json: string | null;
+}
+
+export type PlayerListKey = 'whitelist' | 'adminlist' | 'banlist';
+
+/** Whether a server adds the names from Global Config and its template to one of its player lists. */
+export function inheritsList(row: Pick<ServerRow, 'not_inherited_json'>, list: PlayerListKey): boolean {
+  return !(row.not_inherited_json ? (JSON.parse(row.not_inherited_json) as string[]) : []).includes(list);
 }
 
 /** A world was started without mods it used; the backup is from before that. */
@@ -188,8 +199,6 @@ export interface ServerDto {
   folder?: string;
   /** In-game time as last read with `/time`, and when; null until it has run. */
   playTime?: { seconds: number; at: string } | null;
-  /** How many have joined its world, as last read; null when FSM doesn't know. */
-  playersJoined?: number | null;
   /** The timeline being played, and its branch when it has more than one. */
   playing?: { timeline: string; branch: string | null } | null;
   /** Bytes its own files take on disk: saves, autosaves and backups (not its template's mods). */
@@ -231,7 +240,7 @@ export function toDto(
   row: ServerRow,
   connectHost?: string,
   factorioImage?: string,
-  opts?: { hasFactorioCredentials?: boolean; hasWorld?: boolean; templateName?: string | null; folder?: string; playTime?: { seconds: number; at: string } | null; playersJoined?: number | null; playing?: { timeline: string; branch: string | null } | null; diskBytes?: number; access?: Pick<ServerDto, 'public' | 'hasPassword' | 'whitelistCount'> },
+  opts?: { hasFactorioCredentials?: boolean; hasWorld?: boolean; templateName?: string | null; folder?: string; playTime?: { seconds: number; at: string } | null; playing?: { timeline: string; branch: string | null } | null; diskBytes?: number; access?: Pick<ServerDto, 'public' | 'hasPassword' | 'whitelistCount'> },
 ): ServerDto {
   return {
     id: row.id,
@@ -253,7 +262,6 @@ export function toDto(
     templateName: opts?.templateName,
     folder: opts?.folder,
     playTime: opts?.playTime,
-    playersJoined: opts?.playersJoined,
     playing: opts?.playing,
     diskBytes: opts?.diskBytes,
     ...opts?.access,

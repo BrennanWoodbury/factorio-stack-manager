@@ -1,7 +1,7 @@
 import type { DB } from '../db/index.js';
 import { kvJson, setKvJson } from '../db/index.js';
 import type { ModpacksRepo } from '../db/modpacksRepo.js';
-import type { ServerRow } from '../db/models.js';
+import { inheritsList, type ServerRow } from '../db/models.js';
 import type { ServersRepo } from '../db/serversRepo.js';
 import { ConflictError, NotFoundError, ValidationError } from '../lib/errors.js';
 import { msg, t, type Message } from '../lib/i18n.js';
@@ -59,7 +59,7 @@ export const banText = (b: Ban): string => (b.reason ? `${b.name} (${b.reason})`
 export class BansService {
   constructor(
     private readonly db: DB,
-    private readonly servers: Pick<ServersRepo, 'list' | 'getById' | 'setInheritedBans'>,
+    private readonly servers: Pick<ServersRepo, 'list' | 'getById' | 'setInheritedBans' | 'setInheritsList'>,
     private readonly packs: Pick<ModpacksRepo, 'getById'>,
     private readonly rcon: Pick<RconService, 'player'>,
     private readonly deps: {
@@ -94,8 +94,18 @@ export class BansService {
     return kvJson<Ban[]>(this.db, KV_GLOBAL, []);
   }
 
+  /** Whether a server gets the bans from Global Config and its template. */
+  inherits(id: string): boolean {
+    return inheritsList(this.server(id), 'banlist');
+  }
+
   /** The bans a server should have from Global Config and its template, as last published. */
   inherited(id: string, templateId?: string): InheritedBan[] {
+    return this.inherits(id) ? this.offered(id, templateId) : [];
+  }
+
+  /** The bans Global Config and its template have for it, whether or not it inherits them. */
+  offered(id: string, templateId?: string): InheritedBan[] {
     const row = this.server(id);
     // A server with its own copy of a template's mods doesn't follow it.
     const follows = row.modpack_mounted === 1 || row.lifecycle !== 'active';
@@ -202,7 +212,8 @@ export class BansService {
       return true;
     } finally {
       this.record(id, 'banned', banned);
-      this.record(id, 'unbanned', lifted);
+      // Nobody was unbanned there when the server only stopped inheriting: History says that instead.
+      if (this.inherits(id)) this.record(id, 'unbanned', lifted);
     }
   }
 
@@ -260,18 +271,23 @@ export class BansService {
   /**
    * Set the server's own bans, as its Config does. `was` is the list the change was made to: only
    * what differs from it changes, so someone banned in the game meanwhile stays banned.
+   * `inherit`: whether it also gets the bans from Global Config and its template. What is left out stays.
    */
-  setOwn(id: string, bans: Ban[], was?: Ban[]): Promise<Ban[]> {
+  setOwn(id: string, bans?: Ban[], was?: Ban[], inherit?: boolean): Promise<Ban[]> {
     return this.inTurn(id, async () => {
       const row = this.server(id);
       const now = this.own(id);
       const from = was ?? now;
-      const to = dedupe(bans);
+      const to = dedupe(bans ?? from);
       const put = to.filter((b) => !from.some((x) => same(x, b)) && !now.some((x) => same(x, b)));
       const off = from.filter((b) => !find(to, b.name)).flatMap((b) => find(now, b.name) ?? []);
       // Bans made in the game can have no reason, and stay as they are.
       const bare = put.find((b) => !reasonKey(b.reason));
       if (bare) throw new ValidationError(t('players.errors.needs_reason', { name: bare.name }));
+      if (inherit !== undefined && inherit !== inheritsList(row, 'banlist')) {
+        this.servers.setInheritsList(id, 'banlist', inherit);
+        this.deps.event(id, msg(`history.banlist_${inherit ? 'inherits' : 'not_inherited'}`));
+      }
       const running = await this.deps.running(id);
       const done = { put: [] as Ban[], off: [] as Ban[] };
       try {

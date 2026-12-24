@@ -7,6 +7,7 @@ import multer from 'multer';
 import { z } from 'zod';
 import { getGlobalAdvancedSettings, getGlobalDefaults } from '../services/globalDefaults.js';
 import { templateConfigSchema, withoutRemoved } from '../services/templateConfig.js';
+import { settingValuesSchema } from '../services/modSettings.js';
 import { MAX_NOTE } from '../services/templateDrafts.js';
 import type { AppContext } from '../context.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
@@ -63,6 +64,17 @@ export function modpacksRouter(ctx: AppContext): Router {
     const config = parse(templateConfigSchema, withoutRemoved(parse(z.object({ config: z.unknown() }), req.body).config));
     res.json({ config: ctx.drafts.setConfig(req.params.id, config) });
   });
+
+  // ---- The startup settings its mods offer, and the values the template sets ----
+
+  r.get('/:id/mod-settings', asyncHandler(async (req, res) => void res.json(await ctx.modSettings.get(req.params.id))));
+  // `values` is every one that isn't at its default; what is left out goes back to it.
+  r.put('/:id/mod-settings', asyncHandler(async (req, res) => {
+    const { values } = parse(z.object({ values: settingValuesSchema }), req.body);
+    // Factorio loads the mods differently now, so a passed test no longer counts.
+    if (await ctx.modSettings.set(req.params.id, values)) ctx.draftTests.clear(req.params.id);
+    res.json(await ctx.modSettings.get(req.params.id));
+  }));
 
   // ---- Uploaded mods, and mods listed by a save ----
 

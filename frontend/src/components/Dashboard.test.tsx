@@ -278,14 +278,14 @@ test('Stop all is hidden when nothing is running', async () => {
   expect(screen.queryByRole('button', { name: /^Stop all/ })).toBeNull();
 });
 
-test('a stopped server is one line with only Start; one with a world warning keeps its card', async () => {
+test('a stopped server is one line with only World and Start; one with a world warning keeps its card', async () => {
   apiMocks.listServers.mockResolvedValue({ servers: [{ ...server, status: 'stopped' }] });
   apiMocks.status.mockResolvedValue({ id: 'server-1', status: 'stopped', running: false });
   const { unmount } = render(<Dashboard onOpen={vi.fn()} />);
   const card = (await screen.findByRole('button', { name: 'Start' })).closest('.server-card')!;
   expect(card.classList.contains('server-collapsed')).toBe(true);
   expect(card.textContent).not.toMatch(/Port:/);
-  expect(card.querySelectorAll('button')).toHaveLength(1);
+  expect([...card.querySelectorAll('button')].map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['World', 'Start']);
   unmount();
 
   apiMocks.listServers.mockResolvedValue({ servers: [{ ...server, status: 'stopped', worldWarning: { at: '', missing: ['foo'], backup: null } }] });

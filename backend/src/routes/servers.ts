@@ -150,14 +150,6 @@ export function serversRouter(ctx: AppContext): Router {
     return playTimeFits(time, world) ? { seconds: time.seconds, at: time.at } : null;
   };
 
-  const playersJoined = (id: string) => {
-    try {
-      return ctx.players.joinedCount(id);
-    } catch {
-      return null;
-    }
-  };
-
   // Who can find and join it. One server's damaged config doesn't fail the list.
   const accessOf = (id: string) => {
     try {
@@ -178,7 +170,6 @@ export function serversRouter(ctx: AppContext): Router {
       playing: manager.playing(row.id),
       diskBytes: serverFiles.diskUsage(row.id),
       access: accessOf(row.id),
-      playersJoined: playersJoined(row.id),
     });
 
   // ---- CRUD ----
@@ -601,6 +592,17 @@ export function serversRouter(ctx: AppContext): Router {
 
   const reasoned = z.object({ name: onePlayerSchema, reason: reasonSchema });
 
+  // ---- World page ----
+
+  r.get('/:id/world', asyncHandler(async (req, res) => void res.json(ctx.worldMaps.view(req.params.id))));
+  r.post('/:id/world/refresh', asyncHandler(async (req, res) => void res.json(ctx.worldMaps.refresh(req.params.id))));
+  r.get('/:id/world/tiles/:name', asyncHandler(async (req, res) => {
+    const file = ctx.worldMaps.tilePath(req.params.id, req.params.name);
+    if (!file) throw new NotFoundError(msg('things.map_picture'));
+    // Named by what it shows, so it never changes.
+    res.set('Cache-Control', 'private, max-age=31536000, immutable').type('png').sendFile(file, { dotfiles: 'allow' });
+  }));
+
   r.get('/:id/players', asyncHandler(async (req, res) => void res.json(await ctx.players.get(req.params.id))));
 
   r.post(
@@ -635,15 +637,15 @@ export function serversRouter(ctx: AppContext): Router {
   r.get(
     '/:id/whitelist',
     asyncHandler(async (req, res) => {
-      res.json({ whitelist: manager.getServerWhitelist(req.params.id), inherited: manager.inheritedNames(req.params.id, 'whitelist') });
+      res.json({ whitelist: manager.getServerWhitelist(req.params.id), ...manager.listInheritance(req.params.id, 'whitelist') });
     }),
   );
 
   r.put(
     '/:id/whitelist',
     asyncHandler(async (req, res) => {
-      const body = parse(z.object({ whitelist: z.array(playerNameSchema) }), req.body);
-      const { names, live } = await manager.setServerWhitelist(req.params.id, body.whitelist);
+      const body = parse(z.object({ whitelist: z.array(playerNameSchema).optional(), inherit: z.boolean().optional() }).refine((b) => b.whitelist || b.inherit !== undefined, t('players.errors.whitelist_list')), req.body);
+      const { names, live } = await manager.setServerWhitelist(req.params.id, body.whitelist, body.inherit);
       res.json({ whitelist: names, live });
     }),
   );
@@ -653,15 +655,15 @@ export function serversRouter(ctx: AppContext): Router {
   r.get(
     '/:id/adminlist',
     asyncHandler(async (req, res) => {
-      res.json({ adminlist: manager.getServerAdminlist(req.params.id), inherited: manager.inheritedNames(req.params.id, 'adminlist') });
+      res.json({ adminlist: manager.getServerAdminlist(req.params.id), ...manager.listInheritance(req.params.id, 'adminlist') });
     }),
   );
 
   r.put(
     '/:id/adminlist',
     asyncHandler(async (req, res) => {
-      const body = parse(z.object({ adminlist: z.array(playerNameSchema) }), req.body);
-      const { names, live } = await manager.setServerAdminlist(req.params.id, body.adminlist);
+      const body = parse(z.object({ adminlist: z.array(playerNameSchema).optional(), inherit: z.boolean().optional() }).refine((b) => b.adminlist || b.inherit !== undefined, t('players.errors.admin_list')), req.body);
+      const { names, live } = await manager.setServerAdminlist(req.params.id, body.adminlist, body.inherit);
       res.json({ adminlist: names, live });
     }),
   );
@@ -675,18 +677,24 @@ export function serversRouter(ctx: AppContext): Router {
     '/:id/banlist',
     asyncHandler(async (req, res) => {
       manager.get(req.params.id);
-      res.json({ banlist: ctx.bans.own(req.params.id), inherited: ctx.bans.inherited(req.params.id).map(({ name, reason }) => ({ name, reason })) });
+      const inherit = ctx.bans.inherits(req.params.id);
+      const offered = ctx.bans.offered(req.params.id).map(({ name, reason }) => ({ name, reason }));
+      res.json({ banlist: ctx.bans.own(req.params.id), inherit, inherited: inherit ? offered : [], ignored: inherit ? [] : offered });
     }),
   );
 
   r.put(
     '/:id/banlist',
     asyncHandler(async (req, res) => {
-      const { banlist, was } = parse(z.object({ banlist: ownBans, was: ownBans.optional() }), req.body);
+      const { banlist, was, inherit } = parse(
+        z.object({ banlist: ownBans.optional(), was: ownBans.optional(), inherit: z.boolean().optional() })
+          .refine((b) => b.banlist || b.inherit !== undefined, t('players.errors.ban_list')),
+        req.body,
+      );
       const before = new Set((was ?? ctx.bans.own(req.params.id)).map((b) => b.name.toLowerCase()));
       // A new name has to be one Factorio's command takes.
-      for (const b of banlist) if (!before.has(b.name.toLowerCase())) parse(onePlayerSchema, b.name);
-      res.json({ banlist: await ctx.bans.setOwn(req.params.id, banlist, was) });
+      for (const b of banlist ?? []) if (!before.has(b.name.toLowerCase())) parse(onePlayerSchema, b.name);
+      res.json({ banlist: await ctx.bans.setOwn(req.params.id, banlist, was, inherit) });
     }),
   );
 
