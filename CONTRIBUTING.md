@@ -205,7 +205,9 @@ repository, it fetches tags again, works out the version, checks that the merged
 has a current approval from a maintainer who isn't its author, and reruns the backend tests, the
 frontend tests and build, and the Unraid template check. Only then does it tag the exact merge
 commit and publish `1.2.3` / `1.2` / `1` / `latest`, with `1.2.3` stamped into the image. GitHub
-writes the release notes from the pull requests merged since the last tag.
+writes the release notes from the pull requests merged since the last tag, and
+`scripts/release-notes.mjs` leaves out the ones from `scratch-pad` and `development`, which only
+repeat changes already listed.
 
 To finish an interrupted release, run the release workflow from `main` with the full SHA of the
 original commit on `main`. The workflow checks the commit is in `main`'s first-parent history first.

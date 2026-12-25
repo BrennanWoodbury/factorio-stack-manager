@@ -270,10 +270,12 @@ jobs:
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "GitHub Release $TAG already exists"
-          elif [ -n "$PREVIOUS_TAG" ]; then
-            gh release create "$TAG" --verify-tag --generate-notes --notes-start-tag "$PREVIOUS_TAG" --title "$TAG"
+          # Leaves out the PRs that only move changes between branches, so each change is listed once.
+          elif node scripts/release-notes.mjs "$TAG" "$PREVIOUS_TAG" > "$RUNNER_TEMP/notes.md"; then
+            gh release create "$TAG" --verify-tag --notes-file "$RUNNER_TEMP/notes.md" --title "$TAG"
           else
-            gh release create "$TAG" --verify-tag --generate-notes --title "$TAG"
+            echo "::warning::Could not leave out repeated pull requests; using GitHub's own notes"
+            gh release create "$TAG" --verify-tag --generate-notes ${PREVIOUS_TAG:+--notes-start-tag "$PREVIOUS_TAG"} --title "$TAG"
           fi
 
       - name: Record distribution deployments
