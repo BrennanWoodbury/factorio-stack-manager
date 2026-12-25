@@ -7,13 +7,13 @@
   <Shell>sh</Shell>
   <Privileged>true</Privileged>
 
-  <Icon>https://raw.githubusercontent.com/BrennanWoodbury/factorio-stack-manager/main/icon.png</Icon>
+  <Icon>https://raw.githubusercontent.com/FactorioStack/factorio-stack-manager/main/icon.png</Icon>
   <WebUI>http://[IP]:[PORT:34190]</WebUI>
 
-  <Support>https://github.com/BrennanWoodbury/factorio-stack-manager/issues/new?template=unraid-support.yml</Support>
-  <Project>https://github.com/BrennanWoodbury/factorio-stack-manager</Project>
-  <TemplateURL>https://raw.githubusercontent.com/BrennanWoodbury/factorio-stack-manager/main/templates/factorio-stack-manager.xml</TemplateURL>
-  <ReadMe>https://raw.githubusercontent.com/BrennanWoodbury/factorio-stack-manager/main/README.md</ReadMe>
+  <Support>https://github.com/FactorioStack/factorio-stack-manager/issues/new?template=unraid-support.yml</Support>
+  <Project>https://github.com/FactorioStack/factorio-stack-manager</Project>
+  <TemplateURL>https://raw.githubusercontent.com/FactorioStack/factorio-stack-manager/main/templates/factorio-stack-manager.xml</TemplateURL>
+  <ReadMe>https://raw.githubusercontent.com/FactorioStack/factorio-stack-manager/main/README.md</ReadMe>
 
   <Category>GameServers: Tools:Utilities</Category>
   <ExtraSearchTerms>factorio game server multiplayer dedicated srv mods modpack templates</ExtraSearchTerms>
@@ -71,7 +71,7 @@ manage sibling server containers. Cloudflare DNS is optional and configured
 inside the app.
   </Requires>
 
-  <Changes>Release history: https://github.com/BrennanWoodbury/factorio-stack-manager/releases</Changes>
+  <Changes>Release history: https://github.com/FactorioStack/factorio-stack-manager/releases</Changes>
 
   <Date>2026-12-15</Date>
   <MinVer>6.12</MinVer>

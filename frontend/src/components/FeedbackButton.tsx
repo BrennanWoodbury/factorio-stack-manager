@@ -13,7 +13,7 @@ import { t } from '../i18n';
  * app-version field, so only give it for a form that has one.
  */
 function formUrl(template: string, version?: string): string {
-  const url = new URL('https://github.com/BrennanWoodbury/factorio-stack-manager/issues/new');
+  const url = new URL('https://github.com/FactorioStack/factorio-stack-manager/issues/new');
   url.searchParams.set('template', template);
   if (version) url.searchParams.set('app-version', version);
   return url.href;

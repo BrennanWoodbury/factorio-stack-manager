@@ -119,7 +119,7 @@ export const config = {
   // downloads or installs anything itself. Set to false for an offline/air-gapped
   // install so the manager never phones home.
   updateCheckEnabled: opt('UPDATE_CHECK_ENABLED', 'true') !== 'false',
-  updateCheckRepo: opt('UPDATE_CHECK_REPO', 'BrennanWoodbury/factorio-stack-manager'),
+  updateCheckRepo: opt('UPDATE_CHECK_REPO', 'FactorioStack/factorio-stack-manager'),
 
   // Anonymous usage ping: once at startup and nightly, sends a random per-install
   // id (generated locally, never derived from IP/MAC/hostname), the app version,

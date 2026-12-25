@@ -6,7 +6,7 @@ const sha = '4ff37983723e5cc14ae06399be40faf407d9db45';
 const next = '1'.repeat(40);
 const zipDigest = `sha256:${'a'.repeat(64)}`;
 const manifestDigest = `sha256:${'b'.repeat(64)}`;
-const repo = { id: 1306316160, full_name: 'BrennanWoodbury/factorio-stack-manager' };
+const repo = { id: 1306316160, full_name: 'FactorioStack/factorio-stack-manager' };
 const workflow = { id: 319220930, path: '.github/workflows/ci.yml' };
 const run = {
   id: 47224537474, run_attempt: 2, event: 'push', status: 'completed', conclusion: 'success',

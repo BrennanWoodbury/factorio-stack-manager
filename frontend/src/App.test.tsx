@@ -87,7 +87,7 @@ afterEach(() => {
 });
 
 describe('Feedback in the top bar', () => {
-  const form = 'https://github.com/BrennanWoodbury/factorio-stack-manager/issues/new?template=';
+  const form = 'https://github.com/FactorioStack/factorio-stack-manager/issues/new?template=';
   const openPopup = async () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Feedback' }));
     return screen.getByRole('dialog', { name: "We'd love your feedback" });

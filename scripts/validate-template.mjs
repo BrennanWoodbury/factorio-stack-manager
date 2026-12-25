@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TEMPLATE = 'templates/factorio-stack-manager.xml';
 const PROFILE = 'ca_profile.xml';
-const REPO = 'BrennanWoodbury/factorio-stack-manager';
+const REPO = 'FactorioStack/factorio-stack-manager';
 const RAW = `https://raw.githubusercontent.com/${REPO}/main`;
 
 const errors = [];
