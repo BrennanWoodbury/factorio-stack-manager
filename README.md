@@ -24,7 +24,7 @@ with its own world, mods, settings and Factorio version.
 **With Docker Compose,** you need a Linux machine with Docker, the Compose plugin and Git:
 
 ```bash
-git clone https://github.com/BrennanWoodbury/factorio-stack-manager.git
+git clone https://github.com/FactorioStack/factorio-stack-manager.git
 cd factorio-stack-manager
 cp .env.example .env
 # edit .env: ADMIN_PASSWORD is the only thing you must set
@@ -65,14 +65,14 @@ Many home routers can't send your own traffic back in through your public addres
 
 ## Get help
 
-[Open an issue](https://github.com/BrennanWoodbury/factorio-stack-manager/issues/new/choose) to report a problem or
+[Open an issue](https://github.com/FactorioStack/factorio-stack-manager/issues/new/choose) to report a problem or
 suggest an idea.
 
 ## Working on FSM
 
 - [CONTRIBUTING.md](CONTRIBUTING.md): running from source, how FSM is built, translations, releases and CI.
 - [MAINTAINERS.md](MAINTAINERS.md): who looks after the project and how changes are reviewed.
-- [GitHub Releases](https://github.com/BrennanWoodbury/factorio-stack-manager/releases): what each release changed.
+- [GitHub Releases](https://github.com/FactorioStack/factorio-stack-manager/releases): what each release changed.
   [CHANGELOG.md](CHANGELOG.md) keeps older notes.
 
 ## License

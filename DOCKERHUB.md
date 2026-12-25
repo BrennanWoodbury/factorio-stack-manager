@@ -22,9 +22,9 @@ The manager includes:
 
 [Website and docs](https://factorio-stack-manager.com) ·
 [Upgrading and rolling back](https://factorio-stack-manager.com/reference/upgrading/) ·
-[Source](https://github.com/BrennanWoodbury/factorio-stack-manager) ·
-[Releases](https://github.com/BrennanWoodbury/factorio-stack-manager/releases) ·
-[Issues and support](https://github.com/BrennanWoodbury/factorio-stack-manager/issues)
+[Source](https://github.com/FactorioStack/factorio-stack-manager) ·
+[Releases](https://github.com/FactorioStack/factorio-stack-manager/releases) ·
+[Issues and support](https://github.com/FactorioStack/factorio-stack-manager/issues)
 
 ## Quick start with Docker Compose
 
@@ -93,7 +93,7 @@ creates DNS SRV records so players can use names such as
 
 Install **Factorio Stack Manager** from **Apps**, and set **Admin Password**. See
 [Install on Unraid](https://factorio-stack-manager.com/get-started/unraid/). For help, open the
-[Unraid support form](https://github.com/BrennanWoodbury/factorio-stack-manager/issues/new?template=unraid-support.yml).
+[Unraid support form](https://github.com/FactorioStack/factorio-stack-manager/issues/new?template=unraid-support.yml).
 
 ## LAN discovery
 
@@ -140,4 +140,4 @@ host. Treat access to the manager web interface as host-level access:
 
 ## License
 
-[MIT](https://github.com/BrennanWoodbury/factorio-stack-manager/blob/main/LICENSE)
+[MIT](https://github.com/FactorioStack/factorio-stack-manager/blob/main/LICENSE)

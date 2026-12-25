@@ -24,8 +24,8 @@ if (!fs.existsSync(file)) {
 
   for (const required of [
     'brennanwoodbury/factorio-stack-manager:latest',
-    'https://github.com/BrennanWoodbury/factorio-stack-manager',
-    'https://github.com/BrennanWoodbury/factorio-stack-manager/issues',
+    'https://github.com/FactorioStack/factorio-stack-manager',
+    'https://github.com/FactorioStack/factorio-stack-manager/issues',
   ]) {
     if (!body.includes(required)) fail(`missing required reference: ${required}`);
   }
